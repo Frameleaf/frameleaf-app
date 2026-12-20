@@ -1,54 +1,47 @@
-.vscode/
-.github/
-.git/
-.env*
-*.log
-*.tmp
-*.temp
-
+# Frameleaf 1.4.0 Docker build context exclusions
+# Local workspace, VCS, and environment artifacts
+.git
+.github
+.vscode
+**/.env*
+**/*.log
+**/*.tmp
+**/*.temp
+# Dependencies, build caches, and generated output directories
 **/Dockerfile
-**/node_modules/
-**/.pnpm-store/
+**/node_modules
+**/.pnpm-store
+**/coverage
+**/build
 **/dist/
-# SQL-tools is a frozen owned runtime/type payload, not a local build output.
+# Frozen runtime/type payloads that ship committed dist artifacts
 !packages/sql-tools/dist/
 !packages/sql-tools/dist/**
-# locked-crypto ships its committed build the same way (CI checks it matches src).
 !packages/locked-crypto/dist/
 !packages/locked-crypto/dist/**
-# backup-core too: the server and Manager both run its committed build.
 !packages/backup-core/dist/
 !packages/backup-core/dist/**
 !packages/ui/dist/
 !packages/ui/dist/**
-**/coverage/
-**/build/
-
-design/
-docker/
-!docker/scripts
-
-docs/
-!docs/package.json
-!docs/package-lock.json
-
-e2e/
-!e2e/package.json
-!e2e/package-lock.json
-
-machine-learning/
-misc/
-
-packages/sdk/build/
-
-server/upload/
-server/src/queries
-server/www/
-
-web/.svelte-kit
-
-# Generated Studio engine workspaces and output; the image recovers and builds its own.
-studio/vendor/
-studio/engine/
-studio/.prepare-*/
-web/static/studio-engine/
+# Non-runtime workspace trees (retain manifests and helper scripts needed during builds)
+design
+misc
+machine-learning
+docker
+!/docker/scripts
+docs
+!/docs/package.json
+!/docs/package-lock.json
+e2e
+!/e2e/package.json
+!/e2e/package-lock.json
+# Component-local outputs and Studio build scratch directories
+packages/sdk/build
+server/upload
+server/src/queries/
+server/www
+web/.svelte-kit/
+studio/vendor
+studio/engine
+studio/.prepare-*
+web/static/studio-engine

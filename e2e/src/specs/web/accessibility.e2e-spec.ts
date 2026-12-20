@@ -121,7 +121,7 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     await utils.setAuthCookies(context, admin.accessToken);
     const asset = await utils.createAsset(admin.accessToken);
     await page.goto(`/photos/${asset.id}`);
-    await expect(page.locator('#immich-asset-viewer')).toHaveAttribute('data-asset-id', asset.id);
+    await expect(page.locator('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', asset.id);
     await audit(page, 'photo viewer');
   });
 
@@ -193,7 +193,7 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     const assets = await Promise.all([0, 1].map(() => utils.createAsset(admin.accessToken)));
     const ids = assets.map(({ id }) => id);
     const next = page.getByRole('button', { name: 'View next asset' });
-    const viewer = page.locator('#immich-asset-viewer');
+    const viewer = page.locator('#frameleaf-asset-viewer');
 
     // start from an item that has a next one, whatever order the timeline puts them in
     let start = '';

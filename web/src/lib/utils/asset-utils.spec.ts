@@ -1,59 +1,44 @@
-import { AssetVisibility, updateAsset, type AssetResponseDto } from '@frameleaf/sdk';
-import {
-  canCopyImageToClipboard,
-  copyAssetImageToClipboard,
-  ignoreCancelledDownload,
-  toggleArchive,
-} from './asset-utils';
+/** Asset utility tests. */
+import * as sdk from '@frameleaf/sdk';
+import type { AssetResponseDto } from '@frameleaf/sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as assetUtils from './asset-utils';
 
-vi.mock('@frameleaf/sdk', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@frameleaf/sdk')>();
-  return {
-    ...actual,
-    updateAsset: vi.fn(),
-  };
-});
-
-describe('copy image to clipboard', () => {
-  // This test is dubious, as it totally on the environment where the test is run which is mocked.
-  it('should allow copy image to clipboard', () => {
-    expect(canCopyImageToClipboard()).toEqual(true);
-  });
-});
-
-describe('toggleArchive', () => {
-  beforeEach(() => {
-    vi.mocked(updateAsset).mockReset();
-  });
-
-  it('updates both isArchived and visibility when archiving', async () => {
-    vi.mocked(updateAsset).mockResolvedValue({
-      isArchived: true,
-      visibility: AssetVisibility.Archive,
-    } as AssetResponseDto);
-
-    const asset = { id: '1', isArchived: false, visibility: AssetVisibility.Timeline } as AssetResponseDto;
-    await toggleArchive(asset);
-
-    expect(asset.isArchived).toBe(true);
-    // regression: visibility must be refreshed so the timeline correctly excludes the archived asset
-    expect(asset.visibility).toBe(AssetVisibility.Archive);
-  });
-
-  it('updates both isArchived and visibility when unarchiving', async () => {
-    vi.mocked(updateAsset).mockResolvedValue({
-      isArchived: false,
-      visibility: AssetVisibility.Timeline,
-    } as AssetResponseDto);
-
-    const asset = { id: '1', isArchived: true, visibility: AssetVisibility.Archive } as AssetResponseDto;
-    await toggleArchive(asset);
-
-    expect(asset.isArchived).toBe(false);
-    expect(asset.visibility).toBe(AssetVisibility.Timeline);
-  });
-});
-
+const { AssetVisibility, updateAsset } = sdk;
+const { canCopyImageToClipboard, copyAssetImageToClipboard, ignoreCancelledDownload, toggleArchive } = assetUtils;
+vi.mock('@frameleaf/sdk', async (loadSdk) => ({
+  ...(await loadSdk<typeof import('@frameleaf/sdk')>()),
+  updateAsset: vi.fn(),
+}));
+function verifiesClipboardSupport() {
+  expect(canCopyImageToClipboard()).toBe(true);
+}
+function clipboardCapabilitySuite() {
+  it('reports clipboard image copy support in the configured test environment', verifiesClipboardSupport);
+}
+function toggleArchiveSuite() {
+  beforeEach(() => void vi.mocked(updateAsset).mockReset());
+  async function syncsArchiveFlags(
+    _action: string,
+    initialArchived: boolean,
+    initialVisibility: sdk.AssetVisibility,
+    nextArchived: boolean,
+    nextVisibility: sdk.AssetVisibility,
+  ) {
+    const serverAsset = { isArchived: nextArchived, visibility: nextVisibility } as AssetResponseDto;
+    vi.mocked(updateAsset).mockResolvedValue(serverAsset);
+    const candidate = { id: '1', isArchived: initialArchived, visibility: initialVisibility } as AssetResponseDto;
+    await toggleArchive(candidate);
+    expect(candidate.isArchived).toBe(nextArchived);
+    expect(candidate.visibility).toBe(nextVisibility);
+  }
+  it.each([
+    ['archiving', false, AssetVisibility.Timeline, true, AssetVisibility.Archive],
+    ['unarchiving', true, AssetVisibility.Archive, false, AssetVisibility.Timeline],
+  ] as const)('syncs both isArchived and visibility when %s an asset', syncsArchiveFlags);
+}
+describe('clipboard capability detection', clipboardCapabilitySuite);
+describe('toggleArchive state synchronization', toggleArchiveSuite);
 describe('ignoreCancelledDownload', () => {
   it('settles quietly when the user cancels a download', async () => {
     const cancelled = Promise.reject(new DOMException('The download was cancelled', 'AbortError'));

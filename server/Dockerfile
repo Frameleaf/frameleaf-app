@@ -597,8 +597,8 @@ COPY --from=server /output/server-pruned ./server
 COPY --from=server /output/server-pruned/resources/library-import/frameleaf-import-rename /usr/local/bin/frameleaf-import-rename
 COPY --from=web /usr/src/app/web/build /build/www
 COPY --from=cli /output/cli-pruned ./cli
-COPY --from=plugins /usr/src/app/packages/plugin-core/dist /build/plugins/immich-plugin-core/dist
-COPY --from=plugins /usr/src/app/packages/plugin-core/manifest.json /build/plugins/immich-plugin-core/manifest.json
+COPY --from=plugins /usr/src/app/packages/plugin-core/dist /build/plugins/frameleaf-plugin-core/dist
+COPY --from=plugins /usr/src/app/packages/plugin-core/manifest.json /build/plugins/frameleaf-plugin-core/manifest.json
 # FL-294: `frameleaf` is the CLI; `immich` stays on PATH as its deprecated alias
 RUN ln -s ../../cli/bin/frameleaf server/bin/frameleaf && ln -s ../../cli/bin/immich server/bin/immich
 COPY --from=icloud-bridge /icloud-bridge /usr/local/bin/icloud-bridge

@@ -6,130 +6,97 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.PartnersV1];
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
-};
-
-beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+const partnerPayload = (record: { inTimeline: boolean; sharedById: string; sharedWithId: string }) => ({
+  ack: expect.any(String),
+  type: SyncEntityType.PartnerV1,
+  data: {
+    inTimeline: record.inTimeline,
+    sharedById: record.sharedById,
+    sharedWithId: record.sharedWithId,
+  },
 });
 
-describe(SyncEntityType.PartnerV1, () => {
-  it('should detect and sync the first partner', async () => {
-    const { auth, user: user1, ctx } = await setup();
+let sharedDb: Kysely<DB>;
 
-    const { user: user2 } = await ctx.newUser();
-    const { partner } = await ctx.newPartner({ sharedById: user2.id, sharedWithId: user1.id });
+beforeAll(async () => {
+  sharedDb = await getKyselyDB();
+});
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.PartnersV1]);
-    expect(response).toEqual([
+const createHarness = async (database: Kysely<DB> = sharedDb) => {
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
+  const partners = context.get(PartnerRepository);
+  const users = context.get(UserRepository);
+
+  return { context, auth, user, session, partners, users };
+};
+
+describe('partner relationship synchronization (PartnerV1)', () => {
+  it('streams an incoming partner relationship and clears after acknowledgement', async () => {
+    const { context, auth, user: recipient } = await createHarness();
+    const { user: sharer } = await context.newUser();
+    const { partner } = await context.newPartner({ sharedById: sharer.id, sharedWithId: recipient.id });
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([partnerPayload(partner), completeEvent()]);
+
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
+  });
+
+  it('streams a partner delete event when the partnership is removed', async () => {
+    const { context, auth, user: recipient, partners } = await createHarness();
+    const { user: sharer } = await context.newUser();
+    const { partner } = await context.newPartner({ sharedById: sharer.id, sharedWithId: recipient.id });
+    await partners.remove(partner);
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.PartnerDeleteV1,
         data: {
-          inTimeline: partner.inTimeline,
           sharedById: partner.sharedById,
           sharedWithId: partner.sharedWithId,
         },
-        type: 'PartnerV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted partner', async () => {
-    const { auth, user: user1, ctx } = await setup();
+  it('streams bidirectional partner relationships between two accounts', async () => {
+    const { context, auth, user: primary } = await createHarness();
+    const { user: counterpart } = await context.newUser();
+    const { partner: incoming } = await context.newPartner({ sharedById: counterpart.id, sharedWithId: primary.id });
+    const { partner: outgoing } = await context.newPartner({ sharedById: primary.id, sharedWithId: counterpart.id });
 
-    const partnerRepo = ctx.get(PartnerRepository);
-
-    const { user: user2 } = await ctx.newUser();
-    const { partner } = await ctx.newPartner({ sharedById: user2.id, sharedWithId: user1.id });
-    await partnerRepo.remove(partner);
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.PartnersV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          sharedById: partner.sharedById,
-          sharedWithId: partner.sharedWithId,
-        },
-        type: 'PartnerDeleteV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
-  });
-
-  it('should detect and sync a partner share both to and from another user', async () => {
-    const { auth, user: user1, ctx } = await setup();
-
-    const { user: user2 } = await ctx.newUser();
-    const { partner: partner1 } = await ctx.newPartner({ sharedById: user2.id, sharedWithId: user1.id });
-    const { partner: partner2 } = await ctx.newPartner({ sharedById: user1.id, sharedWithId: user2.id });
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.PartnersV1]);
-    expect(response).toHaveLength(3);
-    expect(response).toEqual(
-      expect.arrayContaining([
-        {
-          ack: expect.any(String),
-          data: {
-            inTimeline: partner1.inTimeline,
-            sharedById: partner1.sharedById,
-            sharedWithId: partner1.sharedWithId,
-          },
-          type: 'PartnerV1',
-        },
-        {
-          ack: expect.any(String),
-          data: {
-            inTimeline: partner2.inTimeline,
-            sharedById: partner2.sharedById,
-            sharedWithId: partner2.sharedWithId,
-          },
-          type: 'PartnerV1',
-        },
-        expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-      ]),
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toHaveLength(3);
+    expect(events).toEqual(
+      expect.arrayContaining([partnerPayload(incoming), partnerPayload(outgoing), completeEvent()]),
     );
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync a partner and then an update to that same partner', async () => {
-    const { auth, user: user1, ctx } = await setup();
+  it('streams a subsequent update when a partnership row changes in place', async () => {
+    const { context, auth, user: recipient } = await createHarness();
+    const { user: sharer } = await context.newUser();
+    const { partner } = await context.newPartner({ sharedById: sharer.id, sharedWithId: recipient.id });
 
-    const { user: user2 } = await ctx.newUser();
-    const { partner } = await ctx.newPartner({ sharedById: user2.id, sharedWithId: user1.id });
+    const initialEvents = await context.syncStream(auth, REQUEST_TYPES);
+    expect(initialEvents).toEqual([partnerPayload(partner), completeEvent()]);
+    await context.syncAckAll(auth, initialEvents);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.PartnersV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          inTimeline: partner.inTimeline,
-          sharedById: partner.sharedById,
-          sharedWithId: partner.sharedWithId,
-        },
-        type: 'PartnerV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
-
-    await ctx.syncAckAll(auth, response);
-
-    // FL-326: no API changes a partnership any more; a direct row update still syncs
-    const updated = await ctx.database
+    // Direct row update verifies sync propagation even without a public mutation endpoint (FL-326)
+    const modified = await context.database
       .updateTable('partner')
       .set({ inTimeline: true })
       .where('sharedById', '=', partner.sharedById)
@@ -137,47 +104,31 @@ describe(SyncEntityType.PartnerV1, () => {
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.PartnersV1]);
-    expect(newResponse).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          inTimeline: updated.inTimeline,
-          sharedById: updated.sharedById,
-          sharedWithId: updated.sharedWithId,
-        },
-        type: 'PartnerV1',
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const followUpEvents = await context.syncStream(auth, REQUEST_TYPES);
+    expect(followUpEvents).toEqual([partnerPayload(modified), completeEvent()]);
 
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
+    await context.syncAckAll(auth, followUpEvents);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync a partner or partner delete for an unrelated user', async () => {
-    const { auth, ctx } = await setup();
+  it('ignores partner creations and removals between unrelated accounts', async () => {
+    const { context, auth, partners } = await createHarness();
+    const { user: accountA } = await context.newUser();
+    const { user: accountB } = await context.newUser();
+    const { partner } = await context.newPartner({ sharedById: accountA.id, sharedWithId: accountB.id });
 
-    const partnerRepo = ctx.get(PartnerRepository);
-
-    const { user: user2 } = await ctx.newUser();
-    const { user: user3 } = await ctx.newUser();
-    const { partner } = await ctx.newPartner({ sharedById: user2.id, sharedWithId: user3.id });
-
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
-    await partnerRepo.remove(partner);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
+    await partners.remove(partner);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync a partner delete after a user is deleted', async () => {
-    const { auth, ctx } = await setup();
+  it('does not emit a partner delete event after the sharing user is hard-deleted', async () => {
+    const { context, auth, users } = await createHarness();
+    const { user: sharer } = await context.newUser();
+    await context.newPartner({ sharedById: sharer.id, sharedWithId: auth.user.id });
 
-    const userRepo = ctx.get(UserRepository);
+    await users.delete({ id: sharer.id }, true);
 
-    const { user: user2 } = await ctx.newUser();
-    await ctx.newPartner({ sharedById: user2.id, sharedWithId: auth.user.id });
-    await userRepo.delete({ id: user2.id }, true);
-
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnersV1]);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 });

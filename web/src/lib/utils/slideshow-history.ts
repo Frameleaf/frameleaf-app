@@ -1,38 +1,38 @@
+export type SlideshowItem = { id: string };
+
 export class SlideshowHistory {
-  private history: { id: string }[] = [];
-  private index = 0;
+  private entries: SlideshowItem[] = [];
+  private cursor = 0;
 
-  constructor(private onChange: (asset: { id: string }) => void) {}
+  constructor(private readonly onChange: (asset: SlideshowItem) => void) {}
 
-  reset() {
-    this.history = [];
-    this.index = 0;
+  reset(): void {
+    this.entries = [];
+    this.cursor = 0;
   }
 
-  queue(asset: { id: string }) {
-    this.history.push(asset);
-
-    // If we were at the end of the slideshow history, move the index to the new end
-    if (this.index === this.history.length - 2) {
-      this.index++;
+  queue(asset: SlideshowItem): void {
+    this.entries.push(asset);
+    // Advance the cursor only when it was already positioned on the previous tail item.
+    if (this.cursor === this.entries.length - 2) {
+      this.cursor += 1;
     }
   }
 
   next(): boolean {
-    return this.move(this.index + 1);
+    return this.seek(this.cursor + 1);
   }
 
   previous(): boolean {
-    return this.move(this.index - 1);
+    return this.seek(this.cursor - 1);
   }
 
-  private move(index: number): boolean {
-    if (index < 0 || index >= this.history.length) {
+  private seek(targetIndex: number): boolean {
+    if (targetIndex < 0 || targetIndex >= this.entries.length) {
       return false;
     }
-
-    this.index = index;
-    this.onChange(this.history[index]);
+    this.cursor = targetIndex;
+    this.onChange(this.entries[targetIndex]);
     return true;
   }
 }

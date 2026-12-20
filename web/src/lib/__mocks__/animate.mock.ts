@@ -1,29 +1,43 @@
 import { tick } from 'svelte';
 import { vi } from 'vitest';
 
-export const getAnimateMock = () =>
-  vi.fn().mockImplementation(function () {
-    let onfinish: (() => void) | null = null;
-    void tick().then(() => onfinish?.());
+const buildStubAnimation = (): Animation => {
+  let finishHandler: (() => void) | null = null;
+  let currentState: AnimationPlayState = 'running';
 
-    const animation = {
-      playState: 'running' as AnimationPlayState,
-      set onfinish(fn: () => void) {
-        onfinish = fn;
-      },
-      cancel() {
-        onfinish = null;
-      },
-      pause() {
-        animation.playState = 'paused';
-      },
-      play() {
-        animation.playState = 'running';
-      },
-      finish() {
-        animation.playState = 'finished';
-        onfinish?.();
-      },
-    };
-    return animation;
+  void tick().then(() => {
+    finishHandler?.();
   });
+
+  const handle = {
+    get playState(): AnimationPlayState {
+      return currentState;
+    },
+    set playState(nextState: AnimationPlayState) {
+      currentState = nextState;
+    },
+    get onfinish(): (() => void) | null {
+      return finishHandler;
+    },
+    set onfinish(callback: (() => void) | null) {
+      finishHandler = callback;
+    },
+    cancel(): void {
+      finishHandler = null;
+    },
+    pause(): void {
+      currentState = 'paused';
+    },
+    play(): void {
+      currentState = 'running';
+    },
+    finish(): void {
+      currentState = 'finished';
+      finishHandler?.();
+    },
+  };
+
+  return handle as unknown as Animation;
+};
+
+export const getAnimateMock = () => vi.fn<typeof Element.prototype.animate>(() => buildStubAnimation());

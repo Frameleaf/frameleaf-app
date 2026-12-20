@@ -7,181 +7,195 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(AlbumController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(AlbumService);
+  const albumService = mockBaseService(AlbumService);
+
+  const client = () => request(ctx.getHttpServer());
+
+  const authenticateUser = () => {
+    const auth = AuthFactory.create();
+    ctx.authenticate.mockResolvedValue(auth);
+    return auth;
+  };
 
   beforeAll(async () => {
-    ctx = await controllerSetup(AlbumController, [{ provide: AlbumService, useValue: service }]);
+    ctx = await controllerSetup(AlbumController, [{ provide: AlbumService, useValue: albumService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    albumService.resetAllMocks();
     ctx.reset();
   });
 
   describe('GET /albums', () => {
-    it('passes a picker search and limit, and bounds the limit (FL-647)', async () => {
-      service.getAll.mockResolvedValue([]);
-      const { status } = await request(ctx.getHttpServer()).get('/albums').query({ search: 'trip', take: 20 });
-      expect(status).toBe(200);
-      expect(service.getAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ search: 'trip', take: 20 }));
-      expect((await request(ctx.getHttpServer()).get('/albums').query({ take: 0 })).status).toBe(400);
-    });
+    it('forwards search and take bounds while rejecting zero limit', async () => {
+      albumService.getAll.mockResolvedValue([]);
 
-    it('should reject an invalid shared param', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/albums?isShared=invalid');
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['isShared'], message: 'Invalid option: expected one of "true"|"false"' },
-        ]),
+      const okRes = await client().get('/albums').query({ search: 'trip', take: 20 });
+      expect(okRes.status).toBe(200);
+      expect(albumService.getAll).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ search: 'trip', take: 20 }),
       );
+
+      const badLimitRes = await client().get('/albums').query({ take: 0 });
+      expect(badLimitRes.status).toBe(400);
     });
 
-    it('should reject an invalid assetId param', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/albums?assetId=invalid');
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['assetId'], message: 'Invalid UUID' }]));
+    it.each([
+      {
+        label: 'isShared flag',
+        query: { isShared: 'invalid' },
+        expected: [{ path: ['isShared'], message: 'Invalid option: expected one of "true"|"false"' }],
+      },
+      {
+        label: 'assetId UUID',
+        query: { assetId: 'invalid' },
+        expected: [{ path: ['assetId'], message: 'Invalid UUID' }],
+      },
+    ])('rejects malformed $label query parameter', async ({ query, expected }) => {
+      const res = await client().get('/albums').query(query);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
     });
   });
 
   describe('GET /albums/tree', () => {
-    it('should return the album directory for the authenticated user', async () => {
-      // The harness authenticates nobody unless told to, so hand it a session to pass through.
-      const auth = AuthFactory.create();
-      ctx.authenticate.mockResolvedValue(auth);
-      service.getTree.mockResolvedValue({ collections: [], albums: [], spaces: [] });
-      const { status, body } = await request(ctx.getHttpServer()).get('/albums/tree');
-      expect(status).toEqual(200);
-      expect(body).toEqual({ collections: [], albums: [], spaces: [] });
-      expect(service.getTree).toHaveBeenCalledWith(auth, {});
+    it('returns the album directory tree for an authenticated caller', async () => {
+      const auth = authenticateUser();
+      const emptyTree = { collections: [], albums: [], spaces: [] };
+      albumService.getTree.mockResolvedValue(emptyTree);
+
+      const res = await client().get('/albums/tree');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(emptyTree);
+      expect(albumService.getTree).toHaveBeenCalledWith(auth, {});
     });
   });
 
   describe('GET /albums/hierarchy', () => {
-    it('returns the authorized recursive album hierarchy', async () => {
-      const auth = AuthFactory.create();
-      ctx.authenticate.mockResolvedValue(auth);
-      service.getHierarchy.mockResolvedValue({ roots: [] });
-      const { status, body } = await request(ctx.getHttpServer()).get('/albums/hierarchy');
-      expect(status).toBe(200);
-      expect(body).toEqual({ roots: [] });
-      expect(service.getHierarchy).toHaveBeenCalledWith(auth, {});
+    it('returns the recursive hierarchy for an authenticated caller', async () => {
+      const auth = authenticateUser();
+      albumService.getHierarchy.mockResolvedValue({ roots: [] });
+
+      const res = await client().get('/albums/hierarchy');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ roots: [] });
+      expect(albumService.getHierarchy).toHaveBeenCalledWith(auth, {});
     });
   });
 
   describe('GET /albums/icons', () => {
-    it('should serve the icon catalogue as data', async () => {
-      service.getIconCatalogue.mockReturnValue({ version: '7.4.47', names: ['mdiCameraOutline'], suggested: [] });
-      const { status, body } = await request(ctx.getHttpServer()).get('/albums/icons');
-      expect(status).toEqual(200);
-      expect(body).toEqual({ version: '7.4.47', names: ['mdiCameraOutline'], suggested: [] });
+    it('returns the album icon catalogue payload', async () => {
+      const catalogue = { version: '7.4.47', names: ['mdiCameraOutline'], suggested: [] };
+      albumService.getIconCatalogue.mockReturnValue(catalogue);
+
+      const res = await client().get('/albums/icons');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(catalogue);
     });
   });
 
   describe('POST /albums', () => {
-    it('should reject an icon outside the catalogue', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/albums')
-        .send({ albumName: 'Trip', icon: 'mdiNotARealIcon' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
+    it('rejects an icon name that is not in the catalogue', async () => {
+      const res = await client().post('/albums').send({ albumName: 'Trip', icon: 'mdiNotARealIcon' });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           { path: ['icon'], message: 'Invalid album icon: expected a name from the icon catalogue' },
         ]),
       );
-      expect(service.create).not.toHaveBeenCalled();
+      expect(albumService.create).not.toHaveBeenCalled();
     });
 
-    it('should reject an unknown kind', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/albums')
-        .send({ albumName: 'Trip', kind: 'subcollection' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['kind'], message: expect.any(String) }]));
-      expect(service.create).not.toHaveBeenCalled();
+    it('rejects an unsupported album kind', async () => {
+      const res = await client().post('/albums').send({ albumName: 'Trip', kind: 'subcollection' });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['kind'], message: expect.any(String) }]));
+      expect(albumService.create).not.toHaveBeenCalled();
     });
   });
 
   describe('PUT /albums/:id/collection', () => {
-    it('should require a valid album id', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put('/albums/not-a-uuid/collection')
-        .send({ collectionId: null });
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    it('rejects an invalid album path UUID', async () => {
+      const res = await client().put('/albums/not-a-uuid/collection').send({ collectionId: null });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should require collectionId to be a uuid or null', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/albums/${factory.uuid()}/collection`)
-        .send({ collectionId: 'family' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['collectionId'], message: 'Invalid UUID' }]));
-      expect(service.moveToCollection).not.toHaveBeenCalled();
+    it('rejects a non-UUID collectionId value', async () => {
+      const res = await client().put(`/albums/${factory.uuid()}/collection`).send({ collectionId: 'family' });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
+        factory.responses.validationError([{ path: ['collectionId'], message: 'Invalid UUID' }]),
+      );
+      expect(albumService.moveToCollection).not.toHaveBeenCalled();
     });
 
-    it('should pass a null destination through to take the album out of its collection', async () => {
-      const id = factory.uuid();
-      // The harness authenticates nobody unless told to, so hand it a session to pass through.
-      const auth = AuthFactory.create();
-      ctx.authenticate.mockResolvedValue(auth);
-      service.moveToCollection.mockResolvedValue({ id } as never);
-      const { status } = await request(ctx.getHttpServer())
-        .put(`/albums/${id}/collection`)
-        .send({ collectionId: null });
-      expect(status).toEqual(200);
-      expect(service.moveToCollection).toHaveBeenCalledWith(auth, id, { collectionId: null });
+    it('forwards null collectionId to detach an album from its collection', async () => {
+      const albumId = factory.uuid();
+      const auth = authenticateUser();
+      albumService.moveToCollection.mockResolvedValue({ id: albumId } as never);
+
+      const res = await client().put(`/albums/${albumId}/collection`).send({ collectionId: null });
+
+      expect(res.status).toBe(200);
+      expect(albumService.moveToCollection).toHaveBeenCalledWith(auth, albumId, { collectionId: null });
     });
 
-    it('should pass the position the client last saw through, for the stale-move check', async () => {
-      const id = factory.uuid();
-      const previous = factory.uuid();
-      const auth = AuthFactory.create();
-      ctx.authenticate.mockResolvedValue(auth);
-      service.moveToCollection.mockResolvedValue({ id } as never);
-      const { status } = await request(ctx.getHttpServer())
-        .put(`/albums/${id}/collection`)
-        .send({ collectionId: null, expectedParentId: previous });
-      expect(status).toEqual(200);
-      expect(service.moveToCollection).toHaveBeenCalledWith(auth, id, {
+    it('forwards expectedParentId for optimistic concurrency verification', async () => {
+      const albumId = factory.uuid();
+      const expectedParentId = factory.uuid();
+      const auth = authenticateUser();
+      albumService.moveToCollection.mockResolvedValue({ id: albumId } as never);
+
+      const res = await client().put(`/albums/${albumId}/collection`).send({ collectionId: null, expectedParentId });
+
+      expect(res.status).toBe(200);
+      expect(albumService.moveToCollection).toHaveBeenCalledWith(auth, albumId, {
         collectionId: null,
-        expectedParentId: previous,
+        expectedParentId,
       });
     });
   });
 
   describe('PUT /albums/order', () => {
-    it('should be an authenticated route', async () => {
-      await request(ctx.getHttpServer())
+    it('invokes authentication guard for ordering requests', async () => {
+      await client()
         .put('/albums/order')
         .send({ parentId: null, albumIds: [factory.uuid()] });
+
       expect(ctx.authenticate).toHaveBeenCalled();
     });
 
-    it('should require at least one album id', async () => {
-      const { status } = await request(ctx.getHttpServer()).put('/albums/order').send({ parentId: null, albumIds: [] });
-      expect(status).toEqual(400);
-      expect(service.setOrder).not.toHaveBeenCalled();
+    it.each([
+      { label: 'empty albumIds array', payload: { parentId: null, albumIds: [] } },
+      { label: 'non-UUID parentId', payload: { parentId: 'family', albumIds: [factory.uuid()] } },
+    ])('rejects ordering payload with $label', async ({ payload }) => {
+      const res = await client().put('/albums/order').send(payload);
+
+      expect(res.status).toBe(400);
+      expect(albumService.setOrder).not.toHaveBeenCalled();
     });
 
-    it('should require uuids', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/albums/order')
-        .send({ parentId: 'family', albumIds: [factory.uuid()] });
-      expect(status).toEqual(400);
-      expect(service.setOrder).not.toHaveBeenCalled();
-    });
-
-    it('should save the order for the group', async () => {
-      const auth = AuthFactory.create();
-      ctx.authenticate.mockResolvedValue(auth);
-      service.setOrder.mockResolvedValue();
+    it('persists album ordering for an authenticated caller', async () => {
+      const auth = authenticateUser();
       const parentId = factory.uuid();
       const albumIds = [factory.uuid(), factory.uuid()];
-      const { status } = await request(ctx.getHttpServer()).put('/albums/order').send({ parentId, albumIds });
-      expect(status).toEqual(204);
-      expect(service.setOrder).toHaveBeenCalledWith(auth, { parentId, albumIds });
+      albumService.setOrder.mockResolvedValue();
+
+      const res = await client().put('/albums/order').send({ parentId, albumIds });
+
+      expect(res.status).toBe(204);
+      expect(albumService.setOrder).toHaveBeenCalledWith(auth, { parentId, albumIds });
     });
   });
 });

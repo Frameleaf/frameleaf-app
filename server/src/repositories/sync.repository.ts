@@ -6,7 +6,14 @@ import type { SyncAck } from 'src/types.js';
 import { EXTERNAL_SCAN_CHECKSUM } from 'src/constants.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AlbumUserRole, AssetMetadataKey, ChecksumAlgorithm, LibraryScope, UserMetadataKey } from 'src/enum.js';
+import {
+  AlbumUserRole,
+  AssetMetadataKey,
+  ChecksumAlgorithm,
+  LibraryScope,
+  SyncEntityType,
+  UserMetadataKey,
+} from 'src/enum.js';
 import { TagSync } from 'src/repositories/tag-sync.repository.js';
 import { DB } from 'src/schema/index.js';
 import { sharedViewerAlbumCover } from 'src/utils/cover-references.js';
@@ -34,41 +41,61 @@ import {
 } from 'src/utils/locked.js';
 import { mapOwnSyncAsset } from 'src/utils/sync.js';
 
+// ============================================================================
+// Sync Query Option Types & SQL Generation Fixtures
+// ============================================================================
+
 export type SyncBackfillOptions = HiddenContentQueryOptions & {
   nowId: string;
   afterUpdateId?: string;
   beforeUpdateId: string;
 };
-const dummyBackfillOptions = {
-  nowId: DummyValue.UUID,
-  beforeUpdateId: DummyValue.UUID,
-  afterUpdateId: DummyValue.UUID,
-  excludeNsfw: true,
-};
+
 export type SyncCreatedAfterOptions = {
   nowId: string;
   userId: string;
   afterCreateId?: string;
 };
-const dummyCreateAfterOptions = {
-  nowId: DummyValue.UUID,
-  userId: DummyValue.UUID,
-  afterCreateId: DummyValue.UUID,
-};
+
 export type SyncQueryOptions = HiddenContentQueryOptions & {
   nowId: string;
   userId: string;
   ack?: SyncAck;
 };
-const dummyQueryOptions = {
+
+const dummyBackfillOptions: SyncBackfillOptions = {
+  nowId: DummyValue.UUID,
+  beforeUpdateId: DummyValue.UUID,
+  afterUpdateId: DummyValue.UUID,
+  excludeNsfw: true,
+};
+
+const dummyCreateAfterOptions: SyncCreatedAfterOptions = {
+  nowId: DummyValue.UUID,
+  userId: DummyValue.UUID,
+  afterCreateId: DummyValue.UUID,
+};
+
+const dummyQueryOptions: SyncQueryOptions = {
   nowId: DummyValue.UUID,
   userId: DummyValue.UUID,
   ack: {
+    type: SyncEntityType.AssetV1,
     updateId: DummyValue.UUID,
   },
   excludeNsfw: true,
 };
-// Locked covers show only to an unlocked owner; a member gets a cover they can open (`sharedViewerAlbumCover`).
+
+// ============================================================================
+// Shared SQL Projections & Predicates
+// ============================================================================
+
+const EXCLUDED_SYNC_ASSET_COLUMNS = new Set<string>(['asset.checksum', 'asset.livePhotoVideoId', 'asset.visibility']);
+
+const syncAssetColumns = columns.syncAsset.filter((column) => !EXCLUDED_SYNC_ASSET_COLUMNS.has(column));
+const syncAlbumAssetColumns = columns.syncAlbumAsset.filter((column) => !EXCLUDED_SYNC_ASSET_COLUMNS.has(column));
+
+/** Locked covers are visible only to an unlocked owner; other members receive a cover they may open. */
 const albumThumbnailAssetId = (eb: ExpressionBuilder<DB, 'album'>, options: SyncQueryOptions) => {
   const coverRef = sql.ref('album.albumThumbnailAssetId');
   const locked = lockedAssetIdExists(coverRef);
@@ -94,6 +121,7 @@ const albumThumbnailAssetId = (eb: ExpressionBuilder<DB, 'album'>, options: Sync
     else ${memberCover}
   end`.as('thumbnailAssetId');
 };
+
 const personFaceAssetId = (options: HiddenContentQueryOptions) => {
   const hiddenContent = getHiddenContentFilter(options);
   return hiddenContent
@@ -103,14 +131,10 @@ const personFaceAssetId = (options: HiddenContentQueryOptions) => {
       end`.as('faceAssetId')
     : sql<string | null>`person."faceAssetId"`.as('faceAssetId');
 };
+
 /**
- * The SHA-256 a device compares its local files against: the iPhone, Android and desktop apps hash originals
- * with SHA-256. It is the one recorded in `asset_checksum` (at upload, or read from disk by the nightly
- * checksum check), so a legacy asset whose own checksum is still SHA-1 sends its SHA-256 too; an asset with
- * none recorded sends its own checksum. No recorded digest of an asset with a path checksum (an
- * external-library original, however it was recorded), nor any external scan's (FL-69), is sent: bytes on an
- * external mount are not a managed copy, so a device must never treat its own photo as backed up because of
- * them.
+ * SHA-256 digest used by native clients for local backup matching. Prefers `asset_checksum.sha256`
+ * for managed assets while excluding external-mount path digests and external scan digests (FL-69).
  */
 const syncChecksum = () =>
   sql<Buffer>`coalesce(
@@ -119,43 +143,27 @@ const syncChecksum = () =>
       and checksum.evidence ->> 'source' is distinct from ${sql.lit(EXTERNAL_SCAN_CHECKSUM)}),
     asset.checksum
   )`.as('checksum');
-/**
- * An album stream never carries another member's Locked media (owner decision, September 22, 2026):
- * the album keeps the item, but only its owner's own devices learn of it — not its id, file name,
- * thumbhash, checksum or exif. Applied to every album-asset and album-to-asset stream. Locked is the
- * lock record (FL-34, `src/utils/locked.ts`).
- */
+
+/** Album streams never carry another member's Locked media (FL-34). */
 const albumAssetVisibleTo = (userId: string) => notLockedOrOwnedBy(userId, 'asset');
-/**
- * An item in its owner's Trash keeps its place in its albums. The other members' devices are told that it is
- * trashed, so they stop showing it, and nothing that describes it (`mapAlbumSyncAsset`): its exif is not sent. Nor
- * are its faces sent to the rest of its owner's people group.
- */
+
+/** Trashed items omit descriptive details (EXIF, cluster faces) for non-owners. */
 const detailsSentTo = (userId: string) =>
   sql<boolean>`("asset"."deletedAt" is null or "asset"."ownerId" = ${userId}::uuid)`;
-/**
- * The visibility a device receives (FL-34): `locked` for a locked asset, so a client that keeps the
- * upstream Locked folder still files it there; the stored visibility otherwise.
- */
+
+/** Effective client visibility: `locked` for locked assets, stored visibility otherwise (FL-34). */
 const syncVisibility = () => effectiveVisibility('asset').as('visibility');
-/**
- * FL-1767: the owner's own Locked media reaches their own devices in full only in an unlocked (elevated)
- * session, as every other read does (owner decision, September 27, 2026: unlocked, Locked items act like
- * any other item; locked, they are not visible). `revealLockedOwnerId` is only set for an elevated session
- * (`getHiddenContentQueryOptions`).
- */
+
+/** FL-1767: full Locked media details are emitted only in elevated (unlocked) sessions. */
 const syncLockRevealed = (options: HiddenContentQueryOptions) => revealedLockScope(options.revealLockedOwnerId);
+
 /**
- * FL-1767: in a session that is not unlocked a Locked item's asset row is still sent, so a device that
- * already holds the item learns it is Locked now and drops it (the iPhone and Android apps never keep a
- * Locked item), but `mapOwnSyncAsset` strips everything that describes it. Its exif, faces, edits,
- * metadata, OCR and stack rows are not sent at all (`syncLockRevealed`).
+ * FL-1767: in non-elevated sessions an asset row still streams so devices drop newly locked items,
+ * while `mapOwnSyncAsset` strips descriptive fields based on `lockWithheld`.
  */
 const syncLockWithheld = (options: HiddenContentQueryOptions) =>
   sql<boolean>`not ${syncLockRevealed(options)}`.as('lockWithheld');
-const syncAssetColumns = columns.syncAsset.filter(
-  (column) => column !== 'asset.checksum' && column !== 'asset.livePhotoVideoId' && column !== 'asset.visibility',
-);
+
 const syncLivePhotoVideoId = (options: HiddenContentQueryOptions) => {
   const hiddenContent = getHiddenContentFilter(options);
   return hiddenContent
@@ -165,13 +173,15 @@ const syncLivePhotoVideoId = (options: HiddenContentQueryOptions) => {
       end`.as('livePhotoVideoId')
     : sql<string | null>`asset."livePhotoVideoId"`.as('livePhotoVideoId');
 };
-/** Both asset streams read only the requester's own assets, so an origin row here is their own partner copy. */
+
+/** Own-asset streams read requester-owned rows, so an origin row identifies a partner copy's root owner. */
 const syncAssetPartnerOrigin = () =>
   sql<
     string | null
   >`(select origin."rootOwnerId" from public.asset_origin origin where origin."assetId" = asset.id)`.as(
     'partnerOriginOwnerId',
   );
+
 const syncAsset = (options: HiddenContentQueryOptions) =>
   [
     ...syncAssetColumns,
@@ -181,9 +191,7 @@ const syncAsset = (options: HiddenContentQueryOptions) =>
     syncAssetPartnerOrigin(),
     syncLockWithheld(options),
   ] as const;
-const syncAlbumAssetColumns = columns.syncAlbumAsset.filter(
-  (column) => column !== 'asset.checksum' && column !== 'asset.livePhotoVideoId' && column !== 'asset.visibility',
-);
+
 const syncAlbumAsset = (options: HiddenContentQueryOptions) =>
   [
     ...syncAlbumAssetColumns,
@@ -192,6 +200,43 @@ const syncAlbumAsset = (options: HiddenContentQueryOptions) =>
     syncVisibility(),
     syncLockWithheld(options),
   ] as const;
+
+const selectOwnerFavorite = (eb: ExpressionBuilder<DB, 'asset'>, userId: string) =>
+  eb
+    .case()
+    .when('asset.ownerId', '=', userId)
+    .then(eb.ref('asset.isFavorite'))
+    .else(eb.val(false))
+    .end()
+    .as('isFavorite');
+
+const selectAlbumOwnerId = (eb: ExpressionBuilder<DB, 'album'>) =>
+  eb
+    .selectFrom('album_user as album_owner')
+    .select('album_owner.userId')
+    .whereRef('album_owner.albumId', '=', 'album.id')
+    .where('album_owner.role', '=', AlbumUserRole.Owner)
+    .limit(1)
+    .as('ownerId');
+
+const buildPersonFaceSubquery = (eb: ExpressionBuilder<DB, 'person'>, options?: SyncQueryOptions) =>
+  eb
+    .selectFrom('asset_face')
+    .innerJoin('asset', (join) =>
+      join
+        .onRef('asset.id', '=', 'asset_face.assetId')
+        .on(isTimelineVisible('asset'))
+        .on('asset.deletedAt', 'is', null),
+    )
+    .whereRef('asset_face.personGroupId', '=', 'person.personGroupId')
+    .where('asset_face.deletedAt', 'is', null)
+    .where('asset_face.isVisible', 'is', true)
+    .$if(!!options, (qb) => qb.$call((query) => withHiddenContentFilter(query, options!)));
+
+// ============================================================================
+// Sync Repository Facade & Base Cursor Helper
+// ============================================================================
+
 @Injectable()
 export class SyncRepository {
   tag: TagSync;
@@ -215,6 +260,7 @@ export class SyncRepository {
   stack: StackSync;
   user: UserSync;
   userMetadata: UserMetadataSync;
+
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
@@ -252,8 +298,10 @@ export class SyncRepository {
     this.userMetadata = new UserMetadataSync(this.db);
   }
 }
+
 export class BaseSync {
   constructor(protected db: Kysely<DB>) {}
+
   protected backfillQuery<T extends keyof DB>(t: T, { nowId, beforeUpdateId, afterUpdateId }: SyncBackfillOptions) {
     const { table, ref } = this.db.dynamic;
     const updateIdRef = ref(`${t}.updateId`);
@@ -264,6 +312,7 @@ export class BaseSync {
       .$if(!!afterUpdateId, (qb) => qb.where(updateIdRef, '>', afterUpdateId!))
       .orderBy(updateIdRef, 'asc');
   }
+
   protected auditQuery<T extends keyof DB>(t: T, { nowId, ack }: SyncQueryOptions) {
     const { table, ref } = this.db.dynamic;
     const idRef = ref(`${t}.id`);
@@ -273,6 +322,7 @@ export class BaseSync {
       .$if(!!ack, (qb) => qb.where(idRef, '>', ack!.updateId))
       .orderBy(idRef, 'asc');
   }
+
   protected auditCleanup<T extends keyof DB>(t: T, days: number) {
     const { table, ref } = this.db.dynamic;
     return this.db
@@ -280,6 +330,7 @@ export class BaseSync {
       .where(ref(`${t}.deletedAt`), '<', sql.raw(`now() - interval '${days} days'`))
       .execute();
   }
+
   protected upsertQuery<T extends keyof DB>(t: T, { nowId, ack }: SyncQueryOptions) {
     const { table, ref } = this.db.dynamic;
     const updateIdRef = ref(`${t}.updateId`);
@@ -290,8 +341,13 @@ export class BaseSync {
       .orderBy(updateIdRef, 'asc');
   }
 }
+
+// ============================================================================
+// Album Sync Repositories
+// ============================================================================
+
 class AlbumSync extends BaseSync {
-  /** V3 adds tree/trash fields; membership and parent-access changes refresh the payload. */
+  /** V3 adds tree and trash fields; membership and parent-access changes refresh the payload. */
   private treeQuery(options: SyncQueryOptions) {
     const userId = options.userId;
     const parentGrant = this.db
@@ -338,6 +394,7 @@ class AlbumSync extends BaseSync {
         ]),
     };
   }
+
   getOwnedLockedCoverTreeUpserts(options: SyncQueryOptions) {
     const { query, eventId } = this.treeQuery(options);
     return query
@@ -356,6 +413,7 @@ class AlbumSync extends BaseSync {
       .orderBy('album.id', 'asc')
       .stream();
   }
+
   getOwnedLockedCoverUpserts(options: SyncQueryOptions, includeOwner = false) {
     const userId = options.userId;
     return this.db
@@ -381,21 +439,12 @@ class AlbumSync extends BaseSync {
         'album.order',
         'album.updateId',
       ])
-      .$if(includeOwner, (qb) =>
-        qb.select((eb) =>
-          eb
-            .selectFrom('album_user as album_owner')
-            .select('album_owner.userId')
-            .whereRef('album_owner.albumId', '=', 'album.id')
-            .where('album_owner.role', '=', AlbumUserRole.Owner)
-            .limit(1)
-            .as('ownerId'),
-        ),
-      )
+      .$if(includeOwner, (qb) => qb.select((eb) => selectAlbumOwnerId(eb as unknown as ExpressionBuilder<DB, 'album'>)))
       .orderBy('album.updateId', 'asc')
       .orderBy('album.id', 'asc')
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getTreeUpserts(options: SyncQueryOptions) {
     const { query, eventId } = this.treeQuery(options);
@@ -412,17 +461,12 @@ class AlbumSync extends BaseSync {
       .orderBy('album.id', 'asc')
       .stream();
   }
+
   @GenerateSql({
     params: [dummyQueryOptions, { timestamp: '2026-01-01T00:00:00.000001Z', id: DummyValue.UUID }],
     stream: true,
   })
-  getTreeBootstrap(
-    options: SyncQueryOptions,
-    cursor?: {
-      timestamp: string;
-      id: string;
-    },
-  ) {
+  getTreeBootstrap(options: SyncQueryOptions, cursor?: { timestamp: string; id: string }) {
     const { query, eventId } = this.treeQuery(options);
     return query
       .where(eventId, '<', options.nowId)
@@ -440,6 +484,7 @@ class AlbumSync extends BaseSync {
       .orderBy('album.id', 'desc')
       .stream();
   }
+
   @GenerateSql({ params: [dummyCreateAfterOptions] })
   getCreatedAfter({ nowId, userId, afterCreateId }: SyncCreatedAfterOptions) {
     return this.db
@@ -452,10 +497,10 @@ class AlbumSync extends BaseSync {
       .orderBy('createId', 'asc')
       .execute();
   }
+
   /**
-   * `includeTrashed` (FL-1298) is for the streams without a trash state of their own: a soft-deleted album,
-   * merged away or removed, is gone as far as those clients know. AlbumsV3 sends it with `deletedAt` instead.
-   * Restoring it changes `updateId`, so the client gets it back as an upsert.
+   * `includeTrashed` (FL-1298) serves streams without a trash state (V1/V2): soft-deleted albums
+   * emit deletes there, whereas AlbumsV3 sends `deletedAt` inline.
    */
   @GenerateSql(
     { params: [dummyQueryOptions], stream: true },
@@ -484,9 +529,11 @@ class AlbumSync extends BaseSync {
       .orderBy('id', 'asc')
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('album_audit', daysAgo);
   }
+
   @GenerateSql(
     { params: [dummyQueryOptions], stream: true },
     { name: 'v1', params: [dummyQueryOptions, true], stream: true },
@@ -499,7 +546,7 @@ class AlbumSync extends BaseSync {
         .leftJoin('album_user as album_users', 'album.id', 'album_users.albumId')
         .where('album_users.userId', '=', userId)
         .where(personalAlbumScopePredicate(userId, sql.ref('album.id')))
-        // A soft-deleted album is sent as a delete by getDeletes; an upsert after it would bring it back.
+        // Soft-deleted albums are emitted as deletes by getDeletes; an upsert after it would restore them.
         .where('album.deletedAt', 'is', null)
         .select((eb) => [
           'album.id',
@@ -513,20 +560,13 @@ class AlbumSync extends BaseSync {
           'album.updateId',
         ])
         .$if(includeOwner, (qb) =>
-          qb.select((eb) =>
-            eb
-              .selectFrom('album_user as album_owner')
-              .select('album_owner.userId')
-              .whereRef('album_owner.albumId', '=', 'album.id')
-              .where('album_owner.role', '=', AlbumUserRole.Owner)
-              .limit(1)
-              .as('ownerId'),
-          ),
+          qb.select((eb) => selectAlbumOwnerId(eb as unknown as ExpressionBuilder<DB, 'album'>)),
         )
         .stream()
     );
   }
 }
+
 class AlbumAssetSync extends BaseSync {
   getCurrent(auth: AuthDto, key?: string | string[]) {
     const options = { ...getHiddenContentQueryOptions(auth), ...getOthersRulesQueryOptions(auth) };
@@ -545,45 +585,35 @@ class AlbumAssetSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .$if(!!key, (qb) => {
         if (Array.isArray(key)) {
-          const pairs = key.map((item) => item.split(':', 2));
-          const albumIds = pairs.map(([albumId]) => albumId);
-          const assetIds = pairs.map(([, assetId]) => assetId);
+          const albumIds: string[] = [];
+          const assetIds: string[] = [];
+          for (const item of key) {
+            const [albumId, assetId] = item.split(':', 2);
+            albumIds.push(albumId);
+            assetIds.push(assetId);
+          }
           return qb.where(
             sql<boolean>`(album.id, asset.id) in (select a, b from unnest(${albumIds}::uuid[], ${assetIds}::uuid[]) as t(a, b))`,
           );
         }
-        return qb.where('album.id', '=', key!.split(':', 1)[0]).where('asset.id', '=', key!.split(':', 2)[1]);
+        const [albumId, assetId] = key!.split(':', 2);
+        return qb.where('album.id', '=', albumId).where('asset.id', '=', assetId);
       })
       .select(syncAlbumAsset(options))
       .select(['album.id as scopeId', 'asset.updateId'])
-      .select((eb) =>
-        eb
-          .case()
-          .when('asset.ownerId', '=', auth.user.id)
-          .then(eb.ref('asset.isFavorite'))
-          .else(eb.val(false))
-          .end()
-          .as('isFavorite'),
-      )
+      .select((eb) => selectOwnerFavorite(eb as unknown as ExpressionBuilder<DB, 'asset'>, auth.user.id))
       .orderBy(sql`asset."fileCreatedAt" desc nulls last`)
       .orderBy('asset.id', 'desc')
       .orderBy('album.id', 'desc')
       .execute();
   }
+
   @GenerateSql({ params: [dummyBackfillOptions, DummyValue.UUID, DummyValue.UUID], stream: true })
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
     return this.backfillQuery('album_asset', options)
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
       .select(syncAlbumAsset(options))
-      .select((eb) =>
-        eb
-          .case()
-          .when('asset.ownerId', '=', userId)
-          .then(eb.ref('asset.isFavorite'))
-          .else(eb.val(false))
-          .end()
-          .as('isFavorite'),
-      )
+      .select((eb) => selectOwnerFavorite(eb as unknown as ExpressionBuilder<DB, 'asset'>, userId))
       .select('album_asset.updateId')
       .where('album_asset.albumId', '=', albumId)
       .where(personalAlbumScopePredicate(userId, sql.ref('album_asset.albumId')))
@@ -591,30 +621,27 @@ class AlbumAssetSync extends BaseSync {
       .where(albumAssetVisibleTo(userId))
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions, { updateId: DummyValue.UUID }], stream: true })
   getUpdates(options: SyncQueryOptions, albumToAssetAck: SyncAck) {
     const userId = options.userId;
-    return this.upsertQuery('asset', options)
-      .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
-      .select(syncAlbumAsset(options))
-      .select((eb) =>
-        eb
-          .case()
-          .when('asset.ownerId', '=', userId)
-          .then(eb.ref('asset.isFavorite'))
-          .else(eb.val(false))
-          .end()
-          .as('isFavorite'),
-      )
-      .select('asset.updateId')
-      .where('album_asset.updateId', '<=', albumToAssetAck.updateId) // Ensure we only send updates for assets that the client already knows about
-      .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
-      .where('album_user.userId', '=', userId)
-      .where(personalAlbumScopePredicate(userId, sql.ref('album_user.albumId')))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .where(albumAssetVisibleTo(userId))
-      .stream();
+    return (
+      this.upsertQuery('asset', options)
+        .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+        .select(syncAlbumAsset(options))
+        .select((eb) => selectOwnerFavorite(eb as unknown as ExpressionBuilder<DB, 'asset'>, userId))
+        .select('asset.updateId')
+        // Restrict updates to album assets already acknowledged by the client.
+        .where('album_asset.updateId', '<=', albumToAssetAck.updateId)
+        .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
+        .where('album_user.userId', '=', userId)
+        .where(personalAlbumScopePredicate(userId, sql.ref('album_user.albumId')))
+        .$call((qb) => withHiddenContentFilter(qb, options))
+        .where(albumAssetVisibleTo(userId))
+        .stream()
+    );
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getCreates(options: SyncQueryOptions) {
     const userId = options.userId;
@@ -622,15 +649,7 @@ class AlbumAssetSync extends BaseSync {
       .select('album_asset.updateId')
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
       .select(syncAlbumAsset(options))
-      .select((eb) =>
-        eb
-          .case()
-          .when('asset.ownerId', '=', userId)
-          .then(eb.ref('asset.isFavorite'))
-          .else(eb.val(false))
-          .end()
-          .as('isFavorite'),
-      )
+      .select((eb) => selectOwnerFavorite(eb as unknown as ExpressionBuilder<DB, 'asset'>, userId))
       .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .where(personalAlbumScopePredicate(userId, sql.ref('album_user.albumId')))
@@ -639,6 +658,7 @@ class AlbumAssetSync extends BaseSync {
       .stream();
   }
 }
+
 class AlbumAssetExifSync extends BaseSync {
   @GenerateSql({ params: [dummyBackfillOptions, DummyValue.UUID, DummyValue.UUID], stream: true })
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
@@ -655,24 +675,29 @@ class AlbumAssetExifSync extends BaseSync {
       .where(detailsSentTo(userId))
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions, { updateId: DummyValue.UUID }], stream: true })
   getUpdates(options: SyncQueryOptions, albumToAssetAck: SyncAck) {
     const userId = options.userId;
-    return this.upsertQuery('asset_exif', options)
-      .innerJoin('album_asset', 'album_asset.assetId', 'asset_exif.assetId')
-      .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
-      .select(columns.syncAssetExif)
-      .select('asset_exif.updateId')
-      .where('album_asset.updateId', '<=', albumToAssetAck.updateId) // Ensure we only send exif updates for assets that the client already knows about
-      .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
-      .where('album_user.userId', '=', userId)
-      .where(personalAlbumScopePredicate(userId, sql.ref('album_user.albumId')))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .where(albumAssetVisibleTo(options.userId))
-      .where(syncLockRevealed(options))
-      .where(detailsSentTo(options.userId))
-      .stream();
+    return (
+      this.upsertQuery('asset_exif', options)
+        .innerJoin('album_asset', 'album_asset.assetId', 'asset_exif.assetId')
+        .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+        .select(columns.syncAssetExif)
+        .select('asset_exif.updateId')
+        // Restrict EXIF updates to album assets already acknowledged by the client.
+        .where('album_asset.updateId', '<=', albumToAssetAck.updateId)
+        .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
+        .where('album_user.userId', '=', userId)
+        .where(personalAlbumScopePredicate(userId, sql.ref('album_user.albumId')))
+        .$call((qb) => withHiddenContentFilter(qb, options))
+        .where(albumAssetVisibleTo(userId))
+        .where(syncLockRevealed(options))
+        .where(detailsSentTo(userId))
+        .stream()
+    );
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getCreates(options: SyncQueryOptions) {
     const userId = options.userId;
@@ -686,12 +711,13 @@ class AlbumAssetExifSync extends BaseSync {
       .where('album_user.userId', '=', userId)
       .where(personalAlbumScopePredicate(userId, sql.ref('album_user.albumId')))
       .$call((qb) => withHiddenContentFilter(qb, options))
-      .where(albumAssetVisibleTo(options.userId))
+      .where(albumAssetVisibleTo(userId))
       .where(syncLockRevealed(options))
-      .where(detailsSentTo(options.userId))
+      .where(detailsSentTo(userId))
       .stream();
   }
 }
+
 class AlbumToAssetSync extends BaseSync {
   @GenerateSql({ params: [dummyBackfillOptions, DummyValue.UUID, DummyValue.UUID], stream: true })
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
@@ -704,11 +730,11 @@ class AlbumToAssetSync extends BaseSync {
       .where(albumAssetVisibleTo(userId))
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
     const userId = options.userId;
-    // FL-447: a removal is sent even for an item that now matches its owner's Locked rules, which the
-    // device may have synced before; the withheld fingerprint only covers items still in the album
+    // FL-447: send removals even for items now matching their owner's Locked rules.
     const hidden = { ...options, othersRulesViewerId: undefined };
     return this.auditQuery('album_asset_audit', options)
       .select(['album_asset_audit.id', 'assetId', 'albumId'])
@@ -727,18 +753,15 @@ class AlbumToAssetSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, hidden))
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('album_asset_audit', daysAgo);
   }
+
   /**
-   * FL-447: a fingerprint (md5) of the album items withheld from `userId` (owner decision, October 17,
-   * 2026: Locked items and items hidden by their owner's Locked rules reach partners only): every
-   * `albumId:assetId` pair, in the albums and shared spaces the user is a member of, of another member's
-   * item that is locked (`albumAssetVisibleTo`, as the album streams filter it) or matches its owner's
-   * Locked rules (`hiddenFromOthers`, Studio exports of such items included). With `before`, only the
-   * pairs whose album item and membership already existed before that id count — the set as it stood
-   * then, judged now — so an item or album added since is never a change. While no item is locked and no
-   * account has a Locked rule the condition is a one-time filter and nothing is scanned.
+   * FL-447: MD5 fingerprint of every `albumId:assetId` pair withheld from `userId` in their albums
+   * (another member's Locked item or item suppressed by its owner's Locked rules). With `before`,
+   * evaluates only memberships and album items created before that cursor.
    */
   async getWithheldFingerprint(userId: string, before?: string): Promise<string> {
     const row = await this.db
@@ -772,6 +795,7 @@ class AlbumToAssetSync extends BaseSync {
       .executeTakeFirstOrThrow();
     return row.fingerprint;
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     const userId = options.userId;
@@ -786,6 +810,7 @@ class AlbumToAssetSync extends BaseSync {
       .stream();
   }
 }
+
 class AlbumUserSync extends BaseSync {
   @GenerateSql({ params: [dummyBackfillOptions, DummyValue.UUID], stream: true })
   getBackfill(options: SyncBackfillOptions, albumId: string) {
@@ -795,6 +820,7 @@ class AlbumUserSync extends BaseSync {
       .where('albumId', '=', albumId)
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
     const userId = options.userId;
@@ -813,9 +839,11 @@ class AlbumUserSync extends BaseSync {
       )
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('album_user_audit', daysAgo);
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     const userId = options.userId;
@@ -836,26 +864,25 @@ class AlbumUserSync extends BaseSync {
       .stream();
   }
 }
+
+// ============================================================================
+// Asset, EXIF, Edit, Metadata & OCR Sync Repositories
+// ============================================================================
+
 class AssetSync extends BaseSync {
-  /** Initial own-assets snapshot only: incremental delivery keeps its updateId ordering. */
+  /** Initial own-assets snapshot ordered newest-first; incremental deltas preserve updateId ordering. */
   @GenerateSql({
     params: [dummyQueryOptions, { timestamp: '2026-01-01T00:00:00.000001Z', id: DummyValue.UUID }],
     stream: true,
   })
-  getBootstrap(
-    options: SyncQueryOptions,
-    cursor?: {
-      timestamp: string;
-      id: string;
-    },
-  ) {
+  getBootstrap(options: SyncQueryOptions, cursor?: { timestamp: string; id: string }) {
     const date = sql<string>`coalesce(asset."localDateTime", '-infinity'::timestamptz)`;
     return (
       this.db
         .selectFrom('asset')
         .where(libraryScopePredicate(LibraryScope.Personal))
         .select(syncAsset(options))
-        // Preserve PostgreSQL microseconds; driver Date conversion loses cursor precision.
+        // Preserve PostgreSQL microsecond precision for exact keyset cursor continuation.
         .select(
           sql<string>`case when asset."localDateTime" is null then '-infinity'
         else to_char(asset."localDateTime" at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end`.as(
@@ -864,8 +891,7 @@ class AssetSync extends BaseSync {
         )
         .where('asset.updateId', '<', options.nowId)
         .where('asset.ownerId', '=', options.userId)
-        // FL-1767: the cursor carries each row's date, so a Locked item a session may not see is left
-        // out of the snapshot entirely; a device only needs its row once it already holds the item
+        // FL-1767: omit unrevealed Locked items from initial bootstrap snapshots.
         .where(syncLockRevealed(options))
         .$call((qb) => withHiddenContentFilter(qb, options))
         .$if(!!cursor, (qb) =>
@@ -876,6 +902,7 @@ class AssetSync extends BaseSync {
         .stream()
     );
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
     const scopedOut = this.upsertQuery('asset', options)
@@ -891,6 +918,7 @@ class AssetSync extends BaseSync {
       .orderBy('id', 'asc')
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getHiddenDeletes(options: SyncQueryOptions) {
     const hiddenContent = getHiddenContentFilter(options);
@@ -904,9 +932,11 @@ class AssetSync extends BaseSync {
       : query.where(sql<boolean>`false`);
     return query.stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('asset_audit', daysAgo);
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('asset', options)
@@ -918,16 +948,115 @@ class AssetSync extends BaseSync {
       .stream();
   }
 }
-class AuthUserSync extends BaseSync {
+
+class AssetExifSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
-    return this.upsertQuery('user', options)
-      .select(columns.syncUser)
-      .select(['isAdmin', 'pinCode', 'oauthId', 'storageLabel', 'quotaSizeInBytes', 'quotaUsageInBytes'])
-      .where('id', '=', options.userId)
+    return this.upsertQuery('asset_exif', options)
+      .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+      .select(columns.syncAssetExif)
+      .select('asset_exif.updateId')
+      .where('asset.ownerId', '=', options.userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(syncLockRevealed(options))
+      .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }
 }
+
+class AssetEditSync extends BaseSync {
+  @GenerateSql({ params: [dummyQueryOptions], stream: true })
+  getDeletes(options: SyncQueryOptions) {
+    return this.auditQuery('asset_edit_audit', options)
+      .select(['asset_edit_audit.id', 'editId'])
+      .innerJoin('asset', 'asset.id', 'asset_edit_audit.assetId')
+      .where('asset.ownerId', '=', options.userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+
+  cleanupAuditTable(daysAgo: number) {
+    return this.auditCleanup('asset_edit_audit', daysAgo);
+  }
+
+  @GenerateSql({ params: [dummyQueryOptions], stream: true })
+  getUpserts(options: SyncQueryOptions) {
+    return this.upsertQuery('asset_edit', options)
+      .select([...columns.syncAssetEdit, 'asset_edit.updateId'])
+      .innerJoin('asset', 'asset.id', 'asset_edit.assetId')
+      .where('asset.ownerId', '=', options.userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(syncLockRevealed(options))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+}
+
+class AssetMetadataSync extends BaseSync {
+  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
+  getDeletes(options: SyncQueryOptions, userId: string) {
+    return this.auditQuery('asset_metadata_audit', options)
+      .select(['asset_metadata_audit.id', 'assetId', 'key'])
+      .leftJoin('asset', 'asset.id', 'asset_metadata_audit.assetId')
+      .where('asset.ownerId', '=', userId)
+      .where('asset_metadata_audit.key', '!=', AssetMetadataKey.MlEnrichment)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+
+  cleanupAuditTable(daysAgo: number) {
+    return this.auditCleanup('asset_metadata_audit', daysAgo);
+  }
+
+  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
+  getUpserts(options: SyncQueryOptions, userId: string) {
+    return this.upsertQuery('asset_metadata', options)
+      .select(['assetId', 'key', 'value', 'asset_metadata.updateId'])
+      .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
+      .where('asset.ownerId', '=', userId)
+      .where('asset_metadata.key', '!=', AssetMetadataKey.MlEnrichment)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(syncLockRevealed(options))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+}
+
+class AssetOcrSync extends BaseSync {
+  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
+  getDeletes(options: SyncQueryOptions, userId: string) {
+    return this.auditQuery('asset_ocr_audit', options)
+      .select(['asset_ocr_audit.id', 'asset_ocr_audit.assetId', 'asset_ocr_audit.deletedAt'])
+      .leftJoin('asset', 'asset.id', 'asset_ocr_audit.assetId')
+      .where('asset.ownerId', '=', userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+
+  cleanupAuditTable(daysAgo: number) {
+    return this.auditCleanup('asset_ocr_audit', daysAgo);
+  }
+
+  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
+  getUpserts(options: SyncQueryOptions, userId: string) {
+    return this.upsertQuery('asset_ocr', options)
+      .select(columns.syncAssetOcr)
+      .innerJoin('asset', 'asset.id', 'asset_ocr.assetId')
+      .where('asset.ownerId', '=', userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(syncLockRevealed(options))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+}
+
+// ============================================================================
+// People & Face Sync Repositories
+// ============================================================================
+
 class PersonSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
@@ -936,11 +1065,14 @@ class PersonSync extends BaseSync {
       .where('ownerId', '=', options.userId)
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('person_audit', daysAgo);
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
+    const hasHiddenFilter = !!getHiddenContentFilter(options);
     return this.upsertQuery('person', options)
       .select([
         'person.personGroupId as id',
@@ -954,44 +1086,19 @@ class PersonSync extends BaseSync {
         'person.color',
         'person.updateId',
       ])
-      .$if(!!getHiddenContentFilter(options), (qb) =>
+      .$if(hasHiddenFilter, (qb) =>
         qb
           .leftJoin('asset_face as person_face', 'person_face.id', 'person.faceAssetId')
           .leftJoin('asset as person_face_asset', 'person_face_asset.id', 'person_face.assetId'),
       )
       .where('person.ownerId', '=', options.userId)
-      .$if(!!getHiddenContentFilter(options), (qb) =>
+      .$if(hasHiddenFilter, (qb) =>
         qb.where((eb) =>
           eb.or([
-            eb.not((eb) =>
-              eb.exists(
-                eb
-                  .selectFrom('asset_face')
-                  .innerJoin('asset', (join) =>
-                    join
-                      .onRef('asset.id', '=', 'asset_face.assetId')
-                      .on(isTimelineVisible('asset'))
-                      .on('asset.deletedAt', 'is', null),
-                  )
-                  .whereRef('asset_face.personGroupId', '=', 'person.personGroupId')
-                  .where('asset_face.deletedAt', 'is', null)
-                  .where('asset_face.isVisible', 'is', true),
-              ),
+            eb.not((inner) =>
+              inner.exists(buildPersonFaceSubquery(inner as unknown as ExpressionBuilder<DB, 'person'>)),
             ),
-            eb.exists(
-              eb
-                .selectFrom('asset_face')
-                .innerJoin('asset', (join) =>
-                  join
-                    .onRef('asset.id', '=', 'asset_face.assetId')
-                    .on(isTimelineVisible('asset'))
-                    .on('asset.deletedAt', 'is', null),
-                )
-                .whereRef('asset_face.personGroupId', '=', 'person.personGroupId')
-                .where('asset_face.deletedAt', 'is', null)
-                .where('asset_face.isVisible', 'is', true)
-                .$call((qb) => withHiddenContentFilter(qb, options)),
-            ),
+            eb.exists(buildPersonFaceSubquery(eb as unknown as ExpressionBuilder<DB, 'person'>, options)),
           ]),
         ),
       )
@@ -999,13 +1106,15 @@ class PersonSync extends BaseSync {
       .stream();
   }
 }
+
 class PersonGroupSync extends BaseSync {
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('person_group_audit', daysAgo);
   }
 }
+
 class AssetFaceSync extends BaseSync {
-  // TODO(v5) drop when AssetFacesV2 is removed
+  // Retained until AssetFacesV2 clients are retired.
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletesV2(options: SyncQueryOptions) {
     return this.auditQuery('asset_face_audit', options)
@@ -1016,6 +1125,7 @@ class AssetFaceSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletesV3(options: SyncQueryOptions) {
     return this.auditQuery('asset_face_audit', options)
@@ -1030,10 +1140,12 @@ class AssetFaceSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('asset_face_audit', daysAgo);
   }
-  // TODO(v5) drop when AssetFacesV2 is removed
+
+  // Retained until AssetFacesV2 clients are retired.
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpsertsV2(options: SyncQueryOptions) {
     return this.upsertQuery('asset_face', options)
@@ -1046,6 +1158,7 @@ class AssetFaceSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpsertsV3(options: SyncQueryOptions) {
     return this.upsertQuery('asset_face', options)
@@ -1064,46 +1177,84 @@ class AssetFaceSync extends BaseSync {
       .stream();
   }
 }
-class AssetExifSync extends BaseSync {
+
+// ============================================================================
+// Users, Partners, Memories & Stacks Sync Repositories
+// ============================================================================
+
+class AuthUserSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
-    return this.upsertQuery('asset_exif', options)
-      .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
-      .select(columns.syncAssetExif)
-      .select('asset_exif.updateId')
-      .where('asset.ownerId', '=', options.userId)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .where(syncLockRevealed(options))
-      .$call((qb) => withHiddenContentFilter(qb, options))
+    return this.upsertQuery('user', options)
+      .select(columns.syncUser)
+      .select(['isAdmin', 'pinCode', 'oauthId', 'storageLabel', 'quotaSizeInBytes', 'quotaUsageInBytes'])
+      .where('id', '=', options.userId)
       .stream();
   }
 }
-class AssetEditSync extends BaseSync {
+
+class UserSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
-    return this.auditQuery('asset_edit_audit', options)
-      .select(['asset_edit_audit.id', 'editId'])
-      .innerJoin('asset', 'asset.id', 'asset_edit_audit.assetId')
-      .where('asset.ownerId', '=', options.userId)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .stream();
+    return this.auditQuery('user_audit', options).select(['id', 'userId']).stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
-    return this.auditCleanup('asset_edit_audit', daysAgo);
+    return this.auditCleanup('user_audit', daysAgo);
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
-    return this.upsertQuery('asset_edit', options)
-      .select([...columns.syncAssetEdit, 'asset_edit.updateId'])
-      .innerJoin('asset', 'asset.id', 'asset_edit.assetId')
-      .where('asset.ownerId', '=', options.userId)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .where(syncLockRevealed(options))
-      .$call((qb) => withHiddenContentFilter(qb, options))
+    return this.upsertQuery('user', options).select(columns.syncUser).stream();
+  }
+}
+
+class UserMetadataSync extends BaseSync {
+  @GenerateSql({ params: [dummyQueryOptions], stream: true })
+  getDeletes(options: SyncQueryOptions) {
+    return this.auditQuery('user_metadata_audit', options)
+      .select(['id', 'userId', 'key'])
+      .where('userId', '=', options.userId)
+      .stream();
+  }
+
+  cleanupAuditTable(daysAgo: number) {
+    return this.auditCleanup('user_metadata_audit', daysAgo);
+  }
+
+  @GenerateSql({ params: [dummyQueryOptions], stream: true })
+  getUpserts(options: SyncQueryOptions) {
+    return this.upsertQuery('user_metadata', options)
+      .select(['userId', 'key', 'value', 'updateId'])
+      .where('userId', '=', options.userId)
       .stream();
   }
 }
+
+class PartnerSync extends BaseSync {
+  @GenerateSql({ params: [dummyQueryOptions], stream: true })
+  getDeletes(options: SyncQueryOptions) {
+    const userId = options.userId;
+    return this.auditQuery('partner_audit', options)
+      .select(['id', 'sharedById', 'sharedWithId'])
+      .where((eb) => eb.or([eb('sharedById', '=', userId), eb('sharedWithId', '=', userId)]))
+      .stream();
+  }
+
+  cleanupAuditTable(daysAgo: number) {
+    return this.auditCleanup('partner_audit', daysAgo);
+  }
+
+  @GenerateSql({ params: [dummyQueryOptions], stream: true })
+  getUpserts(options: SyncQueryOptions) {
+    const userId = options.userId;
+    return this.upsertQuery('partner', options)
+      .select(['sharedById', 'sharedWithId', 'inTimeline', 'updateId'])
+      .where((eb) => eb.or([eb('sharedById', '=', userId), eb('sharedWithId', '=', userId)]))
+      .stream();
+  }
+}
+
 class MemorySync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
@@ -1112,10 +1263,12 @@ class MemorySync extends BaseSync {
       .where('userId', '=', options.userId)
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('memory_audit', daysAgo);
   }
-  // FL-829: memories made from a shared space are web-only for now; the native apps have no space label
+
+  // FL-829: shared-space memories stay web-only because native clients do not carry space labels.
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('memory', options)
@@ -1139,6 +1292,7 @@ class MemorySync extends BaseSync {
       .stream();
   }
 }
+
 class MemoryToAssetSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
@@ -1149,9 +1303,11 @@ class MemoryToAssetSync extends BaseSync {
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('memory_asset_audit', daysAgo);
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('memory_asset', options)
@@ -1165,27 +1321,7 @@ class MemoryToAssetSync extends BaseSync {
       .stream();
   }
 }
-class PartnerSync extends BaseSync {
-  @GenerateSql({ params: [dummyQueryOptions], stream: true })
-  getDeletes(options: SyncQueryOptions) {
-    const userId = options.userId;
-    return this.auditQuery('partner_audit', options)
-      .select(['id', 'sharedById', 'sharedWithId'])
-      .where((eb) => eb.or([eb('sharedById', '=', userId), eb('sharedWithId', '=', userId)]))
-      .stream();
-  }
-  cleanupAuditTable(daysAgo: number) {
-    return this.auditCleanup('partner_audit', daysAgo);
-  }
-  @GenerateSql({ params: [dummyQueryOptions], stream: true })
-  getUpserts(options: SyncQueryOptions) {
-    const userId = options.userId;
-    return this.upsertQuery('partner', options)
-      .select(['sharedById', 'sharedWithId', 'inTimeline', 'updateId'])
-      .where((eb) => eb.or([eb('sharedById', '=', userId), eb('sharedWithId', '=', userId)]))
-      .stream();
-  }
-}
+
 class StackSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getDeletes(options: SyncQueryOptions) {
@@ -1194,9 +1330,11 @@ class StackSync extends BaseSync {
       .where('userId', '=', options.userId)
       .stream();
   }
+
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('stack_audit', daysAgo);
   }
+
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('stack', options)
@@ -1204,92 +1342,6 @@ class StackSync extends BaseSync {
       .select(columns.syncStack)
       .select('stack.updateId')
       .where('stack.ownerId', '=', options.userId)
-      .where(syncLockRevealed(options))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .stream();
-  }
-}
-class UserSync extends BaseSync {
-  @GenerateSql({ params: [dummyQueryOptions], stream: true })
-  getDeletes(options: SyncQueryOptions) {
-    return this.auditQuery('user_audit', options).select(['id', 'userId']).stream();
-  }
-  cleanupAuditTable(daysAgo: number) {
-    return this.auditCleanup('user_audit', daysAgo);
-  }
-  @GenerateSql({ params: [dummyQueryOptions], stream: true })
-  getUpserts(options: SyncQueryOptions) {
-    return this.upsertQuery('user', options).select(columns.syncUser).stream();
-  }
-}
-class UserMetadataSync extends BaseSync {
-  @GenerateSql({ params: [dummyQueryOptions], stream: true })
-  getDeletes(options: SyncQueryOptions) {
-    return this.auditQuery('user_metadata_audit', options)
-      .select(['id', 'userId', 'key'])
-      .where('userId', '=', options.userId)
-      .stream();
-  }
-  cleanupAuditTable(daysAgo: number) {
-    return this.auditCleanup('user_metadata_audit', daysAgo);
-  }
-  @GenerateSql({ params: [dummyQueryOptions], stream: true })
-  getUpserts(options: SyncQueryOptions) {
-    return this.upsertQuery('user_metadata', options)
-      .select(['userId', 'key', 'value', 'updateId'])
-      .where('userId', '=', options.userId)
-      .stream();
-  }
-}
-class AssetMetadataSync extends BaseSync {
-  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
-  getDeletes(options: SyncQueryOptions, userId: string) {
-    return this.auditQuery('asset_metadata_audit', options)
-      .select(['asset_metadata_audit.id', 'assetId', 'key'])
-      .leftJoin('asset', 'asset.id', 'asset_metadata_audit.assetId')
-      .where('asset.ownerId', '=', userId)
-      .where('asset_metadata_audit.key', '!=', AssetMetadataKey.MlEnrichment)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .stream();
-  }
-  cleanupAuditTable(daysAgo: number) {
-    return this.auditCleanup('asset_metadata_audit', daysAgo);
-  }
-  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
-  getUpserts(options: SyncQueryOptions, userId: string) {
-    return this.upsertQuery('asset_metadata', options)
-      .select(['assetId', 'key', 'value', 'asset_metadata.updateId'])
-      .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
-      .where('asset.ownerId', '=', userId)
-      .where('asset_metadata.key', '!=', AssetMetadataKey.MlEnrichment)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .where(syncLockRevealed(options))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .stream();
-  }
-}
-class AssetOcrSync extends BaseSync {
-  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
-  getDeletes(options: SyncQueryOptions, userId: string) {
-    return this.auditQuery('asset_ocr_audit', options)
-      .select(['asset_ocr_audit.id', 'asset_ocr_audit.assetId', 'asset_ocr_audit.deletedAt'])
-      .leftJoin('asset', 'asset.id', 'asset_ocr_audit.assetId')
-      .where('asset.ownerId', '=', userId)
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .stream();
-  }
-  cleanupAuditTable(daysAgo: number) {
-    return this.auditCleanup('asset_ocr_audit', daysAgo);
-  }
-  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
-  getUpserts(options: SyncQueryOptions, userId: string) {
-    return this.upsertQuery('asset_ocr', options)
-      .select(columns.syncAssetOcr)
-      .innerJoin('asset', 'asset.id', 'asset_ocr.assetId')
-      .where('asset.ownerId', '=', userId)
-      .where(libraryScopePredicate(LibraryScope.Personal))
       .where(syncLockRevealed(options))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();

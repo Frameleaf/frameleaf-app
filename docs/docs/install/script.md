@@ -1,36 +1,33 @@
 ---
 sidebar_position: 20
+title: Install Script
 ---
 
-# Install script [Experimental]
+# Quick-Start Install Script (Experimental)
 
-:::caution
-This method is experimental and not currently recommended for production use. For production, install with [Docker Compose](/install/docker-compose.mdx).
+:::caution[Not recommended for production]
+The bootstrap script is experimental and intended for quick evaluation. For production servers, follow the [Docker Compose installation guide](/install/docker-compose.mdx).
 :::
 
-## Requirements
+## Prerequisites
 
-Follow the [requirements page](/install/requirements) to get started.
+Verify your server satisfies the [System Requirements](/install/requirements). The install script runs on Linux hosts with Docker and Docker Compose v2 already installed.
 
-The install script only supports Linux operating systems and requires Docker to be already installed on the system.
+## Running the script
 
-## Steps
-
-In the shell, from a directory of your choice, run the following command:
+Execute the following command from the parent directory where you want Frameleaf installed:
 
 ```bash
 curl -o- https://raw.githubusercontent.com/Frameleaf/frameleaf-app/refs/heads/main/install.sh | bash
 ```
 
-The script will perform the following actions:
+The bootstrapper automatically:
 
-1. Download [docker-compose.yml](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml) and the [.env](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/example.env) file from the latest [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases).
-2. Start the containers.
+1. Downloads [`docker-compose.yml`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml) and [`example.env`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/example.env) from the latest [Frameleaf release](https://github.com/Frameleaf/frameleaf-app/releases).
+2. Creates `./frameleaf-app` relative to your working directory for library storage and starts the Compose stack.
 
-The web application and mobile app will be available at `http://<machine-ip-address>:2283`
+Once started, open Frameleaf at `http://<machine-ip-address>:2283`.
 
-The directory which is used to store the library files is `./frameleaf-app` relative to the current directory.
-
-:::tip
-For common next steps, see [Post Install Steps](/install/post-install.mdx).
+:::tip[Next steps]
+Continue with the [Post-Installation guide](/install/post-install.mdx) to register your admin account and connect your devices.
 :::

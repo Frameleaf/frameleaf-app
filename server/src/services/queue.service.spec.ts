@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import * as nestCommon from '@nestjs/common';
 import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
 import {
   AssetType,
@@ -14,28 +14,32 @@ import {
   QueueName,
   SystemMetadataKey,
 } from 'src/enum.js';
-import { QueueService } from 'src/services/queue.service.js';
+import { QueueService as QueueSvc } from 'src/services/queue.service.js';
 import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
-import { factory } from 'test/small.factory.js';
+import * as smallFactoryMod from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(QueueService.name, () => {
-  let sut: QueueService;
-  let mocks: ServiceMocks;
+const { BadRequestException } = nestCommon;
+const { factory } = smallFactoryMod;
+describe('QueueService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: QueueSvc, mocks: ServiceMocks;
+  let service: QueueSvc, deps: ServiceMocks;
+  const initHarness = () => {
+    const harness = newTestService(QueueSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+    deps.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
+  };
+  beforeEach(initHarness);
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(QueueService));
-
-    mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   describe('onShutdown (FL-291)', () => {
     it('stops the workers, handing back what is still running, whoever closes the app', async () => {
       mocks.job.stopWorkers.mockResolvedValue();
@@ -92,26 +96,33 @@ describe(QueueService.name, () => {
     });
   });
 
-  describe('onConfigUpdate', () => {
-    it('should update concurrency', () => {
-      sut.onConfigUpdate({ newConfig: defaults, oldConfig: {} as SystemConfig });
+  describe('live concurrency and capacity configuration updates', suiteBlock_3);
+  function suiteBlock_3() {
+    it('re-applies per-queue concurrency across all 25 queues', specCase_4);
+    function specCase_4() {
+      const priorConfig = {} as SystemConfig;
+      service.onConfigUpdate({ newConfig: defaults, oldConfig: priorConfig });
 
-      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(25);
-      expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(5, QueueName.FacialRecognition, 4);
-      expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(7, QueueName.DuplicateDetection, 1);
-      expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(8, QueueName.VideoDuplicateDetection, 1);
-      expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(9, QueueName.BackgroundTask, 5);
-      expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(10, QueueName.StorageTemplateMigration, 1);
-    });
+      expect(deps.job.setConcurrency).toHaveBeenCalledTimes(25);
+      for (const [callIndex, queue, concurrency] of [
+        [5, QueueName.FacialRecognition, 4],
+        [7, QueueName.DuplicateDetection, 1],
+        [8, QueueName.VideoDuplicateDetection, 1],
+        [9, QueueName.BackgroundTask, 5],
+        [10, QueueName.StorageTemplateMigration, 1],
+      ] as const) {
+        expect(deps.job.setConcurrency).toHaveBeenNthCalledWith(callIndex, queue, concurrency);
+      }
+    }
 
     it('applies the job capacity setting live (FL-1265)', () => {
       sut.onConfigUpdate({ newConfig: { ...defaults, job: { ...defaults.job, capacity: 12 } }, oldConfig: defaults });
 
       expect(mocks.job.setExecutionCapacity).toHaveBeenCalledWith(12);
     });
-  });
-
-  describe('handleNightlyJobs', () => {
+  }
+  describe('nightly maintenance jobs', suiteBlock_5);
+  function suiteBlock_5() {
     beforeEach(() => {
       mocks.job.queueSelection.mockImplementation((_name, selection) => {
         if (typeof selection === 'function') selection(null);
@@ -172,23 +183,24 @@ describe(QueueService.name, () => {
       expect(mocks.job.queueSelection).not.toHaveBeenCalled();
     });
 
-    it('should run the scheduled jobs', async () => {
-      await sut.handleNightlyJobs();
+    it('queues the full sequence of nightly cleanup and maintenance jobs', specCase_6);
+    async function specCase_6() {
+      await service.handleNightlyJobs();
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetDeleteCheck },
-        { name: JobName.UserDeleteCheck },
-        { name: JobName.PersonCleanup },
-        { name: JobName.MemoryCleanup },
-        { name: JobName.SessionCleanup },
-        { name: JobName.HlsSessionCleanup },
-        { name: JobName.AuditTableCleanup },
-        { name: JobName.NotificationsCleanup },
+      const nightlyBatch = [
+        ...[
+          JobName.AssetDeleteCheck,
+          JobName.UserDeleteCheck,
+          JobName.PersonCleanup,
+          JobName.MemoryCleanup,
+          JobName.SessionCleanup,
+          JobName.HlsSessionCleanup,
+          JobName.AuditTableCleanup,
+          JobName.NotificationsCleanup,
+        ].map((name) => ({ name })),
         { name: JobName.LibraryDeleteCheck, data: {} },
-        { name: JobName.MemoryGenerate },
-        { name: JobName.UserSyncUsage },
-        // the unfinished-work check queues missing thumbnails itself
-        { name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } },
+        ...[JobName.MemoryGenerate, JobName.UserSyncUsage].map((name) => ({ name })),
+        { data: { force: false, nightly: true }, name: JobName.FacialRecognitionQueueAll },
         { name: JobName.FaceEyeScoreQueueAll, data: {} },
         { name: JobName.AutoStackQueueAll },
         { name: JobName.AnalyticsCollect },
@@ -196,8 +208,9 @@ describe(QueueService.name, () => {
         { name: JobName.UserAccessEnd },
         { name: JobName.LegacyClaimRelease },
         { name: JobName.PrintOrderSync },
-      ]);
-    });
+      ];
+      expect(deps.job.queueAll).toHaveBeenCalledWith(nightlyBatch);
+    }
 
     it('queues missing thumbnails itself when the unfinished-work check is off', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ nightlyTasks: { reprocessUnfinished: false } });
@@ -239,9 +252,9 @@ describe(QueueService.name, () => {
         { name: JobName.PrintOrderSync },
       ]);
     });
-  });
-
-  describe('getAllJobStatus', () => {
+  }
+  describe('queue status snapshots', suiteBlock_7);
+  function suiteBlock_7() {
     it('reports durable unfinished work even with an empty execution buffer', async () => {
       const statistics = factory.queueStatistics();
       mocks.job.getJobCounts.mockResolvedValue(statistics);
@@ -338,62 +351,33 @@ describe(QueueService.name, () => {
       expect(mocks.job.getJobCountsForDisplay).toHaveBeenCalledTimes(4);
     });
 
-    it('should get all job statuses', async () => {
-      const stats = factory.queueStatistics({ active: 1 });
-      const expected = { jobCounts: stats, queueStatus: { isActive: true, isPaused: true } };
-
-      mocks.job.getJobCountsForDisplay.mockResolvedValue(stats);
+    it('maps every QueueName into the legacy status map', specCase_8);
+    async function specCase_8() {
+      const counts = factory.queueStatistics({ active: 1 });
+      const entry = { jobCounts: counts, queueStatus: { isActive: true, isPaused: true } };
+      mocks.job.getJobCountsForDisplay.mockResolvedValue(counts);
       mocks.job.getPausedQueues.mockResolvedValue(new Set(Object.values(QueueName)));
+      const expectedMap = Object.fromEntries(Object.values(QueueName).map((name) => [name, entry]));
+      await expect(sut.getAllLegacy(factory.auth())).resolves.toEqual(expectedMap);
+    }
+  }
+  describe('queue commands', suiteBlock_9);
+  function suiteBlock_9() {
+    it('pauses the requested queue on Pause command', specCase_10);
+    async function specCase_10() {
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      await service.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Pause, force: false });
+      expect(deps.job.pause).toHaveBeenCalledWith(QueueName.MetadataExtraction);
+    }
+    it('resumes the requested queue, clears its schedule, and emits QueueResumed', specCase_11);
+    async function specCase_11() {
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      await service.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Resume, force: false });
 
-      await expect(sut.getAllLegacy(factory.auth())).resolves.toEqual({
-        [QueueName.BackgroundTask]: expected,
-        [QueueName.DuplicateDetection]: expected,
-        [QueueName.VideoDuplicateDetection]: expected,
-        [QueueName.SmartSearch]: expected,
-        [QueueName.MetadataExtraction]: expected,
-        [QueueName.Search]: expected,
-        [QueueName.StorageTemplateMigration]: expected,
-        [QueueName.Migration]: expected,
-        [QueueName.ThumbnailGeneration]: expected,
-        [QueueName.VideoConversion]: expected,
-        [QueueName.FaceDetection]: expected,
-        [QueueName.FacialRecognition]: expected,
-        [QueueName.Sidecar]: expected,
-        [QueueName.Library]: expected,
-        [QueueName.MediaHealth]: expected,
-        [QueueName.Notification]: expected,
-        [QueueName.BackupDatabase]: expected,
-        [QueueName.Ocr]: expected,
-        [QueueName.ImageEnrichment]: expected,
-        [QueueName.ImageDescription]: expected,
-        [QueueName.NsfwDetection]: expected,
-        [QueueName.Workflow]: expected,
-        [QueueName.IntegrityCheck]: expected,
-        [QueueName.Editor]: expected,
-        [QueueName.PetRecognition]: expected,
-      });
-    });
-  });
-
-  describe('handleCommand', () => {
-    it('should handle a pause command', async () => {
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Pause, force: false });
-
-      expect(mocks.job.pause).toHaveBeenCalledWith(QueueName.MetadataExtraction);
-    });
-
-    it('should handle a resume command', async () => {
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Resume, force: false });
-
-      expect(mocks.job.resume).toHaveBeenCalledWith(QueueName.MetadataExtraction);
-      expect(mocks.job.setQueueSchedule).toHaveBeenCalledWith(QueueName.MetadataExtraction, null);
-      expect(mocks.event.emit).toHaveBeenCalledWith('QueueResumed', { queue: QueueName.MetadataExtraction });
-    });
-
+      expect(deps.job.resume).toHaveBeenCalledWith(QueueName.MetadataExtraction);
+      expect(deps.job.setQueueSchedule).toHaveBeenCalledWith(QueueName.MetadataExtraction, null);
+      expect(deps.event.emit).toHaveBeenCalledWith('QueueResumed', { queue: QueueName.MetadataExtraction });
+    }
     it('stops quiet hours holding a queue the administrator resumes (FL-711)', async () => {
       mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
       mocks.systemMetadata.get.mockResolvedValue({
@@ -479,188 +463,149 @@ describe(QueueService.name, () => {
       expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
     });
 
-    it('should handle an empty command', async () => {
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Empty, force: false });
-
-      expect(mocks.job.empty).toHaveBeenCalledWith(QueueName.MetadataExtraction);
-    });
-
-    it('should not start a job that is already running', async () => {
-      mocks.job.isActive.mockResolvedValue(true);
-
-      await expect(
-        sut.runCommandLegacy(QueueName.VideoConversion, { command: QueueCommand.Start, force: false }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-    });
-
-    it('should handle a start video conversion command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await expect(
-        sut.runCommandLegacy(QueueName.VideoConversion, { command: QueueCommand.Start, force: false }),
-      ).resolves.toMatchObject({ runId: 'test-run' });
-      expect(mocks.job.createRun).toHaveBeenCalledWith(
+    it('empties the target queue on Empty command', specCase_12);
+    async function specCase_12() {
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      await service.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Empty, force: false });
+      expect(deps.job.empty).toHaveBeenCalledWith(QueueName.MetadataExtraction);
+    }
+    it('rejects starting a queue that already has active work', specCase_13);
+    async function specCase_13() {
+      deps.job.isActive.mockResolvedValue(true);
+      const attempt = service.runCommandLegacy(QueueName.VideoConversion, {
+        command: QueueCommand.Start,
+        force: false,
+      });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+    }
+    it('creates a run and queues video conversion on Start', specCase_14);
+    async function specCase_14() {
+      deps.job.isActive.mockResolvedValue(false);
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      const outcome = await service.runCommandLegacy(QueueName.VideoConversion, {
+        command: QueueCommand.Start,
+        force: false,
+      });
+      expect(outcome).toMatchObject({ runId: 'test-run' });
+      expect(deps.job.createRun).toHaveBeenCalledWith(
         QueueName.VideoConversion,
         { force: false },
         expect.any(Function),
       );
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.AssetEncodeVideoQueueAll, data: { force: false } });
+    }
+    it.each([
+      {
+        queue: QueueName.StorageTemplateMigration,
+        force: false,
+        expected: { name: JobName.StorageTemplateMigration },
+      },
+      {
+        queue: QueueName.SmartSearch,
+        force: false,
+        expected: { name: JobName.SmartSearchQueueAll, data: { force: false } },
+      },
+      {
+        queue: QueueName.VideoDuplicateDetection,
+        force: true,
+        expected: { name: JobName.AssetVideoFingerprintQueueAll, data: { force: true } },
+      },
+      {
+        queue: QueueName.MetadataExtraction,
+        force: false,
+        expected: { name: JobName.AssetExtractMetadataQueueAll, data: { force: false } },
+      },
+      {
+        queue: QueueName.Sidecar,
+        force: false,
+        expected: { name: JobName.SidecarQueueAll, data: { force: false } },
+      },
+      {
+        queue: QueueName.ThumbnailGeneration,
+        force: false,
+        expected: { name: JobName.AssetGenerateThumbnailsQueueAll, data: { force: false } },
+      },
+      {
+        queue: QueueName.FaceDetection,
+        force: false,
+        expected: { name: JobName.AssetDetectFacesQueueAll, data: { force: false } },
+      },
+      {
+        queue: QueueName.FacialRecognition,
+        force: false,
+        expected: { name: JobName.FacialRecognitionQueueAll, data: { force: false } },
+      },
+      {
+        queue: QueueName.BackupDatabase,
+        force: false,
+        expected: { name: JobName.DatabaseBackup, data: { force: false } },
+      },
+      {
+        queue: QueueName.MediaHealth,
+        force: false,
+        expected: { name: JobName.MediaHealthScanMissing, data: { force: false } },
+      },
+    ])('dispatches the Start job for $queue (force=$force)', async ({ queue, force, expected }) => {
+      deps.job.isActive.mockResolvedValue(false);
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
 
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AssetEncodeVideoQueueAll, data: { force: false } });
+      await service.runCommandLegacy(queue, { command: QueueCommand.Start, force });
+
+      expect(deps.job.queue).toHaveBeenCalledWith(expected);
     });
 
-    it('should handle a start storage template migration command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.StorageTemplateMigration, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.StorageTemplateMigration });
-    });
-
-    it('should handle a start smart search command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.SmartSearch, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchQueueAll, data: { force: false } });
-    });
-
-    it('should handle a start enhanced video duplicate detection command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.VideoDuplicateDetection, { command: QueueCommand.Start, force: true });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetVideoFingerprintQueueAll,
-        data: { force: true },
-      });
-    });
-
-    it('should handle a start metadata extraction command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.MetadataExtraction, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetExtractMetadataQueueAll,
-        data: { force: false },
-      });
-    });
-
-    it('should handle a start sidecar command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.Sidecar, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SidecarQueueAll, data: { force: false } });
-    });
-
-    it('should handle a start thumbnail generation command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.ThumbnailGeneration, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.AssetGenerateThumbnailsQueueAll,
-        data: { force: false },
-      });
-    });
-
-    it('should handle a start face detection command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.FaceDetection, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AssetDetectFacesQueueAll, data: { force: false } });
-    });
-
-    it('should handle a start facial recognition command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.FacialRecognition, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.FacialRecognitionQueueAll, data: { force: false } });
-    });
-
-    it('should handle a start backup database command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.BackupDatabase, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DatabaseBackup, data: { force: false } });
-    });
-
-    it('should handle a start media health command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-
-      await sut.runCommandLegacy(QueueName.MediaHealth, { command: QueueCommand.Start, force: false });
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.MediaHealthScanMissing, data: { force: false } });
-    });
-
-    it('should handle a start NSFW detection command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-      mocks.systemMetadata.get.mockResolvedValue({
+    it('queues NSFW detection when enabled in config', async () => {
+      deps.job.isActive.mockResolvedValue(false);
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      deps.systemMetadata.get.mockResolvedValue({
         machineLearning: { nsfwDetection: { enabled: true }, imageDescription: { enabled: false } },
       });
 
-      await sut.runCommandLegacy(QueueName.NsfwDetection, { command: QueueCommand.Start, force: false });
+      await service.runCommandLegacy(QueueName.NsfwDetection, { command: QueueCommand.Start, force: false });
 
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.NsfwDetectionQueueAll, data: { force: false } });
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.NsfwDetectionQueueAll, data: { force: false } });
     });
 
-    it('should handle a start image description command', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
-      mocks.systemMetadata.get.mockResolvedValue({
+    it('queues image description when enabled in config', async () => {
+      deps.job.isActive.mockResolvedValue(false);
+      deps.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      deps.systemMetadata.get.mockResolvedValue({
         machineLearning: { nsfwDetection: { enabled: false }, imageDescription: { enabled: true } },
       });
 
-      await sut.runCommandLegacy(QueueName.ImageDescription, { command: QueueCommand.Start, force: true });
+      await service.runCommandLegacy(QueueName.ImageDescription, { command: QueueCommand.Start, force: true });
 
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.ImageDescriptionQueueAll, data: { force: true } });
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.ImageDescriptionQueueAll, data: { force: true } });
     });
 
-    it('should reject disabled image description queue starts', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-      mocks.systemMetadata.get.mockResolvedValue({
+    it('rejects starting image description when disabled in config', async () => {
+      deps.job.isActive.mockResolvedValue(false);
+      deps.systemMetadata.get.mockResolvedValue({
         machineLearning: { nsfwDetection: { enabled: true }, imageDescription: { enabled: false } },
       });
 
-      await expect(
-        sut.runCommandLegacy(QueueName.ImageDescription, { command: QueueCommand.Start, force: false }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.job.queue).not.toHaveBeenCalled();
+      const attempt = service.runCommandLegacy(QueueName.ImageDescription, {
+        command: QueueCommand.Start,
+        force: false,
+      });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
     });
 
-    it('should throw a bad request when an invalid queue is used', async () => {
-      mocks.job.isActive.mockResolvedValue(false);
-
-      await expect(
-        sut.runCommandLegacy(QueueName.BackgroundTask, { command: QueueCommand.Start, force: false }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-    });
-  });
+    it('rejects Start on non-startable queues such as BackgroundTask', specCase_15);
+    async function specCase_15() {
+      deps.job.isActive.mockResolvedValue(false);
+      const attempt = service.runCommandLegacy(QueueName.BackgroundTask, {
+        command: QueueCommand.Start,
+        force: false,
+      });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+    }
+  }
 
   describe('searchJobs (FL-71 Account and Worker columns)', () => {
     const assetId = '6f1d7c6e-2b0f-4c55-9b0e-6b8f2c1c1a01';
@@ -1014,4 +959,4 @@ describe(QueueService.name, () => {
       expect(mocks.job.actOnQueueProblem).toHaveBeenCalledTimes(2);
     });
   });
-});
+}

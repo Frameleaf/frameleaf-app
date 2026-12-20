@@ -28,7 +28,7 @@ it('installs canonical sync objects and matches the registered schema', async ()
   const target = await schemaFromDatabase({
     connection: {
       connectionType: 'url',
-      url: canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, name),
+      url: canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, name),
     },
   });
   if (process.env.FL231_SPACE_CATALOG_OUT)

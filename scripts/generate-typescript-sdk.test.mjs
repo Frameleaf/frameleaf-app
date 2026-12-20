@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +30,7 @@ const enums = {
 };
 
 for (const malformed of [false, true, "request-shape", "response-shape"]) {
-  test(`private SDK projection preserves enum exports and canonical input (malformed=${malformed})`, () => {
+  test(`native modular SDK generator preserves enum exports, projections, and canonical input (malformed=${malformed})`, () => {
     const directory = mkdtempSync(
       path.join(tmpdir(), "frameleaf-sdk-projection-"),
     );
@@ -54,15 +60,23 @@ for (const malformed of [false, true, "request-shape", "response-shape"]) {
       };
       schemas.Envelope = {
         type: "object",
-        properties: Object.fromEntries(
-          [...Object.keys(enums), "Evidence"].map((name) => [
-            name,
-            {
-              $ref: `#/components/schemas/${name}`,
-              description: `retained ${name}`,
-            },
-          ]),
-        ),
+        required: ["ProcessingProvenanceVersion", "Evidence"],
+        properties: {
+          ...Object.fromEntries(
+            [...Object.keys(enums), "Evidence"].map((name) => [
+              name,
+              {
+                $ref: `#/components/schemas/${name}`,
+                description: `retained ${name}`,
+              },
+            ]),
+          ),
+          suggestedLabel: {
+            type: "string",
+            nullable: true,
+            enum: ["administrative-original", null],
+          },
+        },
       };
       const query = {
         $ref: "#/components/schemas/StudioImportPublicationState",
@@ -73,7 +87,19 @@ for (const malformed of [false, true, "request-shape", "response-shape"]) {
         paths: {
           "/publications": {
             get: {
+              operationId: "listPublications",
+              tags: ["Studio Projects"],
               parameters: [{ in: "query", name: "state", schema: query }],
+              responses: {
+                200: {
+                  description: "ok",
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Envelope" },
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -85,23 +111,12 @@ for (const malformed of [false, true, "request-shape", "response-shape"]) {
       if (malformed === "response-shape")
         schemas.StudioExportShape.enum.push("landscape");
       const input = path.join(directory, "input.json");
-      const output = path.join(directory, "output.json");
+      const output = path.join(directory, "generated");
       const source = JSON.stringify(spec);
       writeFileSync(input, source);
-      writeFileSync(
-        path.join(directory, "oazapfts"),
-        `#!${process.execPath}
-const fs = require("node:fs");
-fs.copyFileSync(process.argv.at(-2), process.argv.at(-1));
-`,
-        { mode: 0o755 },
-      );
+
       const result = spawnSync(process.execPath, [generator, input, output], {
         encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: directory + path.delimiter + process.env.PATH,
-        },
       });
       assert.ifError(result.error);
       assert.equal(readFileSync(input, "utf8"), source);
@@ -116,46 +131,42 @@ fs.copyFileSync(process.argv.at(-2), process.argv.at(-1));
         return;
       }
       assert.equal(result.status, 0, result.stdout + result.stderr);
-      const privateInput = JSON.parse(readFileSync(output, "utf8"));
-      const projected = privateInput.components.schemas;
-      for (const [name, values] of Object.entries(enums)) {
-        assert.deepEqual(projected[name], schemas[name]);
-        const property = projected.Envelope.properties[name];
-        assert.equal(property.$ref, undefined);
-        assert.equal(property.enum, undefined);
-        assert.equal(property.description, `retained ${name}`);
-        assert.deepEqual(
-          property.anyOf,
-          values.map((value) => ({ type: schemas[name].type, enum: [value] })),
-        );
-        if (name === "ProcessingProvenanceVersion")
-          assert.equal(property.format, "int32");
-      }
-      assert.deepEqual(projected.StudioExportShape, schemas.StudioExportShape);
-      assert.deepEqual(projected.StudioExportRequestShape, {
-        description: "Delivery shape",
-        anyOf: [
-          { $ref: "#/components/schemas/StudioExportShape" },
-          { type: "string", enum: ["landscape"] },
-        ],
-      });
-      assert.deepEqual(projected.Evidence, schemas.Evidence);
-      assert.deepEqual(
-        projected.Envelope.properties.Evidence,
-        schemas.Envelope.properties.Evidence,
+
+      const enumsTs = readFileSync(path.join(output, "enums.ts"), "utf8");
+      const typesTs = readFileSync(path.join(output, "types.ts"), "utf8");
+      const opsTs = readFileSync(
+        path.join(output, "operations", "studio-projects.ts"),
+        "utf8",
       );
+      assert.equal(existsSync(path.join(output, "operations", "index.ts")), true);
+      assert.equal(existsSync(path.join(output, "index.ts")), true);
+
+      for (const name of [...Object.keys(enums), "StudioExportShape", "Evidence"]) {
+        assert.match(enumsTs, new RegExp(`export enum ${name} \\{`));
+      }
+      assert.match(enumsTs, /export enum SuggestedLabel \{\n  AdministrativeOriginal = "administrative-original",\n\}/);
+      assert.match(typesTs, /suggestedLabel\?: SuggestedLabel \| null;/);
+      assert.match(typesTs, /ProcessingProvenanceVersion: 1;/);
+      assert.match(typesTs, /ProcessingProvenanceFamily\?: "anime4k";/);
+      assert.match(typesTs, /StudioImportPublicationCancelStatus\?: "cancelled" \| "already-published";/);
+      assert.match(typesTs, /Evidence: Evidence;/);
+      assert.match(
+        typesTs,
+        /export type StudioExportRequestShape = StudioExportShape \| "landscape";/,
+      );
+      assert.match(
+        opsTs,
+        /export function listPublications\(\{\n  state,\n\}: \{\n  state\?: "registered" \| "preparing" \| "published" \| "aborted";\n\}, opts\?: RequestOpts\)/,
+      );
+
       const receipt = JSON.parse(result.stdout.trim());
       assert.equal(
         receipt.structuralEnumGeneratorProjections.length,
         Object.keys(enums).length + 1,
       );
-      assert.deepEqual(
-        privateInput.paths["/publications"].get.parameters[0].schema.anyOf,
-        enums.StudioImportPublicationState.map((value) => ({
-          type: "string",
-          enum: [value],
-        })),
-      );
+      assert.equal(receipt.nullableEnumGeneratorProjections.length, 1);
+      assert.equal(receipt.operationModules, 1);
+      assert.equal(receipt.operationCount, 1);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

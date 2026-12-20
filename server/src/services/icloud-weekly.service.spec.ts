@@ -27,7 +27,6 @@ describe(ICloudWeeklyService.name, () => {
 
   it('requires a configured bridge before discovering work', async () => {
     vi.stubEnv('FRAMELEAF_ICLOUD_BRIDGE_URL', '');
-    vi.stubEnv('IMMICH_ICLOUD_BRIDGE_URL', '');
     await sut.schedule();
     expect(weekly.scheduleCandidates).not.toHaveBeenCalled();
   });

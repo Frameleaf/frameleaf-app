@@ -1,22 +1,22 @@
-# Chromecast support
+# Casting to a TV
 
-Frameleaf supports the Google's Cast protocol so that photos and videos can be cast to devices such as a Chromecast and a Nest Hub. This feature is considered experimental and has several important limitations listed below. This page covers casting from the web app; the Frameleaf Android app has Google Cast built in, and the iPhone app plays to an Apple TV with AirPlay.
+Frameleaf's web application includes experimental support for the Google Cast protocol, letting you send photos and videos directly to compatible screens such as Chromecast devices and Nest Hubs. If you use the mobile apps instead, Google Cast is already integrated into Frameleaf for Android, while the iPhone and iPad app streams to Apple TV via AirPlay.
 
-## Enable Google Cast Support
+## Turning on Google Cast in the web app
 
-Google Cast support is disabled by default. The web UI uses Google-provided scripts and must retrieve them from Google servers when the page loads. This is a privacy concern for some and is thus opt-in.
+Web casting is off by default because the browser must fetch Google's Cast SDK scripts from Google's servers when the page initializes. Keeping the feature opt-in prevents third-party script requests unless you actively choose to use it.
 
-To enable it:
+Follow these steps to enable web casting:
 
-1. Open **Settings** from the sidebar and go to **Your preferences** → **Tools & sidebar**.
-2. In the **Cast to a TV** row, turn on **Use**.
+1. From the sidebar, open **Settings**, then navigate to **Your preferences → Tools & sidebar**.
+2. Locate the **Cast to a TV** entry and toggle **Use** on.
 
-If the switch can't be turned on, your administrator has turned casting off for your account.
+If that toggle is disabled or cannot be switched on, your server administrator has restricted casting for your account.
 
-## Limitations
+## Prerequisites and constraints
 
-To use casting with Frameleaf, there are a few prerequisites:
+Before the Cast icon appears and playback works reliably, verify that your deployment meets these requirements:
 
-1. Your instance must be accessed via an HTTPS connection in order for the casting menu to show.
-2. Your instance must be publicly accessible via HTTPS and a DNS record for the server must be accessible via Google's DNS servers (`8.8.8.8` and `8.8.4.4`)
-3. Videos must be in a format that is compatible with Google Cast. For more info, check out [Google's documentation](https://developers.google.com/cast/docs/media)
+1. **HTTPS access is required** — browsers only expose the Cast menu when Frameleaf is served over HTTPS.
+2. **Public DNS and reachability** — your Frameleaf domain must resolve through Google's public DNS resolvers (`8.8.8.8` and `8.8.4.4`) and be reachable over HTTPS by the Cast device.
+3. **Compatible media codecs** — videos must use containers and codecs supported by the Google Cast receiver; consult [Google's Cast media guide](https://developers.google.com/cast/docs/media) for the exact format matrix.

@@ -1,5 +1,5 @@
 /**
- * FL-729: the built-in filters of `immich-plugin-core`, evaluated by the server for "Check and
+ * FL-729: the built-in filters of `frameleaf-plugin-core`, evaluated by the server for "Check and
  * preview" so the count and examples are what a run would keep. These read only the asset, so the
  * preview stays a dry run: no plugin is called and nothing is changed.
  *
@@ -142,7 +142,7 @@ const filters: Record<string, (config: Config, asset: PreviewAsset) => boolean> 
   },
 };
 
-const CORE_PLUGIN = 'immich-plugin-core#';
+const CORE_PLUGIN = 'frameleaf-plugin-core#';
 
 const coreName = (method: string) => (method.startsWith(CORE_PLUGIN) ? method.slice(CORE_PLUGIN.length) : undefined);
 

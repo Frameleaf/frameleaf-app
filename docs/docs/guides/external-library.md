@@ -1,44 +1,43 @@
-# External Library
+# Setting Up an External Library
 
 import ComposeBuilder from '/docs/partials/_compose-builder.mdx';
 
-This guide walks you through adding an [External Library](/features/libraries).
-This guide assumes you are running Frameleaf in Docker and that the files you wish to access are stored
-in a directory on the same machine.
+This walkthrough adds a local directory on your Docker host to Frameleaf as an [External Library](/features/libraries).
 
-# Mount the directory into the containers.
+## 1. Bind-mount host directories into `frameleaf-server`
 
 <ComposeBuilder query="storage.externalLibraries.0.path=&storage.externalLibraries.0.readOnly=true" />
 
-Edit `docker-compose.yml` to add one or more new mount points in the section `frameleaf-server:` under `volumes:`.
-If you want Frameleaf to be able to delete the images in the external library or add metadata ([XMP sidecars](/features/xmp-sidecars)), remove `:ro` from the end of the mount point.
+Add one or more volume entries under `frameleaf-server` in `docker-compose.yml`. Omit `:ro` only if you want Frameleaf to delete external media or write [XMP sidecar](/features/xmp-sidecars) edits back to those folders:
 
-```diff
-frameleaf-server:
-    volumes:
-        - ${UPLOAD_LOCATION}:/data
-+       - /home/user/photos1:/home/user/photos1:ro
-+       - /mnt/photos2:/mnt/photos2:ro # you can delete this line if you only have one mount point, or you can add more lines if you have more than two
+```diff title="docker-compose.yml"
+ frameleaf-server:
+   volumes:
+     - ${UPLOAD_LOCATION}:/data
++    - /home/user/photos1:/home/user/photos1:ro
++    - /mnt/photos2:/mnt/photos2:ro # Optional additional mount
 ```
 
-Restart Frameleaf by running `docker compose up -d`.
+Apply the updated mount configuration:
 
-# Create the library
+```bash
+docker compose up -d
+```
 
-:::info
-External library management requires administrator access and the steps below assume you are using an admin account.
+## 2. Create and scan the library
+
+:::info[Administrator required]
+External library creation and folder mapping require an administrator account.
 :::
 
-In the Frameleaf web UI:
+1. Open **Settings** from the sidebar to enter the Command Center, then select **Libraries**.
+2. Click **Add external library**.
+3. Give the library a name and assign its **Owner** (cannot be changed later).
+4. Under **Import folders**, add `/home/user/photos1` (matching the container mount path).
+5. Select **Create library**—creating the library does not trigger a scan automatically.
+6. Choose the newly created library in the list and select **Scan library**.
 
-1. Select **Settings** in the sidebar to open the Command Center, then open **Libraries**.
-2. Select **Add external library**.
-3. Enter a name for the library and choose its **Owner**. Ownership is fixed after the library is created.
-4. Under **Import folders**, add **/home/user/photos1** as the folder to scan.
-5. Select **Create library**. Saving the library does not start a scan.
-6. Select the new library in the list, then select **Scan library**.
+## 3. Verify background processing
 
-# Confirm stuff is happening
-
-1. Select **Settings** in the sidebar to open the Command Center, then open **Computers & background work → Background work**.
-2. You should see active jobs for the library scan, thumbnail generation and metadata extraction.
+1. Open **Settings → Computers & background work → Background work**.
+2. Confirm that library scan, thumbnail generation, and metadata extraction jobs are running.

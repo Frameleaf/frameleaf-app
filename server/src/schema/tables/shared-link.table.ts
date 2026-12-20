@@ -1,59 +1,60 @@
-import { Column, CreateDateColumn, ForeignKeyColumn, PrimaryGeneratedColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import { SharedLinkType } from 'src/enum.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('shared_link')
+/** Frameleaf 1.4.0 schema definition for public album, individual asset, and drop-box share links. */
+@sql.Table({ name: 'shared_link' })
 export class SharedLinkTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @Column({ type: 'character varying', nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   description!: string | null;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   userId!: string;
 
-  @Column({ type: 'bytea', index: true, unique: true })
-  key!: Buffer; // use to access the individual asset
+  /** Opaque access key bytes identifying the shared link. */
+  @sql.Column({ type: 'bytea', index: true, unique: true })
+  key!: Buffer;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   type!: SharedLinkType;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  expiresAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  expiresAt!: sql.Timestamp | null;
 
-  @Column({ type: 'boolean', default: false })
+  @sql.Column({ type: 'boolean', default: false })
   allowUpload!: boolean;
 
-  @ForeignKeyColumn(() => AlbumTable, { nullable: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => AlbumTable, { nullable: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   albumId!: string | null;
 
-  @Column({ type: 'boolean', default: true })
-  allowDownload!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: true })
+  allowDownload!: sql.Generated<boolean>;
 
-  @Column({ type: 'boolean', default: true })
-  showExif!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: true })
+  showExif!: sql.Generated<boolean>;
 
-  @Column({ type: 'character varying', nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   password!: string | null;
 
-  @Column({ type: 'character varying', nullable: true, unique: true })
+  @sql.Column({ type: 'character varying', nullable: true, unique: true })
   slug!: string | null;
 
-  /** FL-887: visitors may only add items; every read through the link returns nothing of the album. */
-  @Column({ type: 'boolean', default: false })
-  uploadOnly!: Generated<boolean>;
+  /** Restricts link visitors to blind uploads without reading existing album contents (FL-887). */
+  @sql.Column({ type: 'boolean', default: false })
+  uploadOnly!: sql.Generated<boolean>;
 
-  /** FL-887: the upload page asks visitors for their name, shown beside what they add. */
-  @Column({ type: 'boolean', default: false })
-  askUploaderName!: Generated<boolean>;
+  /** Prompts visitors to enter a display name recorded alongside their uploads (FL-887). */
+  @sql.Column({ type: 'boolean', default: false })
+  askUploaderName!: sql.Generated<boolean>;
 
-  /** FL-887: how many items the link takes, across every visitor; null for no limit. */
-  @Column({ type: 'integer', nullable: true })
+  /** Total upload quota across all visitors on this link; null permits unlimited uploads (FL-887). */
+  @sql.Column({ type: 'integer', nullable: true })
   uploadLimit!: number | null;
 }

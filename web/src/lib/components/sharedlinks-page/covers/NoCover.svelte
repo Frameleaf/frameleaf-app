@@ -7,15 +7,18 @@
     class?: string;
   }
 
-  let { alt = '', preload = false, class: className }: Props = $props();
+  const { alt = '', preload = false, class: extraClass }: Props = $props();
+
+  const loadingMode = $derived<'eager' | 'lazy'>(preload ? 'eager' : 'lazy');
+  const imageClasses = $derived(cleanClass('size-full rounded-xl object-cover aspect-square', extraClass));
 </script>
 
 <enhanced:img
+  src="$lib/assets/no-thumbnail.png"
   {alt}
-  class={cleanClass('size-full rounded-xl object-cover aspect-square', className)}
+  class={imageClasses}
   data-testid="album-image"
   draggable="false"
-  loading={preload ? 'eager' : 'lazy'}
+  loading={loadingMode}
   sizes="min(271px,186px)"
-  src="$lib/assets/no-thumbnail.png"
 />

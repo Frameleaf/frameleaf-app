@@ -1,5 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { Route } from '$lib/route';
-import type { PageLoad } from './$types';
+import type { PageLoad as RouteLoad } from './$types';
 
-export const load = (() => redirect(307, Route.sharedLinks())) satisfies PageLoad;
+export const load: RouteLoad = () => {
+  redirect(307, Route.sharedLinks());
+};

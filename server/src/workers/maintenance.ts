@@ -8,24 +8,25 @@ import { isStartUpError } from 'src/utils/misc.js';
 import { stopPrivateLogs } from 'src/utils/private-log-runtime.js';
 import { HttpRequestTracker, closeGracefully, onStopRequest } from 'src/utils/shutdown.js';
 
-async function bootstrap() {
+async function bootstrap(): Promise<void> {
   process.title = 'frameleaf-maintenance';
 
-  // FL-291: the supervisor's stop message drains the requests in flight before the thread exits
   // eslint-disable-next-line unicorn/no-process-exit
-  let stop = (): void => process.exit(0);
-  onStopRequest(() => stop());
+  let triggerStop = (): void => process.exit(0);
+  onStopRequest(() => triggerStop());
 
   const app = await NestFactory.create<NestExpressApplication>(MaintenanceModule, {
     bufferLogs: true,
     routeConflictPolicy: { duplicate: 'error' },
     routeResolutionStrategy: 'specificity',
   });
-  const http = new HttpRequestTracker(app.getHttpServer());
+
+  const requestTracker = new HttpRequestTracker(app.getHttpServer());
   const appRepository = app.get(AppRepository);
+
   appRepository.setCloseFn((graceMs) =>
     closeGracefully({
-      http,
+      http: requestTracker,
       close: async () => {
         await app.close();
         await stopPrivateLogs();
@@ -33,11 +34,9 @@ async function bootstrap() {
       graceMs,
     }),
   );
-  stop = () => appRepository.stop(0);
+  triggerStop = () => appRepository.stop(0);
 
-  await configureExpress(app, {
-    ssr: MaintenanceWorkerService,
-  });
+  await configureExpress(app, { ssr: MaintenanceWorkerService });
 }
 
 bootstrap().catch((error) => {

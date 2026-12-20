@@ -202,8 +202,9 @@ describe('VideoNativeViewer component', () => {
       hasStack: false,
       zoomable: false,
       isPlayingOriginalVideo: false,
-      setPlayOriginalVideo: (value: boolean) =>
-        viewer.rerender({ componentProps: { ...props, playOriginalVideo: value } }),
+      setPlayOriginalVideo: (value: boolean) => {
+        void viewer.rerender({ componentProps: { ...props, playOriginalVideo: value } });
+      },
       fullscreen: false,
       onToggleFullscreen: () => {},
     });

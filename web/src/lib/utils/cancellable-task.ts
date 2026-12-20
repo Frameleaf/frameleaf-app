@@ -1,25 +1,30 @@
+type TaskOutcome = 'DONE' | 'WAITED' | 'CANCELED' | 'LOADED' | 'ERRORED';
+
+const isAbortFailure = (signal: AbortSignal, error: unknown): boolean =>
+  signal.aborted || (error as { name?: unknown } | null)?.name === 'AbortError';
+
 export class CancellableTask {
   cancelToken: AbortController | null = null;
   cancellable = true;
   complete!: Promise<unknown>;
   executed = false;
 
-  private loadedSignal: (() => void) | undefined;
-  private canceledSignal: (() => void) | undefined;
+  #resolveCurrent: (() => void) | undefined;
+  #rejectCurrent: (() => void) | undefined;
 
   constructor(
     private loadedCallback?: () => void,
     private canceledCallback?: () => void,
     private errorCallback?: (error: unknown) => void,
   ) {
-    this.init();
+    this.#resetState();
   }
 
-  get loading() {
-    return Boolean(this.cancelToken);
+  get loading(): boolean {
+    return this.cancelToken !== null;
   }
 
-  async waitUntilCompletion() {
+  async waitUntilCompletion(): Promise<'DONE' | 'WAITED' | 'CANCELED'> {
     if (this.executed) {
       return 'DONE';
     }
@@ -31,22 +36,26 @@ export class CancellableTask {
     }
   }
 
-  async waitUntilExecution() {
+  async waitUntilExecution(): Promise<'DONE' | 'WAITED'> {
     while (!this.executed) {
       try {
         await this.complete;
         return 'WAITED';
       } catch {
-        // Cancellation and errors publish a fresh completion for the next attempt.
+        // Retry waiting on the fresh completion published for the next attempt.
       }
     }
     return 'DONE';
   }
 
-  async execute<F extends (abortSignal: AbortSignal) => Promise<void>>(f: F, cancellable: boolean) {
+  async execute<F extends (abortSignal: AbortSignal) => Promise<void>>(
+    f: F,
+    cancellable: boolean,
+  ): Promise<TaskOutcome> {
     if (this.executed) {
       return 'DONE';
     }
+
     if (this.cancelToken) {
       this.cancellable &&= cancellable;
       try {
@@ -58,89 +67,96 @@ export class CancellableTask {
     }
 
     this.cancellable = cancellable;
-    const token = (this.cancelToken = new AbortController());
-    const completion = this.complete;
-    let notifyingLoaded = false;
+    const controller = new AbortController();
+    this.cancelToken = controller;
+    const generation = this.complete;
+    let resolvedGeneration = false;
+
     try {
       try {
-        await f(token.signal);
-        if (this.complete !== completion) {
+        await f(controller.signal);
+        if (this.complete !== generation) {
           return 'CANCELED';
         }
-        if (!token.signal.aborted) {
-          notifyingLoaded = true;
-          this.#transitionToExecuted();
+        if (!controller.signal.aborted) {
+          resolvedGeneration = true;
+          this.#markLoaded();
           return 'LOADED';
         }
       } catch (error) {
-        if (this.complete !== completion) {
+        if (this.complete !== generation) {
           return 'CANCELED';
         }
-        if (!token.signal.aborted && (error as Error)?.name !== 'AbortError') {
-          this.#transitionToErrored(error);
+        if (!isAbortFailure(controller.signal, error)) {
+          this.#markErrored(error);
           return 'ERRORED';
         }
-        if (notifyingLoaded) {
+        if (resolvedGeneration) {
           return 'CANCELED';
         }
       }
-      this.#transitionToCancelled();
+
+      this.#markCancelled();
       return 'CANCELED';
     } finally {
-      if (this.cancelToken === token) {
+      if (this.cancelToken === controller) {
         this.cancelToken = null;
       }
     }
   }
 
-  private init() {
-    this.cancelToken = null;
-    this.executed = false;
-    this.complete = new Promise<void>((resolve, reject) => {
-      this.loadedSignal = resolve;
-      this.canceledSignal = reject;
-    });
-    void this.complete.catch(() => {});
-  }
-
-  async reset() {
-    const completion = this.complete;
+  async reset(): Promise<void> {
+    const generation = this.complete;
     this.cancel();
-    if (this.complete !== completion) {
+    if (this.complete !== generation) {
       return;
     }
+
     if (this.cancelToken) {
       await this.waitUntilCompletion();
     }
-    if (this.complete === completion) {
-      this.init();
+
+    if (this.complete === generation) {
+      this.#resetState();
     }
   }
 
-  cancel() {
+  cancel(): void {
     if (!this.executed && this.cancellable) {
-      this.#transitionToCancelled();
+      this.#markCancelled();
     }
   }
 
-  #transitionToCancelled() {
-    const token = this.cancelToken;
-    const reject = this.canceledSignal;
-    this.init();
-    reject?.();
-    token?.abort();
-    this.canceledCallback?.();
+  #resetState(): void {
+    this.cancelToken = null;
+    this.executed = false;
+    this.complete = new Promise<void>((resolve, reject) => {
+      this.#resolveCurrent = resolve;
+      this.#rejectCurrent = reject;
+    });
+    // Suppress unhandled rejection warnings when callers only inspect execute() results.
+    void this.complete.catch(() => {});
   }
 
-  #transitionToExecuted() {
+  #markLoaded(): void {
     this.executed = true;
-    this.loadedSignal?.();
+    this.#resolveCurrent?.();
     this.loadedCallback?.();
   }
 
-  #transitionToErrored(error: unknown) {
-    const reject = this.canceledSignal;
-    this.init();
+  #markCancelled(): void {
+    const controller = this.cancelToken;
+    const reject = this.#rejectCurrent;
+    // Publish a fresh generation before abort listeners or callbacks can start a replacement run.
+    this.#resetState();
+    reject?.();
+    controller?.abort();
+    this.canceledCallback?.();
+  }
+
+  #markErrored(error: unknown): void {
+    const reject = this.#rejectCurrent;
+    this.#resetState();
     reject?.();
     this.errorCallback?.(error);
   }

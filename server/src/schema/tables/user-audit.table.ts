@@ -1,15 +1,15 @@
-import { Column, CreateDateColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 
-@Table('user_audit')
+/** Frameleaf 1.4.0 deletion audit log for user account records. */
+@sql.Table({ name: 'user_audit' })
 export class UserAuditTable {
-  @PrimaryGeneratedUuidV7Column()
-  id!: Generated<string>;
+  @schema.PrimaryGeneratedUuidV7Column()
+  id!: sql.Generated<string>;
 
-  @Column({ type: 'uuid' })
+  @sql.Column({ type: 'uuid' })
   userId!: string;
 
-  @CreateDateColumn({ default: () => 'clock_timestamp()', index: true })
-  deletedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'clock_timestamp()', index: true })
+  deletedAt!: sql.Generated<sql.Timestamp>;
 }

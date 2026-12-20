@@ -1,19 +1,17 @@
 <script lang="ts">
+  import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronLeft } from '@mdi/js';
-  import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { t } from 'svelte-i18n';
   import NavigationArea from '../NavigationArea.svelte';
 
-  interface Props {
+  type PreviousAssetActionProps = {
     onPreviousAsset: () => void;
-  }
+  };
 
-  let { onPreviousAsset }: Props = $props();
+  const { onPreviousAsset }: PreviousAssetActionProps = $props();
 
-  // FL-148: the ArrowLeft shortcut is bound once, unconditionally, by AssetViewer itself - this
-  // component only renders while `previousAsset` is already resolved, so a shortcut bound here would
-  // have no listener for a keypress that arrives while that (async) lookup is still in flight.
+  // FL-148: ArrowLeft is bound unconditionally by AssetViewer so keypresses work while previousAsset resolves.
 </script>
 
 <NavigationArea onClick={onPreviousAsset} label={$t('view_previous_asset')}>

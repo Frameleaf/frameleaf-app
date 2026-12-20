@@ -5,78 +5,54 @@
   import { DateTime } from 'luxon';
   import { locale, t } from 'svelte-i18n';
 
-  /**
-   * One notification, in the prototype's row design (`SystemPanels.jsx`): a tinted icon for what it
-   * is about (`notification-kind.ts`), the title and body, when it arrived, and a dot while it is
-   * unread. What a click does is the panel's.
-   */
-
   interface Props {
     notification: NotificationDto;
     onclick: (notification: NotificationDto) => void;
   }
 
-  let { notification, onclick }: Props = $props();
+  const { notification, onclick }: Props = $props();
 
-  /** The icon's tint. Colour never carries meaning alone: the title says what happened. */
-  const toneOf = (level: NotificationLevel) => {
-    switch (level) {
-      case NotificationLevel.Error: {
-        return 'danger';
-      }
-      case NotificationLevel.Warning: {
-        return 'warning';
-      }
-      case NotificationLevel.Success: {
-        return 'success';
-      }
-      default: {
-        return 'info';
-      }
-    }
-  };
+  const LEVEL_TONE: Partial<Record<NotificationLevel, 'tone-danger' | 'tone-warning' | 'tone-success' | 'tone-info'>> =
+    {
+      [NotificationLevel.Error]: 'tone-danger',
+      [NotificationLevel.Warning]: 'tone-warning',
+      [NotificationLevel.Success]: 'tone-success',
+    };
 
-  const tone = $derived(toneOf(notification.level));
+  const toneClass = $derived(LEVEL_TONE[notification.level] ?? 'tone-info');
+  const isUnread = $derived(!notification.readAt);
 
-  const formatRelativeTime = (dateString: string): string => {
+  const relativeTimestamp = $derived.by(() => {
+    const raw = notification.createdAt;
     try {
-      const date = DateTime.fromISO(dateString);
-      if (!date.isValid) {
-        return dateString; // Return original string if parsing fails
+      const parsed = DateTime.fromISO(raw);
+      if (!parsed.isValid) {
+        return raw;
       }
-      // S-29: relative time in the display language, not always English.
-      return date.setLocale($locale ?? 'en').toRelative() || dateString;
+      return parsed.setLocale($locale ?? 'en').toRelative() || raw;
     } catch (error) {
       console.error('Error formatting relative time:', error);
-      return dateString; // Fallback to original string on error
+      return raw;
     }
-  };
+  });
 </script>
 
 <button
-  class="fl-notif-item"
-  class:unread={!notification.readAt}
   type="button"
+  class={['fl-notif-item', isUnread && 'unread']}
   onclick={() => onclick(notification)}
   title={notification.createdAt}
 >
-  {#if !notification.readAt}
+  {#if isUnread}
     <span class="fl-notif-dot" aria-hidden="true"></span>
   {/if}
-  <span
-    class="fl-notif-icon"
-    class:tone-info={tone === 'info'}
-    class:tone-success={tone === 'success'}
-    class:tone-warning={tone === 'warning'}
-    class:tone-danger={tone === 'danger'}
-    aria-hidden="true"
-  >
+  <span class={['fl-notif-icon', toneClass]} aria-hidden="true">
     <Icon icon={notificationIcon(notification)} size="18" />
   </span>
   <span class="fl-notif-text">
     <strong>
       {notification.title}
-      {#if !notification.readAt}
+      {#if isUnread}
         <span class="fl-sr-only">, {$t('frameleaf_notifications_unread')}</span>
       {/if}
     </strong>
@@ -84,7 +60,7 @@
       <span>{notification.description}</span>
     {/if}
   </span>
-  <time datetime={notification.createdAt}>{formatRelativeTime(notification.createdAt)}</time>
+  <time datetime={notification.createdAt}>{relativeTimestamp}</time>
 </button>
 
 <style>

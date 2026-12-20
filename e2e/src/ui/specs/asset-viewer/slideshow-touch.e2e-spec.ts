@@ -12,7 +12,7 @@ import { setupAssetViewerFixture } from './utils';
  */
 test.use({ viewport: { width: 834, height: 1194 }, hasTouch: true });
 
-const viewer = (page: Page) => page.locator('#immich-asset-viewer');
+const viewer = (page: Page) => page.locator('#frameleaf-asset-viewer');
 /** Frosted chrome fades its `::before` backdrop and children so the outer wrapper never creates a Backdrop Root. */
 const expectFrostedChromeHidden = async (page: Page, selector: string) => {
   await expect(page.locator(`${selector} > :not([aria-hidden="true"])`).first()).toHaveCSS('opacity', '0');

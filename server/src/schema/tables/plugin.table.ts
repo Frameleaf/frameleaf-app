@@ -1,50 +1,47 @@
-import {
-  Column,
-  CreateDateColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  Unique,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import { PluginTemplate } from 'src/dtos/plugin.dto.js';
 
-@Unique({ columns: ['name', 'version'] })
-@Table('plugin')
+const PLUGIN_NAME_VERSION_UNIQUE: sql.UniqueOptions = {
+  columns: ['name', 'version'],
+};
+
+/** Frameleaf 1.4.0 installed WebAssembly plugin registry and metadata. */
+@sql.Unique(PLUGIN_NAME_VERSION_UNIQUE)
+@sql.Table({ name: 'plugin' })
 export class PluginTable {
-  @PrimaryGeneratedColumn('uuid')
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @Column({ type: 'boolean', default: true })
-  enabled!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: true })
+  enabled!: sql.Generated<boolean>;
 
-  @Column({ index: true, unique: true })
+  @sql.Column({ type: 'character varying', index: true, unique: true })
   name!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   version!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   title!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   description!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   author!: string;
 
-  @Column({ type: 'bytea' })
+  @sql.Column({ type: 'bytea' })
   wasmBytes!: Buffer;
 
-  @Column({ type: 'jsonb' })
+  @sql.Column({ type: 'jsonb' })
   templates!: PluginTemplate[];
 
-  @Column({ type: 'bytea' })
+  @sql.Column({ type: 'bytea' })
   sha256hash!: Buffer;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 }

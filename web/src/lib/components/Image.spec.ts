@@ -1,17 +1,18 @@
 import { cleanup, fireEvent, render } from '@testing-library/svelte';
-import Image from '$lib/components/Image.svelte';
-import { cancelImageUrl } from '$lib/utils/sw-messaging';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ImageComponent from '$lib/components/Image.svelte';
+import { cancelImageUrl as cancelSwImageUrl } from '$lib/utils/sw-messaging';
 
-vi.mock('$lib/utils/sw-messaging', () => ({
-  cancelImageUrl: vi.fn(),
-}));
+const cancelImageUrl = cancelSwImageUrl;
+vi.mock('$lib/utils/sw-messaging', () => ({ cancelImageUrl: vi.fn() }));
+const queryImage = (root: HTMLElement) => root.querySelector('img');
+const resetTimersAndMocks = () => {
+  vi.useRealTimers();
+  vi.mocked(cancelImageUrl).mockClear();
+};
 
-describe('Image component', () => {
-  beforeEach(() => {
-    vi.useRealTimers();
-    vi.clearAllMocks();
-  });
-
+function imageSuite() {
+  beforeEach(resetTimersAndMocks);
   afterEach(async () => {
     cleanup();
     if (vi.isFakeTimers()) {
@@ -20,39 +21,75 @@ describe('Image component', () => {
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-
-  it('renders an img element when src is provided', () => {
-    const { baseElement } = render(Image, { src: '/test.jpg', alt: 'test' });
-    const img = baseElement.querySelector('img');
-    expect(img).not.toBeNull();
-    expect(img!.getAttribute('src')).toBe('/test.jpg');
-  });
-
-  it('does not render an img element when src is undefined', () => {
-    const { baseElement } = render(Image, { src: undefined });
-    const img = baseElement.querySelector('img');
-    expect(img).toBeNull();
-  });
-
-  it('calls onStart when src is set', () => {
-    const onStart = vi.fn();
-    render(Image, { src: '/test.jpg', onStart });
-    expect(onStart).toHaveBeenCalledOnce();
-  });
-
-  it('calls onLoad when image loads', async () => {
-    const onLoad = vi.fn();
-    const { baseElement } = render(Image, { src: '/test.jpg', onLoad });
-    const img = baseElement.querySelector('img')!;
-    await fireEvent.load(img);
-    expect(onLoad).toHaveBeenCalledOnce();
-  });
-
+  function renderingAndAttributesSuite() {
+    it('renders an img element matching the provided src', () => {
+      const { baseElement } = render(ImageComponent, { src: '/sample.jpg', alt: 'sample' });
+      const imageEl = queryImage(baseElement);
+      expect(imageEl).not.toBeNull();
+      expect(imageEl?.getAttribute('src')).toBe('/sample.jpg');
+    });
+    it('omits the img element when src is undefined', () => {
+      const { baseElement } = render(ImageComponent, { src: undefined });
+      expect(queryImage(baseElement)).toBeNull();
+    });
+    it('forwards standard HTML attributes to the underlying img element', () => {
+      const { baseElement } = render(ImageComponent, {
+        src: '/sample.jpg',
+        alt: 'forwarded alt',
+        class: 'custom-image',
+        draggable: false,
+      });
+      const imageEl = queryImage(baseElement)!;
+      expect(imageEl.getAttribute('alt')).toBe('forwarded alt');
+      expect(imageEl.getAttribute('draggable')).toBe('false');
+    });
+  }
+  describe('rendering and attributes', renderingAndAttributesSuite);
+  function lifecycleCallbacksSuite() {
+    it('invokes onStart once when mounted with a src', () => {
+      const handleStart = vi.fn();
+      render(ImageComponent, { src: '/sample.jpg', onStart: handleStart });
+      expect(handleStart).toHaveBeenCalledTimes(1);
+    });
+    it('invokes onLoad when the img element dispatches a load event', async () => {
+      const handleLoad = vi.fn();
+      const { baseElement } = render(ImageComponent, { src: '/sample.jpg', onLoad: handleLoad });
+      await fireEvent.load(queryImage(baseElement)!);
+      expect(handleLoad).toHaveBeenCalledTimes(1);
+    });
+    it('invokes onError with an Error detailing the failed URL on load failure', async () => {
+      const handleError = vi.fn();
+      const { baseElement } = render(ImageComponent, { src: '/broken.jpg', onError: handleError });
+      await fireEvent.error(queryImage(baseElement)!);
+      expect(handleError).toHaveBeenCalledTimes(1);
+      const [receivedError] = handleError.mock.calls[0];
+      expect(receivedError).toBeInstanceOf(Error);
+      expect(receivedError.message).toBe('Failed to load image: /broken.jpg');
+    });
+    it('suppresses late load events fired after unmount', async () => {
+      const handleLoad = vi.fn();
+      const { baseElement, unmount } = render(ImageComponent, { src: '/sample.jpg', onLoad: handleLoad });
+      const imageEl = queryImage(baseElement)!;
+      unmount();
+      await fireEvent.load(imageEl);
+      expect(handleLoad).not.toHaveBeenCalled();
+    });
+    it('suppresses late error events fired after unmount', async () => {
+      const handleError = vi.fn();
+      const { baseElement, unmount } = render(ImageComponent, { src: '/sample.jpg', onError: handleError });
+      const imageEl = queryImage(baseElement)!;
+      unmount();
+      await fireEvent.error(imageEl);
+      expect(handleError).not.toHaveBeenCalled();
+    });
+  }
+  describe('load, error, and start callbacks', lifecycleCallbacksSuite);
+  // Placeholder pending response behavior (FL-980)
   it('takes a picture the server is still making as an error, unless the caller waits for it (FL-980)', async () => {
     const placeholder = async (props: { onPending?: () => void }) => {
       const onLoad = vi.fn();
       const onError = vi.fn();
-      const { baseElement, unmount } = render(Image, { src: '/test.jpg', onLoad, onError, ...props });
+      const { baseElement, unmount } = render(ImageComponent, { src: '/test.jpg', onLoad, onError, ...props });
       const img = baseElement.querySelector('img')!;
       Object.defineProperties(img, { naturalWidth: { value: 3 }, naturalHeight: { value: 7 } });
       await fireEvent.load(img);
@@ -67,29 +104,22 @@ describe('Image component', () => {
     expect(onPending).toHaveBeenCalledOnce();
   });
 
-  it('calls onError when image fails to load', async () => {
-    const onError = vi.fn();
-    const { baseElement } = render(Image, { src: '/test.jpg', onError });
-    const img = baseElement.querySelector('img')!;
-    await fireEvent.error(img);
-    expect(onError).toHaveBeenCalledOnce();
-    expect(onError).toHaveBeenCalledWith(expect.any(Error));
-    expect(onError.mock.calls[0][0].message).toBe('Failed to load image: /test.jpg');
-  });
-
-  it('calls cancelImageUrl on unmount', () => {
-    vi.useFakeTimers();
-    const { unmount } = render(Image, { src: '/test.jpg' });
-    expect(cancelImageUrl).not.toHaveBeenCalled();
-    unmount();
-    vi.runAllTimers();
-    expect(cancelImageUrl).toHaveBeenCalledWith('/test.jpg');
-  });
+  function unmountCancellationSuite() {
+    it('defers cancelImageUrl until unmount and flushes on timer run', () => {
+      vi.useFakeTimers();
+      const view = render(ImageComponent, { src: '/cancel-me.jpg' });
+      expect(vi.mocked(cancelImageUrl)).toHaveBeenCalledTimes(0);
+      view.unmount();
+      vi.runAllTimers();
+      expect(cancelImageUrl).toHaveBeenCalledExactlyOnceWith('/cancel-me.jpg');
+    });
+  }
+  describe('unmount cancellation', unmountCancellationSuite);
 
   it('leaves a shared image loading until the last element using it unmounts', () => {
     vi.useFakeTimers();
-    const first = render(Image, { src: '/shared.jpg' });
-    const second = render(Image, { src: '/shared.jpg' });
+    const first = render(ImageComponent, { src: '/shared.jpg' });
+    const second = render(ImageComponent, { src: '/shared.jpg' });
     first.unmount();
     vi.runAllTimers();
     expect(cancelImageUrl).not.toHaveBeenCalled();
@@ -98,51 +128,25 @@ describe('Image component', () => {
     expect(cancelImageUrl).toHaveBeenCalledExactlyOnceWith('/shared.jpg');
   });
 
-  it('leaves the image loading for an element that replaces it in the same update', () => {
+  function verifySameUpdateReplacementKeepsLoading() {
     vi.useFakeTimers();
-    const first = render(Image, { src: '/replaced.jpg' });
+    const first = render(ImageComponent, { src: '/replaced.jpg' });
     first.unmount();
-    const second = render(Image, { src: '/replaced.jpg' });
+    const second = render(ImageComponent, { src: '/replaced.jpg' });
     vi.runAllTimers();
     expect(cancelImageUrl).not.toHaveBeenCalled();
     second.unmount();
     vi.runAllTimers();
     expect(cancelImageUrl).toHaveBeenCalledExactlyOnceWith('/replaced.jpg');
-  });
-
-  it('does not call onLoad after unmount', async () => {
-    const onLoad = vi.fn();
-    const { baseElement, unmount } = render(Image, { src: '/test.jpg', onLoad });
-    const img = baseElement.querySelector('img')!;
-    unmount();
-    await fireEvent.load(img);
-    expect(onLoad).not.toHaveBeenCalled();
-  });
-
-  it('does not call onError after unmount', async () => {
-    const onError = vi.fn();
-    const { baseElement, unmount } = render(Image, { src: '/test.jpg', onError });
-    const img = baseElement.querySelector('img')!;
-    unmount();
-    await fireEvent.error(img);
-    expect(onError).not.toHaveBeenCalled();
-  });
-
-  it('passes through additional HTML attributes', () => {
-    const { baseElement } = render(Image, {
-      src: '/test.jpg',
-      alt: 'test alt',
-      class: 'my-class',
-      draggable: false,
-    });
-    const img = baseElement.querySelector('img')!;
-    expect(img.getAttribute('alt')).toBe('test alt');
-    expect(img.getAttribute('draggable')).toBe('false');
-  });
-
+  }
+  it(
+    'leaves the image loading for an element that replaces it in the same update',
+    verifySameUpdateReplacementKeepsLoading,
+  );
+  // Source transitions and shared-ownership lifecycle
   it('replaces the image and restarts when the source changes', async () => {
     const onStart = vi.fn();
-    const { baseElement, rerender } = render(Image, { src: '/first.jpg', onStart });
+    const { baseElement, rerender } = render(ImageComponent, { src: '/first.jpg', onStart });
     const first = baseElement.querySelector('img')!;
     await rerender({ src: '/second.jpg' });
     const second = baseElement.querySelector('img')!;
@@ -152,7 +156,7 @@ describe('Image component', () => {
   });
 
   it('removes an undefined source and can load again', async () => {
-    const { baseElement, rerender } = render(Image, { src: '/first.jpg' });
+    const { baseElement, rerender } = render(ImageComponent, { src: '/first.jpg' });
     await rerender({ src: undefined });
     expect(baseElement.querySelector('img')).toBeNull();
     await rerender({ src: '/second.jpg' });
@@ -162,7 +166,7 @@ describe('Image component', () => {
   it('ignores late events from the replaced image', async () => {
     const onLoad = vi.fn();
     const onError = vi.fn();
-    const { baseElement, rerender } = render(Image, { src: '/first.jpg', onLoad, onError });
+    const { baseElement, rerender } = render(ImageComponent, { src: '/first.jpg', onLoad, onError });
     const first = baseElement.querySelector('img')!;
     await rerender({ src: '/second.jpg' });
     await fireEvent.load(first);
@@ -175,8 +179,8 @@ describe('Image component', () => {
 
   it('keeps shared ownership when one component changes its source', async () => {
     vi.useFakeTimers();
-    const first = render(Image, { src: '/shared.jpg' });
-    const second = render(Image, { src: '/shared.jpg' });
+    const first = render(ImageComponent, { src: '/shared.jpg' });
+    const second = render(ImageComponent, { src: '/shared.jpg' });
     await first.rerender({ src: '/replacement.jpg' });
     vi.runAllTimers();
     expect(cancelImageUrl).not.toHaveBeenCalled();
@@ -190,7 +194,7 @@ describe('Image component', () => {
 
   it('does not cancel a URL that is reacquired before its deferred cancellation', async () => {
     vi.useFakeTimers();
-    const { rerender, unmount } = render(Image, { src: '/reused.jpg' });
+    const { rerender, unmount } = render(ImageComponent, { src: '/reused.jpg' });
     await rerender({ src: undefined });
     await rerender({ src: '/reused.jpg' });
     vi.runAllTimers();
@@ -202,11 +206,13 @@ describe('Image component', () => {
 
   it('sends one cancellation per URL after rapid source reuse and unmount', async () => {
     vi.useFakeTimers();
-    const { rerender, unmount } = render(Image, { src: '/cycled.jpg' });
+    const { rerender, unmount } = render(ImageComponent, { src: '/cycled.jpg' });
     await rerender({ src: '/intermediate.jpg' });
     await rerender({ src: '/cycled.jpg' });
     unmount();
     vi.runAllTimers();
     expect(vi.mocked(cancelImageUrl).mock.calls).toEqual([['/cycled.jpg'], ['/intermediate.jpg']]);
   });
-});
+}
+
+describe('Image', imageSuite);

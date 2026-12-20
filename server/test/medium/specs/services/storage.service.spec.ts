@@ -11,34 +11,32 @@ import { newMediumService } from 'test/medium.factory.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(StorageService, {
-    database: db || defaultDatabase,
+const createStorageHarness = (db: Kysely<DB> = sharedDb) =>
+  newMediumService(StorageService, {
+    database: db,
     real: [AssetRepository, DatabaseRepository, SystemMetadataRepository],
     mock: [StorageRepository, ConfigRepository, LoggingRepository],
   });
-};
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(StorageService.name, () => {
-  describe('onBoostrap', () => {
-    it('should work', async () => {
-      const { sut, ctx } = setup();
+  describe('onBootstrap', () => {
+    it('verifies configured storage paths and finishes bootstrap cleanly', async () => {
+      const { sut, ctx } = createStorageHarness();
 
-      const configMock = ctx.getMock(ConfigRepository);
-      configMock.getEnv.mockReturnValue(mockEnvData({}));
+      ctx.getMock(ConfigRepository).getEnv.mockReturnValue(mockEnvData({}));
 
-      const storageMock = ctx.getMock(StorageRepository);
-      storageMock.mkdirSync.mockReturnValue(void 0);
-      storageMock.existsSync.mockReturnValue(true);
-      storageMock.createFile.mockResolvedValue(void 0);
-      storageMock.overwriteFile.mockResolvedValue(void 0);
-      storageMock.readFile.mockResolvedValue(Buffer.from('test content'));
+      const storageRepo = ctx.getMock(StorageRepository);
+      storageRepo.mkdirSync.mockReturnValue(undefined);
+      storageRepo.existsSync.mockReturnValue(true);
+      storageRepo.createFile.mockResolvedValue(undefined);
+      storageRepo.overwriteFile.mockResolvedValue(undefined);
+      storageRepo.readFile.mockResolvedValue(Buffer.from('test content'));
 
       await expect(sut.onBootstrap()).resolves.toBeUndefined();
     });

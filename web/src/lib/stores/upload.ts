@@ -1,254 +1,284 @@
 import { derived, writable } from 'svelte/store';
 import { UploadState, type UploadAsset } from '$lib/types';
 
+interface UploadStats {
+  errors: number;
+  duplicates: number;
+  success: number;
+  total: number;
+  skipped: number;
+}
+
+type TrackOutcome = 'success' | 'duplicate' | 'error' | 'skipped';
+
+const emptyStats = (): UploadStats => ({
+  errors: 0,
+  duplicates: 0,
+  success: 0,
+  total: 0,
+  skipped: 0,
+});
+
+/**
+ * Compact ID-to-slot index supporting O(1) lookups for single-ID rows while also
+ * tracking duplicate IDs safely when callers rewrite an item's `id`.
+ */
+class UploadSlotIndex {
+  readonly #slots = new Map<string, number | number[]>();
+
+  get(id: string): number | number[] | undefined {
+    return this.#slots.get(id);
+  }
+
+  firstIndex(id: string): number | undefined {
+    const entry = this.#slots.get(id);
+    return typeof entry === 'number' ? entry : entry?.[0];
+  }
+
+  record(id: string, index: number): void {
+    const current = this.#slots.get(id);
+    if (current === undefined) {
+      this.#slots.set(id, index);
+    } else if (typeof current === 'number') {
+      this.#slots.set(id, [current, index]);
+    } else {
+      current.push(index);
+    }
+  }
+
+  rebuild(items: UploadAsset[]): void {
+    this.#slots.clear();
+    for (let i = 0; i < items.length; i++) {
+      this.record(items[i].id, i);
+    }
+  }
+
+  clear(): void {
+    this.#slots.clear();
+  }
+}
+
+function computeTransferMetrics(
+  loaded: number,
+  total: number,
+  startDate: number | undefined,
+): { progress: number; speed: number; eta: number } {
+  const transferred = Number.isFinite(loaded) ? Math.max(0, loaded) : 0;
+  const size = Number.isFinite(total) ? Math.max(0, total) : 0;
+  const elapsedSeconds = startDate === undefined ? 0 : (Date.now() - startDate) / 1000;
+  const rawSpeed = elapsedSeconds > 0 ? transferred / elapsedSeconds : 0;
+  const speed = Number.isFinite(rawSpeed) ? rawSpeed : 0;
+  const rawEta = speed > 0 ? Math.ceil(Math.max(0, size - transferred) / speed) : 0;
+  const eta = Number.isFinite(rawEta) ? rawEta : 0;
+  const progress = size > 0 ? Math.min(100, Math.floor((transferred / size) * 100)) : 0;
+
+  return { progress, speed, eta };
+}
+
+function countByState(items: UploadAsset[], targetState: UploadState): number {
+  let count = 0;
+  for (const item of items) {
+    if (item.state === targetState) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function createUploadStore() {
-  const uploadAssets = writable<Array<UploadAsset>>([]);
-  const indexById = new Map<string, number | number[]>();
-  const stats = writable<{ errors: number; duplicates: number; success: number; total: number; skipped: number }>({
-    errors: 0,
-    duplicates: 0,
-    success: 0,
-    total: 0,
-    skipped: 0,
+  const rows = writable<UploadAsset[]>([]);
+  const stats = writable<UploadStats>(emptyStats());
+  const slotIndex = new UploadSlotIndex();
+
+  const isUploading = derived(rows, (items) => items.length > 0);
+  const remainingUploads = derived(rows, (items) => {
+    let active = 0;
+    for (const item of items) {
+      if (item.state === UploadState.PENDING || item.state === UploadState.STARTED) {
+        active += 1;
+      }
+    }
+    return active;
   });
 
-  const addIndex = (id: string, index: number) => {
-    const existing = indexById.get(id);
-    if (existing === undefined) {
-      indexById.set(id, index);
-    } else if (typeof existing === 'number') {
-      indexById.set(id, [existing, index]);
-    } else {
-      existing.push(index);
-    }
-  };
-
-  const rebuildIndex = (assets: UploadAsset[]) => {
-    indexById.clear();
-    for (let index = 0; index < assets.length; index++) {
-      addIndex(assets[index].id, index);
-    }
-  };
-
-  const { subscribe } = uploadAssets;
-
-  const isUploading = derived(uploadAssets, (items) => items.length > 0);
-  const remainingUploads = derived(uploadAssets, (values) =>
-    values.reduce(
-      (count, asset) => count + (asset.state === UploadState.PENDING || asset.state === UploadState.STARTED ? 1 : 0),
-      0,
-    ),
-  );
-
-  const addItem = (newAsset: UploadAsset) => {
-    uploadAssets.update(($assets) => {
-      const existing = indexById.get(newAsset.id);
-      if (existing !== undefined) {
-        const replacement = $assets.slice();
-        if (typeof existing === 'number') {
-          replacement[existing] = newAsset;
-        } else {
-          for (const index of existing) {
-            replacement[index] = newAsset;
-          }
-        }
-        return replacement;
+  const transformMatchingRows = (id: string, transform: (asset: UploadAsset) => UploadAsset): void => {
+    rows.update((current) => {
+      const next = current.slice();
+      const target = slotIndex.get(id);
+      if (target === undefined) {
+        return next;
       }
 
-      stats.update((stats) => {
-        stats.total++;
-        return stats;
-      });
+      let idMutated = false;
+      if (typeof target === 'number') {
+        const updated = transform(next[target]);
+        next[target] = updated;
+        idMutated = updated.id !== id;
+      } else {
+        for (const index of target) {
+          const updated = transform(next[index]);
+          next[index] = updated;
+          if (updated.id !== id) {
+            idMutated = true;
+          }
+        }
+      }
 
-      addIndex(newAsset.id, $assets.length);
-      $assets.push({
-        ...newAsset,
+      if (idMutated) {
+        slotIndex.rebuild(next);
+      }
+      return next;
+    });
+  };
+
+  const addItem = (asset: UploadAsset): void => {
+    rows.update((current) => {
+      const existing = slotIndex.get(asset.id);
+      if (existing !== undefined) {
+        const next = current.slice();
+        if (typeof existing === 'number') {
+          next[existing] = asset;
+        } else {
+          for (const index of existing) {
+            next[index] = asset;
+          }
+        }
+        return next;
+      }
+
+      stats.update((currentStats) => ({ ...currentStats, total: currentStats.total + 1 }));
+
+      slotIndex.record(asset.id, current.length);
+      current.push({
+        ...asset,
         speed: 0,
         state: UploadState.PENDING,
         progress: 0,
         eta: 0,
       });
 
-      return $assets;
+      return current;
     });
   };
 
-  const updateProgress = (id: string, loaded: number, total: number) => {
-    const transferred = Number.isFinite(loaded) ? Math.max(0, loaded) : 0;
-    const size = Number.isFinite(total) ? Math.max(0, total) : 0;
-    updateAssetMap(id, (v) => {
-      const elapsed = v.startDate === undefined ? 0 : (Date.now() - v.startDate) / 1000;
-      const measuredSpeed = elapsed > 0 ? transferred / elapsed : 0;
-      const speed = Number.isFinite(measuredSpeed) ? measuredSpeed : 0;
-      const eta = speed > 0 ? Math.ceil(Math.max(0, size - transferred) / speed) : 0;
-      return {
-        ...v,
-        progress: size > 0 ? Math.min(100, Math.floor((transferred / size) * 100)) : 0,
-        speed,
-        eta: Number.isFinite(eta) ? eta : 0,
-      };
-    });
+  const updateItem = (id: string, patch: Partial<UploadAsset>): void => {
+    transformMatchingRows(id, (item) => ({ ...item, ...patch }));
   };
 
-  const markStarted = (id: string) => {
+  const markStarted = (id: string): void => {
     updateItem(id, {
       state: UploadState.STARTED,
       startDate: Date.now(),
     });
   };
 
-  const updateAssetMap = (id: string, mapper: (assets: UploadAsset) => UploadAsset) => {
-    uploadAssets.update((uploadingAssets) => {
-      const target = indexById.get(id);
-      const next = uploadingAssets.slice();
-      if (target === undefined) {
-        return next;
-      }
-      let idChanged = false;
-      if (typeof target === 'number') {
-        const updated = mapper(next[target]);
-        next[target] = updated;
-        idChanged = updated.id !== id;
-      } else {
-        for (const index of target) {
-          const updated = mapper(next[index]);
-          next[index] = updated;
-          if (updated.id !== id) {
-            idChanged = true;
-          }
-        }
-      }
-      if (idChanged) {
-        rebuildIndex(next);
-      }
-      return next;
-    });
+  const updateProgress = (id: string, loaded: number, total: number): void => {
+    transformMatchingRows(id, (item) => ({
+      ...item,
+      ...computeTransferMetrics(loaded, total, item.startDate),
+    }));
   };
 
-  const updateItem = (id: string, partialObject: Partial<UploadAsset>) => {
-    updateAssetMap(id, (v) => ({ ...v, ...partialObject }));
-  };
+  const removeItem = (id: string): void => {
+    rows.update((current) => {
+      const matchIndex = slotIndex.firstIndex(id);
+      const removed = matchIndex === undefined ? undefined : current[matchIndex];
 
-  const removeItem = (id: string) => {
-    uploadAssets.update((uploadingAsset) => {
-      const target = indexById.get(id);
-      const firstIndex = typeof target === 'number' ? target : target?.[0];
-      const assetToRemove = firstIndex === undefined ? undefined : uploadingAsset[firstIndex];
-      if (assetToRemove) {
-        stats.update((stats) => {
-          switch (assetToRemove.state) {
+      if (removed) {
+        stats.update((currentStats) => {
+          switch (removed.state) {
             case UploadState.DUPLICATED: {
-              stats.duplicates--;
-              break;
+              return { ...currentStats, duplicates: currentStats.duplicates - 1 };
             }
-
             case UploadState.ERROR: {
-              stats.errors--;
-              break;
+              return { ...currentStats, errors: currentStats.errors - 1 };
             }
-
             case UploadState.SKIPPED: {
-              stats.skipped--;
-              break;
+              return { ...currentStats, skipped: currentStats.skipped - 1 };
             }
-
             case UploadState.DONE: {
-              // FL-2127: the rest of the batch is counted without it
-              stats.success--;
-              stats.total--;
-              break;
+              return { ...currentStats, success: currentStats.success - 1, total: currentStats.total - 1 };
             }
-
             case UploadState.PENDING:
             case UploadState.STARTED:
             case undefined: {
               console.error('Cannot remove uploads in progress');
-              break;
+              return currentStats;
             }
           }
-
-          return stats;
         });
       }
 
-      const remaining = uploadingAsset.filter((a) => a.id !== id);
-      rebuildIndex(remaining);
+      const remaining = current.filter((item) => item.id !== id);
+      slotIndex.rebuild(remaining);
       return remaining;
     });
   };
 
-  /**
-   * "Dismiss errors" (FL-45 U-1, UploadPanel.jsx `dismissUploadErrors`): drops the failed uploads
-   * only; duplicates stay listed until "Clear finished" or Done.
-   */
-  const dismissErrors = () =>
-    uploadAssets.update((value) => {
-      const errors = value.reduce((count, item) => count + (item.state === UploadState.ERROR ? 1 : 0), 0);
-      if (errors > 0) {
-        // The dismissed files leave the batch, so "Uploading N of M" counts only what remains.
-        stats.update((current) => ({ ...current, errors: current.errors - errors, total: current.total - errors }));
-      }
-      const remaining = value.filter((item) => item.state !== UploadState.ERROR);
-      rebuildIndex(remaining);
-      return remaining;
-    });
-
-  /**
-   * "Clear finished" (FL-45, UploadPanel.jsx `clearFinishedUploads`): drops the uploads that are
-   * done or turned out to be duplicates while the rest keep going. Failed ones stay for a retry.
-   */
-  const clearFinished = () =>
-    uploadAssets.update((value) => {
-      const duplicates = value.reduce((count, item) => count + (item.state === UploadState.DUPLICATED ? 1 : 0), 0);
-      const skipped = value.reduce((count, item) => count + (item.state === UploadState.SKIPPED ? 1 : 0), 0);
-      if (duplicates > 0 || skipped > 0) {
-        stats.update((current) => ({
-          ...current,
-          duplicates: current.duplicates - duplicates,
-          skipped: current.skipped - skipped,
+  /** Removes failed uploads from the queue and adjusts batch totals accordingly. */
+  const dismissErrors = (): void => {
+    rows.update((current) => {
+      const errorCount = countByState(current, UploadState.ERROR);
+      if (errorCount > 0) {
+        stats.update((currentStats) => ({
+          ...currentStats,
+          errors: currentStats.errors - errorCount,
+          total: currentStats.total - errorCount,
         }));
       }
-      const remaining = value.filter(
+
+      const remaining = current.filter((item) => item.state !== UploadState.ERROR);
+      slotIndex.rebuild(remaining);
+      return remaining;
+    });
+  };
+
+  /** Clears completed, duplicate, and skipped rows while retaining active and failed uploads. */
+  const clearFinished = (): void => {
+    rows.update((current) => {
+      const duplicateCount = countByState(current, UploadState.DUPLICATED);
+      const skippedCount = countByState(current, UploadState.SKIPPED);
+      if (duplicateCount > 0 || skippedCount > 0) {
+        stats.update((currentStats) => ({
+          ...currentStats,
+          duplicates: currentStats.duplicates - duplicateCount,
+          skipped: currentStats.skipped - skippedCount,
+        }));
+      }
+
+      const remaining = current.filter(
         (item) =>
           item.state !== UploadState.DONE &&
           item.state !== UploadState.DUPLICATED &&
           item.state !== UploadState.SKIPPED,
       );
-      rebuildIndex(remaining);
+      slotIndex.rebuild(remaining);
       return remaining;
     });
-
-  const reset = () => {
-    indexById.clear();
-    uploadAssets.set([]);
-    stats.set({ errors: 0, duplicates: 0, success: 0, total: 0, skipped: 0 });
   };
 
-  const track = (value: 'success' | 'duplicate' | 'error' | 'skipped') => {
-    stats.update((stats) => {
-      switch (value) {
+  const reset = (): void => {
+    slotIndex.clear();
+    rows.set([]);
+    stats.set(emptyStats());
+  };
+
+  const track = (outcome: TrackOutcome): void => {
+    stats.update((currentStats) => {
+      switch (outcome) {
         case 'success': {
-          stats.success++;
-          break;
+          return { ...currentStats, success: currentStats.success + 1 };
         }
-
         case 'duplicate': {
-          stats.duplicates++;
-          break;
+          return { ...currentStats, duplicates: currentStats.duplicates + 1 };
         }
-
         case 'error': {
-          stats.errors++;
-          break;
+          return { ...currentStats, errors: currentStats.errors + 1 };
         }
-
         case 'skipped': {
-          stats.skipped++;
-          break;
+          return { ...currentStats, skipped: currentStats.skipped + 1 };
         }
       }
-
-      return stats;
     });
   };
 
@@ -265,7 +295,7 @@ function createUploadStore() {
     updateItem,
     removeItem,
     updateProgress,
-    subscribe,
+    subscribe: rows.subscribe,
   };
 }
 

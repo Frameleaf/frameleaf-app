@@ -1,4 +1,4 @@
-import { HttpError } from '@oazapfts/runtime';
+import { HttpError } from './runtime.js';
 
 export interface ApiValidationError {
   code: string;

@@ -2,17 +2,8 @@ import { TUNABLES } from '$lib/utils/tunables';
 import type { TimelineManager } from '../timeline-manager.svelte';
 import type { TimelineMonth } from '../timeline-month.svelte';
 
-const {
-  TIMELINE: { INTERSECTION_EXPAND_TOP, INTERSECTION_EXPAND_BOTTOM },
-} = TUNABLES;
-
-export function isIntersecting(regionTop: number, regionBottom: number, otherTop: number, otherBottom: number) {
-  return (
-    (regionTop >= otherTop && regionTop < otherBottom) ||
-    (regionBottom >= otherTop && regionBottom < otherBottom) ||
-    (regionTop < otherTop && regionBottom >= otherBottom)
-  );
-}
+const EXPAND_TOP = TUNABLES.TIMELINE.INTERSECTION_EXPAND_TOP;
+const EXPAND_BOTTOM = TUNABLES.TIMELINE.INTERSECTION_EXPAND_BOTTOM;
 
 export enum ViewportProximity {
   FarFromViewport,
@@ -20,31 +11,41 @@ export enum ViewportProximity {
   InViewport,
 }
 
-export function isInViewport(state: ViewportProximity): boolean {
-  return state === ViewportProximity.InViewport;
+export function isIntersecting(
+  regionTop: number,
+  regionBottom: number,
+  otherTop: number,
+  otherBottom: number,
+): boolean {
+  return regionBottom >= otherTop && regionTop < otherBottom;
 }
 
-export function isInOrNearViewport(state: ViewportProximity): boolean {
-  return state !== ViewportProximity.FarFromViewport;
+export function isInViewport(proximity: ViewportProximity): boolean {
+  return proximity === ViewportProximity.InViewport;
 }
 
-function calculateViewportProximity(regionTop: number, regionBottom: number, windowTop: number, windowBottom: number) {
-  if (regionBottom < windowTop - INTERSECTION_EXPAND_TOP || regionTop >= windowBottom + INTERSECTION_EXPAND_BOTTOM) {
+export function isInOrNearViewport(proximity: ViewportProximity): boolean {
+  return proximity !== ViewportProximity.FarFromViewport;
+}
+
+function classifyProximity(top: number, bottom: number, winTop: number, winBottom: number): ViewportProximity {
+  if (bottom < winTop - EXPAND_TOP || top >= winBottom + EXPAND_BOTTOM) {
     return ViewportProximity.FarFromViewport;
   }
-
-  return regionBottom < windowTop || regionTop >= windowBottom
-    ? ViewportProximity.NearViewport
-    : ViewportProximity.InViewport;
+  if (bottom < winTop || top >= winBottom) {
+    return ViewportProximity.NearViewport;
+  }
+  return ViewportProximity.InViewport;
 }
 
-export function updateTimelineMonthViewportProximity(timelineManager: TimelineManager, month: TimelineMonth) {
-  const top = month.top;
-  const visibleWindow = timelineManager.visibleWindow;
-  const proximity = calculateViewportProximity(top, top + month.height, visibleWindow.top, visibleWindow.bottom);
+export function updateTimelineMonthViewportProximity(timelineManager: TimelineManager, month: TimelineMonth): void {
+  const monthTop = month.top;
+  const monthBottom = monthTop + month.height;
+  const { top, bottom } = timelineManager.visibleWindow;
+  const proximity = classifyProximity(monthTop, monthBottom, top, bottom);
 
   month.viewportProximity = proximity;
-  if (isInOrNearViewport(proximity)) {
+  if (proximity !== ViewportProximity.FarFromViewport) {
     timelineManager.clearDeferredLayout(month);
   }
 }

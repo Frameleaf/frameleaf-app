@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { SuggestedAdministrativeLabel } from "../build/fetch-client.js";
+import { SuggestedAdministrativeLabel } from "../build/index.js";
 
 test("OpenAPI 3.0 checkpoint preserves literal contracts and valid HTTP bearer security", async () => {
   const spec = JSON.parse(
     await readFile(
-      new URL("../../../open-api/immich-openapi-specs.json", import.meta.url),
+      new URL("../../../open-api/frameleaf-openapi.json", import.meta.url),
     ),
   );
   assert.match(spec.openapi, /^3\.0\./u);

@@ -90,16 +90,59 @@ import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { normalizeTagValue, upsertTags } from 'src/utils/tag.js';
 import { detectVideoProjection, isStitchedVideoProjection, planVideoStitch } from 'src/utils/video-360.js';
 
-/** FL-1284: videos the nightly capture-kind rescan reads per night. */
+// ============================================================================
+// Constants & Pure Metadata Helpers
+// ============================================================================
+
+/** FL-1284: videos the nightly capture-kind rescan processes per run. */
 const MEDIA_KIND_RESCAN_BATCH = 2000;
 
-/** Where exiftool-vendored got a zone the file does not record: its GPS position, or videos being UTC by default. */
+/** Time-zone sources inferred by exiftool-vendored rather than explicitly recorded in the file. */
 const INFERRED_ZONE_SOURCES = new Set(['GeolocationTimeZone', 'GPSLatitude/GPSLongitude', 'defaultVideosToUTC']);
 
 const POSTGRES_INT_MAX = 2_147_483_647;
 const POSTGRES_INT_MIN = -2_147_483_648;
 
-/** look for a date from these tags (in order) */
+const SIDEWARDS_ORIENTATIONS = new Set<number>([
+  ExifOrientation.MirrorHorizontalRotate270CW,
+  ExifOrientation.Rotate90CW,
+  ExifOrientation.MirrorHorizontalRotate90CW,
+  ExifOrientation.Rotate270CW,
+]);
+
+const FLIP_X_ORIENTATIONS = new Set<number>([
+  ExifOrientation.MirrorHorizontal,
+  ExifOrientation.Rotate180,
+  ExifOrientation.Rotate90CW,
+  ExifOrientation.MirrorHorizontalRotate90CW,
+]);
+
+const FLIP_Y_ORIENTATIONS = new Set<number>([
+  ExifOrientation.Rotate180,
+  ExifOrientation.MirrorVertical,
+  ExifOrientation.MirrorHorizontalRotate90CW,
+  ExifOrientation.Rotate270CW,
+]);
+
+const RECOGNIZED_IMAGE_INSPECTION_ERRORS = new Set(['CORRUPT_IMAGE', 'INVALID_GAIN_MAP', 'UNSUPPORTED_IMAGE_CODEC']);
+const SIDECAR_TAG_FIELDS = ['TagsList', 'HierarchicalSubject', 'Subject', 'Keywords'] as const;
+const EXIF_TIMEZONE_FIELDS = ['zone', 'tz', 'tzSource'] as const;
+
+const HEIF_ROTATION_TO_ORIENTATION: Readonly<Record<number, ExifOrientation>> = {
+  0: ExifOrientation.Horizontal,
+  1: ExifOrientation.Rotate270CW,
+  2: ExifOrientation.Rotate180,
+  3: ExifOrientation.Rotate90CW,
+};
+
+const VIDEO_ROTATION_TO_ORIENTATION: Readonly<Record<number, ExifOrientation>> = {
+  [-90]: ExifOrientation.Rotate90CW,
+  0: ExifOrientation.Horizontal,
+  90: ExifOrientation.Rotate270CW,
+  180: ExifOrientation.Rotate180,
+};
+
+/** Ordered EXIF/XMP date tags inspected during capture-time extraction. */
 const EXIF_DATE_TAGS: Array<keyof ImmichTags> = [
   'SubSecDateTimeOriginal',
   'SubSecCreateDate',
@@ -111,7 +154,7 @@ const EXIF_DATE_TAGS: Array<keyof ImmichTags> = [
   'GPSDateTime',
   'DateTimeUTC',
   'SonyDateTime2',
-  // Undocumented, non-standard tag from insta360 in xmp.GPano namespace
+  // Insta360 custom tag in the xmp.GPano namespace
   'SourceImageCreateTime' as keyof ImmichTags,
 ];
 
@@ -120,10 +163,7 @@ export function firstDateTime(tags: ImmichTags) {
     const tagValue = tags?.[tag];
 
     if (tagValue instanceof ExifDateTime) {
-      return {
-        tag,
-        dateTime: tagValue,
-      };
+      return { tag, dateTime: tagValue };
     }
 
     if (typeof tagValue !== 'string') {
@@ -132,52 +172,48 @@ export function firstDateTime(tags: ImmichTags) {
 
     const exifDateTime = ExifDateTime.fromEXIF(tagValue);
     if (exifDateTime) {
-      return {
-        tag,
-        dateTime: exifDateTime,
-      };
+      return { tag, dateTime: exifDateTime };
     }
   }
 }
 
 type SidecarFace = NonNullable<Awaited<ReturnType<AssetJobRepository['getForSidecarFaces']>>>['faces'][number];
+type MetadataExtractionAsset = NonNullable<Awaited<ReturnType<AssetJobRepository['getForMetadataExtraction']>>>;
+type PreviousMetadataSnapshot = Awaited<ReturnType<AssetRepository['getForMetadataExtractionTags']>>;
+type ImmichTagsWithFaces = ImmichTags & { RegionInfo: NonNullable<ImmichTags['RegionInfo']> };
+type Dates = { dateTimeOriginal: Date; localDateTime: Date };
+type ContentCredentialsOutcome =
+  | Awaited<ReturnType<typeof readContentCredentialsOutcome>>
+  | { status: 'failed'; reason: 'error' }
+  | { status: 'none' };
 
-/** A face the sidecar names: placed, and on a named person who is not hidden. */
+/** A face serialized to XMP sidecars: placed with a non-empty, non-hidden person name. */
 const isNamedFace = (face: SidecarFace) => !!fractionBox(face) && !!face.person?.name.trim() && !face.person.isHidden;
 
-/** MWG region types are case-insensitive in practice: some tools write `face`. A region without a type counts as a face. */
+/** MWG region types are case-insensitive; an omitted type defaults to a face region. */
 const isFaceRegion = (type?: string) => !type || type.toLowerCase() === 'face';
 
 const validate = <T>(value: T): NonNullable<T> | null => {
-  // handle lists of numbers
   if (Array.isArray(value)) {
     value = value[0];
   }
-
   if (typeof value === 'string') {
-    // string means a failure to parse a number, throw out result
     return null;
   }
-
   if (
     typeof value === 'number' &&
     (Number.isNaN(value) || !Number.isFinite(value) || value < POSTGRES_INT_MIN || value > POSTGRES_INT_MAX)
   ) {
     return null;
   }
-
   return value ?? null;
 };
 
 const validateRange = (value: number | undefined, min: number, max: number): NonNullable<number> | null => {
-  // reutilizes the validate function
   const val = validate(value);
-
-  // check if the value is within the range
   if (val === null || val < min || val > max) {
     return null;
   }
-
   return Math.round(val);
 };
 
@@ -191,17 +227,23 @@ const getLensModel = (exifTags: ImmichTags): string | null => {
   return null;
 };
 
-type ImmichTagsWithFaces = ImmichTags & { RegionInfo: NonNullable<ImmichTags['RegionInfo']> };
+const formatErrorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-type Dates = {
-  dateTimeOriginal: Date;
-  localDateTime: Date;
-};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ============================================================================
+// Metadata Service
+// ============================================================================
 
 @Injectable()
 export class MetadataService extends BaseService {
   @Inject(ContentCredentialRepository)
   private contentCredentialRepository?: ContentCredentialRepository;
+
+  // --------------------------------------------------------------------------
+  // Lifecycle & Configuration Events
+  // --------------------------------------------------------------------------
+
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
     this.logger.log('Bootstrapping metadata service');
@@ -232,24 +274,36 @@ export class MetadataService extends BaseService {
         try {
           return await this.mapRepository.init();
         } finally {
-          // The pause is stored in the database: a failed start must not leave details detection paused for good.
+          // Always resume the queue so a failed startup never leaves extraction paused.
           await this.jobRepository.resume(QueueName.MetadataExtraction);
         }
       });
+
       if (imported) {
         await this.jobRepository.queue({ name: JobName.LandmarkMatchAll });
       } else {
-        // FL-402: nothing to re-match, so the place data is complete (also clears a flag a crash left behind)
+        // FL-402: clear any stale restoring flag when geodata is already current.
         await this.mapRepository.setPlacesRestoring(false);
         await this.queueLandmarkInference();
       }
-      // Not awaited: a download of tens of megabytes must not hold up the worker's start.
-      void this.syncLandmarkIcons();
-      void this.syncPlaceNames();
+
+      // Download optional geodata packs asynchronously so worker startup is never blocked.
+      void this.syncGeodataPack(
+        () => this.mapRepository.installLandmarkIcons(LANDMARK_ICON_PACK),
+        'Installed the landmark icon pack',
+        (error) => `The landmark icon pack was not installed; the next start tries again: ${error}`,
+      );
+      void this.syncGeodataPack(
+        () => this.mapRepository.installPlaceNames(PLACE_NAME_PACK),
+        'Installed the place-name pack',
+        (error) =>
+          `The place-name pack was not installed; place names stay in English and the next start tries again: ${error}`,
+      );
+
       await this.queuePlaceNameBackfill();
       await this.queueContentCredentialsBackfill();
 
-      this.logger.log(`Initialized local reverse geocoder`);
+      this.logger.log('Initialized local reverse geocoder');
     } catch (error: Error | any) {
       this.logger.error(`Unable to initialize reverse geocoding: ${error}`, error?.stack);
       throw new Error('Metadata service init failed', { cause: error });
@@ -257,46 +311,30 @@ export class MetadataService extends BaseService {
   }
 
   /**
-   * Fetches the landmark brand icon pack when this server does not have the current one (FL-355). The
-   * pack is taken whole, so the request says nothing about where anyone has been. It follows the reverse
-   * geocoding switch like every landmark surface, and only a production server fetches it, so test and
-   * development stacks stay quiet. Without it landmarks show the icon for their kind, and the next start
-   * tries again.
+   * FL-355 / FL-987: fetches an optional offline geodata pack in production when reverse geocoding
+   * is enabled. Failures are non-fatal and retried on the next worker boot.
    */
-  private async syncLandmarkIcons(): Promise<void> {
+  private async syncGeodataPack(
+    install: () => Promise<boolean>,
+    successMessage: string,
+    failureMessage: (error: unknown) => string,
+  ): Promise<void> {
     try {
       const { reverseGeocoding } = await this.getConfig({ withCache: true });
       if (!reverseGeocoding.enabled || this.configRepository.getEnv().environment !== FrameleafEnvironment.Production) {
         return;
       }
-      if (await this.mapRepository.installLandmarkIcons(LANDMARK_ICON_PACK)) {
-        this.logger.log('Installed the landmark icon pack');
+      if (await install()) {
+        this.logger.log(successMessage);
       }
     } catch (error) {
-      this.logger.warn(`The landmark icon pack was not installed; the next start tries again: ${error}`);
+      this.logger.warn(failureMessage(error));
     }
   }
 
-  /**
-   * Fetches the place-name pack when this server does not hold the current one (FL-987). Like the icon
-   * pack it is taken whole, follows the reverse geocoding switch, and only a production server fetches it.
-   * Without it every place keeps its English name, and the next start tries again.
-   */
-  private async syncPlaceNames(): Promise<void> {
-    try {
-      const { reverseGeocoding } = await this.getConfig({ withCache: true });
-      if (!reverseGeocoding.enabled || this.configRepository.getEnv().environment !== FrameleafEnvironment.Production) {
-        return;
-      }
-      if (await this.mapRepository.installPlaceNames(PLACE_NAME_PACK)) {
-        this.logger.log('Installed the place-name pack');
-      }
-    } catch (error) {
-      this.logger.warn(
-        `The place-name pack was not installed; place names stay in English and the next start tries again: ${error}`,
-      );
-    }
-  }
+  // --------------------------------------------------------------------------
+  // Overnight Backfills & Landmark Jobs
+  // --------------------------------------------------------------------------
 
   private async queuePlaceNameBackfill(): Promise<void> {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
@@ -319,7 +357,6 @@ export class MetadataService extends BaseService {
     });
   }
 
-  /** An older version, put back for a while, can call the scan done without knowing the files kept for another try. */
   private async isContentCredentialsBackfillDone(
     repository: ContentCredentialRepository,
     state: SystemMetadata[SystemMetadataKey.ContentCredentialsBackfill] | null,
@@ -337,8 +374,8 @@ export class MetadataService extends BaseService {
   }
 
   /**
-   * Returns how many milliseconds to wait until the next overnight window opens when quiet hours
-   * hold low-priority backfill work, or `null` when backfill work is allowed to run right now.
+   * Returns milliseconds until the next overnight window when quiet hours hold low-priority backfill
+   * work, `-1` when no schedule exists, or `null` when backfill may execute immediately.
    */
   private async contentCredentialsQuietHoursDelayMs(): Promise<number | null> {
     const config = await this.getConfig({ withCache: true });
@@ -360,25 +397,22 @@ export class MetadataService extends BaseService {
   }
 
   /**
-   * FL-804: walks existing online assets in supported C2PA containers in id order, a low-priority
-   * slice at a time, respecting quiet hours before each candidate, and binding writes to each asset's
-   * original checksum and path. A file it cannot read, or that is offline, is kept for another try each
-   * night; the cursor never goes back (FL-2192).
+   * FL-804 / FL-2192: scans existing online C2PA-capable assets in id order in low-priority slices,
+   * honouring quiet hours before every candidate and keeping unreadable/offline files for nightly retry.
    */
   @OnJob({ name: JobName.ContentCredentialsBackfill, queue: QueueName.BackgroundTask })
   async handleContentCredentialsBackfill(): Promise<JobStatus> {
-    if (!this.contentCredentialRepository) {
+    const repository = this.contentCredentialRepository;
+    if (!repository) {
       return JobStatus.Skipped;
     }
 
     const stored = await this.systemMetadataRepository.get(SystemMetadataKey.ContentCredentialsBackfill);
-    const repository = this.contentCredentialRepository;
     if (await this.isContentCredentialsBackfillDone(repository, stored)) {
       return JobStatus.Skipped;
     }
 
     const readVersion = CONTENT_CREDENTIALS_READ_VERSION;
-    // a scan an older version left unfinished did not keep what it passed over, so it starts again
     let afterId: string | null =
       stored?.readVersion === readVersion && (stored.keepsPassedOver || stored.done) ? stored.afterId : null;
 
@@ -389,6 +423,7 @@ export class MetadataService extends BaseService {
         done,
         keepsPassedOver: true,
       });
+
     const pausedForQuietHours = async (): Promise<boolean> => {
       jobSignal()?.throwIfAborted();
       const delay = await this.contentCredentialsQuietHoursDelayMs();
@@ -427,12 +462,12 @@ export class MetadataService extends BaseService {
         this.logger.warn(`C2PA backfill deferred ${candidate.id}: inspection ${outcome.reason}`);
         return false;
       } catch (error) {
-        this.logger.warn(`C2PA backfill deferred ${candidate.id}: ${error instanceof Error ? error.message : error}`);
+        this.logger.warn(`C2PA backfill deferred ${candidate.id}: ${formatErrorMessage(error)}`);
         return false;
       }
     };
 
-    // First what an earlier run could not read, then whatever comes after the cursor.
+    // Process previously deferred retries first, then advance the forward cursor.
     let retries = true;
     let retryAfterId: string | null = null;
     for (;;) {
@@ -489,21 +524,18 @@ export class MetadataService extends BaseService {
         continue;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS));
+      await sleep(CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS);
     }
   }
 
-  /** Items that reached the library without metadata extraction (a partner's copies, an import) are linked overnight. */
+  /** Links partner copies and imports that bypassed metadata extraction during overnight maintenance. */
   @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
   async onNightlyPlaceNameBackfill(): Promise<void> {
     await this.queuePlaceNameBackfill();
   }
 
   /**
-   * FL-987: links every located item that has no `asset_geoname` row yet to the places its stored names came
-   * from. It works through the items once in id order, a slice at a time with a pause between slices, and
-   * only ever adds rows, so a run that is stopped loses nothing and the next one carries on with what is
-   * left. The queue keeps one run at a time.
+   * FL-987: links located assets lacking `asset_geoname` rows in id order with pauses between slices.
    */
   @OnJob({ name: JobName.PlaceNameBackfill, queue: QueueName.BackgroundTask })
   async handlePlaceNameBackfill(): Promise<JobStatus> {
@@ -520,7 +552,7 @@ export class MetadataService extends BaseService {
         return JobStatus.Success;
       }
       after = last;
-      await new Promise((resolve) => setTimeout(resolve, PLACE_NAME_BACKFILL_PAUSE_MS));
+      await sleep(PLACE_NAME_BACKFILL_PAUSE_MS);
     }
   }
 
@@ -530,7 +562,7 @@ export class MetadataService extends BaseService {
       await this.mapRepository.matchAllLandmarks();
       await this.queueLandmarkInference();
     } finally {
-      // FL-402: places are back once items are matched to them again; a failure must not leave the notice up
+      // FL-402: always clear the restoring indicator even if matching fails.
       await this.mapRepository.setPlacesRestoring(false);
     }
     return JobStatus.Success;
@@ -548,10 +580,7 @@ export class MetadataService extends BaseService {
     await this.queueLandmarkInference();
   }
 
-  /**
-   * FL-1284: high frame rate videos scanned before capture kinds existed are read again, a batch a
-   * night, so slow motion is told apart from real-time 120/240 fps clips by the file itself.
-   */
+  /** FL-1284: re-scans legacy high-frame-rate videos in nightly batches to classify slow-motion clips. */
   @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
   async onNightlyMediaKindRescan(): Promise<void> {
     const pending = await this.assetRepository.getVideosAwaitingKindScan(MEDIA_KIND_RESCAN_BATCH);
@@ -570,88 +599,41 @@ export class MetadataService extends BaseService {
   @OnJob({ name: JobName.LandmarkInfer, queue: QueueName.BackgroundTask })
   async handleLandmarkInfer({ id }: JobOf<JobName.LandmarkInfer> = {}): Promise<JobStatus> {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
-    if (!reverseGeocoding.enabled) return JobStatus.Skipped;
+    if (!reverseGeocoding.enabled) {
+      return JobStatus.Skipped;
+    }
     await this.mapRepository.inferLandmarks(id);
     return JobStatus.Success;
   }
 
-  private async linkLivePhotos(
-    asset: {
-      id: string;
-      type: AssetType;
-      ownerId: string;
-      libraryId: string | null;
-      livePhotoVideoId: string | null;
-    },
-    exifInfo: Insertable<AssetExifTable>,
-  ): Promise<void> {
-    if (!exifInfo.livePhotoCID) {
-      return;
-    }
-
-    await lockLivePhotoPairing(asset.ownerId, exifInfo.livePhotoCID);
-    const otherType = asset.type === AssetType.Video ? AssetType.Image : AssetType.Video;
-    const match = await this.assetRepository.findLivePhotoMatch({
-      livePhotoCID: exifInfo.livePhotoCID,
-      ownerId: asset.ownerId,
-      libraryId: asset.libraryId,
-      otherAssetId: asset.id,
-      type: otherType,
-    });
-
-    if (!match) {
-      return;
-    }
-
-    const [photoAsset, motionAsset] = asset.type === AssetType.Image ? [asset, match] : [match, asset];
-    if (photoAsset.livePhotoVideoId && photoAsset.livePhotoVideoId !== motionAsset.id) {
-      // a photo keeps the motion part it has: another file that claims the same identifier never replaces it
-      return;
-    }
-    await this.assetRepository.update({ id: photoAsset.id, livePhotoVideoId: motionAsset.id });
-    await this.assetRepository.update({ id: motionAsset.id, visibility: AssetVisibility.Hidden });
-    await this.albumRepository.removeAssetsFromAll([motionAsset.id]);
-    await afterJobCommit(() =>
-      this.eventRepository.emit('AssetHide', { assetId: motionAsset.id, userId: motionAsset.ownerId }),
-    );
-  }
-
-  private isOrientationSidewards(orientation: ExifOrientation | number): boolean {
-    return [
-      ExifOrientation.MirrorHorizontalRotate270CW,
-      ExifOrientation.Rotate90CW,
-      ExifOrientation.MirrorHorizontalRotate90CW,
-      ExifOrientation.Rotate270CW,
-    ].includes(orientation);
-  }
+  // --------------------------------------------------------------------------
+  // Metadata Extraction Pipeline
+  // --------------------------------------------------------------------------
 
   @OnJob({ name: JobName.AssetExtractMetadataQueueAll, queue: QueueName.MetadataExtraction })
   async handleQueueMetadataExtraction(job: JobOf<JobName.AssetExtractMetadataQueueAll>): Promise<JobStatus> {
     const { force, includeSetAside } = job;
-
     await this.jobRepository.queueSelection(
       JobName.AssetExtractMetadata,
       this.assetJobRepository.selectionForMetadataExtraction(force, true),
       ...processingSetAsideOverride(force, includeSetAside),
     );
-
     return JobStatus.Success;
   }
 
   @OnJob({ name: JobName.AssetExtractMetadata, queue: QueueName.MetadataExtraction })
   async handleMetadataExtraction(data: JobOf<JobName.AssetExtractMetadata>) {
-    // Snapshot before fetching the file list too: a sidecar created after that fetch must not
-    // leave us applying the original file's older values against a newer EXIF revision (FL-202).
-    // A tag added after this snapshot is never taken for one the file dropped.
+    // Snapshot prior tags/revision before fetching asset files so concurrent edits or sidecars
+    // cannot race against stale extraction values (FL-202).
     const [{ metadata, reverseGeocoding }, previous] = await Promise.all([
       this.getConfig({ withCache: true }),
       this.assetRepository.getForMetadataExtractionTags(data.id),
     ]);
     const asset = await this.assetJobRepository.getForMetadataExtraction(data.id);
-
     if (!asset) {
       return;
     }
+
     if (
       asset.libraryScope === LibraryScope.Design &&
       asset.type === AssetType.Other &&
@@ -665,41 +647,41 @@ export class MetadataService extends BaseService {
       await this.queueLockedSeal([asset.id]);
       return;
     }
-    // FL-721 (spec §8.2): exiftool, ffprobe and sharp read a sealed original from one plain copy;
-    // what is compared and recorded (the publication check, the asset row) stays the real path
+
+    // FL-721: read sealed originals via a single plain copy while preserving stored paths in DB records.
     await withPlainCopy(asset.originalPath, (plainOriginal) =>
       this.extractMetadataFrom(data, asset, plainOriginal, metadata, reverseGeocoding, previous),
     );
     if (data.replacementSidecar && !queueExecution.getStore()) {
       await this.storageRepository.unlink(`${data.replacementSidecar}.bak`);
     }
-    // a Live Photo's extracted motion part is its own asset, sealed after its own extraction
     await this.queueLockedSeal([asset.id]);
   }
 
   private async extractMetadataFrom(
     data: JobOf<JobName.AssetExtractMetadata>,
-    asset: NonNullable<Awaited<ReturnType<AssetJobRepository['getForMetadataExtraction']>>>,
+    asset: MetadataExtractionAsset,
     plainOriginal: string,
     metadata: SystemConfig['metadata'],
     reverseGeocoding: SystemConfig['reverseGeocoding'],
-    previous: Awaited<ReturnType<AssetRepository['getForMetadataExtractionTags']>>,
+    previous: PreviousMetadataSnapshot,
   ) {
     const source = plainOriginal === asset.originalPath ? asset : { ...asset, originalPath: plainOriginal };
     const contentCredentialsMime =
       contentCredentialsMimeType(asset.originalPath) ?? contentCredentialsMimeType(asset.originalFileName);
+
     const [exifResult, stats, contentCredentialsOutcome] = await Promise.all([
       this.getExifTags(source),
-      // FL-721: the plain copy's size is the file's real size (a sealed file is larger), and it
-      // carries the stored file's mtime; motion-photo offsets and fileSizeInByte depend on it
+      // FL-721: stat the plain copy so fileSizeInByte and motion-photo offsets reflect true plaintext size.
       this.storageRepository.stat(plainOriginal),
       contentCredentialsMime
         ? readContentCredentialsOutcome(plainOriginal, { mimeType: contentCredentialsMime }).catch((error) => {
-            this.logger.warn(`C2PA read failed for ${asset.id}: ${error instanceof Error ? error.message : error}`);
+            this.logger.warn(`C2PA read failed for ${asset.id}: ${formatErrorMessage(error)}`);
             return { status: 'failed' as const, reason: 'error' as const };
           })
         : Promise.resolve({ status: 'none' as const }),
     ]);
+
     const {
       tags: exifTags,
       originalTags,
@@ -713,17 +695,18 @@ export class MetadataService extends BaseService {
     } = exifResult;
     this.logger.verbose('Exif Tags', exifTags);
 
-    // FL-51: coordinates the owner set or removed are locked; the place names then stay as stored
-    // instead of being read from the file's own coordinates
     const lockedProperties = (await this.assetJobRepository.getLockedPropertiesForMetadataExtraction(asset.id)) ?? [];
-    // LIB-02: a time zone set in Frameleaf stays locked (the sidecar holds only an offset), and the file's
-    // date is read in it rather than in the zone its GPS position suggests
-    const lockedTimeZone = lockedProperties.includes('timeZone') ? previous?.timeZone : undefined;
-    // FL-2092: a date that is kept without a zone is an instant (Google's), shown where the photo was taken
-    const dateIsInstant = lockedProperties.includes('dateTimeOriginal') && !lockedProperties.includes('timeZone');
+    const lockedSet = new Set<string>(lockedProperties);
+    const locationLocked = lockedSet.has('latitude');
+    const cameraLocked = lockedSet.has('make') || lockedSet.has('model');
+
+    // LIB-02 / FL-2092: honor locked time zones and infer capture zones for instant-only locked dates.
+    const lockedTimeZone = lockedSet.has('timeZone') ? previous?.timeZone : undefined;
+    const dateIsInstant = lockedSet.has('dateTimeOriginal') && !lockedSet.has('timeZone');
     const instantTimeZone = dateIsInstant
-      ? this.getInstantTimeZone(originalTags, lockedProperties.includes('latitude') ? previous : exifTags)
+      ? this.getInstantTimeZone(originalTags, locationLocked ? previous : exifTags)
       : undefined;
+
     const dates = this.getDates(
       asset,
       exifTags,
@@ -734,12 +717,10 @@ export class MetadataService extends BaseService {
     );
 
     const { width, height } = this.getImageDimensions(exifTags);
-    const locationLocked = lockedProperties.includes('latitude');
+
     if (asset.type === AssetType.Video && !locationLocked && !this.hasGeo(exifTags)) {
       await this.applyDjiSrtLocation(asset, exifTags);
     }
-    // Persisted locks can include camera fields beyond the public editable-property union.
-    const cameraLocked = lockedProperties.some((property: string) => property === 'make' || property === 'model');
     if (
       !cameraLocked &&
       asset.type === AssetType.Image &&
@@ -752,34 +733,17 @@ export class MetadataService extends BaseService {
         this.logger.warn(`Unable to read optional JPEG encoding clue for ${asset.id}: ${error}`);
       }
     }
-    let geo: ReverseGeocodeResult = { country: null, state: null, city: null },
-      latitude: number | null = null,
-      longitude: number | null = null;
-    if (this.hasGeo(exifTags) && !locationLocked) {
-      latitude = Number(exifTags.GPSLatitude);
-      longitude = Number(exifTags.GPSLongitude);
-      if (reverseGeocoding.enabled) {
-        geo = await this.mapRepository.reverseGeocode({ latitude, longitude });
-      }
-    } else if (
-      locationLocked &&
-      reverseGeocoding.enabled &&
-      typeof previous?.latitude === 'number' &&
-      typeof previous.longitude === 'number' &&
-      !previous.city &&
-      !previous.state &&
-      !previous.country
-    ) {
-      // An import locks the source app's coordinates but brings no place names: name the place once from the
-      // stored coordinates. A location the owner set already carries its place, and a removed one has none.
-      geo = await this.mapRepository.reverseGeocode({ latitude: previous.latitude, longitude: previous.longitude });
-    }
-    const named = !!(geo.country || geo.state || geo.city);
+
+    const { geo, latitude, longitude, named } = await this.resolveLocationAndGeocode(
+      exifTags,
+      previous,
+      locationLocked,
+      reverseGeocoding,
+    );
 
     const tags = this.getTagList(exifTags);
 
-    // FL-968: a raw 360° recording is recognised from its container and track layout; the layout the
-    // geometry proves wins over a tag the camera may also write, since only it plays correctly
+    // FL-968: container/track-verified 360° projection overrides camera tags so playback stitches accurately.
     const detectedProjection =
       asset.type === AssetType.Video
         ? detectVideoProjection({
@@ -801,43 +765,7 @@ export class MetadataService extends BaseService {
       videoStreams,
     });
 
-    let imageEncoding;
-    if (mimeTypes.isDesign(asset.originalFileName)) {
-      // FL-1358: a design file has no encoding to inspect; a paged one says how many pages it holds.
-      const pages = Number(exifTags.PageCount);
-      if (Number.isSafeInteger(pages) && pages > 0) {
-        imageEncoding = { ...unknownImageEncoding(), pages };
-      }
-    } else if (asset.type === AssetType.Image && !mimeTypes.isRaw(asset.originalFileName)) {
-      try {
-        imageEncoding = ImageEncodingSchema.parse({
-          ...(await this.mediaRepository.inspectImageEncoding(plainOriginal)),
-          inspectionStatus: 'identified',
-        });
-      } catch (error) {
-        jobSignal()?.throwIfAborted();
-        const code =
-          error instanceof SharpResourceLimitError
-            ? 'resource-limit'
-            : error instanceof Error &&
-                ['CORRUPT_IMAGE', 'INVALID_GAIN_MAP', 'UNSUPPORTED_IMAGE_CODEC'].includes(error.message)
-              ? error.message.toLowerCase().replaceAll('_', '-')
-              : 'inspection-unavailable';
-        imageEncoding = { ...unknownImageEncoding(), inspectionStatus: 'failed' as const, fallbackReason: code };
-        this.logger.warn(`Image encoding inspection unavailable: ${code}`);
-      }
-      // Still unread by this decoder: recorded, so catching up does not inspect it again until the original changes.
-      if (imageEncoding.fallbackReason === APPLE_GAIN_MAP_UNREAD) {
-        await this.assetJobRepository.setHdrInspectionGivenUp(asset.id, asset.checksum);
-      }
-      // FL-1358: a Fireworks PNG shows as its flat picture; Details names it so its owner knows it holds more.
-      if (
-        asset.originalFileName.toLowerCase().endsWith('.png') &&
-        (await isFireworksPng(plainOriginal).catch(() => false))
-      ) {
-        imageEncoding = { ...imageEncoding, variant: 'fireworks-png' };
-      }
-    }
+    const imageEncoding = await this.resolveImageEncoding(asset, plainOriginal, exifTags);
 
     const exifData: Insertable<AssetExifTable> = {
       assetId: asset.id,
@@ -847,7 +775,7 @@ export class MetadataService extends BaseService {
       dateTimeOriginal: dates.dateTimeOriginal,
       modifyDate: stats.mtime,
       timeZone: dates.timeZone,
-      // FL-912: the Date & Time Doctor compares the two (`offset-mismatch`)
+      // FL-912: retained for Date & Time Doctor offset-mismatch detection.
       offsetTimeOriginal: exifTags.OffsetTimeOriginal ?? null,
       offsetTime: exifTags.OffsetTime ?? null,
 
@@ -885,13 +813,13 @@ export class MetadataService extends BaseService {
       // grouping
       livePhotoCID: (exifTags.ContentIdentifier || exifTags.MediaGroupUUID) ?? null,
       autoStackId: this.getAutoStackId(exifTags),
-
       tags: tags.length > 0 ? tags : null,
 
-      // FL-1196: altitude, shutter count and the other details cameras record
+      // FL-1196: extended camera capture details
       ...captureDetails(exifTags as Record<string, unknown>),
     };
-    // FL-1284: slow motion, panorama, burst, portrait … as the file's own metadata records them
+
+    // FL-1284: classify capture kinds from file metadata
     exifData.mediaKinds = detectMediaKinds(exifTags as Record<string, unknown>, {
       type: asset.type,
       originalFileName: asset.originalFileName,
@@ -901,15 +829,230 @@ export class MetadataService extends BaseService {
       projectionType: exifData.projectionType,
     });
 
+    const { audioData, videoData, keyframeData } = this.buildStreamMetadata(
+      asset.id,
+      audio,
+      video,
+      packets ?? null,
+      format,
+    );
+
+    const isSidewards = exifTags.Orientation && this.isOrientationSidewards(exifTags.Orientation);
+    // FL-968: stitched 360° videos display and thumbnail at their 2:1 equirectangular resolution.
+    const assetWidth = stitchPlan ? stitchPlan.width : validate(isSidewards ? height : width);
+    const assetHeight = stitchPlan ? stitchPlan.height : validate(isSidewards ? width : height);
+
+    let importedMetadataJob: boolean | undefined;
+    const isImportedMetadataJob = async () =>
+      (importedMetadataJob ??= await this.jobRepository.isImportedMetadataJob());
+
+    const editedVideoSize =
+      asset.type === AssetType.Video && asset.isEdited && (await isImportedMetadataJob())
+        ? await this.getEditedVideoSize(asset.id)
+        : undefined;
+
+    if (this.isMotionPhoto(asset, exifTags) && !(await isImportedMetadataJob())) {
+      await this.applyMotionPhotos(source, exifTags, dates, stats);
+    }
+
+    await publishJobResult(async () => {
+      await assertPublicationSource(asset.id, asset.checksum);
+      const creditDefaults = await this.assetRepository.getMetadataByKey(asset.id, PHOTOGRAPHY_INTAKE_CREDITS_KEY);
+      const { artist: defaultArtist, copyright: defaultCopyright } = creditDefaults?.value ?? {};
+      if (exifData.artist === null && typeof defaultArtist === 'string') exifData.artist = defaultArtist;
+      if (exifData.copyright === null && typeof defaultCopyright === 'string') exifData.copyright = defaultCopyright;
+
+      const current = await this.assetJobRepository.getForMetadataExtraction(asset.id);
+      if (!current || !current.checksum.equals(asset.checksum) || current.originalPath !== asset.originalPath) {
+        throw new Error('Metadata source changed before publication');
+      }
+
+      const currentMetadata = await this.assetRepository.getForMetadataExtractionTags(asset.id);
+      const imported = await isImportedMetadataJob();
+      // FL-2215: external library files whose mtime changed on disk trigger full upload processing.
+      const sourceTrigger =
+        !data.source && !imported && current.isExternal && current.fileModifiedAt.valueOf() !== stats.mtime.valueOf()
+          ? ('upload' as const)
+          : data.source;
+      const editedSize =
+        editedVideoSize && (await this.assetRepository.getForVideo(asset.id))?.editedVideoPath === editedVideoSize.path
+          ? editedVideoSize
+          : undefined;
+      const preserveCaptureTime =
+        imported || lockedSet.has('dateTimeOriginal') || currentMetadata?.updateId !== previous?.updateId;
+      const instantLocalDateTime =
+        dateIsInstant && dates.timeZone && !imported && currentMetadata?.updateId === previous?.updateId
+          ? DateTime.fromJSDate(current.fileCreatedAt, { zone: dates.timeZone }).setZone('UTC', { keepLocalTime: true })
+          : undefined;
+      // FL-2102: assets showing a saved develop version preserve that version's dimensions.
+      const keepsSize =
+        current.isEdited || ((await this.assetRepository.getSavedDevelops([asset.id]))?.length ?? 0) > 0;
+
+      const tasks: Array<() => Promise<unknown>> = [
+        () =>
+          this.assetRepository.update({
+            id: asset.id,
+            duration: this.getDuration(exifTags),
+            ...(!preserveCaptureTime && {
+              localDateTime: dates.localDateTime,
+              fileCreatedAt: dates.dateTimeOriginal ?? undefined,
+            }),
+            ...(instantLocalDateTime?.isValid && { localDateTime: instantLocalDateTime.toJSDate() }),
+            fileModifiedAt: imported ? undefined : stats.mtime,
+            width: editedSize?.width ?? (!keepsSize || current.width === null ? assetWidth : undefined),
+            height: editedSize?.height ?? (!keepsSize || current.height === null ? assetHeight : undefined),
+          }),
+        async () => {
+          await this.assetRepository.upsertExif({
+            exif: exifData,
+            cameraEvidence: cameraLocked ? undefined : cameraEvidence,
+            audio: audioData,
+            video: videoData,
+            keyframes: keyframeData,
+            lockedPropertiesBehavior: 'skip',
+            // FL-202: atomic revision guard prevents stale reads from clobbering concurrent edits.
+            expectedUpdateId: previous?.updateId ?? null,
+          });
+          await this.applyTagList(asset, previous?.tags ?? []);
+        },
+      ];
+
+      if (
+        current.libraryScope !== LibraryScope.Design &&
+        isFaceImportEnabled(metadata) &&
+        this.hasTaggedFaces(exifTags) &&
+        !imported
+      ) {
+        tasks.push(() => this.applyTaggedFaces(current, exifTags));
+      }
+
+      await Promise.all(tasks.map((task) => task()));
+
+      if (exifData.livePhotoCID && !imported) {
+        await this.linkLivePhotos(asset, exifData);
+      }
+
+      // FL-2192: record extraction completion atomically with the metadata publication.
+      const firstExtraction = !(await this.assetRepository.isMetadataExtracted(asset.id));
+      await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
+
+      if (sourceTrigger === 'motion-photo') {
+        await this.jobRepository.queue({ name: JobName.AssetEncodeVideo, data: { id: asset.id } });
+      }
+
+      if (queueExecution.getStore()) {
+        await this.jobRepository.queue({
+          name: JobName.AssetMetadataPostprocess,
+          data: { ...data, source: sourceTrigger, firstExtraction },
+        });
+      } else {
+        await this.eventRepository.emit('AssetMetadataExtracted', {
+          assetId: asset.id,
+          userId: asset.ownerId,
+          source: sourceTrigger,
+          firstExtraction,
+        });
+      }
+    });
+
+    await this.persistContentCredentials(asset, contentCredentialsMime, contentCredentialsOutcome);
+    await this.linkAssetPlaceNames(asset.id, locationLocked, named, latitude, longitude, previous);
+    await this.maybeGroupBurst(asset, exifData, previous, isImportedMetadataJob);
+  }
+
+  private async resolveLocationAndGeocode(
+    exifTags: ImmichTags,
+    previous: PreviousMetadataSnapshot,
+    locationLocked: boolean,
+    reverseGeocoding: SystemConfig['reverseGeocoding'],
+  ): Promise<{ geo: ReverseGeocodeResult; latitude: number | null; longitude: number | null; named: boolean }> {
+    let geo: ReverseGeocodeResult = { country: null, state: null, city: null };
+    let latitude: number | null = null;
+    let longitude: number | null = null;
+
+    if (this.hasGeo(exifTags) && !locationLocked) {
+      latitude = Number(exifTags.GPSLatitude);
+      longitude = Number(exifTags.GPSLongitude);
+      if (reverseGeocoding.enabled) {
+        geo = await this.mapRepository.reverseGeocode({ latitude, longitude });
+      }
+    } else if (
+      locationLocked &&
+      reverseGeocoding.enabled &&
+      typeof previous?.latitude === 'number' &&
+      typeof previous.longitude === 'number' &&
+      !previous.city &&
+      !previous.state &&
+      !previous.country
+    ) {
+      // Populate place names once when an import locked coordinates without supplying place labels.
+      geo = await this.mapRepository.reverseGeocode({ latitude: previous.latitude, longitude: previous.longitude });
+    }
+
+    const named = !!(geo.country || geo.state || geo.city);
+    return { geo, latitude, longitude, named };
+  }
+
+  private async resolveImageEncoding(asset: MetadataExtractionAsset, plainOriginal: string, exifTags: ImmichTags) {
+    if (mimeTypes.isDesign(asset.originalFileName)) {
+      // FL-1358: design originals carry page counts rather than photo encoding details.
+      const pages = Number(exifTags.PageCount);
+      return Number.isSafeInteger(pages) && pages > 0 ? { ...unknownImageEncoding(), pages } : undefined;
+    }
+
+    if (asset.type !== AssetType.Image || mimeTypes.isRaw(asset.originalFileName)) {
+      return;
+    }
+
+    let imageEncoding;
+    try {
+      imageEncoding = ImageEncodingSchema.parse({
+        ...(await this.mediaRepository.inspectImageEncoding(plainOriginal)),
+        inspectionStatus: 'identified',
+      });
+    } catch (error) {
+      jobSignal()?.throwIfAborted();
+      const code =
+        error instanceof SharpResourceLimitError
+          ? 'resource-limit'
+          : error instanceof Error && RECOGNIZED_IMAGE_INSPECTION_ERRORS.has(error.message)
+            ? error.message.toLowerCase().replaceAll('_', '-')
+            : 'inspection-unavailable';
+      imageEncoding = { ...unknownImageEncoding(), inspectionStatus: 'failed' as const, fallbackReason: code };
+      this.logger.warn(`Image encoding inspection unavailable: ${code}`);
+    }
+
+    if (imageEncoding.fallbackReason === APPLE_GAIN_MAP_UNREAD) {
+      await this.assetJobRepository.setHdrInspectionGivenUp(asset.id, asset.checksum);
+    }
+
+    // FL-1358: flag Adobe Fireworks PNGs so the UI surfaces their layered origin.
+    if (
+      asset.originalFileName.toLowerCase().endsWith('.png') &&
+      (await isFireworksPng(plainOriginal).catch(() => false))
+    ) {
+      imageEncoding = { ...imageEncoding, variant: 'fireworks-png' };
+    }
+
+    return imageEncoding;
+  }
+
+  private buildStreamMetadata(
+    assetId: string,
+    audio: Awaited<ReturnType<MetadataService['getVideoTags']>>['audio'] | undefined,
+    video: Awaited<ReturnType<MetadataService['getVideoTags']>>['video'] | undefined,
+    packets: Awaited<ReturnType<MetadataService['getVideoTags']>>['packets'],
+    format: Awaited<ReturnType<MetadataService['getVideoTags']>>['format'] | null,
+  ) {
     const audioData =
       format && audio?.codecName
         ? {
-            assetId: asset.id,
+            assetId,
             bitrate: audio.bitrate,
             index: audio.index,
             profile: audio.profile,
             codecName: audio.codecName,
-            // FL-102: channel-aware audio. Null stays null; it means "not probed", not "stereo".
+            // FL-102: null denotes unprobed metadata, never assumed stereo.
             channels: audio.channels ?? null,
             channelLayout: audio.channelLayout ?? null,
             sampleRate: audio.sampleRate ?? null,
@@ -919,7 +1062,7 @@ export class MetadataService extends BaseService {
     const videoData =
       format?.formatName && format.formatLongName && video?.codecName && video?.timeBase
         ? {
-            assetId: asset.id,
+            assetId,
             bitrate: video.bitrate,
             frameCount: video.frameCount,
             timeBase: video.timeBase,
@@ -943,7 +1086,7 @@ export class MetadataService extends BaseService {
     const keyframeData =
       packets && packets.keyframePts.length > 0
         ? {
-            assetId: asset.id,
+            assetId,
             totalDuration: packets.totalDuration,
             packetCount: packets.packetCount,
             outputFrames: packets.outputFrames,
@@ -953,168 +1096,59 @@ export class MetadataService extends BaseService {
           }
         : undefined;
 
-    const isSidewards = exifTags.Orientation && this.isOrientationSidewards(exifTags.Orientation);
-    // FL-968: a stitched 360° video is shown, and thumbnailed, as its 2:1 equirectangular picture
-    const assetWidth = stitchPlan ? stitchPlan.width : validate(isSidewards ? height : width);
-    const assetHeight = stitchPlan ? stitchPlan.height : validate(isSidewards ? width : height);
+    return { audioData, videoData, keyframeData };
+  }
 
-    let importedMetadataJob: boolean | undefined;
-    const isImportedMetadataJob = async () =>
-      (importedMetadataJob ??= await this.jobRepository.isImportedMetadataJob());
-
-    // An imported edited video keeps the source's stored size, which older edits left at the pre-edit shape;
-    // the edited file it plays is the truth.
-    const editedVideoSize =
-      asset.type === AssetType.Video && asset.isEdited && (await isImportedMetadataJob())
-        ? await this.getEditedVideoSize(asset.id)
-        : undefined;
-
-    if (this.isMotionPhoto(asset, exifTags) && !(await isImportedMetadataJob())) {
-      await this.applyMotionPhotos(source, exifTags, dates, stats);
+  /** FL-804: persist or remove C2PA credentials best-effort without failing metadata extraction. */
+  private async persistContentCredentials(
+    asset: Pick<MetadataExtractionAsset, 'id' | 'checksum' | 'originalPath'>,
+    mimeType: string | null | undefined,
+    outcome: ContentCredentialsOutcome,
+  ) {
+    if (!this.contentCredentialRepository || !mimeType || outcome.status === 'failed') {
+      return;
     }
-    await publishJobResult(async () => {
-      await assertPublicationSource(asset.id, asset.checksum);
-      // Intake takes this same asset lock: read its defaults after it commits, before the EXIF revision advances.
-      const creditDefaults = await this.assetRepository.getMetadataByKey(asset.id, PHOTOGRAPHY_INTAKE_CREDITS_KEY);
-      const { artist: defaultArtist, copyright: defaultCopyright } = creditDefaults?.value ?? {};
-      if (exifData.artist === null && typeof defaultArtist === 'string') exifData.artist = defaultArtist;
-      if (exifData.copyright === null && typeof defaultCopyright === 'string') exifData.copyright = defaultCopyright;
-      const current = await this.assetJobRepository.getForMetadataExtraction(asset.id);
-      if (!current || !current.checksum.equals(asset.checksum) || current.originalPath !== asset.originalPath) {
-        throw new Error('Metadata source changed before publication');
-      }
-      const currentMetadata = await this.assetRepository.getForMetadataExtractionTags(asset.id);
-      const imported = await isImportedMetadataJob();
-      // FL-2215: a library file that changed on disk since it was last looked at is a new picture. A re-read that
-      // starts nothing else (no source) would record the new time and leave the old previews, so no later check
-      // would see the change: it is processed as a new file instead.
-      const source =
-        !data.source && !imported && current.isExternal && current.fileModifiedAt.valueOf() !== stats.mtime.valueOf()
-          ? ('upload' as const)
-          : data.source;
-      // A video edit published since the probe has its own file and has stored its own size.
-      const editedSize =
-        editedVideoSize && (await this.assetRepository.getForVideo(asset.id))?.editedVideoPath === editedVideoSize.path
-          ? editedVideoSize
-          : undefined;
-      // EXIF locks and revisions also protect the capture clocks stored on the asset row.
-      const preserveCaptureTime =
-        imported || lockedProperties.includes('dateTimeOriginal') || currentMetadata?.updateId !== previous?.updateId;
-      const instantLocalDateTime =
-        dateIsInstant && dates.timeZone && !imported && currentMetadata?.updateId === previous?.updateId
-          ? DateTime.fromJSDate(current.fileCreatedAt, { zone: dates.timeZone }).setZone('UTC', { keepLocalTime: true })
-          : undefined;
-      // FL-2102: a photo shown as its saved version keeps that version's size, like an edited one
-      const keepsSize =
-        current.isEdited || ((await this.assetRepository.getSavedDevelops([asset.id]))?.length ?? 0) > 0;
-      const tasks = [
-        () =>
-          this.assetRepository.update({
-            id: asset.id,
-            duration: this.getDuration(exifTags),
-            ...(!preserveCaptureTime && {
-              localDateTime: dates.localDateTime,
-              fileCreatedAt: dates.dateTimeOriginal ?? undefined,
-            }),
-            ...(instantLocalDateTime?.isValid && { localDateTime: instantLocalDateTime.toJSDate() }),
-            fileModifiedAt: imported ? undefined : stats.mtime,
-
-            // Keep unedited assets in sync with the file on disk, but don't overwrite edited dimensions.
-            width: editedSize?.width ?? (!keepsSize || current.width === null ? assetWidth : undefined),
-            height: editedSize?.height ?? (!keepsSize || current.height === null ? assetHeight : undefined),
-          }),
-        async () => {
-          await this.assetRepository.upsertExif({
-            exif: exifData,
-            cameraEvidence: cameraLocked ? undefined : cameraEvidence,
-            audio: audioData,
-            video: videoData,
-            keyframes: keyframeData,
-            lockedPropertiesBehavior: 'skip',
-            // FL-202: a write can lock AND unlock a property while the file is being read. The
-            // revision check is atomic with this save, so even that interleaving keeps newer values.
-            expectedUpdateId: previous?.updateId ?? null,
-          });
-          await this.applyTagList(asset, previous?.tags ?? []);
-        },
-      ];
-
-      if (
-        current.libraryScope !== LibraryScope.Design &&
-        isFaceImportEnabled(metadata) &&
-        this.hasTaggedFaces(exifTags) &&
-        !imported
-      ) {
-        tasks.push(() => this.applyTaggedFaces(current, exifTags));
-      }
-
-      await Promise.all(tasks.map((task) => task()));
-
-      if (exifData.livePhotoCID && !imported) {
-        await this.linkLivePhotos(asset, exifData);
-      }
-
-      // FL-2192: read and saved together with the result, so an attempt that failed leaves the photo new
-      const firstExtraction = !(await this.assetRepository.isMetadataExtracted(asset.id));
-      await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
-
-      if (source === 'motion-photo') {
-        // Encoding requires the EXIF/video rows accepted in this same publication.
-        await this.jobRepository.queue({ name: JobName.AssetEncodeVideo, data: { id: asset.id } });
-      }
-
-      if (queueExecution.getStore()) {
-        await this.jobRepository.queue({
-          name: JobName.AssetMetadataPostprocess,
-          data: { ...data, source, firstExtraction },
-        });
+    const credentialSource = { checksum: asset.checksum, originalPath: asset.originalPath };
+    try {
+      if (outcome.status === 'found') {
+        await this.contentCredentialRepository.upsert(asset.id, outcome.credentials, credentialSource);
       } else {
-        await this.eventRepository.emit('AssetMetadataExtracted', {
-          assetId: asset.id,
-          userId: asset.ownerId,
-          source,
-          firstExtraction,
-        });
+        await this.contentCredentialRepository.deleteByAssetId(asset.id, credentialSource);
       }
-    });
-
-    // FL-804: store or clear C2PA Content Credentials in the side table only when the original checksum
-    // and path still match, and preserve existing rows when inspection failed; never fail extraction.
-    if (this.contentCredentialRepository && contentCredentialsMime && contentCredentialsOutcome.status !== 'failed') {
-      const credentialSource = { checksum: asset.checksum, originalPath: asset.originalPath };
-      try {
-        if (contentCredentialsOutcome.status === 'found') {
-          await this.contentCredentialRepository.upsert(
-            asset.id,
-            contentCredentialsOutcome.credentials,
-            credentialSource,
-          );
-        } else {
-          await this.contentCredentialRepository.deleteByAssetId(asset.id, credentialSource);
-        }
-      } catch (error) {
-        this.logger.warn(
-          `Content credentials not stored for ${asset.id}: ${error instanceof Error ? error.message : error}`,
-        );
-      }
+    } catch (error) {
+      this.logger.warn(`Content credentials not stored for ${asset.id}: ${formatErrorMessage(error)}`);
     }
+  }
 
-    // FL-987: the places behind the names just stored, for showing them in other languages. A side table:
-    // a failure here must never fail the extraction. Skip when the photo neither has nor previously had coordinates/place names.
+  /** FL-987: link localized geonames for assets that have or previously had geographic metadata. */
+  private async linkAssetPlaceNames(
+    assetId: string,
+    locationLocked: boolean,
+    named: boolean,
+    latitude: number | null,
+    longitude: number | null,
+    previous: PreviousMetadataSnapshot,
+  ) {
     const hasLocation = (latitude !== null && longitude !== null) || named;
     const hadLocation =
       (typeof previous?.latitude === 'number' && typeof previous?.longitude === 'number') ||
       Boolean(previous?.city || previous?.state || previous?.country);
     if ((!locationLocked || named) && (hasLocation || hadLocation)) {
       try {
-        await this.mapRepository.linkAssetGeonames({ assetId: asset.id });
+        await this.mapRepository.linkAssetGeonames({ assetId });
       } catch (error) {
-        this.logger.warn(`Place names not linked for ${asset.id}: ${error instanceof Error ? error.message : error}`);
+        this.logger.warn(`Place names not linked for ${assetId}: ${formatErrorMessage(error)}`);
       }
     }
+  }
 
-    // FL-1284: a burst shows as one tile, as the camera app shows it. Only the first time the scan learns
-    // the file is a burst frame, so a burst the owner has unstacked or rearranged is left as they made it.
+  /** FL-1284: automatically stack newly detected burst frames on their initial capture-kind scan. */
+  private async maybeGroupBurst(
+    asset: { id: string; ownerId: string },
+    exifData: Insertable<AssetExifTable>,
+    previous: PreviousMetadataSnapshot,
+    isImportedMetadataJob: () => Promise<boolean>,
+  ) {
     const firstKindScan = previous?.mediaKinds === null || previous?.mediaKinds === undefined;
     if (
       firstKindScan &&
@@ -1125,18 +1159,14 @@ export class MetadataService extends BaseService {
       try {
         await this.groupBurst(asset, exifData.autoStackId);
       } catch (error) {
-        // grouping is a convenience: the frame is in the library either way
-        this.logger.warn(`Burst grouping skipped for ${asset.id}: ${error instanceof Error ? error.message : error}`);
+        this.logger.warn(`Burst grouping skipped for ${asset.id}: ${formatErrorMessage(error)}`);
       }
     }
   }
 
   /**
-   * FL-1284: stacks this frame with the rest of its burst (same owner, same camera burst id), earliest
-   * frame on top. A frame already in a stack, a Locked frame, or a burst the owner split over several
-   * stacks is left alone: joining a stack that holds a Locked photo would lock this one too (FL-53).
-   * FL-953: only while the owner stacks bursts automatically, never a frame they took out of a stack, and the
-   * stack is automatic, so turning the setting off removes it; the nightly run puts the best frame on top.
+   * FL-1284 / FL-953: groups frames sharing a camera burst ID into an automatic stack while
+   * respecting unstacked items, Locked items (FL-53), and manually split bursts.
    */
   private async groupBurst(asset: { id: string; ownerId: string }, autoStackId: string) {
     if (!getPreferences(await this.userRepository.getMetadata(asset.ownerId)).autoStack.enabled) {
@@ -1149,17 +1179,17 @@ export class MetadataService extends BaseService {
     if (!self || self.stackId || self.isLocked || frames.some((frame) => frame.stackId && frame.isLocked)) {
       return;
     }
+
     const stacks = new Map(
       frames.filter((frame) => frame.stackId).map((frame) => [frame.stackId!, frame.stackPrimaryAssetId]),
     );
     if (stacks.size > 1) {
       return;
     }
+
     const existingPrimary = stacks.values().next().value;
-    // joining a stack the owner made keeps it theirs
     const joined = frames.find((frame) => frame.stackId);
     const isAutomatic = !joined || !!joined.stackIsAutomatic;
-    // the new stack replaces the joined one: it keeps its pick rule, so a top photo the owner chose stays theirs
     const autoVersion = joined ? (joined.stackAutoVersion ?? null) : AUTO_STACK_VERSION;
     const assetIds = existingPrimary
       ? [existingPrimary, asset.id]
@@ -1167,6 +1197,7 @@ export class MetadataService extends BaseService {
     if (assetIds.length < 2) {
       return;
     }
+
     let sequenced = false;
     const stack = await this.stackRepository.create(
       { ownerId: asset.ownerId, ...(isAutomatic && { isAutomatic, autoVersion }) },
@@ -1194,11 +1225,13 @@ export class MetadataService extends BaseService {
     if (!asset) {
       return JobStatus.Skipped;
     }
-    // FL-683: an item of a library being removed is going; the work this would start could only wait in the queues
+    // FL-683: do not fan out downstream jobs for assets belonging to a deleted library.
     if (asset.libraryId && (await this.libraryRepository.get(asset.libraryId, true))?.deletedAt) {
       return JobStatus.Skipped;
     }
-    if (replacementSidecar) await this.storageRepository.unlink(`${replacementSidecar}.bak`);
+    if (replacementSidecar) {
+      await this.storageRepository.unlink(`${replacementSidecar}.bak`);
+    }
     await this.eventRepository.emit('AssetMetadataExtracted', {
       assetId: id,
       userId: asset.ownerId,
@@ -1208,10 +1241,56 @@ export class MetadataService extends BaseService {
     return JobStatus.Success;
   }
 
+  // --------------------------------------------------------------------------
+  // Live Photos & Sidecar Discovery / Writing
+  // --------------------------------------------------------------------------
+
+  private async linkLivePhotos(
+    asset: {
+      id: string;
+      type: AssetType;
+      ownerId: string;
+      libraryId: string | null;
+      livePhotoVideoId: string | null;
+    },
+    exifInfo: Insertable<AssetExifTable>,
+  ): Promise<void> {
+    if (!exifInfo.livePhotoCID) {
+      return;
+    }
+
+    await lockLivePhotoPairing(asset.ownerId, exifInfo.livePhotoCID);
+    const otherType = asset.type === AssetType.Video ? AssetType.Image : AssetType.Video;
+    const match = await this.assetRepository.findLivePhotoMatch({
+      livePhotoCID: exifInfo.livePhotoCID,
+      ownerId: asset.ownerId,
+      libraryId: asset.libraryId,
+      otherAssetId: asset.id,
+      type: otherType,
+    });
+    if (!match) {
+      return;
+    }
+
+    const [photoAsset, motionAsset] = asset.type === AssetType.Image ? [asset, match] : [match, asset];
+    if (photoAsset.livePhotoVideoId && photoAsset.livePhotoVideoId !== motionAsset.id) {
+      return;
+    }
+    await this.assetRepository.update({ id: photoAsset.id, livePhotoVideoId: motionAsset.id });
+    await this.assetRepository.update({ id: motionAsset.id, visibility: AssetVisibility.Hidden });
+    await this.albumRepository.removeAssetsFromAll([motionAsset.id]);
+    await afterJobCommit(() =>
+      this.eventRepository.emit('AssetHide', { assetId: motionAsset.id, userId: motionAsset.ownerId }),
+    );
+  }
+
+  private isOrientationSidewards(orientation: ExifOrientation | number): boolean {
+    return SIDEWARDS_ORIENTATIONS.has(orientation);
+  }
+
   @OnJob({ name: JobName.SidecarQueueAll, queue: QueueName.Sidecar })
   async handleQueueSidecar({ force }: JobOf<JobName.SidecarQueueAll>): Promise<JobStatus> {
     await this.jobRepository.queueSelection(JobName.SidecarCheck, this.assetJobRepository.selectionForSidecar(force));
-
     return JobStatus.Success;
   }
 
@@ -1222,24 +1301,19 @@ export class MetadataService extends BaseService {
       return;
     }
 
-    let sidecarPath = null;
+    let sidecarPath: string | null = null;
     const candidates = await this.getSidecarCandidates(asset);
     for (const candidate of candidates) {
-      const isExists = await this.storageRepository.checkFileExists(candidate, constants.R_OK);
-      if (!isExists) {
-        continue;
+      if (await this.storageRepository.checkFileExists(candidate, constants.R_OK)) {
+        sidecarPath = candidate;
+        break;
       }
-
-      sidecarPath = candidate;
-      break;
     }
 
     const { sidecarFile } = getAssetFiles(asset.files);
-
     const isChanged = sidecarPath !== sidecarFile?.path;
 
-    // A sidecar that cannot be read right now (a drive offline, EIO, EACCES) is not gone: forgetting it would
-    // lose the only record of a replaced sidecar's path. Only "no such file" lets it go.
+    // Only drop an existing sidecar on explicit ENOENT/ENOTDIR; transient I/O or offline mounts keep the record.
     if (isChanged && sidecarFile?.path && candidates.includes(sidecarFile.path)) {
       const isGone = await this.storageRepository
         .stat(sidecarFile.path)
@@ -1260,14 +1334,18 @@ export class MetadataService extends BaseService {
     }
 
     if (!isChanged) {
-      if (sidecarFile?.path) await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: asset.id } });
+      if (sidecarFile?.path) {
+        await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: asset.id } });
+      }
       return JobStatus.Skipped;
     }
 
     await (sidecarPath === null
       ? this.assetRepository.deleteFile({ assetId: asset.id, type: AssetFileType.Sidecar })
       : this.assetRepository.upsertFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecarPath }));
-    if (sidecarPath) await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: asset.id } });
+    if (sidecarPath) {
+      await this.jobRepository.queue({ name: JobName.DevelopImport, data: { id: asset.id } });
+    }
 
     return JobStatus.Success;
   }
@@ -1291,18 +1369,17 @@ export class MetadataService extends BaseService {
       this.writeSidecar(job, kysely),
     );
     if (status === JobStatus.Success) {
-      // FL-721 (spec §7.2): a Locked item's rewritten sidecar is sealed again
+      // FL-721: re-seal rewritten sidecars for Locked items.
       await this.queueLockedSeal([job.id]);
     }
     return status;
   }
 
-  /** Every query here runs on the sidecar lock's own connection; see `withAssetSidecarLock`. */
+  /** Runs on the sidecar lock's dedicated connection so DB reads and writes serialize per asset. */
   private async writeSidecar(job: JobOf<JobName.SidecarWrite>, kysely: Kysely<DB>): Promise<JobStatus> {
     const { id } = job;
     const asset = await this.assetJobRepository.getForSidecarWriteJob(id, kysely);
     if (!asset) {
-      // An absent join result can mean a deleted asset or missing EXIF on an existing row.
       return (await this.assetJobRepository.getForSidecarCheckJob(id, kysely))
         ? jobFailed(PHOTO_NOT_READY)
         : JobStatus.Skipped;
@@ -1317,7 +1394,7 @@ export class MetadataService extends BaseService {
       : await this.assetJobRepository.getLockedPropertiesForMetadataExtraction(id, kysely);
 
     const { sidecarFile } = getAssetFiles(asset.files);
-    // FL-2140: a read-only library's photo keeps its sidecar in the upload folder once it has one there
+    // FL-2140: read-only library assets store managed sidecars under the user's upload folder.
     const sidecarPath =
       sidecarFile?.path &&
       (!asset.libraryReadOnly ||
@@ -1326,12 +1403,58 @@ export class MetadataService extends BaseService {
         ? sidecarFile.path
         : await this.getSidecarWritePath(asset, kysely);
 
-    // An asset sharing another asset's original (a partner copy, a deduplicated upload) never reads that
-    // asset's sidecar, so values its row took from there (time zone, GPS) live only in the row. Its own
-    // sidecar carries every field, or the next metadata read takes the bare file's and drops them.
     const sharesOriginal =
       !!asset.physicalOriginalFileId &&
       !(await this.physicalFileRepository.isOriginalCanonical(asset.id, asset.physicalOriginalFileId, kysely));
+
+    const exif = this.buildSidecarExifTags(asset, lockedProperties, sharesOriginal);
+
+    const copySource =
+      asset.libraryReadOnly &&
+      sidecarFile?.path &&
+      sidecarFile.path !== sidecarPath &&
+      (await this.canUseExistingSidecarPath(asset, sidecarFile.path, kysely))
+        ? sidecarFile.path
+        : undefined;
+
+    const tagsToWrite = faceData
+      ? await this.getSidecarFaceTags(faceData.faces, asset, copySource ?? sidecarPath)
+      : exif;
+    if (!tagsToWrite || Object.keys(tagsToWrite).length === 0) {
+      return JobStatus.Skipped;
+    }
+
+    this.storageCore.ensureFolders(sidecarPath);
+    if (copySource) {
+      await this.storageRepository.copyFile(copySource, sidecarPath);
+    }
+    // FL-721: edit sealed sidecars via a plain copy; re-sealing happens after lock release.
+    await rewriteThroughPlainCopy(sidecarPath, (path) => this.metadataRepository.writeTags(path, tagsToWrite));
+
+    if (!sidecarFile || sidecarFile.path !== sidecarPath) {
+      await this.assetRepository.upsertFile({ assetId: id, type: AssetFileType.Sidecar, path: sidecarPath }, kysely);
+    }
+
+    if (job.facesOnly) {
+      return JobStatus.Success;
+    }
+
+    const keptLocked = this.resolveKeptLockedProperties(lockedProperties, asset, job.releaseDateLock);
+    await this.assetRepository.unlockProperties(
+      asset.id,
+      lockedProperties.filter((property) => !keptLocked.has(property)),
+      kysely,
+    );
+
+    return JobStatus.Success;
+  }
+
+  private buildSidecarExifTags(
+    asset: NonNullable<Awaited<ReturnType<AssetJobRepository['getForSidecarWriteJob']>>>,
+    lockedProperties: string[],
+    sharesOriginal: boolean,
+  ): Partial<SidecarTags> {
+    const lockedSet = new Set(lockedProperties);
     const values = {
       description: asset.exifInfo.description,
       title: asset.exifInfo.title,
@@ -1348,15 +1471,15 @@ export class MetadataService extends BaseService {
       sharesOriginal ? values : pick(values, lockedProperties);
 
     const sidecarTimeZone = timeZone ?? asset.exifInfo.timeZone;
-    const exif = omitBy(
+    return omitBy(
       <SidecarTags>{
         Description: description,
         ImageDescription: description,
-        'XMP-dc:Title': title ?? (lockedProperties.includes('title') ? null : undefined),
-        'XMP-dc:Creator': artist ?? (lockedProperties.includes('artist') ? null : undefined),
-        'XMP-dc:Rights': copyright ?? (lockedProperties.includes('copyright') ? null : undefined),
-        'XMP-tiff:Artist': artist ?? (lockedProperties.includes('artist') ? null : undefined),
-        'XMP-tiff:Copyright': copyright ?? (lockedProperties.includes('copyright') ? null : undefined),
+        'XMP-dc:Title': title ?? (lockedSet.has('title') ? null : undefined),
+        'XMP-dc:Creator': artist ?? (lockedSet.has('artist') ? null : undefined),
+        'XMP-dc:Rights': copyright ?? (lockedSet.has('copyright') ? null : undefined),
+        'XMP-tiff:Artist': artist ?? (lockedSet.has('artist') ? null : undefined),
+        'XMP-tiff:Copyright': copyright ?? (lockedSet.has('copyright') ? null : undefined),
         DateTimeOriginal: dateTimeOriginal
           ? sidecarTimeZone
             ? mergeTimeZone(dateTimeOriginal, sidecarTimeZone)?.toISO()
@@ -1369,52 +1492,18 @@ export class MetadataService extends BaseService {
       },
       isUndefined,
     );
+  }
 
-    const copySource =
-      asset.libraryReadOnly &&
-      sidecarFile?.path &&
-      sidecarFile.path !== sidecarPath &&
-      (await this.canUseExistingSidecarPath(asset, sidecarFile.path, kysely))
-        ? sidecarFile.path
-        : undefined;
-    const tagsToWrite = faceData
-      ? await this.getSidecarFaceTags(faceData.faces, asset, copySource ?? sidecarPath)
-      : exif;
-    if (!tagsToWrite || Object.keys(tagsToWrite).length === 0) {
-      return JobStatus.Skipped;
-    }
-
-    this.storageCore.ensureFolders(sidecarPath);
-    if (copySource) {
-      // Preserve unedited source-XMP fields while applying edits only to our independent copy.
-      await this.storageRepository.copyFile(copySource, sidecarPath);
-    }
-    // FL-721: exiftool edits a sealed sidecar through a plain copy; the result is sealed again after
-    await rewriteThroughPlainCopy(sidecarPath, (path) => this.metadataRepository.writeTags(path, tagsToWrite));
-
-    if (!sidecarFile || sidecarFile.path !== sidecarPath) {
-      await this.assetRepository.upsertFile({ assetId: id, type: AssetFileType.Sidecar, path: sidecarPath }, kysely);
-    }
-
-    if (job.facesOnly) {
-      return JobStatus.Success;
-    }
-
-    // FL-36 (V-24): the sidecar has no place names, so a typed city, state or country stays locked.
-    // FL-51: a removed location stays locked, so the next metadata read does not bring the original
-    // file's coordinates back
+  private resolveKeptLockedProperties(
+    lockedProperties: string[],
+    asset: NonNullable<Awaited<ReturnType<AssetJobRepository['getForSidecarWriteJob']>>>,
+    releaseDateLock: JobOf<JobName.SidecarWrite>['releaseDateLock'],
+  ): Set<string> {
+    // FL-36 / FL-51 / LIB-02 / FL-1299: retain locks on fields sidecars cannot represent losslessly.
     const locationRemoved =
       lockedProperties.includes('latitude') && asset.exifInfo.latitude === null && asset.exifInfo.longitude === null;
-    // Tags set in Frameleaf stay locked too. The sidecar is written by a job that can run behind the tag
-    // edits, so the next metadata read may find an older list in it; unlocked, that read took the
-    // older list as the file's and dropped the tags added since.
-    // LIB-02: so does a time zone set in Frameleaf: the sidecar holds only an offset, and the next read would
-    // take the zone of the GPS position instead.
-    // Capture edits stay authoritative: sidecars lose source precision and may not carry the original zone.
-    // FL-1299: undoing a healed date writes the restored date here, so the sidecar can't bring the healed
-    // one back, and then lets it go: nobody chose this date, and the photo can be healed again.
-    const released = job.releaseDateLock === true ? ['timeZone', 'dateTimeOriginal'] : job.releaseDateLock || [];
-    const keptLocked = new Set<string>([
+    const released = releaseDateLock === true ? ['timeZone', 'dateTimeOriginal'] : releaseDateLock || [];
+    return new Set<string>([
       ...placeProperties,
       'title',
       'artist',
@@ -1423,13 +1512,6 @@ export class MetadataService extends BaseService {
       ...['timeZone', 'dateTimeOriginal'].filter((property) => !released.includes(property)),
       ...(locationRemoved ? ['latitude', 'longitude'] : []),
     ]);
-    await this.assetRepository.unlockProperties(
-      asset.id,
-      lockedProperties.filter((property) => !keptLocked.has(property)),
-      kysely,
-    );
-
-    return JobStatus.Success;
   }
 
   private async getSidecarFaceTags(
@@ -1454,7 +1536,7 @@ export class MetadataService extends BaseService {
           )
         : undefined;
 
-    // Other tools also use MWG regions for things besides faces.
+    // Preserve non-face MWG regions written by third-party editors.
     const otherRegions = (previous?.RegionInfo?.RegionList ?? []).filter((region) => !isFaceRegion(region.Type));
     const dimensions =
       otherRegions.length > 0
@@ -1462,18 +1544,17 @@ export class MetadataService extends BaseService {
         : (faceRegions ?? previous?.RegionInfo)?.AppliedToDimensions;
     const regions = [...otherRegions, ...(faceRegions?.RegionList ?? [])];
     const names = [...new Set(faceRegions?.RegionList.flatMap(({ Name }) => (Name ? [Name] : [])))];
+
     return {
-      // Keep dimensions after the last face is removed so the sidecar overrides any embedded regions.
+      // Keep AppliedToDimensions even when clearing the last face so the sidecar shadows embedded regions.
       'XMP-mwg-rs:RegionInfo': dimensions ? { AppliedToDimensions: dimensions, RegionList: regions } : null,
       'XMP-iptcExt:PersonInImage': names.length > 0 ? names : null,
     };
   }
 
   /**
-   * The orientation the next metadata read applies to the sidecar's face regions (`getExifTags`, then
-   * `applyTaggedFaces`): the sidecar's own, else the original's, from `irot` for HEIF. The stored
-   * orientation can differ, as on a copy that kept its source sidecar's orientation but not the sidecar,
-   * and regions written with it would come back at the wrong place.
+   * Computes the orientation `getExifTags` will apply when reading the sidecar back so written MWG
+   * face coordinates round-trip without drift.
    */
   private async getFaceImportOrientation(
     originalPath: string,
@@ -1520,7 +1601,8 @@ export class MetadataService extends BaseService {
         ];
       }),
     };
-    // The stored boxes follow the displayed image. XMP uses the original image's orientation.
+
+    // Stored boxes follow displayed orientation; XMP MWG regions use unrotated image coordinates.
     const inverse =
       orientation === ExifOrientation.Rotate90CW
         ? ExifOrientation.Rotate270CW
@@ -1528,7 +1610,6 @@ export class MetadataService extends BaseService {
           ? ExifOrientation.Rotate90CW
           : orientation;
     const oriented = this.orientRegionInfo(regions, inverse);
-    // Round away floating-point noise (0.30000000000000004) so other apps read clean values.
     const round = (value: string | number) => Math.round(Number(value) * 1e6) / 1e6;
     return {
       ...oriented,
@@ -1561,17 +1642,14 @@ export class MetadataService extends BaseService {
     if (!asset.physicalOriginalFileId) {
       return `${asset.originalPath}.xmp`;
     }
-
     const isCanonical = await this.physicalFileRepository.isOriginalCanonical(
       asset.id,
       asset.physicalOriginalFileId,
       kysely,
     );
-    if (isCanonical) {
-      return `${asset.originalPath}.xmp`;
-    }
-
-    return StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${asset.id}.xmp`);
+    return isCanonical
+      ? `${asset.originalPath}.xmp`
+      : StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${asset.id}.xmp`);
   }
 
   private async canUseExistingSidecarPath(
@@ -1582,11 +1660,9 @@ export class MetadataService extends BaseService {
     if (!asset.physicalOriginalFileId) {
       return true;
     }
-
     if (await this.physicalFileRepository.isOriginalCanonical(asset.id, asset.physicalOriginalFileId, kysely)) {
       return true;
     }
-
     return !this.getOriginalPathSidecarCandidates(asset.originalPath).includes(path);
   }
 
@@ -1604,8 +1680,8 @@ export class MetadataService extends BaseService {
     physicalOriginalFileId?: string | null;
   }) {
     const candidates: string[] = [];
-
     const { sidecarFile } = getAssetFiles(files);
+
     if (
       sidecarFile?.path &&
       (await this.canUseExistingSidecarPath({ id, originalPath, physicalOriginalFileId }, sidecarFile.path))
@@ -1627,21 +1703,15 @@ export class MetadataService extends BaseService {
 
   private getOriginalPathSidecarCandidates(originalPath: string) {
     const assetPath = parse(originalPath);
-
-    return [
-      // IMG_123.jpg.xmp
-      `${originalPath}.xmp`,
-      // IMG_123.xmp
-      `${join(assetPath.dir, assetPath.name)}.xmp`,
-    ];
+    return [`${originalPath}.xmp`, `${join(assetPath.dir, assetPath.name)}.xmp`];
   }
 
+  // --------------------------------------------------------------------------
+  // EXIF, Video, Tag, Motion Photo & Face Parsing Helpers
+  // --------------------------------------------------------------------------
+
   private getImageDimensions(exifTags: ImmichTags): { width?: number; height?: number } {
-    /*
-     * The "true" values for width and height are a bit hidden, depending on the camera model and file format.
-     * For RAW images in the CR2 or RAF format, the "ImageSize" value seems to be correct,
-     * but ImageWidth and ImageHeight are not correct (they contain the dimensions of the preview image).
-     */
+    // Prefer ImageSize over ImageWidth/ImageHeight so RAW formats report full sensor dimensions.
     let [width, height] =
       exifTags.ImageSize?.toString()
         ?.split('x')
@@ -1658,7 +1728,7 @@ export class MetadataService extends BaseService {
 
     const [mediaTags, sidecarTags, videoResult] = await Promise.all([
       this.metadataRepository.readTags(asset.originalPath),
-      // FL-721: a sealed sidecar is read from a plain copy
+      // FL-721: read sealed sidecars via a plain copy
       sidecarFile ? withPlainCopy(sidecarFile.path, (path) => this.metadataRepository.readTags(path)) : null,
       shouldProbe
         ? this.getVideoTags(asset.originalPath).catch((error) => {
@@ -1666,49 +1736,33 @@ export class MetadataService extends BaseService {
             if (!mimeTypes.isCinemaRaw(asset.originalPath) || !isUndecodableError(error)) {
               throw error;
             }
-            // FL-1357: cinema RAW that ffmpeg cannot open is kept with what ExifTool reads; it is not a failure
+            // FL-1357: cinema RAW without an FFmpeg decoder retains ExifTool metadata without failing.
             this.logger.debug(`No video details for cinema RAW ${asset.originalPath}: ${error}`);
             return null;
           })
         : null,
     ]);
 
-    // Resolve capture identity before merging sidecar tags or deleting any original fields.
     const cameraEvidence = resolveCameraIdentification(mediaTags, sidecarTags);
     const originalTags = { ...mediaTags };
 
-    // prefer dates from sidecar tags
-    if (sidecarTags) {
-      const result = firstDateTime(sidecarTags);
-      const sidecarDate = result?.dateTime;
-      if (sidecarDate) {
-        for (const tag of EXIF_DATE_TAGS) {
-          delete mediaTags[tag];
-        }
-
-        // exiftool-vendored derives tz information from the date.
-        // if the sidecar file has date information, we also assume the tz information come from there.
-        //
-        // this is especially important in the case of UTC+0 where exiftool-vendored does not return tz/zone fields
-        // and as such the tags aren't overwritten when returning all tags.
-        for (const tag of ['zone', 'tz', 'tzSource'] as const) {
-          delete mediaTags[tag];
-        }
+    // Prefer capture dates and derived time-zone fields from the sidecar when present.
+    if (sidecarTags && firstDateTime(sidecarTags)?.dateTime) {
+      for (const tag of EXIF_DATE_TAGS) {
+        delete mediaTags[tag];
+      }
+      for (const tag of EXIF_TIMEZONE_FIELDS) {
+        delete mediaTags[tag];
       }
     }
 
-    // prefer duration from video tags
-    // don't save duration if asset is definitely not an animated image (see e.g. CR3 with Duration: 1s)
-    // FL-1357: cinema RAW that ffmpeg could not open has no video tags, so what ExifTool read is all there is
+    // Prefer probed duration for video/GIF and strip spurious durations on static images.
     if (videoResult || (!shouldProbe && !mimeTypes.isPossiblyAnimatedImage(asset.originalPath))) {
       delete mediaTags.Duration;
     }
-
-    // never use duration from sidecar
     delete sidecarTags?.Duration;
 
-    // don't use Exif Orientation for HEIF based images, it's usually missing or invalid.
-    // prefer irot (ExifTool QuickTime:Rotation) mapped to ExifOrientation.
+    // For HEIF containers, derive orientation from QuickTime irot (`Rotation`) rather than EXIF Orientation.
     if (mimeTypes.isHeifImage(asset.originalPath)) {
       const orientation = this.getHeifOrientation(mediaTags);
       if (orientation === null) {
@@ -1718,15 +1772,13 @@ export class MetadataService extends BaseService {
       }
     }
 
+    const sidecarDefinesTags = !!sidecarTags && SIDECAR_TAG_FIELDS.some((name) => name in sidecarTags);
     return {
       tags: {
         ...mediaTags,
         ...videoResult?.tags,
         ...sidecarTags,
-        ...(sidecarTags &&
-          ['TagsList', 'HierarchicalSubject', 'Subject', 'Keywords'].some((name) => name in sidecarTags) && {
-            TagsList: this.getTagList(sidecarTags),
-          }),
+        ...(sidecarDefinesTags && { TagsList: this.getTagList(sidecarTags) }),
       },
       originalTags,
       cameraEvidence,
@@ -1739,10 +1791,7 @@ export class MetadataService extends BaseService {
     };
   }
 
-  /**
-   * FL-968: a DJI drone video without GPS of its own takes the first position from the `.SRT`
-   * telemetry file the drone writes next to it, found the way `.xmp` sidecars are (same name).
-   */
+  /** FL-968: reads initial GPS coordinates from an adjacent DJI `.SRT` telemetry sidecar when absent in video metadata. */
   private async applyDjiSrtLocation(asset: { originalPath: string; originalFileName: string }, exifTags: ImmichTags) {
     const isDji = /dji/i.test(exifTags.Make ?? '') || /^dji_/i.test(asset.originalFileName);
     if (!isDji) {
@@ -1795,12 +1844,7 @@ export class MetadataService extends BaseService {
     return keywords ? (Array.isArray(keywords) ? keywords : [keywords]).map(String) : [];
   }
 
-  /**
-   * Applies the file's tag list as a change, not a replacement: the tags it lists are added, and only
-   * those it listed before (`previousTags`) and no longer does are removed. Replacing the asset's whole
-   * tag set here dropped a tag added through the API between this job reading the list and writing it
-   * (a photo tagged right after upload lost the tag, and with it any Locked rule that matched it).
-   */
+  /** Applies extracted tags incrementally so API-added tags racing with extraction are preserved. */
   private async applyTagList({ id, ownerId }: { id: string; ownerId: string }, previousTags: string[]) {
     const asset = await this.assetRepository.getForMetadataExtractionTags(id);
     const tags = asset?.tags ?? [];
@@ -1818,10 +1862,7 @@ export class MetadataService extends BaseService {
     return asset.type === AssetType.Image && !!(tags.MotionPhoto || tags.MicroVideo);
   }
 
-  private async applyMotionPhotos(asset: Asset, tags: ImmichTags, dates: Dates, stats: Stats) {
-    const isMotionPhoto = tags.MotionPhoto;
-    const isMicroVideo = tags.MicroVideo;
-    const videoOffset = tags.MicroVideoOffset;
+  private async extractMotionPhotoVideoBytes(asset: Asset, tags: ImmichTags, stats: Stats): Promise<Buffer | null> {
     const hasMotionPhotoVideo = tags.MotionPhotoVideo;
     const hasEmbeddedVideoFile = tags.EmbeddedVideoType === 'MotionPhoto_Data' && tags.EmbeddedVideoFile;
     const directory = Array.isArray(tags.ContainerDirectory)
@@ -1830,54 +1871,57 @@ export class MetadataService extends BaseService {
 
     let length = 0;
     let padding = 0;
-
-    if (isMotionPhoto && directory) {
-      for (const entry of directory) {
-        if (entry?.Item?.Semantic === 'MotionPhoto') {
-          length = entry.Item.Length ?? 0;
-          padding = entry.Item.Padding ?? 0;
-          break;
-        }
+    if (tags.MotionPhoto && directory) {
+      const motionEntry = directory.find((entry) => entry?.Item?.Semantic === 'MotionPhoto');
+      if (motionEntry?.Item) {
+        length = motionEntry.Item.Length ?? 0;
+        padding = motionEntry.Item.Padding ?? 0;
       }
     }
-
-    if (isMicroVideo && typeof videoOffset === 'number') {
-      length = videoOffset;
+    if (tags.MicroVideo && typeof tags.MicroVideoOffset === 'number') {
+      length = tags.MicroVideoOffset;
     }
 
     if (!length && !hasEmbeddedVideoFile && !hasMotionPhotoVideo) {
-      return;
+      return null;
     }
 
     this.logger.debug(`Starting motion photo video extraction for asset ${asset.id}: ${asset.originalPath}`);
 
-    let video: Buffer;
     try {
-      const position = stats.size - length - padding;
-      // Samsung MotionPhoto video extraction
-      //     HEIC-encoded
+      // Samsung HEIC motion photos expose MotionPhotoVideo; JPEG uses EmbeddedVideoFile.
       if (hasMotionPhotoVideo) {
-        video = await this.metadataRepository.extractBinaryTag(asset.originalPath, 'MotionPhotoVideo');
+        return await this.metadataRepository.extractBinaryTag(asset.originalPath, 'MotionPhotoVideo');
       }
-      //     JPEG-encoded; HEIC also contains these tags, so this conditional must come second
-      else if (hasEmbeddedVideoFile) {
-        video = await this.metadataRepository.extractBinaryTag(asset.originalPath, 'EmbeddedVideoFile');
+      if (hasEmbeddedVideoFile) {
+        return await this.metadataRepository.extractBinaryTag(asset.originalPath, 'EmbeddedVideoFile');
       }
-      // Default video extraction
-      else {
-        // The file states this length itself: never set memory aside for more than the file holds.
-        if ([length, padding].some((value) => !(Number.isSafeInteger(value) && value >= 0)) || position < 0) {
-          throw new Error(`embedded video of ${length} bytes does not fit in a file of ${stats.size} bytes`);
-        }
-        video = await this.storageRepository.readFile(asset.originalPath, {
-          buffer: Buffer.alloc(length),
-          position,
-          length,
-        });
+
+      const position = stats.size - length - padding;
+      if (
+        !Number.isSafeInteger(length) ||
+        length < 0 ||
+        !Number.isSafeInteger(padding) ||
+        padding < 0 ||
+        position < 0
+      ) {
+        throw new Error(`embedded video of ${length} bytes does not fit in a file of ${stats.size} bytes`);
       }
+      return await this.storageRepository.readFile(asset.originalPath, {
+        buffer: Buffer.alloc(length),
+        position,
+        length,
+      });
     } catch (error) {
-      // A damaged embedded video must not cost the still its metadata, as upstream.
+      // A damaged embedded video must not prevent saving metadata for the still image.
       this.logger.error(`Failed to extract motion video for ${asset.id}: ${asset.originalPath}: ${error}`);
+      return null;
+    }
+  }
+
+  private async applyMotionPhotos(asset: Asset, tags: ImmichTags, dates: Dates, stats: Stats) {
+    const video = await this.extractMotionPhotoVideoBytes(asset, tags, stats);
+    if (!video) {
       return;
     }
 
@@ -1888,19 +1932,17 @@ export class MetadataService extends BaseService {
         libraryId: asset.libraryId ?? undefined,
         checksum,
       });
-      // What a shared link's visitor uploaded never takes another of the owner's videos as its motion part.
+      // Shared-link uploads never link against an unrelated existing video owned by the library owner.
       const isOther = existing && existing.id !== asset.livePhotoVideoId;
       if (isOther && (await this.assetRepository.isSharedLinkUpload(asset.id))) {
         return;
       }
       if (existing) {
         if (!(await this.storageRepository.checkFileExists(existing.originalPath))) {
-          // Only our own extracted copy is rewritten; a missing upload is left to media health.
           if (!StorageCore.isAndroidMotionPath(existing.originalPath)) {
             this.logger.warn(`Motion video ${existing.id} for asset ${asset.id} is missing: ${existing.originalPath}`);
             return;
           }
-          // write the extracted video back, especially if the encoded-video folder has been deleted
           this.storageCore.ensureFolders(existing.originalPath);
           await this.storageRepository.createFile(existing.originalPath, video);
           this.logger.log(`Wrote motion photo video to ${existing.originalPath}`);
@@ -1915,24 +1957,27 @@ export class MetadataService extends BaseService {
           return;
         }
       }
+
       const motionAssetId = this.cryptoRepository.randomUUID();
       const outputPath = attemptOutputPath(StorageCore.getAndroidMotionPath(asset, motionAssetId));
       this.storageCore.ensureFolders(outputPath);
       await this.storageRepository.createFile(outputPath, video);
+
       await publishJobResult(async () => {
         await assertPublicationSource(asset.id, asset.checksum);
         const checksumQuery = { ownerId: asset.ownerId, libraryId: asset.libraryId ?? undefined, checksum };
         let motionAsset = await this.assetRepository.getByChecksum(checksumQuery);
         const created = !motionAsset;
+
         if (
           motionAsset &&
           motionAsset.id !== asset.livePhotoVideoId &&
           (await this.assetRepository.isSharedLinkUpload(asset.id))
         ) {
-          // another photo with the same video was read meanwhile: as above
           await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [outputPath] } });
           return;
         }
+
         if (!motionAsset) {
           motionAsset = await this.assetRepository.create({
             id: motionAssetId,
@@ -1955,6 +2000,7 @@ export class MetadataService extends BaseService {
         if (!created && motionAsset.originalPath !== outputPath) {
           await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [outputPath] } });
         }
+
         await this.assetRepository.update({ id: asset.id, livePhotoVideoId: motionAsset.id });
         await this.assetRepository.update({ id: motionAsset.id, visibility: AssetVisibility.Hidden });
         if (asset.livePhotoVideoId && asset.livePhotoVideoId !== motionAsset.id) {
@@ -1969,7 +2015,6 @@ export class MetadataService extends BaseService {
         });
       });
     } catch (error) {
-      // A partial publication must roll back and consume the same single queue retry budget.
       this.logger.error(`Motion extraction failed for asset ${asset.id}`);
       throw error;
     }
@@ -1985,27 +2030,14 @@ export class MetadataService extends BaseService {
     regionInfo: ImmichTagsWithFaces['RegionInfo'],
     orientation: ExifOrientation | undefined,
   ): ImmichTagsWithFaces['RegionInfo'] {
-    // skip default Orientation
     if (orientation === undefined || orientation === ExifOrientation.Horizontal) {
       return regionInfo;
     }
 
     const isSidewards = this.isOrientationSidewards(orientation);
+    const flipX = FLIP_X_ORIENTATIONS.has(orientation);
+    const flipY = FLIP_Y_ORIENTATIONS.has(orientation);
 
-    const flipX = [
-      ExifOrientation.MirrorHorizontal,
-      ExifOrientation.Rotate180,
-      ExifOrientation.Rotate90CW,
-      ExifOrientation.MirrorHorizontalRotate90CW,
-    ].includes(orientation);
-    const flipY = [
-      ExifOrientation.Rotate180,
-      ExifOrientation.MirrorVertical,
-      ExifOrientation.MirrorHorizontalRotate90CW,
-      ExifOrientation.Rotate270CW,
-    ].includes(orientation);
-
-    // swap image dimensions in AppliedToDimensions if orientation is sidewards
     const adjustedAppliedToDimensions = isSidewards
       ? {
           ...regionInfo.AppliedToDimensions,
@@ -2014,15 +2046,11 @@ export class MetadataService extends BaseService {
         }
       : regionInfo.AppliedToDimensions;
 
-    // update area coordinates and dimensions in RegionList assuming "normalized" unit as per MWG guidelines
     const adjustedRegionList = regionInfo.RegionList.map((region) => {
-      let { X, Y, W, H } = region.Area;
-
-      // EXIF floats with >16 decimals are serialized as strings. Ensure they are numbers.
-      X = Number(X);
-      Y = Number(Y);
-      W = Number(W);
-      H = Number(H);
+      let X = Number(region.Area.X);
+      let Y = Number(region.Area.Y);
+      let W = Number(region.Area.W);
+      let H = Number(region.Area.H);
 
       if (isSidewards) {
         [X, Y, W, H] = [Y, X, H, W];
@@ -2033,10 +2061,7 @@ export class MetadataService extends BaseService {
       if (flipY) {
         Y = 1 - Y;
       }
-      return {
-        ...region,
-        Area: { ...region.Area, X, Y, W, H },
-      };
+      return { ...region, Area: { ...region.Area, X, Y, W, H } };
     });
 
     return {
@@ -2051,7 +2076,7 @@ export class MetadataService extends BaseService {
       id: string;
       ownerId: string;
       clusterGroupId: string;
-      faces: NonNullable<Awaited<ReturnType<AssetJobRepository['getForMetadataExtraction']>>>['faces'];
+      faces: MetadataExtractionAsset['faces'];
       originalPath: string;
       visibility: AssetVisibility;
       isLocked?: boolean | null;
@@ -2074,6 +2099,7 @@ export class MetadataService extends BaseService {
     const adjustedRegionInfo = this.orientRegionInfo(tags.RegionInfo, tags.Orientation);
     const imageWidth = adjustedRegionInfo.AppliedToDimensions.W;
     const imageHeight = adjustedRegionInfo.AppliedToDimensions.H;
+    const lockedAsset = isLockedRow(asset);
 
     for (const region of adjustedRegionInfo.RegionList) {
       if (!region.Name || !isFaceRegion(region.Type)) {
@@ -2086,7 +2112,14 @@ export class MetadataService extends BaseService {
       const W = Number(region.Area.W);
       const H = Number(region.Area.H);
 
-      if ([X, Y, W, H].some((value) => !Number.isFinite(value)) || W <= 0 || H <= 0) {
+      if (
+        !Number.isFinite(X) ||
+        !Number.isFinite(Y) ||
+        !Number.isFinite(W) ||
+        !Number.isFinite(H) ||
+        W <= 0 ||
+        H <= 0
+      ) {
         continue;
       }
 
@@ -2122,9 +2155,8 @@ export class MetadataService extends BaseService {
           clusterGroupId: asset.clusterGroupId,
           name: region.Name,
         });
-        // A face on a Locked photo is never a person's thumbnail (FL-53): the person is created without
-        // one and takes another face of theirs later (the missing-thumbnail sweep), or keeps none.
-        if (!isLockedRow(asset)) {
+        // FL-53: faces on Locked photos never become a person's cover thumbnail.
+        if (!lockedAsset) {
           missingWithFaceAsset.push({ personGroupId, ownerId: asset.ownerId, faceAssetId: face.id });
         }
       }
@@ -2138,12 +2170,12 @@ export class MetadataService extends BaseService {
       await this.personRepository.createAll(
         missing.map(({ name, ownerId, personGroupId }) => ({ name, ownerId, personGroupId })),
       );
-
-      const jobs = missingWithFaceAsset.map(
-        ({ personGroupId, ownerId }) =>
-          ({ name: JobName.PersonGenerateThumbnail, data: { personGroupId, ownerId } }) as const,
+      await this.jobRepository.queueAll(
+        missingWithFaceAsset.map(
+          ({ personGroupId, ownerId }) =>
+            ({ name: JobName.PersonGenerateThumbnail, data: { personGroupId, ownerId } }) as const,
+        ),
       );
-      await this.jobRepository.queueAll(jobs);
     }
 
     const facesToRemove = asset.faces
@@ -2152,7 +2184,6 @@ export class MetadataService extends BaseService {
     if (facesToRemove.length > 0) {
       this.logger.debug(`Removing ${facesToRemove.length} faces for asset ${asset.id}: ${asset.originalPath}`);
     }
-
     if (facesToAdd.length > 0) {
       this.logger.debug(
         `Creating ${facesToAdd.length} faces from metadata for asset ${asset.id}: ${asset.originalPath}`,
@@ -2162,7 +2193,6 @@ export class MetadataService extends BaseService {
     if (facesToRemove.length > 0 || facesToAdd.length > 0) {
       await this.personRepository.refreshFaces(facesToAdd, facesToRemove);
     }
-
     if (missingWithFaceAsset.length > 0) {
       await this.personRepository.updateAll(missingWithFaceAsset);
     }
@@ -2177,21 +2207,17 @@ export class MetadataService extends BaseService {
     fromFileName = false,
   ) {
     const result = firstDateTime(exifTags);
-    const tag = result?.tag;
     const dateTime = result?.dateTime;
     if (dateTime) {
       this.logger.verbose(
-        `Date and time is ${dateTime} using exifTag ${tag} for asset ${asset.id}: ${asset.originalPath}`,
+        `Date and time is ${dateTime} using exifTag ${result.tag} for asset ${asset.id}: ${asset.originalPath}`,
       );
     } else {
       this.logger.verbose(`No exif date time information found for asset ${asset.id}: ${asset.originalPath}`);
     }
 
-    // timezone
     let timeZone = lockedTimeZone ?? exifTags.zone ?? null;
     if (timeZone === null && (dateTime?.rawValue?.endsWith('Z') || dateTime?.rawValue?.endsWith('+00:00'))) {
-      // exiftool-vendored returns "no timezone" information even though "+00:00" might be set explicitly
-      // https://github.com/photostructure/exiftool-vendored.js/issues/203
       timeZone = 'UTC+0';
     }
 
@@ -2207,22 +2233,19 @@ export class MetadataService extends BaseService {
     let dateTimeOriginal: DateTime;
     let localDateTime: DateTime;
     let named: ReturnType<typeof dateFromFileName>;
+
     if (exifDateTime) {
-      // Interpret unzoned wall time as UTC before applying the selected timezone.
       const zonedDateTime = dateTime?.hasZone ? exifDateTime : exifDateTime.setZone('UTC', { keepLocalTime: true });
       dateTimeOriginal = zonedDateTime.setZone(timeZone ?? 'UTC');
       localDateTime = dateTimeOriginal.setZone('UTC', { keepLocalTime: true });
     } else if (fromFileName && (named = dateFromFileName(asset.originalFileName))) {
-      // FL-912 (`metadata.dateFromFileName`): no date in the file, but its name holds the one the phone or app
-      // wrote (IMG_20230512_134501, a screenshot, WhatsApp's day), which beats when the file was copied
+      // FL-912: fall back to timestamp embedded in filename when EXIF lacks capture date.
       timeZone ??= storedTimeZone ?? null;
       const { instant, local } = namedDate(named, timeZone);
       this.logger.debug(`No exif date time found, using ${instant.toISOString()} from the name of asset ${asset.id}`);
       localDateTime = DateTime.fromJSDate(local, { zone: 'UTC' });
       dateTimeOriginal = DateTime.fromJSDate(instant);
     } else {
-      // FileCreateDate is not available on linux, likely because exiftool hasn't integrated the statx syscall yet
-      // birthtime is not available in Docker on macOS, so it appears as 0
       const earliestDate = DateTime.fromMillis(
         Math.min(
           asset.fileCreatedAt.getTime(),
@@ -2232,8 +2255,7 @@ export class MetadataService extends BaseService {
       this.logger.debug(
         `No exif date time found, falling back on ${earliestDate.toISO()}, earliest of file creation and modification for asset ${asset.id}: ${asset.originalPath}`,
       );
-      // FL-698: a file date is an instant, not a wall time. Read it in the item's zone (one a capture kept on the
-      // row, or a locked or EXIF one) so its local date is where it was saved, not in UTC.
+      // FL-698: interpret filesystem instants in the asset's known zone for localDateTime.
       timeZone ??= storedTimeZone ?? null;
       const zoned = timeZone ? earliestDate.setZone(timeZone) : undefined;
       dateTimeOriginal = earliestDate;
@@ -2249,7 +2271,7 @@ export class MetadataService extends BaseService {
     };
   }
 
-  /** FL-2092: the zone to show an instant in: the one the file records itself, else the one of the photo's place. */
+  /** FL-2092: resolves the display time zone for a locked instant from explicit file tags or GPS coordinates. */
   private getInstantTimeZone(
     originalTags: ImmichTags,
     place?: { GPSLatitude?: unknown; GPSLongitude?: unknown; latitude?: number | null; longitude?: number | null },
@@ -2283,14 +2305,12 @@ export class MetadataService extends BaseService {
       tags.ImagePixelDepth,
       tags.BitDepth,
       tags.ColorBitDepth,
-      // `numericTags` doesn't parse values like '12 12 12'
     ].map((tag) => (typeof tag === 'string' ? Number.parseInt(tag) : tag));
 
     let bitsPerSample = validate(bitDepthTags.find((tag) => typeof tag === 'number' && !Number.isNaN(tag)));
     if (bitsPerSample && bitsPerSample >= 24 && bitsPerSample % 3 === 0) {
-      bitsPerSample /= 3; // converts per-pixel bit depth to per-channel
+      bitsPerSample /= 3;
     }
-
     return bitsPerSample;
   }
 
@@ -2302,12 +2322,10 @@ export class MetadataService extends BaseService {
       return null;
     }
     const milliseconds = Math.round(Duration.fromObject({ seconds }).toMillis());
-    // An AVIF sequence that loops forever records an indefinite duration (ExifTool reads ~4.6e18 s).
-    // asset.duration is an integer column, so a value past its range is no running time at all.
     return milliseconds <= POSTGRES_INT_MAX ? milliseconds : null;
   }
 
-  /** The displayed size of a video's edited file and its path, or undefined when it has none or it cannot be read. */
+  /** Probes displayed dimensions for an imported edited video, returning undefined if absent or unreadable. */
   private async getEditedVideoSize(id: string): Promise<{ path: string; width: number; height: number } | undefined> {
     const path = (await this.assetRepository.getForVideo(id))?.editedVideoPath;
     if (!path) {
@@ -2333,6 +2351,7 @@ export class MetadataService extends BaseService {
     const video = videoStreams[0];
     const audio = audioStreams[0];
     let packets = null;
+
     if (video?.timeBase) {
       try {
         packets = await this.mediaRepository.probePackets(originalPath, video.index);
@@ -2346,7 +2365,6 @@ export class MetadataService extends BaseService {
     }
 
     const tags: Pick<ImmichTags, 'Duration' | 'Orientation' | 'ImageWidth' | 'ImageHeight'> = {};
-
     if (video) {
       if (video.width) {
         tags.ImageWidth = video.width;
@@ -2354,27 +2372,11 @@ export class MetadataService extends BaseService {
       if (video.height) {
         tags.ImageHeight = video.height;
       }
-
-      switch (video.rotation) {
-        case -90: {
-          tags.Orientation = ExifOrientation.Rotate90CW;
-          break;
-        }
-        case 0: {
-          tags.Orientation = ExifOrientation.Horizontal;
-          break;
-        }
-        case 90: {
-          tags.Orientation = ExifOrientation.Rotate270CW;
-          break;
-        }
-        case 180: {
-          tags.Orientation = ExifOrientation.Rotate180;
-          break;
-        }
+      const orientation = video.rotation === undefined ? undefined : VIDEO_ROTATION_TO_ORIENTATION[video.rotation];
+      if (orientation !== undefined) {
+        tags.Orientation = orientation;
       }
     }
-
     if (format.duration) {
       tags.Duration = format.duration;
     }
@@ -2383,24 +2385,7 @@ export class MetadataService extends BaseService {
   }
 
   private getHeifOrientation(exifTags: ImmichTags): ExifOrientation | null {
-    // https://exiftool.org/TagNames/QuickTime.html#ItemPropCont
     const rotation = typeof exifTags.Rotation === 'number' ? exifTags.Rotation : undefined;
-    switch (rotation) {
-      case 0: {
-        return ExifOrientation.Horizontal;
-      }
-      case 1: {
-        return ExifOrientation.Rotate270CW;
-      }
-      case 2: {
-        return ExifOrientation.Rotate180;
-      }
-      case 3: {
-        return ExifOrientation.Rotate90CW;
-      }
-      default: {
-        return null;
-      }
-    }
+    return rotation === undefined ? null : (HEIF_ROTATION_TO_ORIENTATION[rotation] ?? null);
   }
 }

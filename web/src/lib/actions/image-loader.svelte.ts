@@ -1,38 +1,48 @@
 import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
 import { cancelImageUrl } from '$lib/utils/sw-messaging';
 
-export function loadImage(src: string, onLoad: () => void, onError: () => void, onStart?: () => void) {
+/**
+ * Preloads an image URL off-DOM and returns an idempotent cancellation callback.
+ * Pending server placeholders are surfaced through `onError` rather than `onLoad`.
+ */
+export function loadImage(src: string, onLoad: () => void, onError: () => void, onStart?: () => void): () => void {
   onStart?.();
-  const image = document.createElement('img');
-  let active = true;
 
-  const destroy = () => {
-    if (!active) {
+  const img = document.createElement('img');
+  let settled = false;
+
+  const teardown = () => {
+    if (settled) {
       return;
     }
-    active = false;
-    image.removeEventListener('load', handleLoad);
-    image.removeEventListener('error', handleError);
+    settled = true;
+    img.removeEventListener('load', onImageLoad);
+    img.removeEventListener('error', onImageError);
+
     try {
       cancelImageUrl(src);
     } finally {
-      image.remove();
+      img.remove();
     }
   };
 
-  const complete = (callback: () => void) => {
-    if (active) {
-      destroy();
-      callback();
+  const finishWith = (notify: () => void) => {
+    if (settled) {
+      return;
     }
+    teardown();
+    notify();
   };
-  // FL-980: a picture the server is still making is not there yet
-  const handleLoad = () => complete(isPendingPlaceholder(image) ? onError : onLoad);
-  const handleError = () => complete(onError);
-  image.addEventListener('load', handleLoad);
-  image.addEventListener('error', handleError);
-  image.src = src;
-  return destroy;
+
+  // Pending placeholder responses indicate server-side rendering is still in progress.
+  const onImageLoad = () => finishWith(isPendingPlaceholder(img) ? onError : onLoad);
+  const onImageError = () => finishWith(onError);
+
+  img.addEventListener('load', onImageLoad);
+  img.addEventListener('error', onImageError);
+  img.src = src;
+
+  return teardown;
 }
 
 export type LoadImageFunction = typeof loadImage;

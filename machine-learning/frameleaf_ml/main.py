@@ -66,7 +66,6 @@ from frameleaf_ml.models.voice_cleanup import (
 from frameleaf_ml.sessions.ort import flush_denormals
 
 from .config import PreloadModelData, log, model_source, settings
-from .env_aliases import read_env
 from .hardware_report import container_report
 from .inference_executor import InferenceBusy, InferenceExecutor
 from .metrics import InferenceMetrics, metrics_enabled, private_scraper
@@ -388,7 +387,7 @@ class BearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
-_expected_token = read_env(os.environ, "FRAMELEAF_ML_AUTH_TOKEN").strip() or None
+_expected_token = os.environ.get("FRAMELEAF_ML_AUTH_TOKEN", "").strip() or None
 
 # Startup banner so the auth state is visible in worker logs — a single log
 # line is easy to miss when gunicorn boots, so the banner mirrors other Immich

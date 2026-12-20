@@ -20,7 +20,11 @@ import { SystemConfigService } from 'src/services/system-config.service.js';
 @ApiTags(ApiTag.ConfigAdmin)
 @Controller('admin/config')
 export class ConfigAdminController {
-  constructor(private service: SystemConfigService) {}
+  constructor(private readonly configService: SystemConfigService) {}
+
+  // =========================================================================
+  // System Configuration & Optimistic Revisions
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.AdminConfigRead, admin: true })
@@ -30,7 +34,7 @@ export class ConfigAdminController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getAdminConfig(): Promise<AdminConfigDto> {
-    return this.service.getAdminConfig();
+    return this.configService.getAdminConfig();
   }
 
   @Get('defaults')
@@ -41,7 +45,7 @@ export class ConfigAdminController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getAdminConfigDefaults(): AdminConfigDto {
-    return this.service.getAdminConfigDefaults();
+    return this.configService.getAdminConfigDefaults();
   }
 
   @Put()
@@ -51,9 +55,53 @@ export class ConfigAdminController {
     description: 'Update the system configuration with a new system configuration.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  updateAdminConfig(@Auth() auth: AuthDto, @Body() dto: AdminConfigDto): Promise<AdminConfigDto> {
-    return this.service.updateAdminConfig(dto, auth);
+  updateAdminConfig(@Auth() auth: AuthDto, @Body() payload: AdminConfigDto): Promise<AdminConfigDto> {
+    return this.configService.updateAdminConfig(payload, auth);
   }
+
+  @Get('revision')
+  @Authenticated({ permission: Permission.AdminConfigRead, admin: true })
+  @Endpoint({
+    summary: 'Get the admin configuration with its revision',
+    description:
+      'Retrieve the admin configuration together with a revision that changes whenever a saved setting changes. Send the revision back when saving so a save made against older settings is refused.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  getAdminConfigWithRevision(): Promise<AdminConfigRevisionResponseDto> {
+    return this.configService.getAdminConfigWithRevision();
+  }
+
+  @Put('revision')
+  @Authenticated({ permission: Permission.AdminConfigUpdate, admin: true })
+  @ApiResponse({ status: 409, description: 'The saved settings changed since the given revision; nothing was saved.' })
+  @Endpoint({
+    summary: 'Update the system configuration if it is unchanged',
+    description:
+      'Save a complete system configuration only when the saved settings still match the revision it was made against. Returns the saved configuration and its new revision.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  updateAdminConfigWithRevision(
+    @Auth() auth: AuthDto,
+    @Body() payload: AdminConfigRevisionUpdateDto,
+  ): Promise<AdminConfigRevisionResponseDto> {
+    return this.configService.updateAdminConfigWithRevision(payload, auth);
+  }
+
+  @Get('history')
+  @Authenticated({ permission: Permission.AdminConfigRead, admin: true })
+  @Endpoint({
+    summary: 'Get the settings change history',
+    description:
+      'The newest saved settings changes, each with its time, the administrator who saved it and the changed settings before and after. Credentials are listed only as replaced or cleared.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  getAdminConfigHistory(): Promise<SystemConfigHistoryResponseDto> {
+    return this.configService.getConfigHistory();
+  }
+
+  // =========================================================================
+  // Write-Only Server Credentials
+  // =========================================================================
 
   @Get('credentials')
   @Authenticated({ permission: Permission.AdminConfigRead, admin: true })
@@ -63,7 +111,7 @@ export class ConfigAdminController {
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
   getConfigCredentials(): Promise<ConfigCredentialResponseDto[]> {
-    return this.service.getCredentials();
+    return this.configService.getCredentials();
   }
 
   @Put('credentials/:name')
@@ -76,10 +124,10 @@ export class ConfigAdminController {
   })
   updateConfigCredential(
     @Auth() auth: AuthDto,
-    @Param() { name }: ConfigCredentialParamDto,
-    @Body() dto: ConfigCredentialUpdateDto,
+    @Param() params: ConfigCredentialParamDto,
+    @Body() payload: ConfigCredentialUpdateDto,
   ): Promise<ConfigCredentialResponseDto> {
-    return this.service.setCredential(auth, name, dto);
+    return this.configService.setCredential(auth, params.name, payload);
   }
 
   @Delete('credentials/:name')
@@ -91,48 +139,8 @@ export class ConfigAdminController {
   })
   deleteConfigCredential(
     @Auth() auth: AuthDto,
-    @Param() { name }: ConfigCredentialParamDto,
+    @Param() params: ConfigCredentialParamDto,
   ): Promise<ConfigCredentialResponseDto> {
-    return this.service.clearCredential(auth, name);
-  }
-
-  @Get('history')
-  @Authenticated({ permission: Permission.AdminConfigRead, admin: true })
-  @Endpoint({
-    summary: 'Get the settings change history',
-    description:
-      'The newest saved settings changes, each with its time, the administrator who saved it and the changed settings before and after. Credentials are listed only as replaced or cleared.',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  getAdminConfigHistory(): Promise<SystemConfigHistoryResponseDto> {
-    return this.service.getConfigHistory();
-  }
-
-  @Get('revision')
-  @Authenticated({ permission: Permission.AdminConfigRead, admin: true })
-  @Endpoint({
-    summary: 'Get the admin configuration with its revision',
-    description:
-      'Retrieve the admin configuration together with a revision that changes whenever a saved setting changes. Send the revision back when saving so a save made against older settings is refused.',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  getAdminConfigWithRevision(): Promise<AdminConfigRevisionResponseDto> {
-    return this.service.getAdminConfigWithRevision();
-  }
-
-  @Put('revision')
-  @Authenticated({ permission: Permission.AdminConfigUpdate, admin: true })
-  @Endpoint({
-    summary: 'Update the system configuration if it is unchanged',
-    description:
-      'Save a complete system configuration only when the saved settings still match the revision it was made against. Returns the saved configuration and its new revision.',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  @ApiResponse({ status: 409, description: 'The saved settings changed since the given revision; nothing was saved.' })
-  updateAdminConfigWithRevision(
-    @Auth() auth: AuthDto,
-    @Body() dto: AdminConfigRevisionUpdateDto,
-  ): Promise<AdminConfigRevisionResponseDto> {
-    return this.service.updateAdminConfigWithRevision(dto, auth);
+    return this.configService.clearCredential(auth, params.name);
   }
 }

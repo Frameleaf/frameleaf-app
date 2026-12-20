@@ -1,152 +1,96 @@
-// @ts-check
-// Note: type annotations allow type checking and IDEs autocompletion
+const { themes } = require('prism-react-renderer');
 
-const prism = require('prism-react-renderer');
-
-/** @type {import('@docusaurus/types').Config} */
-const config = {
-  title: 'Frameleaf',
-  tagline: 'Self-hosted photo and video management solution',
-  // FL-188: the owned documentation host is help.frameleaf.app (see .github/workflows/docs-deploy.yml
-  // for the deployment automation status).
-  url: 'https://help.frameleaf.app',
-  baseUrl: '/',
-  onBrokenLinks: 'throw',
-  favicon: 'img/favicon.png',
-
-  // GitHub pages deployment config.
-  // If you aren't using GitHub pages, you don't need these.
-  organizationName: 'Frameleaf', // Usually your GitHub org/user name.
-  projectName: 'frameleaf-app', // Usually your repo name.
-  deploymentBranch: 'gh-pages',
-  // Even if you don't use internalization, you can use this field to set useful
-  // metadata like html lang. For example, if your site is Chinese, you may want
-  // to replace "en" with "zh-Hans".
-  i18n: {
-    defaultLocale: 'en',
-    locales: ['en'],
+const createTailwindPlugin = async () => ({
+  name: 'frameleaf-tailwindcss',
+  configurePostCss(options) {
+    options.plugins.push(require('@tailwindcss/postcss'));
+    return options;
   },
+});
 
-  // Mermaid diagrams
-  markdown: {
-    mermaid: true,
-    hooks: {
-      onBrokenMarkdownLinks: 'warn',
-    },
+const supportButtonHtml = [
+  '<a href="/overview/support-the-project"',
+  'class="buy-button inline-block no-underline hover:no-underline bg-frameleaf-primary dark:bg-frameleaf-dark-primary text-white dark:text-black hover:text-white dark:hover:text-black rounded-xl">',
+  'Support Frameleaf</a>',
+].join(' ');
+
+const navbarConfig = {
+  logo: {
+    alt: 'Frameleaf Logo',
+    className: 'rounded-none',
+    src: 'img/frameleaf-logo-inline-light.svg',
+    srcDark: 'img/frameleaf-logo-inline-dark.svg',
   },
-  themes: ['@docusaurus/theme-mermaid'],
-
-  plugins: [
-    async function myPlugin(context, options) {
-      return {
-        name: 'docusaurus-tailwindcss',
-        configurePostCss(postcssOptions) {
-          postcssOptions.plugins.push(require('@tailwindcss/postcss'));
-          return postcssOptions;
-        },
-      };
-    },
-    require.resolve('docusaurus-lunr-search'),
+  items: [
+    { href: 'https://github.com/Frameleaf/frameleaf-app', label: 'GitHub', position: 'right' },
+    { position: 'right', type: 'html', value: supportButtonHtml },
   ],
-  presets: [
-    [
-      'classic',
-      /** @type {import('@docusaurus/preset-classic').Options} */
-      ({
-        docs: {
-          showLastUpdateAuthor: true,
-          showLastUpdateTime: true,
-          routeBasePath: '/',
-
-          sidebarPath: require.resolve('./sidebars.js'),
-          // Please change this to your repo.
-          // Remove this to remove the "edit this page" links.
-          editUrl: 'https://github.com/Frameleaf/frameleaf-app/tree/main/docs/',
-        },
-        theme: {
-          customCss: require.resolve('./src/css/custom.css'),
-        },
-      }),
-    ],
-  ],
-
-  themeConfig:
-    /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
-    ({
-      docs: {
-        sidebar: {
-          autoCollapseCategories: false,
-        },
-      },
-      tableOfContents: {
-        minHeadingLevel: 2,
-        maxHeadingLevel: 4,
-      },
-      navbar: {
-        logo: {
-          alt: 'Frameleaf Logo',
-          src: 'img/frameleaf-logo-inline-light.svg',
-          srcDark: 'img/frameleaf-logo-inline-dark.svg',
-          className: 'rounded-none',
-        },
-        items: [
-          {
-            href: 'https://github.com/Frameleaf/frameleaf-app',
-            position: 'right',
-            label: 'GitHub',
-          },
-          {
-            type: 'html',
-            position: 'right',
-            value:
-              '<a href="/overview/support-the-project" class="buy-button inline-block no-underline hover:no-underline bg-frameleaf-primary dark:bg-frameleaf-dark-primary text-white dark:text-black hover:text-white dark:hover:text-black rounded-xl">Support Frameleaf</a>',
-          },
-        ],
-      },
-      footer: {
-        style: 'light',
-        links: [
-          {
-            title: 'Frameleaf',
-            items: [
-              {
-                label: 'Releases',
-                href: 'https://github.com/Frameleaf/frameleaf-app/releases',
-              },
-              {
-                label: 'Support Frameleaf',
-                to: '/overview/support-the-project',
-              },
-            ],
-          },
-          {
-            title: 'Community',
-            items: [
-              {
-                label: 'Discussions',
-                href: 'https://github.com/Frameleaf/frameleaf-app/discussions',
-              },
-            ],
-          },
-          {
-            title: 'Social',
-            items: [
-              {
-                label: 'GitHub',
-                href: 'https://github.com/Frameleaf/frameleaf-app',
-              },
-            ],
-          },
-        ],
-        copyright: `Frameleaf is available as open source under the terms of the GNU AGPL v3 License.`,
-      },
-      prism: {
-        theme: prism.themes.github,
-        darkTheme: prism.themes.dracula,
-        additionalLanguages: ['sql', 'diff', 'bash', 'powershell', 'nginx'],
-      },
-      image: 'img/feature-panel.png',
-    }),
 };
 
-module.exports = config;
+const footerConfig = {
+  style: 'light',
+  copyright: 'Frameleaf is open-source software licensed under the GNU AGPL v3.',
+  links: [
+    {
+      title: 'Frameleaf',
+      items: [
+        { href: 'https://github.com/Frameleaf/frameleaf-app/releases', label: 'Releases' },
+        { label: 'Support Frameleaf', to: '/overview/support-the-project' },
+      ],
+    },
+    {
+      title: 'Community',
+      items: [{ href: 'https://github.com/Frameleaf/frameleaf-app/discussions', label: 'Discussions' }],
+    },
+    {
+      title: 'Source',
+      items: [{ href: 'https://github.com/Frameleaf/frameleaf-app', label: 'GitHub' }],
+    },
+  ],
+};
+
+const classicPreset = [
+  'classic',
+  {
+    docs: {
+      editUrl: 'https://github.com/Frameleaf/frameleaf-app/tree/main/docs/',
+      routeBasePath: '/',
+      showLastUpdateAuthor: true,
+      showLastUpdateTime: true,
+      sidebarPath: require.resolve('./sidebars.js'),
+    },
+    theme: { customCss: require.resolve('./src/css/custom.css') },
+  },
+];
+
+const prismConfig = {
+  additionalLanguages: ['bash', 'diff', 'nginx', 'powershell', 'sql'],
+  darkTheme: themes.dracula,
+  theme: themes.github,
+};
+
+/** @type {import('@docusaurus/types').Config} */
+module.exports = {
+  title: 'Frameleaf',
+  tagline: 'Private, self-hosted photo and video library platform',
+  url: 'https://help.frameleaf.app',
+  baseUrl: '/',
+  favicon: 'img/favicon.png',
+  onBrokenLinks: 'throw',
+  organizationName: 'Frameleaf',
+  projectName: 'frameleaf-app',
+  deploymentBranch: 'gh-pages',
+  i18n: { defaultLocale: 'en', locales: ['en'] },
+  markdown: { mermaid: true, hooks: { onBrokenMarkdownLinks: 'warn' } },
+  themes: ['@docusaurus/theme-mermaid'],
+  plugins: [createTailwindPlugin, require.resolve('docusaurus-lunr-search')],
+  presets: [classicPreset],
+  themeConfig: {
+    docs: { sidebar: { autoCollapseCategories: false } },
+    footer: footerConfig,
+    image: 'img/feature-panel.png',
+    navbar: navbarConfig,
+    prism: prismConfig,
+    tableOfContents: { maxHeadingLevel: 4, minHeadingLevel: 2 },
+  },
+};

@@ -18,7 +18,11 @@ import { NotificationAdminService } from 'src/services/notification-admin.servic
 @ApiTags(ApiTag.NotificationsAdmin)
 @Controller('admin/notifications')
 export class NotificationAdminController {
-  constructor(private service: NotificationAdminService) {}
+  constructor(private readonly notificationAdminService: NotificationAdminService) {}
+
+  // ---------------------------------------------------------------------------
+  // Notification Dispatch & Email Testing
+  // ---------------------------------------------------------------------------
 
   @Post()
   @Authenticated({ admin: true })
@@ -27,8 +31,8 @@ export class NotificationAdminController {
     description: 'Create a new notification for a specific user.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createNotification(@Auth() auth: AuthDto, @Body() dto: NotificationCreateDto): Promise<NotificationDto> {
-    return this.service.create(auth, dto);
+  createNotification(@Auth() auth: AuthDto, @Body() body: NotificationCreateDto): Promise<NotificationDto> {
+    return this.notificationAdminService.create(auth, body);
   }
 
   @Post('test-email')
@@ -39,9 +43,13 @@ export class NotificationAdminController {
     description: 'Send a test email using the provided SMTP configuration.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  sendTestEmailAdmin(@Auth() auth: AuthDto, @Body() dto: SystemConfigSmtpDto): Promise<TestEmailResponseDto> {
-    return this.service.sendTestEmail(auth.user.id, dto);
+  sendTestEmailAdmin(@Auth() auth: AuthDto, @Body() body: SystemConfigSmtpDto): Promise<TestEmailResponseDto> {
+    return this.notificationAdminService.sendTestEmail(auth.user.id, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Email Template Previews
+  // ---------------------------------------------------------------------------
 
   @Post('templates/:name')
   @Authenticated({ admin: true })
@@ -52,10 +60,10 @@ export class NotificationAdminController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getNotificationTemplateAdmin(
-    @Auth() auth: AuthDto,
+    @Auth() _auth: AuthDto,
     @Param('name') name: EmailTemplate,
-    @Body() dto: TemplateDto,
+    @Body() body: TemplateDto,
   ): Promise<TemplateResponseDto> {
-    return this.service.getTemplate(name, dto.template);
+    return this.notificationAdminService.getTemplate(name, body.template);
   }
 }

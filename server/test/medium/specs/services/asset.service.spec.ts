@@ -56,11 +56,16 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getActiveForkKyselyDB, getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let primaryDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  const { sut, ctx } = newMediumService(AssetService, {
-    database: db || defaultDatabase,
+type HarnessOptions = {
+  db?: Kysely<DB>;
+  resolveJobs?: boolean;
+};
+
+const createHarness = (options: HarnessOptions = {}) => {
+  const { sut: service, ctx } = newMediumService(AssetService, {
+    database: options.db ?? primaryDb,
     real: [
       SessionRepository,
       AssetRepository,
@@ -75,271 +80,253 @@ const setup = (db?: Kysely<DB>) => {
       UserRepository,
       MapRepository,
       MediaOperationRepository,
-      // FL-412: deleting an item asks whether its original is shared before its unfinished moves are released.
+      // FL-412: asset deletion checks shared original ownership before releasing pending moves.
       PhysicalFileRepository,
-      // FL-353: reading an item asks the settings whether places are on, then the place pack.
+      // FL-353: asset reads consult config settings and place metadata repositories.
       ConfigRepository,
       SearchRepository,
       SystemMetadataRepository,
-      // FL-1986: a trash asked from Photos checks each item's scope again under the trash locks.
+      // FL-1986: Photos-originated trash re-evaluates library scope under trash locks.
       TrashRepository,
     ],
     mock: [EventRepository, LoggingRepository, JobRepository, StorageRepository, OcrRepository, WebsocketRepository],
   });
 
   ctx.getMock(WebsocketRepository).clientSend.mockReturnValue();
-  // FL-90: a move into the Locked folder announces AssetLocked so Studio previews stop.
+  // FL-90: locking an asset broadcasts AssetLocked so active Studio previews halt.
   ctx.getMock(EventRepository).emit.mockResolvedValue();
 
-  return { sut, ctx };
+  if (options.resolveJobs) {
+    ctx.getMock(JobRepository).queue.mockResolvedValue();
+    ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+  }
+
+  return { service, ctx };
 };
 
+type ServiceContext = ReturnType<typeof createHarness>['ctx'];
+
+const createElevatedAuth = (user: NonNullable<Parameters<typeof factory.auth>[0]>['user']) =>
+  factory.auth({ user, session: { id: factory.uuid(), hasElevatedPermission: true } });
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  primaryDb = await getKyselyDB();
 });
 
 describe(AssetService.name, () => {
-  describe('get', () => {
-    it("shows the owner's tag names to viewers of a shared item, and withholds a Locked-rule match (FL-446)", async () => {
-      // Album members see the owner's tags on an item shared with them (owner decision 2026-09-29). An
-      // item matching the owner's Locked rules reaches partners only (owner decision 2026-10-17, FL-446),
-      // so a member never reads it, and with it the tag the owner uses in the rule.
-      const { sut, ctx } = setup();
+  describe('asset retrieval (get)', () => {
+    it('exposes owner tags to shared album viewers and blocks access when a Locked suppression rule matches (FL-446)', async () => {
+      const { service, ctx } = createHarness();
       const { user: owner } = await ctx.newUser();
-      const { user: member } = await ctx.newUser();
+      const { user: viewer } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: owner.id });
-      const { tag: privateTag } = await ctx.newTag({ userId: owner.id, value: 'Medical' });
-      const { tag: plainTag } = await ctx.newTag({ userId: owner.id, value: 'Holiday' });
-      await ctx.newTagAsset({ tagIds: [privateTag.id, plainTag.id], assetIds: [asset.id] });
-      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [asset.id]);
-      await ctx.newAlbumUser({ albumId: album.id, userId: member.id, role: AlbumUserRole.Viewer });
 
-      const response = await sut.get(factory.auth({ user: member }), asset.id);
-      expect(('tags' in response ? response.tags : [])?.map(({ value }) => value).toSorted()).toEqual([
-        'Holiday',
-        'Medical',
-      ]);
+      const { tag: suppressedTag } = await ctx.newTag({ userId: owner.id, value: 'Medical' });
+      const { tag: visibleTag } = await ctx.newTag({ userId: owner.id, value: 'Holiday' });
+      await ctx.newTagAsset({ tagIds: [suppressedTag.id, visibleTag.id], assetIds: [asset.id] });
+
+      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [asset.id]);
+      await ctx.newAlbumUser({ albumId: album.id, userId: viewer.id, role: AlbumUserRole.Viewer });
+
+      const viewerAuth = factory.auth({ user: viewer });
+      const initialResponse = await service.get(viewerAuth, asset.id);
+      const tagNames = ('tags' in initialResponse ? initialResponse.tags : [])?.map((tag) => tag.value).toSorted();
+      expect(tagNames).toEqual(['Holiday', 'Medical']);
 
       await ctx.database
         .insertInto('user_metadata')
         .values({
           userId: owner.id,
           key: UserMetadataKey.Preferences,
-          value: { privacy: { suppression: { tagIds: [privateTag.id], scope: 'visible' } } },
+          value: { privacy: { suppression: { tagIds: [suppressedTag.id], scope: 'visible' } } },
         } as never)
         .execute();
-      await expect(sut.get(factory.auth({ user: member }), asset.id)).rejects.toThrow(
-        'Not found or no asset.read access',
-      );
+
+      await expect(service.get(viewerAuth, asset.id)).rejects.toThrow('Not found or no asset.read access');
     });
 
-    it('should not return an asset of another user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+    it('rejects reading an asset owned by a different user', async () => {
+      const { service, ctx } = createHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: outsider } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
 
-      await expect(sut.get(factory.auth({ user: otherUser }), asset.id)).rejects.toThrow(
+      await expect(service.get(factory.auth({ user: outsider }), asset.id)).rejects.toThrow(
         'Not found or no asset.read access',
       );
     });
   });
 
-  describe('getStatistics', () => {
-    it('should return stats as numbers, not strings', async () => {
-      const { sut, ctx } = setup();
+  describe('asset statistics (getStatistics)', () => {
+    it('returns numeric counts rather than stringified values', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, fileSizeInByte: 12_345 });
+
       const auth = factory.auth({ user: { id: user.id } });
-      await expect(sut.getStatistics(auth, {})).resolves.toEqual({ images: 1, total: 1, videos: 0 });
+      await expect(service.getStatistics(auth, {})).resolves.toEqual({ images: 1, total: 1, videos: 0 });
     });
   });
 
-  describe('copy', () => {
-    it('should copy albums', async () => {
-      const { sut, ctx } = setup();
-      const albumRepo = ctx.get(AlbumRepository);
-
+  describe('copying asset metadata and relations (copy)', () => {
+    it('copies album memberships from the source asset to the target asset', async () => {
+      const { service, ctx } = createHarness();
+      const albums = ctx.get(AlbumRepository);
       const { user } = await ctx.newUser();
-      const { asset: oldAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: newAsset } = await ctx.newAsset({ ownerId: user.id });
-
+      const { asset: source } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: target } = await ctx.newAsset({ ownerId: user.id });
       const { album } = await ctx.newAlbum({ ownerId: user.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: oldAsset.id });
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: source.id });
 
-      const auth = factory.auth({ user: { id: user.id } });
-      await sut.copy(auth, { sourceId: oldAsset.id, targetId: newAsset.id });
+      await service.copy(factory.auth({ user: { id: user.id } }), { sourceId: source.id, targetId: target.id });
 
-      await expect(albumRepo.getAssetIds(album.id, [oldAsset.id, newAsset.id])).resolves.toEqual(
-        new Set([oldAsset.id, newAsset.id]),
+      await expect(albums.getAssetIds(album.id, [source.id, target.id])).resolves.toEqual(
+        new Set([source.id, target.id]),
       );
     });
 
-    it('should copy shared links', async () => {
-      const { sut, ctx } = setup();
-      const sharedLinkRepo = ctx.get(SharedLinkRepository);
-
+    it('copies individual shared link memberships to the target asset', async () => {
+      const { service, ctx } = createHarness();
+      const sharedLinks = ctx.get(SharedLinkRepository);
       const { user } = await ctx.newUser();
-      const { asset: oldAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: newAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: source } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: target } = await ctx.newAsset({ ownerId: user.id });
 
-      await ctx.newExif({ assetId: oldAsset.id, description: 'foo' });
-      await ctx.newExif({ assetId: newAsset.id, description: 'bar' });
+      await ctx.newExif({ assetId: source.id, description: 'foo' });
+      await ctx.newExif({ assetId: target.id, description: 'bar' });
 
-      const { id: sharedLinkId } = await sharedLinkRepo.create({
+      const createdLink = await sharedLinks.create({
         allowUpload: false,
         key: Buffer.from('123'),
         type: SharedLinkType.Individual,
         userId: user.id,
-        assetIds: [oldAsset.id],
+        assetIds: [source.id],
       });
 
-      const auth = factory.auth({ user: { id: user.id } });
+      await service.copy(factory.auth({ user: { id: user.id } }), { sourceId: source.id, targetId: target.id });
 
-      await sut.copy(auth, { sourceId: oldAsset.id, targetId: newAsset.id });
-      await expect(sharedLinkRepo.get(user.id, sharedLinkId)).resolves.toEqual(
+      await expect(sharedLinks.get(user.id, createdLink.id)).resolves.toEqual(
         expect.objectContaining({
-          assets: [expect.objectContaining({ id: oldAsset.id }), expect.objectContaining({ id: newAsset.id })],
+          assets: [expect.objectContaining({ id: source.id }), expect.objectContaining({ id: target.id })],
         }),
       );
     });
 
-    it('should merge stacks', async () => {
-      const { sut, ctx } = setup();
-      const stackRepo = ctx.get(StackRepository);
-
+    it('merges source and target stacks when both assets belong to distinct stacks', async () => {
+      const { service, ctx } = createHarness();
+      const stacks = ctx.get(StackRepository);
       const { user } = await ctx.newUser();
-      const { asset: oldAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id });
 
-      const { asset: newAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: source } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: sourceSibling } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: target } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: targetSibling } = await ctx.newAsset({ ownerId: user.id });
 
-      await ctx.newExif({ assetId: oldAsset.id, description: 'foo' });
-      await ctx.newExif({ assetId: asset1.id, description: 'bar' });
-      await ctx.newExif({ assetId: newAsset.id, description: 'bar' });
-      await ctx.newExif({ assetId: asset2.id, description: 'foo' });
+      await ctx.newExif({ assetId: source.id, description: 'foo' });
+      await ctx.newExif({ assetId: sourceSibling.id, description: 'bar' });
+      await ctx.newExif({ assetId: target.id, description: 'bar' });
+      await ctx.newExif({ assetId: targetSibling.id, description: 'foo' });
 
-      await ctx.newStack({ ownerId: user.id }, [oldAsset.id, asset1.id]);
+      await ctx.newStack({ ownerId: user.id }, [source.id, sourceSibling.id]);
+      const { stack: targetStack } = await ctx.newStack({ ownerId: user.id }, [target.id, targetSibling.id]);
 
-      const {
-        stack: { id: newStackId },
-      } = await ctx.newStack({ ownerId: user.id }, [newAsset.id, asset2.id]);
+      await service.copy(factory.auth({ user: { id: user.id } }), { sourceId: source.id, targetId: target.id });
 
-      const auth = factory.auth({ user: { id: user.id } });
-      await sut.copy(auth, { sourceId: oldAsset.id, targetId: newAsset.id });
+      await expect(stacks.getById(source.id)).resolves.toEqual(undefined);
 
-      await expect(stackRepo.getById(oldAsset.id)).resolves.toEqual(undefined);
-
-      const newStack = await stackRepo.getById(newStackId);
-      expect(newStack).toEqual(
+      const merged = await stacks.getById(targetStack.id);
+      expect(merged).toEqual(
         expect.objectContaining({
-          primaryAssetId: newAsset.id,
-          assets: expect.arrayContaining([expect.objectContaining({ id: asset2.id })]),
+          primaryAssetId: target.id,
+          assets: expect.arrayContaining([expect.objectContaining({ id: targetSibling.id })]),
         }),
       );
-      expect(newStack!.assets.length).toEqual(4);
+      expect(merged!.assets.length).toEqual(4);
     });
 
-    it('should copy stack', async () => {
-      const { sut, ctx } = setup();
-      const stackRepo = ctx.get(StackRepository);
-
+    it('adds the target asset into the source asset stack when the target is unstacked', async () => {
+      const { service, ctx } = createHarness();
+      const stacks = ctx.get(StackRepository);
       const { user } = await ctx.newUser();
-      const { asset: oldAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id });
 
-      const { asset: newAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: source } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: sourceSibling } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: target } = await ctx.newAsset({ ownerId: user.id });
 
-      await ctx.newExif({ assetId: oldAsset.id, description: 'foo' });
-      await ctx.newExif({ assetId: asset1.id, description: 'bar' });
-      await ctx.newExif({ assetId: newAsset.id, description: 'bar' });
+      await ctx.newExif({ assetId: source.id, description: 'foo' });
+      await ctx.newExif({ assetId: sourceSibling.id, description: 'bar' });
+      await ctx.newExif({ assetId: target.id, description: 'bar' });
 
-      const {
-        stack: { id: stackId },
-      } = await ctx.newStack({ ownerId: user.id }, [oldAsset.id, asset1.id]);
+      const { stack: sourceStack } = await ctx.newStack({ ownerId: user.id }, [source.id, sourceSibling.id]);
 
-      const auth = factory.auth({ user: { id: user.id } });
-      await sut.copy(auth, { sourceId: oldAsset.id, targetId: newAsset.id });
+      await service.copy(factory.auth({ user: { id: user.id } }), { sourceId: source.id, targetId: target.id });
 
-      const stack = await stackRepo.getById(stackId);
-      expect(stack).toEqual(
+      const updatedStack = await stacks.getById(sourceStack.id);
+      expect(updatedStack).toEqual(
         expect.objectContaining({
-          primaryAssetId: oldAsset.id,
-          assets: expect.arrayContaining([expect.objectContaining({ id: newAsset.id })]),
+          primaryAssetId: source.id,
+          assets: expect.arrayContaining([expect.objectContaining({ id: target.id })]),
         }),
       );
-      expect(stack!.assets.length).toEqual(3);
+      expect(updatedStack!.assets.length).toEqual(3);
     });
 
-    it('should copy favorite status', async () => {
-      const { sut, ctx } = setup();
-      const assetRepo = ctx.get(AssetRepository);
-
+    it('propagates favorite state from the source asset to the target asset', async () => {
+      const { service, ctx } = createHarness();
+      const assets = ctx.get(AssetRepository);
       const { user } = await ctx.newUser();
-      const { asset: oldAsset } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
-      const { asset: newAsset } = await ctx.newAsset({ ownerId: user.id });
 
-      await ctx.newExif({ assetId: oldAsset.id, description: 'foo' });
-      await ctx.newExif({ assetId: newAsset.id, description: 'bar' });
+      const { asset: source } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
+      const { asset: target } = await ctx.newAsset({ ownerId: user.id });
 
-      const auth = factory.auth({ user: { id: user.id } });
-      await sut.copy(auth, { sourceId: oldAsset.id, targetId: newAsset.id });
+      await ctx.newExif({ assetId: source.id, description: 'foo' });
+      await ctx.newExif({ assetId: target.id, description: 'bar' });
 
-      await expect(assetRepo.getById(newAsset.id)).resolves.toEqual(expect.objectContaining({ isFavorite: true }));
+      await service.copy(factory.auth({ user: { id: user.id } }), { sourceId: source.id, targetId: target.id });
+
+      await expect(assets.getById(target.id)).resolves.toEqual(expect.objectContaining({ isFavorite: true }));
     });
 
-    it('should copy sidecar file', async () => {
-      const { sut, ctx } = setup();
-      const storageRepo = ctx.getMock(StorageRepository);
-      const jobRepo = ctx.getMock(JobRepository);
-
-      storageRepo.copyFile.mockResolvedValue();
-      jobRepo.queue.mockResolvedValue();
+    it('duplicates the sidecar file on disk and queues metadata extraction for the target', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
+      const storageMock = ctx.getMock(StorageRepository);
+      const jobMock = ctx.getMock(JobRepository);
+      storageMock.copyFile.mockResolvedValue();
 
       const { user } = await ctx.newUser();
-
-      const { asset: oldAsset } = await ctx.newAsset({ ownerId: user.id });
-
+      const { asset: source } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newAssetFile({
-        assetId: oldAsset.id,
+        assetId: source.id,
         path: '/path/to/my/sidecar.xmp',
         type: AssetFileType.Sidecar,
       });
 
-      const { asset: newAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: target } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({ assetId: source.id, description: 'foo' });
+      await ctx.newExif({ assetId: target.id, description: 'bar' });
 
-      await ctx.newExif({ assetId: oldAsset.id, description: 'foo' });
-      await ctx.newExif({ assetId: newAsset.id, description: 'bar' });
+      await service.copy(factory.auth({ user: { id: user.id } }), { sourceId: source.id, targetId: target.id });
 
-      const auth = factory.auth({ user: { id: user.id } });
-
-      await sut.copy(auth, { sourceId: oldAsset.id, targetId: newAsset.id });
-
-      expect(storageRepo.copyFile).toHaveBeenCalledWith('/path/to/my/sidecar.xmp', `${newAsset.originalPath}.xmp`);
-
-      expect(jobRepo.queue).toHaveBeenCalledWith({
+      expect(storageMock.copyFile).toHaveBeenCalledWith('/path/to/my/sidecar.xmp', `${target.originalPath}.xmp`);
+      expect(jobMock.queue).toHaveBeenCalledWith({
         name: JobName.AssetExtractMetadata,
-        data: { id: newAsset.id },
+        data: { id: target.id },
       });
     });
   });
 
-  describe('delete', () => {
-    it('takes a Boards item out of Photos instead of trashing it when asked from Photos (FL-1986)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+  describe('asset deletion and cleanup', () => {
+    it('moves a dual-scope Boards item out of Photos instead of trashing it, and keeps retries idempotent (FL-1986)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: user.id } });
       const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
       const { album } = await ctx.newAlbum({ ownerId: user.id, libraryScope: LibraryScope.Design }, [asset.id]);
 
-      await expect(
-        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-          ids: [asset.id],
-          libraryScope: LibraryScope.Personal,
-        }),
-      ).resolves.toEqual({ keptInBoards: [asset.id] });
+      await expect(service.deleteAll(auth, { ids: [asset.id], libraryScope: LibraryScope.Personal })).resolves.toEqual({
+        keptInBoards: [asset.id],
+      });
 
       await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
         deletedAt: null,
@@ -347,40 +334,36 @@ describe(AssetService.name, () => {
       });
       await expect(ctx.get(AlbumRepository).getAssetIds(album.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
 
-      // the same request sent again (a retry, a lost answer) must not trash the Boards item, and does not list
-      // it: an Undo of that answer must not put a Boards-only item into Photos
-      await expect(
-        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-          ids: [asset.id],
-          libraryScope: LibraryScope.Personal,
-        }),
-      ).resolves.toEqual({ keptInBoards: [] });
+      // Replaying the same request must neither trash the Boards-only item nor re-report it for undo.
+      await expect(service.deleteAll(auth, { ids: [asset.id], libraryScope: LibraryScope.Personal })).resolves.toEqual({
+        keptInBoards: [],
+      });
       await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ deletedAt: null });
     });
 
-    it('keeps a Live Photo still and its video together when the still stays in Boards (FL-1986)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('keeps a Live Photo still and motion video paired in Boards when removed from Photos (FL-1986)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: motion } = await ctx.newAsset({
+      const { asset: motionVideo } = await ctx.newAsset({
         ownerId: user.id,
         libraryScope: LibraryScope.Both,
         visibility: AssetVisibility.Archive,
       });
-      const { asset: still } = await ctx.newAsset({
+      const { asset: stillPhoto } = await ctx.newAsset({
         ownerId: user.id,
         libraryScope: LibraryScope.Both,
-        livePhotoVideoId: motion.id,
+        livePhotoVideoId: motionVideo.id,
       });
 
       await expect(
-        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-          ids: [still.id, motion.id],
+        service.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [stillPhoto.id, motionVideo.id],
           libraryScope: LibraryScope.Personal,
         }),
-      ).resolves.toEqual({ keptInBoards: [still.id, motion.id] });
-      for (const id of [still.id, motion.id]) {
-        await expect(ctx.get(AssetRepository).getById(id)).resolves.toMatchObject({
+      ).resolves.toEqual({ keptInBoards: [stillPhoto.id, motionVideo.id] });
+
+      for (const assetId of [stillPhoto.id, motionVideo.id]) {
+        await expect(ctx.get(AssetRepository).getById(assetId)).resolves.toMatchObject({
           deletedAt: null,
           libraryScope: LibraryScope.Design,
         });
@@ -388,30 +371,30 @@ describe(AssetService.name, () => {
     });
 
     it.each([AssetVisibility.Hidden, AssetVisibility.Archive])(
-      'leaves a Live Photo video named on its own with its still, when the video is %s (FL-1986)',
+      'preserves a dual-scope Live Photo video requested without its still when visibility is %s (FL-1986)',
       async (visibility) => {
-        const { sut, ctx } = setup();
-        ctx.getMock(JobRepository).queue.mockResolvedValue();
+        const { service, ctx } = createHarness({ resolveJobs: true });
         const { user } = await ctx.newUser();
-        const { asset: motion } = await ctx.newAsset({
+        const { asset: motionVideo } = await ctx.newAsset({
           ownerId: user.id,
           libraryScope: LibraryScope.Both,
           visibility,
         });
-        const { asset: still } = await ctx.newAsset({
+        const { asset: stillPhoto } = await ctx.newAsset({
           ownerId: user.id,
           libraryScope: LibraryScope.Both,
-          livePhotoVideoId: motion.id,
+          livePhotoVideoId: motionVideo.id,
         });
 
         await expect(
-          sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-            ids: [motion.id],
+          service.deleteAll(factory.auth({ user: { id: user.id } }), {
+            ids: [motionVideo.id],
             libraryScope: LibraryScope.Personal,
           }),
         ).resolves.toEqual({ keptInBoards: [] });
-        for (const id of [still.id, motion.id]) {
-          await expect(ctx.get(AssetRepository).getById(id)).resolves.toMatchObject({
+
+        for (const assetId of [stillPhoto.id, motionVideo.id]) {
+          await expect(ctx.get(AssetRepository).getById(assetId)).resolves.toMatchObject({
             deletedAt: null,
             libraryScope: LibraryScope.Both,
           });
@@ -419,211 +402,210 @@ describe(AssetService.name, () => {
       },
     );
 
-    it('does not trash an item that joined Boards after the request read it (FL-1986)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('skips trashing an asset that joined Boards after initial request classification (FL-1986)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: joined } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
-      const { asset: photo } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: boardsAsset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
+      const { asset: personalAsset } = await ctx.newAsset({ ownerId: user.id });
 
-      // the trash step of a request from Photos, as it runs after the request sorted its items
-      await sut.deleteAll(factory.auth({ user: { id: user.id } }), { ids: [joined.id, photo.id] }, true);
-      await expect(ctx.get(AssetRepository).getById(joined.id)).resolves.toMatchObject({ deletedAt: null });
-      await expect(ctx.get(AssetRepository).getById(photo.id)).resolves.toMatchObject({
+      await service.deleteAll(
+        factory.auth({ user: { id: user.id } }),
+        { ids: [boardsAsset.id, personalAsset.id] },
+        true,
+      );
+
+      await expect(ctx.get(AssetRepository).getById(boardsAsset.id)).resolves.toMatchObject({ deletedAt: null });
+      await expect(ctx.get(AssetRepository).getById(personalAsset.id)).resolves.toMatchObject({
         deletedAt: expect.any(Date),
       });
     });
 
-    it('still trashes a Photos-only archived Live Photo video named on its own (FL-1986)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('trashes a Photos-only archived Live Photo video when requested on its own (FL-1986)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: motion } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Archive });
-      await ctx.newAsset({ ownerId: user.id, livePhotoVideoId: motion.id });
+      const { asset: motionVideo } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Archive });
+      await ctx.newAsset({ ownerId: user.id, livePhotoVideoId: motionVideo.id });
 
       await expect(
-        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-          ids: [motion.id],
+        service.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [motionVideo.id],
           libraryScope: LibraryScope.Personal,
         }),
       ).resolves.toEqual({ keptInBoards: [] });
-      await expect(ctx.get(AssetRepository).getById(motion.id)).resolves.toMatchObject({
+
+      await expect(ctx.get(AssetRepository).getById(motionVideo.id)).resolves.toMatchObject({
         deletedAt: expect.any(Date),
       });
     });
 
-    it('does not list a Live Photo video that another still keeps in Photos (FL-1986)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('omits a Live Photo video from keptInBoards while another still retains it in Photos (FL-1986)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: motion } = await ctx.newAsset({
+      const { asset: motionVideo } = await ctx.newAsset({
         ownerId: user.id,
         libraryScope: LibraryScope.Both,
         visibility: AssetVisibility.Hidden,
       });
-      const both = { ownerId: user.id, libraryScope: LibraryScope.Both, livePhotoVideoId: motion.id };
-      const { asset: first } = await ctx.newAsset(both);
-      const { asset: second } = await ctx.newAsset(both);
+      const sharedStillProps = {
+        ownerId: user.id,
+        libraryScope: LibraryScope.Both,
+        livePhotoVideoId: motionVideo.id,
+      };
+      const { asset: removedStill } = await ctx.newAsset(sharedStillProps);
+      const { asset: remainingStill } = await ctx.newAsset(sharedStillProps);
 
       await expect(
-        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-          ids: [first.id, motion.id],
+        service.deleteAll(factory.auth({ user: { id: user.id } }), {
+          ids: [removedStill.id, motionVideo.id],
           libraryScope: LibraryScope.Personal,
         }),
-      ).resolves.toEqual({ keptInBoards: [first.id] });
+      ).resolves.toEqual({ keptInBoards: [removedStill.id] });
+
       const assets = ctx.get(AssetRepository);
-      await expect(assets.getById(motion.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
-      await expect(assets.getById(second.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
+      await expect(assets.getById(motionVideo.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
+      await expect(assets.getById(remainingStill.id)).resolves.toMatchObject({ libraryScope: LibraryScope.Both });
     });
 
-    it('takes an item that joined Boards mid-request out of Photos and says so (FL-1986)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('detects an asset that joined Boards mid-request and shifts it to Boards-only (FL-1986)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id, libraryScope: LibraryScope.Both });
       const assets = ctx.get(AssetRepository);
-      // the request read the item while it was still only in Photos
-      const [row] = await assets.getByIds([asset.id]);
-      const read = vi
-        .spyOn(assets, 'getByIds')
-        .mockResolvedValueOnce([{ ...row, libraryScope: LibraryScope.Personal }]);
 
-      await expect(
-        sut.deleteAll(factory.auth({ user: { id: user.id } }), {
-          ids: [asset.id],
-          libraryScope: LibraryScope.Personal,
-        }),
-      ).resolves.toEqual({ keptInBoards: [asset.id] });
-      read.mockRestore();
+      const [storedRow] = await assets.getByIds([asset.id]);
+      const getByIdsSpy = vi
+        .spyOn(assets, 'getByIds')
+        .mockResolvedValueOnce([{ ...storedRow, libraryScope: LibraryScope.Personal }]);
+
+      try {
+        await expect(
+          service.deleteAll(factory.auth({ user: { id: user.id } }), {
+            ids: [asset.id],
+            libraryScope: LibraryScope.Personal,
+          }),
+        ).resolves.toEqual({ keptInBoards: [asset.id] });
+      } finally {
+        getByIdsSpy.mockRestore();
+      }
+
       await expect(assets.getById(asset.id)).resolves.toMatchObject({
         deletedAt: null,
         libraryScope: LibraryScope.Design,
       });
     });
 
-    it('should delete asset', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('queues deletion of derived files, sidecar, and original on permanent asset removal', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-      const thumbnailPath = '/path/to/thumbnail.jpg';
+
+      const thumbPath = '/path/to/thumbnail.jpg';
       const previewPath = '/path/to/preview.jpg';
       const sidecarPath = '/path/to/sidecar.xmp';
       await Promise.all([
-        ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbnailPath }),
+        ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbPath }),
         ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: previewPath }),
         ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecarPath }),
       ]);
 
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+      await service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
 
       expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
         name: JobName.FileDelete,
         data: {
-          files: [thumbnailPath, previewPath, sidecarPath, asset.originalPath],
+          files: [thumbPath, previewPath, sidecarPath, asset.originalPath],
           removedAssetId: asset.id,
           original: expect.objectContaining({ path: asset.originalPath, ownerId: user.id, assetId: asset.id }),
         },
       });
     });
 
-    it('should delete a stacked primary asset (2 assets)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('dissolves a 2-asset stack when its primary asset is permanently deleted', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
-      const { stack, result } = await ctx.newStack({ ownerId: user.id }, [asset1.id, asset2.id]);
+      const { asset: primary } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+      const { asset: secondary } = await ctx.newAsset({ ownerId: user.id });
+      const { stack, result } = await ctx.newStack({ ownerId: user.id }, [primary.id, secondary.id]);
 
-      const stackRepo = ctx.get(StackRepository);
+      expect(result).toMatchObject({ primaryAssetId: primary.id });
 
-      expect(result).toMatchObject({ primaryAssetId: asset1.id });
+      await service.handleAssetDeletion({ id: primary.id, deleteOnDisk: true });
 
-      await sut.handleAssetDeletion({ id: asset1.id, deleteOnDisk: true });
-
-      // stack is deleted as well
-      await expect(stackRepo.getById(stack.id)).resolves.toBe(undefined);
+      await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toBe(undefined);
     });
 
-    it('should delete a stacked primary asset (3 assets)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('promotes a surviving member when the primary of a 3-asset stack is permanently deleted', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset3 } = await ctx.newAsset({ ownerId: user.id });
-      const { stack, result } = await ctx.newStack({ ownerId: user.id }, [asset1.id, asset2.id, asset3.id]);
+      const { asset: primary } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+      const { asset: second } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: third } = await ctx.newAsset({ ownerId: user.id });
+      const { stack, result } = await ctx.newStack({ ownerId: user.id }, [primary.id, second.id, third.id]);
 
-      expect(result).toMatchObject({ primaryAssetId: asset1.id });
+      expect(result).toMatchObject({ primaryAssetId: primary.id });
 
-      await sut.handleAssetDeletion({ id: asset1.id, deleteOnDisk: true });
+      await service.handleAssetDeletion({ id: primary.id, deleteOnDisk: true });
 
-      // The surviving primary is eligible; SQL does not promise an order between the two survivors.
-      const remainingStack = await ctx.get(StackRepository).getById(stack.id);
-      expect(remainingStack).toBeDefined();
-      expect([asset2.id, asset3.id]).toContain(remainingStack!.primaryAssetId);
-      await expect(
-        ctx.database.selectFrom('asset').select('id').where('stackId', '=', stack.id).orderBy('id').execute(),
-      ).resolves.toEqual([asset2.id, asset3.id].toSorted().map((id) => ({ id })));
+      const survivingStack = await ctx.get(StackRepository).getById(stack.id);
+      expect(survivingStack).toBeDefined();
+      expect([second.id, third.id]).toContain(survivingStack!.primaryAssetId);
+
+      const remainingIds = await ctx.database
+        .selectFrom('asset')
+        .select('id')
+        .where('stackId', '=', stack.id)
+        .orderBy('id')
+        .execute();
+      expect(remainingIds).toEqual([second.id, third.id].toSorted().map((id) => ({ id })));
     });
 
-    it('should delete a stacked primary asset (3 trashed assets)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('dissolves a 3-asset stack when all members are already trashed and the primary is deleted', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset3 } = await ctx.newAsset({ ownerId: user.id });
-      const { stack, result } = await ctx.newStack({ ownerId: user.id }, [asset1.id, asset2.id, asset3.id]);
+      const { asset: first } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: second } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: third } = await ctx.newAsset({ ownerId: user.id });
+      const { stack, result } = await ctx.newStack({ ownerId: user.id }, [first.id, second.id, third.id]);
 
-      await ctx.get(AssetRepository).updateAll([asset1.id, asset2.id, asset3.id], {
+      await ctx.get(AssetRepository).updateAll([first.id, second.id, third.id], {
         deletedAt: new Date(),
         status: AssetStatus.Deleted,
       });
 
-      expect(result).toMatchObject({ primaryAssetId: asset1.id });
+      expect(result).toMatchObject({ primaryAssetId: first.id });
 
-      await sut.handleAssetDeletion({ id: asset1.id, deleteOnDisk: true });
+      await service.handleAssetDeletion({ id: first.id, deleteOnDisk: true });
 
-      // stack is deleted as well
       await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toBe(undefined);
     });
 
-    it('should not delete offline assets', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('deletes only generated thumbnails and previews for offline assets, sparing original and sidecar', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id, isOffline: true, deletedAt: new Date() });
-      const thumbnailPath = '/path/to/thumbnail.jpg';
+
+      const thumbPath = '/path/to/thumbnail.jpg';
       const previewPath = '/path/to/preview.jpg';
       await Promise.all([
-        ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbnailPath }),
+        ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbPath }),
         ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: previewPath }),
-        ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: `/path/to/sidecar.xmp` }),
+        ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: '/path/to/sidecar.xmp' }),
       ]);
 
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+      await service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
 
       expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
         name: JobName.FileDelete,
-        data: { files: [thumbnailPath, previewPath], removedAssetId: asset.id },
+        data: { files: [thumbPath, previewPath], removedAssetId: asset.id },
       });
     });
 
-    it('skips an asset restored after its deletion was queued (FL-71)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('skips deletion when an asset was restored before its deletion job executed (FL-71)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
+      await service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true });
 
       await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ id: asset.id });
       expect(ctx.getMock(JobRepository).queue).not.toHaveBeenCalledWith(
@@ -631,138 +613,28 @@ describe(AssetService.name, () => {
       );
     });
 
-    describe('file cleanup that survives a failure (FL-169)', () => {
-      let forkDatabase: Kysely<DB>;
+    describe('transactional file cleanup resilience (FL-169)', () => {
+      let forkDb: Kysely<DB>;
 
       beforeAll(async () => {
-        forkDatabase = await getActiveForkKyselyDB();
+        forkDb = await getActiveForkKyselyDB();
       });
 
-      const fileDeletes = (ctx: ReturnType<typeof setup>['ctx']) =>
+      const collectQueuedFileDeletes = (ctx: ServiceContext) =>
         ctx
           .getMock(JobRepository)
           .queue.mock.calls.flatMap(([job]) => (job.name === JobName.FileDelete ? [job.data.files] : []));
 
-      it('keeps the asset when its file cleanup cannot be queued, and a retry deletes it', async () => {
-        const { sut, ctx } = setup(forkDatabase);
-        const queue = ctx.getMock(JobRepository).queue;
-        const { user } = await ctx.newUser();
-        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        const thumbnailPath = `/path/to/${asset.id}-thumbnail.jpg`;
-        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbnailPath });
-        queue.mockRejectedValueOnce(new Error('queue database unavailable'));
-
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).rejects.toThrow(
-          'queue database unavailable',
-        );
-        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ id: asset.id });
-
-        queue.mockResolvedValue();
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toBeUndefined();
-        expect(fileDeletes(ctx).at(-1)).toEqual([thumbnailPath, asset.originalPath]);
-      });
-
-      it('has committed the removal before the deletion is announced', async () => {
-        const { sut, ctx } = setup(forkDatabase);
-        ctx.getMock(JobRepository).queue.mockResolvedValue();
-        const { user } = await ctx.newUser();
-        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        const seenWhenAnnounced: unknown[] = [];
-        ctx.getMock(EventRepository).emit.mockImplementation(async (...args) => {
-          if (args[0] === 'AssetDelete') {
-            // read on another connection: only a committed removal is visible here
-            seenWhenAnnounced.push(
-              await forkDatabase.selectFrom('asset').select('id').where('id', '=', asset.id).executeTakeFirst(),
-            );
-          }
-        });
-
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-        expect(seenWhenAnnounced).toEqual([undefined]);
-      });
-
-      it('has queued the files when a step after the removal fails', async () => {
-        const { sut, ctx } = setup(forkDatabase);
-        const queue = ctx.getMock(JobRepository).queue;
-        queue.mockResolvedValue();
-        ctx.getMock(EventRepository).emit.mockRejectedValue(new Error('listener failed'));
-        const { user } = await ctx.newUser();
-        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toBeUndefined();
-        expect(fileDeletes(ctx)).toEqual([[asset.originalPath]]);
-      });
-
-      it('holds its files until the removal commits, so a FileDelete that starts early still deletes them', async () => {
-        const { sut, ctx } = setup(forkDatabase);
-        const { user } = await ctx.newUser();
-        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        const unlink = vi.fn(async () => {});
-        let deletion: Promise<{ deleted: boolean; references: number }> | undefined;
-        ctx.getMock(JobRepository).queue.mockImplementation(async (job) => {
-          if (job.name !== JobName.FileDelete) {
-            return;
-          }
-          // the FileDelete worker picks the job up before the removal's transaction has committed
-          const state = { settled: false };
-          deletion = new PhysicalFileRepository(forkDatabase)
-            .deleteUnreferencedPath(asset.originalPath, unlink, { removedAssetId: job.data.removedAssetId })
-            .finally(() => {
-              state.settled = true;
-            });
-          for (let attempt = 0; attempt < 100 && !state.settled; attempt++) {
-            const { rows } = await sql<{ waiting: number }>`
-              SELECT count(*)::int AS waiting FROM pg_locks
-              WHERE locktype = 'advisory' AND NOT granted
-                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-            `.execute(forkDatabase);
-            if (rows[0].waiting > 0) {
-              break;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          }
-        });
-
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-        // without the path lock it would have counted the removed row as a reference and kept the file
-        await expect(deletion).resolves.toEqual({ deleted: true, references: 0 });
-        expect(unlink).toHaveBeenCalledOnce();
-      });
-
-      it('never releases an original another asset still uses', async () => {
-        const { sut, ctx } = setup(forkDatabase);
-        const queue = ctx.getMock(JobRepository).queue;
-        queue.mockResolvedValue();
-        const { user } = await ctx.newUser();
-        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        await ctx.newAsset({ ownerId: user.id, originalPath: asset.originalPath });
-
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-        expect(fileDeletes(ctx)).toEqual([[asset.originalPath]]);
-        const unlink = vi.fn(async () => {});
-        await expect(
-          new PhysicalFileRepository(forkDatabase).deleteUnreferencedPath(asset.originalPath, unlink),
-        ).resolves.toMatchObject({ deleted: false });
-        expect(unlink).not.toHaveBeenCalled();
-      });
-
-      const addDevelopRevision = async (assetId: string, ownerId: string) => {
-        const masterPath = `/data/develop/${assetId}-master.tif`;
+      const insertDevelopRevision = async (db: Kysely<DB>, assetId: string, ownerId: string, suffix = 'master.tif') => {
+        const masterPath = `/data/develop/${assetId}-${suffix}`;
         await sql`
           INSERT INTO public.asset_develop_revision ("assetId", "ownerId", revision, recipe, "masterPath")
           VALUES (${assetId}::uuid, ${ownerId}::uuid, 1, '{}'::jsonb, ${masterPath})
-        `.execute(forkDatabase);
+        `.execute(db);
         return masterPath;
       };
 
-      const addRestoration = async (assetId: string, ownerId: string) => {
+      const insertRestoration = async (db: Kysely<DB>, assetId: string, ownerId: string) => {
         const resultPath = `/data/restorations/${assetId}-result.jpg`;
         const previewAfterPath = `/data/restorations/${assetId}-after.jpg`;
         await sql`
@@ -771,73 +643,196 @@ describe(AssetService.name, () => {
              "sourceChecksum", "sourceWidth", "sourceHeight", "previewRegion", "resultPath", "previewAfterPath")
           VALUES (${assetId}::uuid, ${ownerId}::uuid, 1, 'restore', 'restoration', 'local', 'This server', 'IMAGE',
              ${randomBytes(20)}, 100, 100, '{}'::jsonb, ${resultPath}, ${previewAfterPath})
-        `.execute(forkDatabase);
-        return [resultPath, previewAfterPath];
+        `.execute(db);
+        return [resultPath, previewAfterPath] as const;
       };
 
-      it('keeps every listed file when the removal rolls back after its cleanup was queued', async () => {
-        const { sut, ctx } = setup(forkDatabase);
+      it('retains the asset when queuing file cleanup fails and completes deletion on retry', async () => {
+        const { service, ctx } = createHarness({ db: forkDb });
+        const queueMock = ctx.getMock(JobRepository).queue;
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        const thumbnailPath = `/path/to/${asset.id}-thumbnail.jpg`;
-        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbnailPath });
-        // Both the retained revision and the rolled-back asset keep these outputs referenced.
-        const developPath = await addDevelopRevision(asset.id, user.id);
-        let queued: { files: Array<string | null | undefined>; removedAssetId?: string } | undefined;
+        const thumbPath = `/path/to/${asset.id}-thumbnail.jpg`;
+        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbPath });
+
+        queueMock.mockRejectedValueOnce(new Error('queue database unavailable'));
+
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).rejects.toThrow(
+          'queue database unavailable',
+        );
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ id: asset.id });
+
+        queueMock.mockResolvedValue();
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
+
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toBeUndefined();
+        expect(collectQueuedFileDeletes(ctx).at(-1)).toEqual([thumbPath, asset.originalPath]);
+      });
+
+      it('commits asset removal before broadcasting the AssetDelete event', async () => {
+        const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+        const observedOnEmit: unknown[] = [];
+
+        ctx.getMock(EventRepository).emit.mockImplementation(async (...args) => {
+          if (args[0] === 'AssetDelete') {
+            // Query via a separate pool connection so only committed state is visible.
+            const row = await forkDb.selectFrom('asset').select('id').where('id', '=', asset.id).executeTakeFirst();
+            observedOnEmit.push(row);
+          }
+        });
+
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
+        expect(observedOnEmit).toEqual([undefined]);
+      });
+
+      it('still commits removal and queues file deletion if a post-removal event listener rejects', async () => {
+        const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
+        ctx.getMock(EventRepository).emit.mockRejectedValue(new Error('listener failed'));
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toBeUndefined();
+        expect(collectQueuedFileDeletes(ctx)).toEqual([[asset.originalPath]]);
+      });
+
+      it('holds advisory path locks until commit so an early FileDelete worker still removes the file', async () => {
+        const { service, ctx } = createHarness({ db: forkDb });
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+        const unlinkFn = vi.fn(async () => {});
+        let earlyWorkerResult: Promise<{ deleted: boolean; references: number }> | undefined;
+
+        ctx.getMock(JobRepository).queue.mockImplementation(async (job) => {
+          if (job.name !== JobName.FileDelete) {
+            return;
+          }
+          // Simulate a worker starting file cleanup before the deletion transaction commits.
+          const tracker = { finished: false };
+          earlyWorkerResult = new PhysicalFileRepository(forkDb)
+            .deleteUnreferencedPath(asset.originalPath, unlinkFn, { removedAssetId: job.data.removedAssetId })
+            .finally(() => {
+              tracker.finished = true;
+            });
+
+          for (let attempt = 0; attempt < 100 && !tracker.finished; attempt++) {
+            const { rows } = await sql<{ waiting: number }>`
+              SELECT count(*)::int AS waiting FROM pg_locks
+              WHERE locktype = 'advisory' AND NOT granted
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            `.execute(forkDb);
+            if (rows[0].waiting > 0) {
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        });
+
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
+        await expect(earlyWorkerResult).resolves.toEqual({ deleted: true, references: 0 });
+        expect(unlinkFn).toHaveBeenCalledOnce();
+      });
+
+      it('preserves an original file on disk when another asset still references the same path', async () => {
+        const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+        await ctx.newAsset({ ownerId: user.id, originalPath: asset.originalPath });
+
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
+
+        expect(collectQueuedFileDeletes(ctx)).toEqual([[asset.originalPath]]);
+        const unlinkFn = vi.fn(async () => {});
+        await expect(
+          new PhysicalFileRepository(forkDb).deleteUnreferencedPath(asset.originalPath, unlinkFn),
+        ).resolves.toMatchObject({ deleted: false });
+        expect(unlinkFn).not.toHaveBeenCalled();
+      });
+
+      it('spares every queued file when the deletion transaction rolls back after queuing cleanup', async () => {
+        const { service, ctx } = createHarness({ db: forkDb });
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+        const thumbPath = `/path/to/${asset.id}-thumbnail.jpg`;
+        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Thumbnail, path: thumbPath });
+        const developPath = await insertDevelopRevision(forkDb, asset.id, user.id);
+
+        let capturedPayload: { files: Array<string | null | undefined>; removedAssetId?: string } | undefined;
         ctx.getMock(JobRepository).queue.mockImplementation((job) => {
           if (job.name !== JobName.FileDelete) {
             return Promise.resolve();
           }
-          // the job reached the queue, then the removal's transaction failed and rolled back
-          queued = job.data;
+          capturedPayload = job.data;
           return Promise.reject(new Error('commit failed'));
         });
 
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).rejects.toThrow('commit failed');
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).rejects.toThrow(
+          'commit failed',
+        );
 
         await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ id: asset.id });
-        expect(queued?.removedAssetId).toBe(asset.id);
-        expect(queued?.files).toEqual(expect.arrayContaining([thumbnailPath, developPath, asset.originalPath]));
-        const physical = new PhysicalFileRepository(forkDatabase);
-        const unlink = vi.fn(async () => {});
-        for (const file of queued!.files as string[]) {
+        expect(capturedPayload?.removedAssetId).toBe(asset.id);
+        expect(capturedPayload?.files).toEqual(expect.arrayContaining([thumbPath, developPath, asset.originalPath]));
+
+        const physicalFiles = new PhysicalFileRepository(forkDb);
+        const unlinkFn = vi.fn(async () => {});
+        for (const filePath of capturedPayload!.files as string[]) {
           await expect(
-            physical.deleteUnreferencedPath(file, unlink, { removedAssetId: queued!.removedAssetId }),
+            physicalFiles.deleteUnreferencedPath(filePath, unlinkFn, {
+              removedAssetId: capturedPayload!.removedAssetId,
+            }),
           ).resolves.toMatchObject({ deleted: false });
         }
-        expect(unlink).not.toHaveBeenCalled();
+        expect(unlinkFn).not.toHaveBeenCalled();
       });
 
-      it('releases the outputs of restorations and develop revisions, whose rows go with the asset', async () => {
-        const { sut, ctx } = setup(forkDatabase);
-        ctx.getMock(JobRepository).queue.mockResolvedValue();
+      it('releases restoration and develop revision outputs once their asset row is removed', async () => {
+        const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        const restorationPaths = await addRestoration(asset.id, user.id);
-        const developPath = await addDevelopRevision(asset.id, user.id);
+        const restorationPaths = await insertRestoration(forkDb, asset.id, user.id);
+        const developPath = await insertDevelopRevision(forkDb, asset.id, user.id);
 
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
 
-        const [files] = fileDeletes(ctx);
-        expect(files).toEqual(expect.arrayContaining([...restorationPaths, developPath, asset.originalPath]));
-        const revisions = await sql`
+        const [queuedPaths] = collectQueuedFileDeletes(ctx);
+        expect(queuedPaths).toEqual(expect.arrayContaining([...restorationPaths, developPath, asset.originalPath]));
+
+        const remainingRevisions = await sql`
           SELECT 1 FROM public.asset_develop_revision WHERE "assetId" = ${asset.id}::uuid
-        `.execute(forkDatabase);
-        expect(revisions.rows).toEqual([]);
-        const unlink = vi.fn(async () => {});
-        for (const file of [...restorationPaths, developPath]) {
+        `.execute(forkDb);
+        expect(remainingRevisions.rows).toEqual([]);
+
+        const unlinkFn = vi.fn(async () => {});
+        for (const outputPath of [...restorationPaths, developPath]) {
           await expect(
-            new PhysicalFileRepository(forkDatabase).deleteUnreferencedPath(file, unlink, { removedAssetId: asset.id }),
+            new PhysicalFileRepository(forkDb).deleteUnreferencedPath(outputPath, unlinkFn, {
+              removedAssetId: asset.id,
+            }),
           ).resolves.toEqual({ deleted: true, references: 0 });
         }
       });
 
-      describe('stacks and storage moves (FL-179)', () => {
-        // Every medium asset shares one default original path; these tests move and reserve paths, and a move
-        // follows every row naming its path, so each asset here gets its own.
-        const ownOriginalPath = () => `/data/library/${randomUUID()}.jpg`;
-        const recordMove = async (assetId: string, oldPath: string, newPath: string) => {
-          const { id } = await forkDatabase
+      describe('stacks and storage moves concurrency (FL-179)', () => {
+        // Assign distinct paths per asset so path-based move lookups never collide across fixtures.
+        const uniqueOriginalPath = () => `/data/library/${randomUUID()}.jpg`;
+
+        const insertMoveHistory = async (assetId: string, oldPath: string, newPath: string) => {
+          const { id } = await forkDb
             .insertInto('move_history')
             .values({ entityId: assetId, pathType: AssetPathType.Original, oldPath, newPath })
             .returning('id')
@@ -845,222 +840,59 @@ describe(AssetService.name, () => {
           return id;
         };
 
-        const movesOf = (assetId: string) =>
-          forkDatabase.selectFrom('move_history').select('id').where('entityId', '=', assetId).execute();
+        const queryMoveHistoryIds = (assetId: string) =>
+          forkDb.selectFrom('move_history').select('id').where('entityId', '=', assetId).execute();
 
-        /** Waits until `count` locks are waited for: advisory (path) locks, or any lock. */
-        const waitForLockWaiters = async (kind: 'advisory' | 'any', count = 1) => {
+        const awaitLockWaiters = async (kind: 'advisory' | 'any', minCount = 1) => {
           for (let attempt = 0; attempt < 100; attempt++) {
             const { rows } = await sql<{ waiting: number }>`
               SELECT count(*)::int AS waiting FROM pg_locks
               WHERE NOT granted AND (${kind} = 'any' OR locktype = 'advisory')
                 AND (database IS NULL OR database = (SELECT oid FROM pg_database WHERE datname = current_database()))
-            `.execute(forkDatabase);
-            if (rows[0].waiting >= count) {
+            `.execute(forkDb);
+            if (rows[0].waiting >= minCount) {
               return;
             }
             await new Promise((resolve) => setTimeout(resolve, 50));
           }
           throw new Error(`nothing waited for a ${kind} lock`);
         };
-        const waitForPathLockWaiter = () => waitForLockWaiters('advisory');
 
-        const noop = () => Promise.resolve();
-        const renamed = () => Promise.resolve(true);
-        const originalMove = (asset: { id: string; originalPath: string }, moveId: string, to: string) => ({
+        const awaitPathLockWaiter = () => awaitLockWaiters('advisory');
+
+        const noopAsync = () => Promise.resolve();
+        const acceptRename = () => Promise.resolve(true);
+
+        const createOriginalMoveRequest = (
+          asset: { id: string; originalPath: string },
+          moveId: string,
+          targetPath: string,
+        ) => ({
           moveId,
           assetId: asset.id,
           pathType: AssetPathType.Original,
           from: asset.originalPath,
           source: asset.originalPath,
-          to,
+          to: targetPath,
         });
-        /** Holds a lock taken in its own transaction until the returned release is called. */
-        const holdLock = async (lock: (tx: Kysely<DB>) => Promise<unknown>) => {
-          let release!: () => void;
-          const released = new Promise<void>((resolve) => (release = resolve));
-          let held!: () => void;
-          const holding = new Promise<void>((resolve) => (held = resolve));
-          const done = forkDatabase.transaction().execute(async (tx) => {
-            await lock(tx);
-            held();
-            await released;
+
+        const holdTransactionLock = async (acquireLock: (tx: Kysely<DB>) => Promise<unknown>) => {
+          const acquired = Promise.withResolvers<void>();
+          const releaseGate = Promise.withResolvers<void>();
+          const txCompletion = forkDb.transaction().execute(async (tx) => {
+            await acquireLock(tx);
+            acquired.resolve();
+            await releaseGate.promise;
           });
-          await holding;
+          await acquired.promise;
           return async () => {
-            release();
-            await done;
+            releaseGate.resolve();
+            await txCompletion;
           };
         };
 
-        it('leaves the stack as it was when the removal rolls back, and changes it when the retry commits', async () => {
-          const { sut, ctx } = setup(forkDatabase);
-          const queue = ctx.getMock(JobRepository).queue;
-          const { user } = await ctx.newUser();
-          const { asset: primary } = await ctx.newAsset({
-            ownerId: user.id,
-            originalPath: ownOriginalPath(),
-            deletedAt: new Date(),
-          });
-          const { asset: other } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, other.id]);
-          queue.mockImplementation((job) =>
-            job.name === JobName.FileDelete ? Promise.reject(new Error('commit failed')) : Promise.resolve(),
-          );
-
-          await expect(sut.handleAssetDeletion({ id: primary.id, deleteOnDisk: true })).rejects.toThrow(
-            'commit failed',
-          );
-
-          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toMatchObject({
-            primaryAssetId: primary.id,
-          });
-          await expect(ctx.get(AssetRepository).getById(other.id)).resolves.toMatchObject({ stackId: stack.id });
-
-          queue.mockResolvedValue();
-          await expect(sut.handleAssetDeletion({ id: primary.id, deleteOnDisk: true })).resolves.toBe(
-            JobStatus.Success,
-          );
-
-          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toBeUndefined();
-          await expect(ctx.get(AssetRepository).getById(other.id)).resolves.toMatchObject({ stackId: null });
-        });
-
-        it('dissolves the stack when a member leaves only the primary', async () => {
-          const { sut, ctx } = setup(forkDatabase);
-          ctx.getMock(JobRepository).queue.mockResolvedValue();
-          const { user } = await ctx.newUser();
-          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { asset: member } = await ctx.newAsset({
-            ownerId: user.id,
-            originalPath: ownOriginalPath(),
-            deletedAt: new Date(),
-          });
-          const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, member.id]);
-
-          await expect(sut.handleAssetDeletion({ id: member.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toBeUndefined();
-        });
-
-        it('keeps the stack and its primary when a member leaves two others', async () => {
-          const { sut, ctx } = setup(forkDatabase);
-          ctx.getMock(JobRepository).queue.mockResolvedValue();
-          const { user } = await ctx.newUser();
-          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { asset: member } = await ctx.newAsset({
-            ownerId: user.id,
-            originalPath: ownOriginalPath(),
-            deletedAt: new Date(),
-          });
-          const { asset: other } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, member.id, other.id]);
-
-          await expect(sut.handleAssetDeletion({ id: member.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toMatchObject({
-            primaryAssetId: primary.id,
-          });
-        });
-
-        it('releases a file a storage move left at its new path, and forgets the move', async () => {
-          const { sut, ctx } = setup(forkDatabase);
-          ctx.getMock(JobRepository).queue.mockResolvedValue();
-          const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({
-            ownerId: user.id,
-            originalPath: ownOriginalPath(),
-            deletedAt: new Date(),
-          });
-          const movedPath = `/data/library/${asset.id}-moved.jpg`;
-          const moveId = await recordMove(asset.id, asset.originalPath, movedPath);
-
-          await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
-
-          // and a copy an interrupted move across filesystems staged beside the new path
-          expect(fileDeletes(ctx)).toEqual([[asset.originalPath, movedPath, `${movedPath}.${moveId}.moving`]]);
-          await expect(movesOf(asset.id)).resolves.toEqual([]);
-        });
-
-        it('renames the file and saves its new path as one unit', async () => {
-          const { ctx } = setup(forkDatabase);
-          const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const to = `/data/library/${asset.id}-template.jpg`;
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
-          const operations = { rename: vi.fn(() => Promise.resolve(true)), finish: vi.fn(noop), undo: vi.fn(noop) };
-
-          await expect(
-            ctx.get(AssetRepository).moveFile(
-              {
-                moveId,
-                assetId: asset.id,
-                pathType: AssetPathType.Original,
-                from: asset.originalPath,
-                source: asset.originalPath,
-                to,
-              },
-              operations,
-            ),
-          ).resolves.toBe('moved');
-
-          await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ originalPath: to });
-          await expect(movesOf(asset.id)).resolves.toEqual([]);
-          expect(operations.rename).toHaveBeenCalledOnce();
-          expect(operations.finish).toHaveBeenCalledOnce();
-          expect(operations.undo).not.toHaveBeenCalled();
-        });
-
-        it('moves nothing once the asset is removed, or when it names another file', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
-          const { user } = await ctx.newUser();
-          const { asset: removed } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { asset: changed } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const removedMove = await recordMove(removed.id, removed.originalPath, `/data/library/${removed.id}-t.jpg`);
-          const changedMove = await recordMove(
-            changed.id,
-            '/data/library/earlier.jpg',
-            `/data/library/${changed.id}-t.jpg`,
-          );
-          await repository.remove({ id: removed.id });
-          const rename = vi.fn(() => Promise.resolve(true));
-
-          await expect(
-            repository.moveFile(
-              {
-                moveId: removedMove,
-                assetId: removed.id,
-                pathType: AssetPathType.Original,
-                from: removed.originalPath,
-                source: removed.originalPath,
-                to: `/data/library/${removed.id}-t.jpg`,
-              },
-              { rename, finish: noop, undo: noop },
-            ),
-          ).resolves.toBe('removed');
-          await expect(
-            repository.moveFile(
-              {
-                moveId: changedMove,
-                assetId: changed.id,
-                pathType: AssetPathType.Original,
-                from: '/data/library/earlier.jpg',
-                source: '/data/library/earlier.jpg',
-                to: `/data/library/${changed.id}-t.jpg`,
-              },
-              { rename, finish: noop, undo: noop },
-            ),
-          ).resolves.toBe('changed');
-
-          expect(rename).not.toHaveBeenCalled();
-          await expect(repository.getById(changed.id)).resolves.toMatchObject({ originalPath: changed.originalPath });
-          await expect(movesOf(removed.id)).resolves.toEqual([]);
-          await expect(movesOf(changed.id)).resolves.toEqual([]);
-        });
-
-        const addPhysicalOriginal = async (path: string, canonicalAssetId: string | null) => {
-          const { id } = await forkDatabase
+        const insertPhysicalOriginal = async (path: string, canonicalAssetId: string | null) => {
+          const { id } = await forkDb
             .insertInto('physical_file')
             .values({
               canonicalAssetId,
@@ -1074,179 +906,310 @@ describe(AssetService.name, () => {
           return id;
         };
 
-        it('points every asset sharing the moved file at its new path', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
-          const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { asset: sharer } = await ctx.newAsset({ ownerId: user.id, originalPath: asset.originalPath });
-          const physicalId = await addPhysicalOriginal(asset.originalPath, asset.id);
-          await forkDatabase
+        const linkPhysicalOriginal = async (assetIds: string[], physicalFileId: string) => {
+          await forkDb
             .updateTable('asset')
-            .set({ physicalOriginalFileId: physicalId })
-            .where('id', 'in', [asset.id, sharer.id])
+            .set({ physicalOriginalFileId: physicalFileId })
+            .where('id', 'in', assetIds)
             .execute();
-          const to = `/data/library/${asset.id}-shared.jpg`;
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
+        };
+
+        it('keeps the stack unchanged when removal rolls back and updates it once a retry commits', async () => {
+          const { service, ctx } = createHarness({ db: forkDb });
+          const queueMock = ctx.getMock(JobRepository).queue;
+          const { user } = await ctx.newUser();
+          const { asset: primary } = await ctx.newAsset({
+            ownerId: user.id,
+            originalPath: uniqueOriginalPath(),
+            deletedAt: new Date(),
+          });
+          const { asset: companion } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, companion.id]);
+
+          queueMock.mockImplementation((job) =>
+            job.name === JobName.FileDelete ? Promise.reject(new Error('commit failed')) : Promise.resolve(),
+          );
+
+          await expect(service.handleAssetDeletion({ id: primary.id, deleteOnDisk: true })).rejects.toThrow(
+            'commit failed',
+          );
+          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toMatchObject({
+            primaryAssetId: primary.id,
+          });
+          await expect(ctx.get(AssetRepository).getById(companion.id)).resolves.toMatchObject({ stackId: stack.id });
+
+          queueMock.mockResolvedValue();
+          await expect(service.handleAssetDeletion({ id: primary.id, deleteOnDisk: true })).resolves.toBe(
+            JobStatus.Success,
+          );
+          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toBeUndefined();
+          await expect(ctx.get(AssetRepository).getById(companion.id)).resolves.toMatchObject({ stackId: null });
+        });
+
+        it('dissolves the stack when deleting a non-primary member leaves only the primary', async () => {
+          const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
+          const { user } = await ctx.newUser();
+          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { asset: member } = await ctx.newAsset({
+            ownerId: user.id,
+            originalPath: uniqueOriginalPath(),
+            deletedAt: new Date(),
+          });
+          const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, member.id]);
+
+          await expect(service.handleAssetDeletion({ id: member.id, deleteOnDisk: true })).resolves.toBe(
+            JobStatus.Success,
+          );
+          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toBeUndefined();
+        });
+
+        it('retains the stack and primary when deleting a member leaves two other assets', async () => {
+          const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
+          const { user } = await ctx.newUser();
+          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { asset: member } = await ctx.newAsset({
+            ownerId: user.id,
+            originalPath: uniqueOriginalPath(),
+            deletedAt: new Date(),
+          });
+          const { asset: third } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, member.id, third.id]);
+
+          await expect(service.handleAssetDeletion({ id: member.id, deleteOnDisk: true })).resolves.toBe(
+            JobStatus.Success,
+          );
+          await expect(ctx.get(StackRepository).getById(stack.id)).resolves.toMatchObject({
+            primaryAssetId: primary.id,
+          });
+        });
+
+        it('queues deletion for a pending move target and staging file, and clears move history', async () => {
+          const { service, ctx } = createHarness({ db: forkDb, resolveJobs: true });
+          const { user } = await ctx.newUser();
+          const { asset } = await ctx.newAsset({
+            ownerId: user.id,
+            originalPath: uniqueOriginalPath(),
+            deletedAt: new Date(),
+          });
+          const destinationPath = `/data/library/${asset.id}-moved.jpg`;
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, destinationPath);
+
+          await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+            JobStatus.Success,
+          );
+
+          expect(collectQueuedFileDeletes(ctx)).toEqual([
+            [asset.originalPath, destinationPath, `${destinationPath}.${moveId}.moving`],
+          ]);
+          await expect(queryMoveHistoryIds(asset.id)).resolves.toEqual([]);
+        });
+
+        it('executes file rename and database path persistence atomically via moveFile', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const { user } = await ctx.newUser();
+          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const targetPath = `/data/library/${asset.id}-template.jpg`;
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
+          const hooks = { rename: vi.fn(acceptRename), finish: vi.fn(noopAsync), undo: vi.fn(noopAsync) };
 
           await expect(
-            repository.moveFile(
-              {
-                moveId,
-                assetId: asset.id,
-                pathType: AssetPathType.Original,
-                from: asset.originalPath,
-                source: asset.originalPath,
-                to,
-              },
-              { rename: () => Promise.resolve(true), finish: noop, undo: noop },
-            ),
+            ctx.get(AssetRepository).moveFile(createOriginalMoveRequest(asset, moveId, targetPath), hooks),
           ).resolves.toBe('moved');
 
-          await expect(repository.getById(sharer.id)).resolves.toMatchObject({ originalPath: to });
-          const physical = await forkDatabase
+          await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+            originalPath: targetPath,
+          });
+          await expect(queryMoveHistoryIds(asset.id)).resolves.toEqual([]);
+          expect(hooks.rename).toHaveBeenCalledOnce();
+          expect(hooks.finish).toHaveBeenCalledOnce();
+          expect(hooks.undo).not.toHaveBeenCalled();
+        });
+
+        it('aborts moveFile cleanly without renaming when the asset was removed or its path changed', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
+          const { user } = await ctx.newUser();
+          const { asset: deletedAsset } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { asset: staleAsset } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+
+          const deletedTarget = `/data/library/${deletedAsset.id}-t.jpg`;
+          const staleTarget = `/data/library/${staleAsset.id}-t.jpg`;
+          const deletedMoveId = await insertMoveHistory(deletedAsset.id, deletedAsset.originalPath, deletedTarget);
+          const staleMoveId = await insertMoveHistory(staleAsset.id, '/data/library/earlier.jpg', staleTarget);
+
+          await assets.remove({ id: deletedAsset.id });
+          const renameSpy = vi.fn(acceptRename);
+
+          await expect(
+            assets.moveFile(createOriginalMoveRequest(deletedAsset, deletedMoveId, deletedTarget), {
+              rename: renameSpy,
+              finish: noopAsync,
+              undo: noopAsync,
+            }),
+          ).resolves.toBe('removed');
+
+          await expect(
+            assets.moveFile(
+              {
+                moveId: staleMoveId,
+                assetId: staleAsset.id,
+                pathType: AssetPathType.Original,
+                from: '/data/library/earlier.jpg',
+                source: '/data/library/earlier.jpg',
+                to: staleTarget,
+              },
+              { rename: renameSpy, finish: noopAsync, undo: noopAsync },
+            ),
+          ).resolves.toBe('changed');
+
+          expect(renameSpy).not.toHaveBeenCalled();
+          await expect(assets.getById(staleAsset.id)).resolves.toMatchObject({
+            originalPath: staleAsset.originalPath,
+          });
+          await expect(queryMoveHistoryIds(deletedAsset.id)).resolves.toEqual([]);
+          await expect(queryMoveHistoryIds(staleAsset.id)).resolves.toEqual([]);
+        });
+
+        it('updates every asset and physical_file record sharing a moved original path', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
+          const { user } = await ctx.newUser();
+          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { asset: sharer } = await ctx.newAsset({ ownerId: user.id, originalPath: primary.originalPath });
+          const physicalId = await insertPhysicalOriginal(primary.originalPath, primary.id);
+          await linkPhysicalOriginal([primary.id, sharer.id], physicalId);
+
+          const targetPath = `/data/library/${primary.id}-shared.jpg`;
+          const moveId = await insertMoveHistory(primary.id, primary.originalPath, targetPath);
+
+          await expect(
+            assets.moveFile(createOriginalMoveRequest(primary, moveId, targetPath), {
+              rename: acceptRename,
+              finish: noopAsync,
+              undo: noopAsync,
+            }),
+          ).resolves.toBe('moved');
+
+          await expect(assets.getById(sharer.id)).resolves.toMatchObject({ originalPath: targetPath });
+          const physicalRow = await forkDb
             .selectFrom('physical_file')
             .select('path')
             .where('id', '=', physicalId)
             .executeTakeFirstOrThrow();
-          expect(physical.path).toBe(to);
+          expect(physicalRow.path).toBe(targetPath);
         });
 
-        it('puts the file back and keeps the recorded move when the new path cannot be saved', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it('invokes undo and keeps the move record when persisting the new path fails', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const to = `/data/library/${asset.id}-taken.jpg`;
-          const physicalId = await addPhysicalOriginal(asset.originalPath, asset.id);
-          await forkDatabase
-            .updateTable('asset')
-            .set({ physicalOriginalFileId: physicalId })
-            .where('id', '=', asset.id)
-            .execute();
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
-          // another physical file takes the new path once the move checked it, so saving it fails
-          const operations = {
+          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const targetPath = `/data/library/${asset.id}-taken.jpg`;
+          const physicalId = await insertPhysicalOriginal(asset.originalPath, asset.id);
+          await linkPhysicalOriginal([asset.id], physicalId);
+
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
+          const hooks = {
             rename: vi.fn(async () => {
-              await addPhysicalOriginal(to, null);
+              // Claim targetPath in physical_file right after rename so the DB update hits a uniqueness conflict.
+              await insertPhysicalOriginal(targetPath, null);
               return true;
             }),
-            finish: vi.fn(noop),
-            undo: vi.fn(noop),
+            finish: vi.fn(noopAsync),
+            undo: vi.fn(noopAsync),
           };
 
-          await expect(
-            repository.moveFile(
-              {
-                moveId,
-                assetId: asset.id,
-                pathType: AssetPathType.Original,
-                from: asset.originalPath,
-                source: asset.originalPath,
-                to,
-              },
-              operations,
-            ),
-          ).rejects.toThrow();
+          await expect(assets.moveFile(createOriginalMoveRequest(asset, moveId, targetPath), hooks)).rejects.toThrow();
 
-          expect(operations.undo).toHaveBeenCalledOnce();
-          expect(operations.finish).not.toHaveBeenCalled();
-          await expect(repository.getById(asset.id)).resolves.toMatchObject({ originalPath: asset.originalPath });
-          await expect(movesOf(asset.id)).resolves.toEqual([{ id: moveId }]);
+          expect(hooks.undo).toHaveBeenCalledOnce();
+          expect(hooks.finish).not.toHaveBeenCalled();
+          await expect(assets.getById(asset.id)).resolves.toMatchObject({ originalPath: asset.originalPath });
+          await expect(queryMoveHistoryIds(asset.id)).resolves.toEqual([{ id: moveId }]);
         });
 
-        // FL-1333: two photos can keep their originals as two names of one file. A move never takes a name another
-        // record holds, so the file there is never treated as this photo's own, removed, or taken back.
+        // FL-1333: a move must never overwrite a path already named by another asset or physical file record.
         it.each([
-          { label: 'another photo’s original', physical: false },
-          { label: 'another physical file', physical: true },
-        ])('moves nothing onto a path that $label names', async ({ physical }) => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+          { label: "another photo's original", usePhysicalRecord: false },
+          { label: 'another physical file', usePhysicalRecord: true },
+        ])('refuses to move onto a destination claimed by $label (FL-1333)', async ({ usePhysicalRecord }) => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const to = `/data/library/${asset.id}-named.jpg`;
-          const { asset: other } = await ctx.newAsset({
+          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const targetPath = `/data/library/${asset.id}-named.jpg`;
+          const { asset: occupant } = await ctx.newAsset({
             ownerId: user.id,
-            originalPath: physical ? ownOriginalPath() : to,
+            originalPath: usePhysicalRecord ? uniqueOriginalPath() : targetPath,
           });
-          if (physical) {
-            await addPhysicalOriginal(to, other.id);
+          if (usePhysicalRecord) {
+            await insertPhysicalOriginal(targetPath, occupant.id);
           }
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
-          const operations = { rename: vi.fn(renamed), finish: vi.fn(noop), undo: vi.fn(noop) };
 
-          await expect(repository.moveFile(originalMove(asset, moveId, to), operations)).resolves.toBe('taken');
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
+          const hooks = { rename: vi.fn(acceptRename), finish: vi.fn(noopAsync), undo: vi.fn(noopAsync) };
 
-          expect(operations.rename).not.toHaveBeenCalled();
-          expect(operations.undo).not.toHaveBeenCalled();
-          await expect(repository.getById(asset.id)).resolves.toMatchObject({ originalPath: asset.originalPath });
-          await expect(repository.getById(other.id)).resolves.toMatchObject({ originalPath: other.originalPath });
-          // the move stays recorded; the next run picks another name
-          await expect(movesOf(asset.id)).resolves.toEqual([{ id: moveId }]);
+          await expect(assets.moveFile(createOriginalMoveRequest(asset, moveId, targetPath), hooks)).resolves.toBe(
+            'taken',
+          );
+
+          expect(hooks.rename).not.toHaveBeenCalled();
+          expect(hooks.undo).not.toHaveBeenCalled();
+          await expect(assets.getById(asset.id)).resolves.toMatchObject({ originalPath: asset.originalPath });
+          await expect(assets.getById(occupant.id)).resolves.toMatchObject({ originalPath: occupant.originalPath });
+          await expect(queryMoveHistoryIds(asset.id)).resolves.toEqual([{ id: moveId }]);
         });
 
-        it('moves onto a path only the asset’s own physical file names', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it("permits moving onto a path referenced only by the asset's own physical file", async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const to = `/data/library/${asset.id}-own.jpg`;
-          const physicalId = await addPhysicalOriginal(to, asset.id);
-          await forkDatabase
-            .updateTable('asset')
-            .set({ physicalOriginalFileId: physicalId })
-            .where('id', '=', asset.id)
-            .execute();
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
+          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const targetPath = `/data/library/${asset.id}-own.jpg`;
+          const physicalId = await insertPhysicalOriginal(targetPath, asset.id);
+          await linkPhysicalOriginal([asset.id], physicalId);
+
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
 
           await expect(
-            repository.moveFile(originalMove(asset, moveId, to), { rename: renamed, finish: noop, undo: noop }),
+            assets.moveFile(createOriginalMoveRequest(asset, moveId, targetPath), {
+              rename: acceptRename,
+              finish: noopAsync,
+              undo: noopAsync,
+            }),
           ).resolves.toBe('moved');
 
-          await expect(repository.getById(asset.id)).resolves.toMatchObject({ originalPath: to });
-          await expect(movesOf(asset.id)).resolves.toEqual([]);
+          await expect(assets.getById(asset.id)).resolves.toMatchObject({ originalPath: targetPath });
+          await expect(queryMoveHistoryIds(asset.id)).resolves.toEqual([]);
         });
 
-        it('makes a removal that starts during a move wait for it, and see the file at its new path', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it('blocks a concurrent removal until an in-progress move finishes, then deletes at the new path', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
           const { asset } = await ctx.newAsset({
             ownerId: user.id,
-            originalPath: ownOriginalPath(),
+            originalPath: uniqueOriginalPath(),
             deletedAt: new Date(),
           });
-          const to = `/data/library/${asset.id}-racing.jpg`;
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
-          let renameStarted!: () => void;
-          const started = new Promise<void>((resolve) => (renameStarted = resolve));
-          let allowRename!: () => void;
-          const allowed = new Promise<void>((resolve) => (allowRename = resolve));
+          const targetPath = `/data/library/${asset.id}-racing.jpg`;
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
 
-          const moving = repository.moveFile(
-            {
-              moveId,
-              assetId: asset.id,
-              pathType: AssetPathType.Original,
-              from: asset.originalPath,
-              source: asset.originalPath,
-              to,
-            },
-            {
-              rename: async () => {
-                renameStarted();
-                await allowed;
-                return true;
-              },
-              finish: noop,
-              undo: noop,
-            },
-          );
-          await started;
+          const renameEntered = Promise.withResolvers<void>();
+          const renameGate = Promise.withResolvers<void>();
 
-          const queued: string[][] = [];
-          const removing = repository.remove(
+          const movePromise = assets.moveFile(createOriginalMoveRequest(asset, moveId, targetPath), {
+            rename: async () => {
+              renameEntered.resolve();
+              await renameGate.promise;
+              return true;
+            },
+            finish: noopAsync,
+            undo: noopAsync,
+          });
+          await renameEntered.promise;
+
+          const queuedLists: string[][] = [];
+          const removePromise = assets.remove(
             { id: asset.id },
             {
               files: (removed) => [
@@ -1254,39 +1217,39 @@ describe(AssetService.name, () => {
                 ...removed.pendingMoves.flatMap((move) => [move.oldPath, move.newPath]),
               ],
               queue: (files) => {
-                queued.push(files);
+                queuedLists.push(files);
                 return Promise.resolve();
               },
             },
           );
-          // the removal waits on the move's path locks
-          await waitForPathLockWaiter();
-          allowRename();
 
-          await expect(moving).resolves.toBe('moved');
-          await expect(removing).resolves.toMatchObject({ originalPath: to, pendingMoves: [] });
-          expect(queued).toEqual([[to]]);
-          await expect(repository.getById(asset.id)).resolves.toBeUndefined();
+          await awaitPathLockWaiter();
+          renameGate.resolve();
+
+          await expect(movePromise).resolves.toBe('moved');
+          await expect(removePromise).resolves.toMatchObject({ originalPath: targetPath, pendingMoves: [] });
+          expect(queuedLists).toEqual([[targetPath]]);
+          await expect(assets.getById(asset.id)).resolves.toBeUndefined();
         });
 
-        it('starts a removal over, rather than deadlock, when a move is recorded under it', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it('retries removal instead of deadlocking when a move is recorded beneath an active remove', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
           const { asset } = await ctx.newAsset({
             ownerId: user.id,
-            originalPath: ownOriginalPath(),
+            originalPath: uniqueOriginalPath(),
             deletedAt: new Date(),
           });
-          // sorts before the original, so the move locks it first and then waits for the original
-          const to = `/0-moved/${asset.id}.jpg`;
-          const releaseRow = await holdLock((tx) =>
+          // Lexicographically precedes /data/library/... so the move acquires targetPath before asset.originalPath.
+          const targetPath = `/0-moved/${asset.id}.jpg`;
+
+          const releaseAssetRow = await holdTransactionLock((tx) =>
             tx.selectFrom('asset').select('id').where('id', '=', asset.id).forUpdate().execute(),
           );
 
-          const queued: string[][] = [];
-          // locks the original's path, then waits for the asset row
-          const removing = repository.remove(
+          const queuedLists: string[][] = [];
+          const removePromise = assets.remove(
             { id: asset.id },
             {
               files: (removed) => [
@@ -1294,561 +1257,521 @@ describe(AssetService.name, () => {
                 ...removed.pendingMoves.flatMap((move) => [move.oldPath, move.newPath]),
               ],
               queue: (files) => {
-                queued.push(files);
+                queuedLists.push(files);
                 return Promise.resolve();
               },
             },
           );
-          await waitForLockWaiters('any');
-          // a move recorded now takes the new path's lock, then waits for the original's
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
-          const moving = repository.moveFile(originalMove(asset, moveId, to), {
-            rename: renamed,
-            finish: noop,
-            undo: noop,
-          });
-          // the move waits on the original's path lock the removal holds
-          await waitForPathLockWaiter();
-          await releaseRow();
+          await awaitLockWaiters('any');
 
-          // locking the new path late would have closed a cycle with the move
-          await expect(moving).resolves.toBe('moved');
-          await expect(removing).resolves.toMatchObject({ originalPath: to, pendingMoves: [] });
-          expect(queued).toEqual([[to]]);
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
+          const movePromise = assets.moveFile(createOriginalMoveRequest(asset, moveId, targetPath), {
+            rename: acceptRename,
+            finish: noopAsync,
+            undo: noopAsync,
+          });
+          await awaitPathLockWaiter();
+          await releaseAssetRow();
+
+          await expect(movePromise).resolves.toBe('moved');
+          await expect(removePromise).resolves.toMatchObject({ originalPath: targetPath, pendingMoves: [] });
+          expect(queuedLists).toEqual([[targetPath]]);
         });
 
-        it('makes a user’s bulk deletion lock the stacks before the assets, as a removal does', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it('acquires stack locks before asset locks during bulk user deletion to match single removal ordering', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
-          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { asset: member } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
+          const { asset: primary } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { asset: member } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
           const { stack } = await ctx.newStack({ ownerId: user.id }, [primary.id, member.id]);
-          const releaseStack = await holdLock((tx) =>
+
+          const releaseStackRow = await holdTransactionLock((tx) =>
             tx.selectFrom('stack').select('id').where('id', '=', stack.id).forUpdate().execute(),
           );
 
-          const deleting = repository.deleteAll(user.id);
-          await waitForLockWaiters('any');
-          // waiting on the stack, it holds no asset row yet, so a removal holding the stack can finish
+          const bulkDeletePromise = assets.deleteAll(user.id);
+          await awaitLockWaiters('any');
+
+          // Because bulk deletion is blocked on the stack lock first, the asset row must still be lockable nowait.
           await expect(
-            forkDatabase
+            forkDb
               .transaction()
               .execute((tx) =>
                 sql`SELECT id FROM public.asset WHERE id = ${primary.id}::uuid FOR UPDATE NOWAIT`.execute(tx),
               ),
           ).resolves.toBeDefined();
-          await releaseStack();
 
-          await expect(deleting).resolves.toHaveLength(2);
-          await expect(repository.getById(primary.id)).resolves.toBeUndefined();
+          await releaseStackRow();
+
+          await expect(bulkDeletePromise).resolves.toHaveLength(2);
+          await expect(assets.getById(primary.id)).resolves.toBeUndefined();
         });
 
-        it('points the Frameleaf mapping at the new path, so a later removal releases the file there', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it('updates the Frameleaf physical_file mapping to the moved path so later removal deletes there', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
           const { asset } = await ctx.newAsset({
             ownerId: user.id,
-            originalPath: ownOriginalPath(),
+            originalPath: uniqueOriginalPath(),
             deletedAt: new Date(),
           });
-          const physicalId = await addPhysicalOriginal(asset.originalPath, asset.id);
-          await forkDatabase
-            .updateTable('asset')
-            .set({ physicalOriginalFileId: physicalId })
-            .where('id', '=', asset.id)
-            .execute();
-          const to = `/data/library/${asset.id}-mapped.jpg`;
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
+          const physicalId = await insertPhysicalOriginal(asset.originalPath, asset.id);
+          await linkPhysicalOriginal([asset.id], physicalId);
+
+          const targetPath = `/data/library/${asset.id}-mapped.jpg`;
+          const moveId = await insertMoveHistory(asset.id, asset.originalPath, targetPath);
 
           await expect(
-            repository.moveFile(originalMove(asset, moveId, to), { rename: renamed, finish: noop, undo: noop }),
+            assets.moveFile(createOriginalMoveRequest(asset, moveId, targetPath), {
+              rename: acceptRename,
+              finish: noopAsync,
+              undo: noopAsync,
+            }),
           ).resolves.toBe('moved');
 
-          const mapping = await forkDatabase
+          const mappedRows = await forkDb
             .selectFrom('physical_file')
             .select('path')
             .where('id', '=', physicalId)
             .execute();
-          expect(mapping).toEqual([{ path: to }]);
-          const queued: string[][] = [];
+          expect(mappedRows).toEqual([{ path: targetPath }]);
+
+          const queuedLists: string[][] = [];
           await expect(
-            repository.remove(
+            assets.remove(
               { id: asset.id },
               {
                 files: (removed) => [removed.originalPath],
                 queue: (files) => {
-                  queued.push(files);
+                  queuedLists.push(files);
                   return Promise.resolve();
                 },
               },
             ),
-          ).resolves.toMatchObject({ originalPath: to });
-          expect(queued).toEqual([[to]]);
+          ).resolves.toMatchObject({ originalPath: targetPath });
+          expect(queuedLists).toEqual([[targetPath]]);
         });
 
-        it('moves every asset naming the file, with or without a physical file linking them', async () => {
-          const { ctx } = setup(forkDatabase);
-          const repository = ctx.get(AssetRepository);
+        it('repoints all assets referencing the same original path even without a linking physical_file row', async () => {
+          const { ctx } = createHarness({ db: forkDb });
+          const assets = ctx.get(AssetRepository);
           const { user } = await ctx.newUser();
-          const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: ownOriginalPath() });
-          const { asset: other } = await ctx.newAsset({ ownerId: user.id, originalPath: asset.originalPath });
-          const to = `/data/library/${asset.id}-unlinked.jpg`;
-          const moveId = await recordMove(asset.id, asset.originalPath, to);
+          const { asset: first } = await ctx.newAsset({ ownerId: user.id, originalPath: uniqueOriginalPath() });
+          const { asset: second } = await ctx.newAsset({ ownerId: user.id, originalPath: first.originalPath });
+
+          const targetPath = `/data/library/${first.id}-unlinked.jpg`;
+          const moveId = await insertMoveHistory(first.id, first.originalPath, targetPath);
 
           await expect(
-            repository.moveFile(originalMove(asset, moveId, to), { rename: renamed, finish: noop, undo: noop }),
+            assets.moveFile(createOriginalMoveRequest(first, moveId, targetPath), {
+              rename: acceptRename,
+              finish: noopAsync,
+              undo: noopAsync,
+            }),
           ).resolves.toBe('moved');
 
-          await expect(repository.getById(other.id)).resolves.toMatchObject({ originalPath: to });
+          await expect(assets.getById(second.id)).resolves.toMatchObject({ originalPath: targetPath });
         });
 
-        it.each([
-          { taker: 'another photo', label: 'its record' },
-          { taker: 'a file with no record', label: 'the file that is there' },
-        ])(
-          'two moves that land on the same name keep both files when $taker takes it first ($label stops the move)',
-          async ({ taker }) => {
-            // FL-1333: real files, moved by the storage template's own job
-            const media = await realpath(await mkdtemp(join(tmpdir(), 'frameleaf-same-name-')));
+        const createTemplateHarness = (template: string) => {
+          const { sut: templateService, ctx } = newMediumService(StorageTemplateService, {
+            database: forkDb,
+            real: [
+              SessionRepository,
+              AssetRepository,
+              AssetJobRepository,
+              CryptoRepository,
+              MoveRepository,
+              PhysicalFileRepository,
+              StorageRepository,
+              UserRepository,
+            ],
+            mock: [DatabaseRepository, EventRepository, JobRepository, LoggingRepository],
+          });
+          const templateConfig = structuredClone(defaults);
+          templateConfig.storageTemplate.enabled = true;
+          templateConfig.storageTemplate.template = template;
+          templateService.onConfigInit({ newConfig: templateConfig });
+          vi.spyOn(templateService, 'getConfig').mockResolvedValue(templateConfig);
+          ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
+          return { templateService, ctx };
+        };
+
+        const withTempTemplateEnv = async (
+          template: string,
+          prefix: string,
+          run: (env: ReturnType<typeof createTemplateHarness> & { mediaDir: string }) => Promise<void>,
+        ) => {
+          const mediaDir = await realpath(await mkdtemp(join(tmpdir(), prefix)));
+          StorageCore.reset();
+          StorageCore.setMediaLocation(mediaDir);
+          try {
+            await run({ mediaDir, ...createTemplateHarness(template) });
+          } finally {
             StorageCore.reset();
-            StorageCore.setMediaLocation(media);
-            try {
-              const { sut, ctx } = newMediumService(StorageTemplateService, {
-                database: forkDatabase,
-                real: [
-                  SessionRepository,
-                  AssetRepository,
-                  AssetJobRepository,
-                  CryptoRepository,
-                  MoveRepository,
-                  PhysicalFileRepository,
-                  StorageRepository,
-                  UserRepository,
-                ],
-                mock: [DatabaseRepository, EventRepository, JobRepository, LoggingRepository],
-              });
-              const config = structuredClone(defaults);
-              config.storageTemplate.enabled = true;
-              config.storageTemplate.template = 'same-name/{{filename}}';
-              sut.onConfigInit({ newConfig: config });
-              vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
-              // The template's own lock runs one of its moves at a time. Without it the first move stands for any
-              // writer that takes a name between the template's check for it and the move.
-              ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
+            await rm(mediaDir, { recursive: true, force: true });
+          }
+        };
 
-              const { user } = await ctx.newUser();
-              const folder = join(media, 'upload', user.id, 'ab', 'cd');
-              await mkdir(folder, { recursive: true });
-              const photos: { id: string; originalPath: string; bytes: Buffer }[] = [];
-              for (const bytes of [Buffer.from('the first photo'), Buffer.from('a second, different photo')]) {
-                const originalPath = join(folder, `${randomUUID()}.jpg`);
-                await writeFile(originalPath, bytes);
-                const { asset } = await ctx.newAsset({
-                  ownerId: user.id,
-                  originalPath,
-                  originalFileName: 'IMG_0001.jpg',
-                  checksum: createHash('sha1').update(bytes).digest(),
+        it.each([
+          { claimant: 'another photo', reason: 'its record' },
+          { claimant: 'a file with no record', reason: 'the file that is there' },
+        ])(
+          'preserves both files when colliding moves target one path and $claimant claims it first ($reason blocks overwrite) (FL-1333)',
+          async ({ claimant }) => {
+            await withTempTemplateEnv(
+              'same-name/{{filename}}',
+              'frameleaf-same-name-',
+              async ({ mediaDir, templateService, ctx }) => {
+                const { user } = await ctx.newUser();
+                const uploadDir = join(mediaDir, 'upload', user.id, 'ab', 'cd');
+                await mkdir(uploadDir, { recursive: true });
+
+                const createdPhotos: { id: string; originalPath: string; payload: Buffer }[] = [];
+                for (const payload of [Buffer.from('the first photo'), Buffer.from('a second, different photo')]) {
+                  const originalPath = join(uploadDir, `${randomUUID()}.jpg`);
+                  await writeFile(originalPath, payload);
+                  const { asset } = await ctx.newAsset({
+                    ownerId: user.id,
+                    originalPath,
+                    originalFileName: 'IMG_0001.jpg',
+                    checksum: createHash('sha1').update(payload).digest(),
+                  });
+                  await ctx.newExif({ assetId: asset.id, fileSizeInByte: payload.length });
+                  createdPhotos.push({ id: asset.id, originalPath, payload });
+                }
+
+                const [firstPhoto, secondPhoto] = createdPhotos;
+                const targetStem = join(
+                  StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
+                  'same-name',
+                  'IMG_0001',
+                );
+                const targetFile = `${targetStem}.jpg`;
+
+                const assets = ctx.get(AssetRepository);
+                const realPathCheck = assets.isPathNamedByOthers.bind(assets);
+                let pausedOnce = false;
+                const checkReached = Promise.withResolvers<void>();
+                const claimDone = Promise.withResolvers<void>();
+
+                vi.spyOn(assets, 'isPathNamedByOthers').mockImplementation(async (assetId, candidatePath, kysely) => {
+                  const isTaken = await realPathCheck(assetId, candidatePath, kysely);
+                  if (candidatePath === targetFile && !kysely && !pausedOnce) {
+                    pausedOnce = true;
+                    checkReached.resolve();
+                    await claimDone.promise;
+                  }
+                  return isTaken;
                 });
-                await ctx.newExif({ assetId: asset.id, fileSizeInByte: bytes.length });
-                photos.push({ id: asset.id, originalPath, bytes });
-              }
-              const [first, second] = photos;
-              const name = join(
-                StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
-                'same-name',
-                'IMG_0001',
-              );
 
-              // The second move's template finds the name free on disk and in the records, and the name is taken
-              // before its move goes on: by the first photo's move (the locked move then finds its record), or by a
-              // file no record names (the move then finds the file there and never replaces it). (Two moves whose
-              // records overlap never get this far: the second record of one new path is refused.)
-              const assets = ctx.get(AssetRepository);
-              const isPathNamedByOthers = assets.isPathNamedByOthers.bind(assets);
-              let held = false;
-              let secondChecked!: () => void;
-              const checked = new Promise<void>((resolve) => (secondChecked = resolve));
-              let nameTaken!: () => void;
-              const taken = new Promise<void>((resolve) => (nameTaken = resolve));
-              vi.spyOn(assets, 'isPathNamedByOthers').mockImplementation(async (assetId, path, kysely) => {
-                const named = await isPathNamedByOthers(assetId, path, kysely);
-                // the template's own check (the locked move passes its transaction)
-                if (path === `${name}.jpg` && !kysely && !held) {
-                  held = true;
-                  secondChecked();
-                  await taken;
+                const strayContent = Buffer.from('a file no record names');
+                const claimTarget = async () => {
+                  if (claimant === 'another photo') {
+                    await templateService.handleMigrationSingle({ id: firstPhoto.id });
+                    return;
+                  }
+                  await mkdir(dirname(targetStem), { recursive: true });
+                  await writeFile(targetFile, strayContent, { flag: 'wx' });
+                };
+
+                await Promise.all([
+                  templateService.handleMigrationSingle({ id: secondPhoto.id }),
+                  checkReached.promise.then(claimTarget).finally(() => claimDone.resolve()),
+                ]);
+
+                const readAssetPath = async (id: string) => (await assets.getById(id))?.originalPath;
+                const expectedAtTarget = claimant === 'another photo' ? firstPhoto.payload : strayContent;
+
+                await expect(readFile(targetFile)).resolves.toEqual(expectedAtTarget);
+                await expect(readAssetPath(secondPhoto.id)).resolves.toBe(secondPhoto.originalPath);
+                await expect(readFile(secondPhoto.originalPath)).resolves.toEqual(secondPhoto.payload);
+                await expect(queryMoveHistoryIds(secondPhoto.id)).resolves.toHaveLength(1);
+
+                if (claimant === 'another photo') {
+                  await expect(readAssetPath(firstPhoto.id)).resolves.toBe(targetFile);
+                  const conflictWarnings = ctx
+                    .getMock(LoggingRepository)
+                    .warn.mock.calls.filter(([message]) => message.includes('another record names'));
+                  expect(conflictWarnings).toHaveLength(1);
+                  expect(conflictWarnings[0][0]).toContain(targetFile);
                 }
-                return named;
-              });
-              const stranger = Buffer.from('a file no record names');
-              const takeName = async () => {
-                if (taker === 'another photo') {
-                  await sut.handleMigrationSingle({ id: first.id });
-                  return;
+
+                // Subsequent migration run resolves the collision with the +1 suffix.
+                await expect(templateService.handleMigrationSingle({ id: secondPhoto.id })).resolves.toBe(
+                  JobStatus.Success,
+                );
+                await expect(readAssetPath(secondPhoto.id)).resolves.toBe(`${targetStem}+1.jpg`);
+                await expect(readFile(targetFile)).resolves.toEqual(expectedAtTarget);
+                await expect(readFile(`${targetStem}+1.jpg`)).resolves.toEqual(secondPhoto.payload);
+
+                const migrated = claimant === 'another photo' ? createdPhotos : [secondPhoto];
+                for (const photo of migrated) {
+                  await expect(readFile(photo.originalPath)).rejects.toMatchObject({ code: 'ENOENT' });
+                  await expect(queryMoveHistoryIds(photo.id)).resolves.toEqual([]);
                 }
-                await mkdir(dirname(name), { recursive: true });
-                await writeFile(`${name}.jpg`, stranger, { flag: 'wx' });
-              };
-
-              await Promise.all([
-                sut.handleMigrationSingle({ id: second.id }),
-                checked.then(takeName).finally(nameTaken),
-              ]);
-
-              const pathOf = async (id: string) => (await ctx.get(AssetRepository).getById(id))?.originalPath;
-              const atName = taker === 'another photo' ? first.bytes : stranger;
-              await expect(readFile(`${name}.jpg`)).resolves.toEqual(atName);
-              // the move that found the name taken changed nothing, and stays recorded for the next run
-              await expect(pathOf(second.id)).resolves.toBe(second.originalPath);
-              await expect(readFile(second.originalPath)).resolves.toEqual(second.bytes);
-              await expect(movesOf(second.id)).resolves.toHaveLength(1);
-              if (taker === 'another photo') {
-                await expect(pathOf(first.id)).resolves.toBe(`${name}.jpg`);
-                // the locked move's refusal is reported, with the path, so it never fails silently
-                const warnings = ctx
-                  .getMock(LoggingRepository)
-                  .warn.mock.calls.filter(([message]) => message.includes('another record names'));
-                expect(warnings).toHaveLength(1);
-                expect(warnings[0][0]).toContain(`${name}.jpg`);
-              }
-
-              // which sees the name taken and picks a free one
-              await expect(sut.handleMigrationSingle({ id: second.id })).resolves.toBe(JobStatus.Success);
-
-              await expect(pathOf(second.id)).resolves.toBe(`${name}+1.jpg`);
-              await expect(readFile(`${name}.jpg`)).resolves.toEqual(atName);
-              await expect(readFile(`${name}+1.jpg`)).resolves.toEqual(second.bytes);
-              for (const photo of taker === 'another photo' ? photos : [second]) {
-                await expect(readFile(photo.originalPath)).rejects.toMatchObject({ code: 'ENOENT' });
-                await expect(movesOf(photo.id)).resolves.toEqual([]);
-              }
-            } finally {
-              StorageCore.reset();
-              await rm(media, { recursive: true, force: true });
-            }
+              },
+            );
           },
         );
 
         it.each([
-          { recorded: true, label: 'with its recorded move' },
-          { recorded: false, label: 'without a recorded move' },
-        ])('finishes a move an interruption left under two names, $label (FL-1333)', async ({ recorded }) => {
-          // real files: the photo is linked at its template path, and its old name was never removed
-          const media = await realpath(await mkdtemp(join(tmpdir(), 'frameleaf-leftover-name-')));
-          StorageCore.reset();
-          StorageCore.setMediaLocation(media);
-          try {
-            const { sut, ctx } = newMediumService(StorageTemplateService, {
-              database: forkDatabase,
-              real: [
-                SessionRepository,
-                AssetRepository,
-                AssetJobRepository,
-                CryptoRepository,
-                MoveRepository,
-                PhysicalFileRepository,
-                StorageRepository,
-                UserRepository,
-              ],
-              mock: [DatabaseRepository, EventRepository, JobRepository, LoggingRepository],
-            });
-            const config = structuredClone(defaults);
-            config.storageTemplate.enabled = true;
-            config.storageTemplate.template = 'leftover/{{filename}}';
-            sut.onConfigInit({ newConfig: config });
-            vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
-            ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
-
-            const { user } = await ctx.newUser();
-            const folder = join(media, 'upload', user.id, 'ab', 'cd');
-            await mkdir(folder, { recursive: true });
-            const bytes = Buffer.from('the only photo');
-            const originalPath = join(folder, `${randomUUID()}.jpg`);
-            await writeFile(originalPath, bytes);
-            const { asset } = await ctx.newAsset({
-              ownerId: user.id,
-              originalPath,
-              originalFileName: 'IMG_0001.jpg',
-              checksum: createHash('sha1').update(bytes).digest(),
-            });
-            await ctx.newExif({ assetId: asset.id, fileSizeInByte: bytes.length });
-            const name = join(
-              StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
-              'leftover',
-              'IMG_0001.jpg',
-            );
-            await mkdir(dirname(name), { recursive: true });
-            await link(originalPath, name);
-            if (recorded) {
-              await recordMove(asset.id, originalPath, name);
-            }
-
-            await expect(sut.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
-
-            // the name the photo already had is reused, not +1, and the photo ends with one name
-            await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ originalPath: name });
-            await expect(readFile(name)).resolves.toEqual(bytes);
-            expect((await stat(name)).nlink).toBe(1);
-            await expect(stat(originalPath)).rejects.toMatchObject({ code: 'ENOENT' });
-            await expect(stat(name.replace('.jpg', '+1.jpg'))).rejects.toMatchObject({ code: 'ENOENT' });
-            await expect(movesOf(asset.id)).resolves.toEqual([]);
-          } finally {
-            StorageCore.reset();
-            await rm(media, { recursive: true, force: true });
-          }
-        });
-
-        it.each([
-          { physical: false, label: 'without physical files' },
-          { physical: true, label: 'each with its own physical file' },
+          { hasMoveRecord: true, label: 'with its recorded move' },
+          { hasMoveRecord: false, label: 'without a recorded move' },
         ])(
-          'keeps both names of two photos whose originals are hard links of one file, $label (FL-1333)',
-          async ({ physical }) => {
-            // real files: an in-place import kept the two photos' originals as two names of one file
-            const media = await realpath(await mkdtemp(join(tmpdir(), 'frameleaf-linked-photos-')));
-            StorageCore.reset();
-            StorageCore.setMediaLocation(media);
-            try {
-              const { sut, ctx } = newMediumService(StorageTemplateService, {
-                database: forkDatabase,
-                real: [
-                  SessionRepository,
-                  AssetRepository,
-                  AssetJobRepository,
-                  CryptoRepository,
-                  MoveRepository,
-                  PhysicalFileRepository,
-                  StorageRepository,
-                  UserRepository,
-                ],
-                mock: [DatabaseRepository, EventRepository, JobRepository, LoggingRepository],
-              });
-              const config = structuredClone(defaults);
-              config.storageTemplate.enabled = true;
-              config.storageTemplate.template = 'linked/{{filename}}';
-              sut.onConfigInit({ newConfig: config });
-              vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
-              ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
+          'completes a previously interrupted move left under two links, $label (FL-1333)',
+          async ({ hasMoveRecord }) => {
+            await withTempTemplateEnv(
+              'leftover/{{filename}}',
+              'frameleaf-leftover-name-',
+              async ({ mediaDir, templateService, ctx }) => {
+                const { user } = await ctx.newUser();
+                const uploadDir = join(mediaDir, 'upload', user.id, 'ab', 'cd');
+                await mkdir(uploadDir, { recursive: true });
 
-              const { user } = await ctx.newUser();
-              const bytes = Buffer.from('one file, two photos');
-              const name = join(
-                StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
-                'linked',
-                'IMG_0001',
-              );
-              // the photo already at its template name, and a second photo whose original is another name of it
-              await mkdir(dirname(name), { recursive: true });
-              await writeFile(`${name}.jpg`, bytes);
-              const folder = join(media, 'upload', user.id, 'ab', 'cd');
-              await mkdir(folder, { recursive: true });
-              const linkedPath = join(folder, `${randomUUID()}.jpg`);
-              await link(`${name}.jpg`, linkedPath);
-              const photos: { id: string; originalPath: string }[] = [];
-              for (const originalPath of [`${name}.jpg`, linkedPath]) {
+                const payload = Buffer.from('the only photo');
+                const originalPath = join(uploadDir, `${randomUUID()}.jpg`);
+                await writeFile(originalPath, payload);
+
                 const { asset } = await ctx.newAsset({
                   ownerId: user.id,
                   originalPath,
                   originalFileName: 'IMG_0001.jpg',
-                  // one checksum per owner: the second photo's record is told apart by its path alone
-                  checksum: createHash('sha1').update(bytes).update(originalPath).digest(),
+                  checksum: createHash('sha1').update(payload).digest(),
                 });
-                await ctx.newExif({ assetId: asset.id, fileSizeInByte: bytes.length });
-                if (physical) {
-                  const physicalId = await addPhysicalOriginal(originalPath, asset.id);
-                  await forkDatabase
-                    .updateTable('asset')
-                    .set({ physicalOriginalFileId: physicalId })
-                    .where('id', '=', asset.id)
+                await ctx.newExif({ assetId: asset.id, fileSizeInByte: payload.length });
+
+                const templatePath = join(
+                  StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
+                  'leftover',
+                  'IMG_0001.jpg',
+                );
+                await mkdir(dirname(templatePath), { recursive: true });
+                await link(originalPath, templatePath);
+
+                if (hasMoveRecord) {
+                  await insertMoveHistory(asset.id, originalPath, templatePath);
+                }
+
+                await expect(templateService.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+                await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+                  originalPath: templatePath,
+                });
+                await expect(readFile(templatePath)).resolves.toEqual(payload);
+                expect((await stat(templatePath)).nlink).toBe(1);
+                await expect(stat(originalPath)).rejects.toMatchObject({ code: 'ENOENT' });
+                await expect(stat(templatePath.replace('.jpg', '+1.jpg'))).rejects.toMatchObject({ code: 'ENOENT' });
+                await expect(queryMoveHistoryIds(asset.id)).resolves.toEqual([]);
+              },
+            );
+          },
+        );
+
+        it.each([
+          { withPhysicalFiles: false, label: 'without physical files' },
+          { withPhysicalFiles: true, label: 'each with its own physical file' },
+        ])(
+          'retains distinct template paths for two assets whose originals are hard links of one file, $label (FL-1333)',
+          async ({ withPhysicalFiles }) => {
+            await withTempTemplateEnv(
+              'linked/{{filename}}',
+              'frameleaf-linked-photos-',
+              async ({ mediaDir, templateService, ctx }) => {
+                const { user } = await ctx.newUser();
+                const payload = Buffer.from('one file, two photos');
+                const targetStem = join(
+                  StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
+                  'linked',
+                  'IMG_0001',
+                );
+                const placedPath = `${targetStem}.jpg`;
+
+                await mkdir(dirname(targetStem), { recursive: true });
+                await writeFile(placedPath, payload);
+
+                const uploadDir = join(mediaDir, 'upload', user.id, 'ab', 'cd');
+                await mkdir(uploadDir, { recursive: true });
+                const linkedPath = join(uploadDir, `${randomUUID()}.jpg`);
+                await link(placedPath, linkedPath);
+
+                const records: { id: string; originalPath: string }[] = [];
+                for (const originalPath of [placedPath, linkedPath]) {
+                  const { asset } = await ctx.newAsset({
+                    ownerId: user.id,
+                    originalPath,
+                    originalFileName: 'IMG_0001.jpg',
+                    checksum: createHash('sha1').update(payload).update(originalPath).digest(),
+                  });
+                  await ctx.newExif({ assetId: asset.id, fileSizeInByte: payload.length });
+                  if (withPhysicalFiles) {
+                    const physicalId = await insertPhysicalOriginal(originalPath, asset.id);
+                    await linkPhysicalOriginal([asset.id], physicalId);
+                  }
+                  records.push({ id: asset.id, originalPath });
+                }
+
+                const [placedAsset, linkedAsset] = records;
+                for (const item of [linkedAsset, placedAsset]) {
+                  await expect(templateService.handleMigrationSingle({ id: item.id })).resolves.toBe(JobStatus.Success);
+                }
+
+                const assets = ctx.get(AssetRepository);
+                const readAssetPath = async (id: string) => (await assets.getById(id))?.originalPath;
+
+                await expect(readAssetPath(placedAsset.id)).resolves.toBe(placedPath);
+                await expect(readFile(placedPath)).resolves.toEqual(payload);
+
+                const relocatedPath = await readAssetPath(linkedAsset.id);
+                expect(relocatedPath).toBe(`${targetStem}+1.jpg`);
+                await expect(readFile(relocatedPath!)).resolves.toEqual(payload);
+                expect((await stat(placedPath)).nlink).toBe(2);
+
+                if (withPhysicalFiles) {
+                  const physicalRows = await forkDb
+                    .selectFrom('physical_file')
+                    .select('path')
+                    .where('canonicalAssetId', 'in', [placedAsset.id, linkedAsset.id])
                     .execute();
+                  expect(new Set(physicalRows.map((row) => row.path))).toEqual(new Set([placedPath, relocatedPath]));
                 }
-                photos.push({ id: asset.id, originalPath });
-              }
-              const [placed, linked] = photos;
-
-              for (const photo of [linked, placed]) {
-                await expect(sut.handleMigrationSingle({ id: photo.id })).resolves.toBe(JobStatus.Success);
-              }
-
-              const pathOf = async (id: string) => (await ctx.get(AssetRepository).getById(id))?.originalPath;
-              // the photo at its template name keeps it, with its bytes
-              await expect(pathOf(placed.id)).resolves.toBe(`${name}.jpg`);
-              await expect(readFile(`${name}.jpg`)).resolves.toEqual(bytes);
-              // the other photo never takes that name: it moves to the next free one, and its file is there
-              const linkedAt = await pathOf(linked.id);
-              expect(linkedAt).toBe(`${name}+1.jpg`);
-              await expect(readFile(linkedAt!)).resolves.toEqual(bytes);
-              // still two names of one file, one for each photo
-              expect((await stat(`${name}.jpg`)).nlink).toBe(2);
-              if (physical) {
-                const physicalPaths = await forkDatabase
-                  .selectFrom('physical_file')
-                  .select('path')
-                  .where('canonicalAssetId', 'in', [placed.id, linked.id])
-                  .execute();
-                expect(new Set(physicalPaths.map(({ path }) => path))).toEqual(new Set([`${name}.jpg`, linkedAt]));
-              }
-            } finally {
-              StorageCore.reset();
-              await rm(media, { recursive: true, force: true });
-            }
+              },
+            );
           },
         );
 
-        it('never takes another photo’s name as the source of a kept move whose old path is gone (FL-1333)', async () => {
-          // real files: A's move to B's name was kept ('taken') when B's record took it, and then A's own file went
-          const media = await realpath(await mkdtemp(join(tmpdir(), 'frameleaf-kept-move-')));
-          StorageCore.reset();
-          StorageCore.setMediaLocation(media);
-          try {
-            const { sut, ctx } = newMediumService(StorageTemplateService, {
-              database: forkDatabase,
-              real: [
-                SessionRepository,
-                AssetRepository,
-                AssetJobRepository,
-                CryptoRepository,
-                MoveRepository,
-                PhysicalFileRepository,
-                StorageRepository,
-                UserRepository,
-              ],
-              mock: [DatabaseRepository, EventRepository, JobRepository, LoggingRepository],
-            });
-            const config = structuredClone(defaults);
-            config.storageTemplate.enabled = true;
-            config.storageTemplate.template = 'kept/{{filename}}';
-            sut.onConfigInit({ newConfig: config });
-            vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
-            ctx.getMock(DatabaseRepository).withLock.mockImplementation((_lock, callback) => callback());
+        it("never treats another photo's path as the source for a kept move whose original vanished (FL-1333)", async () => {
+          await withTempTemplateEnv(
+            'kept/{{filename}}',
+            'frameleaf-kept-move-',
+            async ({ mediaDir, templateService, ctx }) => {
+              const { user } = await ctx.newUser();
+              const payload = Buffer.from('one file, two photos, one name left');
+              const targetStem = join(
+                StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
+                'kept',
+                'IMG_0001',
+              );
+              const targetFile = `${targetStem}.jpg`;
 
-            const { user } = await ctx.newUser();
-            const bytes = Buffer.from('one file, two photos, one name left');
-            const name = join(
-              StorageCore.getLibraryFolder({ id: user.id, storageLabel: user.storageLabel ?? null }),
-              'kept',
-              'IMG_0001',
-            );
-            // B at the template name; A's original another name of the same file
-            await mkdir(dirname(name), { recursive: true });
-            await writeFile(`${name}.jpg`, bytes);
-            const folder = join(media, 'upload', user.id, 'ab', 'cd');
-            await mkdir(folder, { recursive: true });
-            const pathA = join(folder, `${randomUUID()}.jpg`);
-            await link(`${name}.jpg`, pathA);
-            const { asset: a } = await ctx.newAsset({
-              ownerId: user.id,
-              originalPath: pathA,
-              originalFileName: 'IMG_0001.jpg',
-              // A's checksum is the file's, so the bytes at B's name verify as A's
-              checksum: createHash('sha1').update(bytes).digest(),
-            });
-            await ctx.newExif({ assetId: a.id, fileSizeInByte: bytes.length });
-            const { asset: b } = await ctx.newAsset({
-              ownerId: user.id,
-              originalPath: `${name}.jpg`,
-              originalFileName: 'IMG_0001.jpg',
-              checksum: createHash('sha1').update(bytes).update('b').digest(),
-            });
-            await ctx.newExif({ assetId: b.id, fileSizeInByte: bytes.length });
-            const moveId = await recordMove(a.id, pathA, `${name}.jpg`);
-            await rm(pathA);
+              await mkdir(dirname(targetStem), { recursive: true });
+              await writeFile(targetFile, payload);
 
-            await expect(sut.handleMigrationSingle({ id: a.id })).resolves.toBe(JobStatus.Success);
+              const uploadDir = join(mediaDir, 'upload', user.id, 'ab', 'cd');
+              await mkdir(uploadDir, { recursive: true });
+              const firstPath = join(uploadDir, `${randomUUID()}.jpg`);
+              await link(targetFile, firstPath);
 
-            const pathOf = async (id: string) => (await ctx.get(AssetRepository).getById(id))?.originalPath;
-            // B keeps its name, its file and its record
-            await expect(readFile(`${name}.jpg`)).resolves.toEqual(bytes);
-            await expect(pathOf(b.id)).resolves.toBe(`${name}.jpg`);
-            // A has not moved, and its move is kept
-            await expect(pathOf(a.id)).resolves.toBe(pathA);
-            await expect(stat(`${name}+1.jpg`)).rejects.toMatchObject({ code: 'ENOENT' });
-            await expect(movesOf(a.id)).resolves.toEqual([{ id: moveId }]);
-            // reported once, naming the file the move would have taken from B
-            const warnings = ctx
-              .getMock(LoggingRepository)
-              .warn.mock.calls.filter(([message]) => message.includes('another record names'));
-            expect(warnings).toHaveLength(1);
-            expect(warnings[0][0]).toContain(`another record names ${name}.jpg`);
-          } finally {
-            StorageCore.reset();
-            await rm(media, { recursive: true, force: true });
-          }
+              const { asset: firstAsset } = await ctx.newAsset({
+                ownerId: user.id,
+                originalPath: firstPath,
+                originalFileName: 'IMG_0001.jpg',
+                checksum: createHash('sha1').update(payload).digest(),
+              });
+              await ctx.newExif({ assetId: firstAsset.id, fileSizeInByte: payload.length });
+
+              const { asset: secondAsset } = await ctx.newAsset({
+                ownerId: user.id,
+                originalPath: targetFile,
+                originalFileName: 'IMG_0001.jpg',
+                checksum: createHash('sha1').update(payload).update('b').digest(),
+              });
+              await ctx.newExif({ assetId: secondAsset.id, fileSizeInByte: payload.length });
+
+              const moveId = await insertMoveHistory(firstAsset.id, firstPath, targetFile);
+              await rm(firstPath);
+
+              await expect(templateService.handleMigrationSingle({ id: firstAsset.id })).resolves.toBe(
+                JobStatus.Success,
+              );
+
+              const assets = ctx.get(AssetRepository);
+              const readAssetPath = async (id: string) => (await assets.getById(id))?.originalPath;
+
+              await expect(readFile(targetFile)).resolves.toEqual(payload);
+              await expect(readAssetPath(secondAsset.id)).resolves.toBe(targetFile);
+              await expect(readAssetPath(firstAsset.id)).resolves.toBe(firstPath);
+              await expect(stat(`${targetStem}+1.jpg`)).rejects.toMatchObject({ code: 'ENOENT' });
+              await expect(queryMoveHistoryIds(firstAsset.id)).resolves.toEqual([{ id: moveId }]);
+
+              const conflictWarnings = ctx
+                .getMock(LoggingRepository)
+                .warn.mock.calls.filter(([message]) => message.includes('another record names'));
+              expect(conflictWarnings).toHaveLength(1);
+              expect(conflictWarnings[0][0]).toContain(`another record names ${targetFile}`);
+            },
+          );
         });
       });
 
-      it('deletes canonical develop revisions with the asset', async () => {
-        const legacyDatabase = await getKyselyDB();
-        const { sut, ctx } = setup(legacyDatabase);
-        ctx.getMock(JobRepository).queue.mockResolvedValue();
+      it('removes canonical develop revisions together with the deleted asset', async () => {
+        const standardDb = await getKyselyDB();
+        const { service, ctx } = createHarness({ db: standardDb, resolveJobs: true });
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
-        const masterPath = `/data/develop/${asset.id}-legacy.tif`;
-        await sql`
-          INSERT INTO public.asset_develop_revision ("assetId", "ownerId", revision, recipe, "masterPath")
-          VALUES (${asset.id}::uuid, ${user.id}::uuid, 1, '{}'::jsonb, ${masterPath})
-        `.execute(legacyDatabase);
+        const masterPath = await insertDevelopRevision(standardDb, asset.id, user.id, 'legacy.tif');
 
-        await expect(sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(JobStatus.Success);
+        await expect(service.handleAssetDeletion({ id: asset.id, deleteOnDisk: true })).resolves.toBe(
+          JobStatus.Success,
+        );
 
-        expect(fileDeletes(ctx).flat()).toContain(masterPath);
-        const revisions = await sql`
+        expect(collectQueuedFileDeletes(ctx).flat()).toContain(masterPath);
+        const remaining = await sql`
           SELECT 1 FROM public.asset_develop_revision WHERE "assetId" = ${asset.id}::uuid
-        `.execute(legacyDatabase);
-        expect(revisions.rows).toEqual([]);
+        `.execute(standardDb);
+        expect(remaining.rows).toEqual([]);
       });
     });
   });
 
-  describe('update', () => {
-    it('should not update an asset of another user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+  describe('single-asset updates (update)', () => {
+    it('rejects updating an asset owned by another user', async () => {
+      const { service, ctx } = createHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: outsider } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
 
-      await expect(sut.update(factory.auth({ user: otherUser }), asset.id, {})).rejects.toThrow(
+      await expect(service.update(factory.auth({ user: outsider }), asset.id, {})).rejects.toThrow(
         'Not found or no asset.update access',
       );
     });
 
-    it('an edit and the metadata write for the same photo both finish, without a deadlock (FL-2046)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('completes a user edit concurrently with metadata extraction without deadlocking (FL-2046)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: '' });
 
-      // Metadata extraction holds the asset row (`assertPublicationSource`), then writes the asset and its exif row.
-      const holding = Promise.withResolvers<number>();
-      const proceed = Promise.withResolvers<void>();
-      const extraction = ctx.database.transaction().execute(async (tx) => {
+      const lockHeld = Promise.withResolvers<number>();
+      const resumeExtraction = Promise.withResolvers<void>();
+
+      const extractionTx = ctx.database.transaction().execute(async (tx) => {
         const { rows } = await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(tx);
         await tx.selectFrom('asset').select('id').where('id', '=', asset.id).forUpdate().execute();
-        holding.resolve(rows[0].pid);
-        await proceed.promise;
-        const assets = new AssetRepository(tx);
-        await assets.update({ id: asset.id, fileModifiedAt: new Date('2024-01-01T00:00:00Z') });
-        await assets.upsertExif({
+        lockHeld.resolve(rows[0].pid);
+        await resumeExtraction.promise;
+
+        const txAssets = new AssetRepository(tx);
+        await txAssets.update({ id: asset.id, fileModifiedAt: new Date('2024-01-01T00:00:00Z') });
+        await txAssets.upsertExif({
           exif: { assetId: asset.id, description: 'From the file' },
           lockedPropertiesBehavior: 'skip',
         });
       });
-      const extractionPid = await holding.promise;
 
-      const editing = sut.update(auth, asset.id, { description: 'Caption', isFavorite: true });
-      const settled = Promise.allSettled([extraction, editing]);
+      const blockerPid = await lockHeld.promise;
+      const editPromise = service.update(auth, asset.id, { description: 'Caption', isFavorite: true });
+      const bothSettled = Promise.allSettled([extractionTx, editPromise]);
+
       try {
-        // The edit waits on a lock the extraction holds: the asset row now; before FL-2046, it already held the
-        // exif row the extraction writes next, and Postgres ended one of the two with a deadlock.
         const deadline = Date.now() + 10_000;
         for (;;) {
           const { rows } = await sql<{ waiting: number }>`
             SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE ${extractionPid}::int = ANY(pg_blocking_pids(pid))
+            WHERE ${blockerPid}::int = ANY(pg_blocking_pids(pid))
           `.execute(ctx.database);
           if (rows[0].waiting > 0) {
             break;
@@ -1859,12 +1782,13 @@ describe(AssetService.name, () => {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
       } finally {
-        proceed.resolve();
+        resumeExtraction.resolve();
       }
 
-      const [extracted, edited] = await settled;
-      expect(extracted).toEqual({ status: 'fulfilled', value: undefined });
-      expect(edited.status).toBe('fulfilled');
+      const [extractionResult, editResult] = await bothSettled;
+      expect(extractionResult).toEqual({ status: 'fulfilled', value: undefined });
+      expect(editResult.status).toBe('fulfilled');
+
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
           isFavorite: true,
@@ -1874,23 +1798,23 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should automatically lock lockable columns', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('automatically locks editable EXIF columns on single-asset update', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2023-11-19T18:11:00' });
 
-      await expect(
+      const readLocked = () =>
         ctx.database
           .selectFrom('asset_exif')
           .select('lockedProperties')
           .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: null });
+          .executeTakeFirstOrThrow();
 
-      await sut.update(auth, asset.id, {
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: null });
+
+      await service.update(auth, asset.id, {
         latitude: 42,
         longitude: 42,
         rating: 3,
@@ -1898,78 +1822,87 @@ describe(AssetService.name, () => {
         dateTimeOriginal: '2023-11-19T18:11:00+01:00',
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('asset_exif')
-          .select('lockedProperties')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({
+      await expect(readLocked()).resolves.toEqual({
         lockedProperties: ['timeZone', 'rating', 'description', 'latitude', 'longitude', 'dateTimeOriginal'],
       });
     });
 
-    it.each([false, true])('keeps offsetless edits in UTC with a non-UTC SQL session (bulk: %s)', async (bulk) => {
-      await defaultDatabase.connection().execute(async (database) => {
-        const { sut, ctx } = setup(database);
-        ctx.getMock(JobRepository).queue.mockResolvedValue();
-        ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it.each([false, true])(
+      'interprets offsetless dateTimeOriginal values as UTC even under a non-UTC SQL session (bulk: %s)',
+      async (isBulk) => {
+        await primaryDb.connection().execute(async (sessionDb) => {
+          const { service, ctx } = createHarness({ db: sessionDb, resolveJobs: true });
+          const { user } = await ctx.newUser();
+          const auth = factory.auth({ user });
+          const { asset } = await ctx.newAsset({ ownerId: user.id });
+          await ctx.newExif({ assetId: asset.id, timeZone: 'America/Edmonton' });
+
+          await sql`SET TIME ZONE 'America/Edmonton'`.execute(sessionDb);
+          try {
+            const payload = { dateTimeOriginal: '2020-06-10T12:30:00.123456' };
+            if (isBulk) {
+              await service.updateAll(auth, { ids: [asset.id], ...payload });
+            } else {
+              await service.update(auth, asset.id, payload);
+            }
+
+            const exifRow = await sessionDb
+              .selectFrom('asset_exif')
+              .select([sql<number>`extract(epoch from "dateTimeOriginal")::float8`.as('instant'), 'timeZone'])
+              .where('assetId', '=', asset.id)
+              .executeTakeFirstOrThrow();
+            expect(exifRow).toEqual({ instant: 1_591_792_200.123456, timeZone: 'UTC' });
+
+            await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
+              fileCreatedAt: new Date('2020-06-10T12:30:00.123Z'),
+              localDateTime: new Date('2020-06-10T12:30:00.123Z'),
+            });
+          } finally {
+            await sql`RESET TIME ZONE`.execute(sessionDb);
+          }
+        });
+      },
+    );
+
+    it.each([false, true])(
+      'preserves an IANA time zone name for subsequent relative shifts across DST (bulk: %s)',
+      async (isBulk) => {
+        const { service, ctx } = createHarness({ resolveJobs: true });
         const { user } = await ctx.newUser();
         const auth = factory.auth({ user });
         const { asset } = await ctx.newAsset({ ownerId: user.id });
-        await ctx.newExif({ assetId: asset.id, timeZone: 'America/Edmonton' });
-        await sql`SET TIME ZONE 'America/Edmonton'`.execute(database);
-        try {
-          const dto = { dateTimeOriginal: '2020-06-10T12:30:00.123456' };
-          if (bulk) await sut.updateAll(auth, { ids: [asset.id], ...dto });
-          else await sut.update(auth, asset.id, dto);
-          const exif = await database
-            .selectFrom('asset_exif')
-            .select([sql<number>`extract(epoch from "dateTimeOriginal")::float8`.as('instant'), 'timeZone'])
-            .where('assetId', '=', asset.id)
-            .executeTakeFirstOrThrow();
-          expect(exif).toEqual({ instant: 1_591_792_200.123456, timeZone: 'UTC' });
-          await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({
-            fileCreatedAt: new Date('2020-06-10T12:30:00.123Z'),
-            localDateTime: new Date('2020-06-10T12:30:00.123Z'),
-          });
-        } finally {
-          await sql`RESET TIME ZONE`.execute(database);
+        await ctx.newExif({ assetId: asset.id, timeZone: 'UTC' });
+
+        const payload = { dateTimeOriginal: '2020-03-07T12:30:00-07:00[America/Edmonton]' };
+        if (isBulk) {
+          await service.updateAll(auth, { ids: [asset.id], ...payload });
+        } else {
+          await service.update(auth, asset.id, payload);
         }
-      });
-    });
 
-    it.each([false, true])('retains a named zone for a later shift across DST (bulk: %s)', async (bulk) => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, timeZone: 'UTC' });
-      const dto = { dateTimeOriginal: '2020-03-07T12:30:00-07:00[America/Edmonton]' };
-      if (bulk) await sut.updateAll(auth, { ids: [asset.id], ...dto });
-      else await sut.update(auth, asset.id, dto);
-      await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toMatchObject({
-        exifInfo: { timeZone: 'America/Edmonton' },
-      });
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeRelative: 1440 });
-      await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toMatchObject({
-        fileCreatedAt: new Date('2020-03-08T19:30:00Z'),
-        localDateTime: new Date('2020-03-08T13:30:00Z'),
-        exifInfo: { timeZone: 'America/Edmonton' },
-      });
-    });
+        const assets = ctx.get(AssetRepository);
+        await expect(assets.getById(asset.id, { exifInfo: true })).resolves.toMatchObject({
+          exifInfo: { timeZone: 'America/Edmonton' },
+        });
 
-    it('should update dateTimeOriginal', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+        await service.updateAll(auth, { ids: [asset.id], dateTimeRelative: 1440 });
+
+        await expect(assets.getById(asset.id, { exifInfo: true })).resolves.toMatchObject({
+          fileCreatedAt: new Date('2020-03-08T19:30:00Z'),
+          localDateTime: new Date('2020-03-08T13:30:00Z'),
+          exifInfo: { timeZone: 'America/Edmonton' },
+        });
+      },
+    );
+
+    it('updates an offsetless dateTimeOriginal to UTC and locks date/timeZone properties', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: 'test', timeZone: 'America/Edmonton' });
 
-      await sut.update(auth, asset.id, { dateTimeOriginal: '2023-11-19T18:11:00' });
+      await service.update(auth, asset.id, { dateTimeOriginal: '2023-11-19T18:11:00' });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -1984,15 +1917,14 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should update dateTimeOriginal with time zone', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('updates dateTimeOriginal with an explicit non-UTC offset', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: 'test' });
 
-      await sut.update(auth, asset.id, { dateTimeOriginal: '2023-11-19T18:11:00.000-07:00' });
+      await service.update(auth, asset.id, { dateTimeOriginal: '2023-11-19T18:11:00.000-07:00' });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2001,15 +1933,14 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should update dateTimeOriginal with time zone UTC+0', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('updates dateTimeOriginal with explicit Z suffix to UTC', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: 'test', timeZone: 'UTC-7' });
 
-      await sut.update(auth, asset.id, { dateTimeOriginal: '2023-11-19T18:11:00.000Z' });
+      await service.update(auth, asset.id, { dateTimeOriginal: '2023-11-19T18:11:00.000Z' });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2020,7 +1951,7 @@ describe(AssetService.name, () => {
   });
 
   describe('approximate dates (FL-936)', () => {
-    const read = (ctx: ReturnType<typeof setup>['ctx'], id: string) =>
+    const fetchDateSnapshot = (ctx: ServiceContext, assetId: string) =>
       ctx.database
         .selectFrom('asset')
         .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
@@ -2033,66 +1964,65 @@ describe(AssetService.name, () => {
           hasDateToCheck('asset').as('toCheck'),
           sql<boolean>`coalesce('dateTimeOriginal' = any(asset_exif."lockedProperties"), false)`.as('dateSetByHand'),
         ])
-        .where('asset.id', '=', id)
+        .where('asset.id', '=', assetId)
         .executeTakeFirstOrThrow();
 
-    // 1 January 1970, 1980 and 2000 are the days a camera's clock resets to: hand-set, they are right
+    // Hand-set decade/year boundaries (including camera-clock reset dates like 1970/1980/2000) are not flagged to check.
     it.each([
-      { sent: '1975-06-15T23:30:00-07:00', dateAccuracy: 'decade' as const, start: '1970-01-01T00:00:00.000Z' },
-      { sent: '1989-12-31T23:59:59+14:00', dateAccuracy: 'decade' as const, start: '1980-01-01T00:00:00.000Z' },
-      { sent: '2004-02-29T12:00:00', dateAccuracy: 'decade' as const, start: '2000-01-01T00:00:00.000Z' },
-      { sent: '1980-01-01T00:30:00+12:00', dateAccuracy: 'year' as const, start: '1980-01-01T00:00:00.000Z' },
-      { sent: '1975-12-31T23:30:00-11:00', dateAccuracy: 'year' as const, start: '1975-01-01T00:00:00.000Z' },
+      { input: '1975-06-15T23:30:00-07:00', dateAccuracy: 'decade' as const, anchorIso: '1970-01-01T00:00:00.000Z' },
+      { input: '1989-12-31T23:59:59+14:00', dateAccuracy: 'decade' as const, anchorIso: '1980-01-01T00:00:00.000Z' },
+      { input: '2004-02-29T12:00:00', dateAccuracy: 'decade' as const, anchorIso: '2000-01-01T00:00:00.000Z' },
+      { input: '1980-01-01T00:30:00+12:00', dateAccuracy: 'year' as const, anchorIso: '1980-01-01T00:00:00.000Z' },
+      { input: '1975-12-31T23:30:00-11:00', dateAccuracy: 'year' as const, anchorIso: '1975-01-01T00:00:00.000Z' },
     ])(
-      'dates a photo to the $dateAccuracy of $sent: it sorts at $start, says so, and is not a date to check',
-      async ({ sent, dateAccuracy, start }) => {
-        const { sut, ctx } = setup();
-        ctx.getMock(JobRepository).queue.mockResolvedValue();
+      'normalizes $dateAccuracy precision for $input to $anchorIso without marking it to check',
+      async ({ input, dateAccuracy, anchorIso }) => {
+        const { service, ctx } = createHarness({ resolveJobs: true });
         const { user } = await ctx.newUser();
         const auth = factory.auth({ user });
         const { asset } = await ctx.newAsset({ ownerId: user.id });
         await ctx.newExif({ assetId: asset.id, timeZone: 'America/Edmonton' });
 
-        const response = await sut.update(auth, asset.id, { dateTimeOriginal: sent, dateAccuracy });
+        const updated = await service.update(auth, asset.id, { dateTimeOriginal: input, dateAccuracy });
 
-        expect(response.dateAccuracy).toBe(dateAccuracy);
-        expect(new Date(response.localDateTime).toISOString()).toBe(start);
-        expect(new Date(response.fileCreatedAt).toISOString()).toBe(start);
-        const row = await read(ctx, asset.id);
-        expect(row).toEqual({
+        expect(updated.dateAccuracy).toBe(dateAccuracy);
+        expect(new Date(updated.localDateTime).toISOString()).toBe(anchorIso);
+        expect(new Date(updated.fileCreatedAt).toISOString()).toBe(anchorIso);
+
+        const snapshot = await fetchDateSnapshot(ctx, asset.id);
+        expect(snapshot).toEqual({
           dateAccuracy,
-          fileCreatedAt: new Date(start),
-          localDateTime: new Date(start),
-          dateTimeOriginal: new Date(start),
+          fileCreatedAt: new Date(anchorIso),
+          localDateTime: new Date(anchorIso),
+          dateTimeOriginal: new Date(anchorIso),
           timeZone: 'UTC',
           toCheck: false,
           dateSetByHand: true,
         });
-        expect(dateProblem({ takenAt: row.fileCreatedAt, localDateTime: row.localDateTime, dateSetByHand: true })).toBe(
-          undefined,
-        );
+        expect(
+          dateProblem({ takenAt: snapshot.fileCreatedAt, localDateTime: snapshot.localDateTime, dateSetByHand: true }),
+        ).toBe(undefined);
       },
     );
 
-    it('an exact date sent later is exact again, and null alone keeps the date and drops the label', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('clears approximate accuracy when set to null or superseded by an exact timestamp', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, make: 'Canon' });
 
-      await sut.update(auth, asset.id, { dateTimeOriginal: '1975-01-01T00:00:00', dateAccuracy: 'year' });
-      const cleared = await sut.update(auth, asset.id, { dateAccuracy: null });
+      await service.update(auth, asset.id, { dateTimeOriginal: '1975-01-01T00:00:00', dateAccuracy: 'year' });
+      const cleared = await service.update(auth, asset.id, { dateAccuracy: null });
       expect(cleared.dateAccuracy).toBeUndefined();
-      await expect(read(ctx, asset.id)).resolves.toEqual(
+      await expect(fetchDateSnapshot(ctx, asset.id)).resolves.toEqual(
         expect.objectContaining({ dateAccuracy: null, localDateTime: new Date('1975-01-01T00:00:00.000Z') }),
       );
 
-      await sut.update(auth, asset.id, { dateTimeOriginal: '1975-01-01T00:00:00', dateAccuracy: 'decade' });
-      const exact = await sut.update(auth, asset.id, { dateTimeOriginal: '1976-07-04T12:00:00+02:00' });
+      await service.update(auth, asset.id, { dateTimeOriginal: '1975-01-01T00:00:00', dateAccuracy: 'decade' });
+      const exact = await service.update(auth, asset.id, { dateTimeOriginal: '1976-07-04T12:00:00+02:00' });
       expect(exact.dateAccuracy).toBeUndefined();
-      await expect(read(ctx, asset.id)).resolves.toEqual(
+      await expect(fetchDateSnapshot(ctx, asset.id)).resolves.toEqual(
         expect.objectContaining({
           dateAccuracy: null,
           fileCreatedAt: new Date('1976-07-04T10:00:00.000Z'),
@@ -2102,42 +2032,46 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('a bulk update dates photos the same way, whatever time zone is sent with it', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('applies uniform approximate anchors across a bulk batch regardless of supplied timeZone', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
-      const ids: string[] = [];
+      const assetIds: string[] = [];
+
       for (const timeZone of ['Pacific/Auckland', 'America/Edmonton', null]) {
         const { asset } = await ctx.newAsset({ ownerId: user.id });
         await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2011-03-04T10:00:00', timeZone });
-        ids.push(asset.id);
+        assetIds.push(asset.id);
       }
 
-      await sut.updateAll(auth, {
-        ids,
+      await service.updateAll(auth, {
+        ids: assetIds,
         dateTimeOriginal: '1984-05-05T12:00:00',
         dateAccuracy: 'year',
         timeZone: 'Pacific/Auckland',
       });
 
-      const start = new Date('1984-01-01T00:00:00.000Z');
-      for (const id of ids) {
-        await expect(read(ctx, id)).resolves.toEqual({
+      const yearStart = new Date('1984-01-01T00:00:00.000Z');
+      for (const assetId of assetIds) {
+        await expect(fetchDateSnapshot(ctx, assetId)).resolves.toEqual({
           dateAccuracy: 'year',
-          fileCreatedAt: start,
-          localDateTime: start,
-          dateTimeOriginal: start,
+          fileCreatedAt: yearStart,
+          localDateTime: yearStart,
+          dateTimeOriginal: yearStart,
           timeZone: 'UTC',
           toCheck: false,
           dateSetByHand: true,
         });
       }
 
-      // an exact date for all of them is exact again
-      await sut.updateAll(auth, { ids, dateTimeOriginal: '1984-05-05T12:00:00+12:00', timeZone: 'Pacific/Auckland' });
-      for (const id of ids) {
-        await expect(read(ctx, id)).resolves.toEqual(
+      await service.updateAll(auth, {
+        ids: assetIds,
+        dateTimeOriginal: '1984-05-05T12:00:00+12:00',
+        timeZone: 'Pacific/Auckland',
+      });
+
+      for (const assetId of assetIds) {
+        await expect(fetchDateSnapshot(ctx, assetId)).resolves.toEqual(
           expect.objectContaining({
             dateAccuracy: null,
             fileCreatedAt: new Date('1984-05-05T00:00:00.000Z'),
@@ -2148,24 +2082,34 @@ describe(AssetService.name, () => {
       }
     });
 
-    it('a shift or a time zone alone leaves a year or a decade as it is, and still moves the other photos', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('leaves approximate-date items untouched by relative shifts or zone-only edits while updating exact items', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
-      const { asset: scan } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: scan.id, make: 'Epson' });
-      const taken = new Date('2023-11-19T18:11:00.000Z');
-      const { asset: photo } = await ctx.newAsset({ ownerId: user.id, fileCreatedAt: taken, localDateTime: taken });
-      await ctx.newExif({ assetId: photo.id, dateTimeOriginal: taken, timeZone: 'UTC' });
-      await sut.updateAll(auth, { ids: [scan.id], dateTimeOriginal: '1975-01-01T00:00:00', dateAccuracy: 'decade' });
-      const before = await read(ctx, scan.id);
 
-      await sut.updateAll(auth, { ids: [scan.id, photo.id], dateTimeRelative: 60 });
-      await sut.updateAll(auth, { ids: [scan.id, photo.id], timeZone: 'Europe/Paris' });
+      const { asset: scannedPhoto } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({ assetId: scannedPhoto.id, make: 'Epson' });
 
-      await expect(read(ctx, scan.id)).resolves.toEqual(before);
-      await expect(read(ctx, photo.id)).resolves.toEqual(
+      const originalTime = new Date('2023-11-19T18:11:00.000Z');
+      const { asset: digitalPhoto } = await ctx.newAsset({
+        ownerId: user.id,
+        fileCreatedAt: originalTime,
+        localDateTime: originalTime,
+      });
+      await ctx.newExif({ assetId: digitalPhoto.id, dateTimeOriginal: originalTime, timeZone: 'UTC' });
+
+      await service.updateAll(auth, {
+        ids: [scannedPhoto.id],
+        dateTimeOriginal: '1975-01-01T00:00:00',
+        dateAccuracy: 'decade',
+      });
+      const initialScanSnapshot = await fetchDateSnapshot(ctx, scannedPhoto.id);
+
+      await service.updateAll(auth, { ids: [scannedPhoto.id, digitalPhoto.id], dateTimeRelative: 60 });
+      await service.updateAll(auth, { ids: [scannedPhoto.id, digitalPhoto.id], timeZone: 'Europe/Paris' });
+
+      await expect(fetchDateSnapshot(ctx, scannedPhoto.id)).resolves.toEqual(initialScanSnapshot);
+      await expect(fetchDateSnapshot(ctx, digitalPhoto.id)).resolves.toEqual(
         expect.objectContaining({
           dateAccuracy: null,
           fileCreatedAt: new Date('2023-11-19T19:11:00.000Z'),
@@ -2176,24 +2120,24 @@ describe(AssetService.name, () => {
     });
   });
 
-  describe('updateAll', () => {
-    it('should automatically lock lockable columns', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+  describe('bulk updates (updateAll)', () => {
+    it('automatically locks editable EXIF columns on bulk update', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2023-11-19T18:11:00' });
 
-      await expect(
+      const readLocked = () =>
         ctx.database
           .selectFrom('asset_exif')
           .select('lockedProperties')
           .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: null });
+          .executeTakeFirstOrThrow();
 
-      await sut.updateAll(auth, {
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: null });
+
+      await service.updateAll(auth, {
         ids: [asset.id],
         latitude: 42,
         description: 'foo',
@@ -2202,56 +2146,53 @@ describe(AssetService.name, () => {
         dateTimeOriginal: '2023-11-19T18:11:00+01:00',
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('asset_exif')
-          .select('lockedProperties')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({
+      await expect(readLocked()).resolves.toEqual({
         lockedProperties: ['timeZone', 'rating', 'description', 'latitude', 'longitude', 'dateTimeOriginal'],
       });
     });
 
-    it('moves and removes locations only for a batch of owned items, and the map follows (FL-51)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('restricts batch location edits and removals to owned items and keeps map markers in sync (FL-51)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const { user: partner } = await ctx.newUser();
       const auth = factory.auth({ user });
+
       await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id, inTimeline: true });
-      const { asset: first } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: second } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: theirs } = await ctx.newAsset({ ownerId: partner.id });
-      for (const { id } of [first, second, theirs]) {
+
+      const { asset: ownedA } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: ownedB } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: partnerAsset } = await ctx.newAsset({ ownerId: partner.id });
+
+      for (const { id } of [ownedA, ownedB, partnerAsset]) {
         await ctx.newExif({ assetId: id, latitude: 10, longitude: 20, city: 'Old', country: 'Place' });
       }
-      const markers = async () =>
+
+      const fetchSortedMarkers = async () =>
         (await ctx.get(MapRepository).getMapMarkers(user.id, [user.id, partner.id], []))
           .map(({ id, lat, lon }) => ({ id, lat, lon }))
           .toSorted((a, b) => a.id.localeCompare(b.id));
 
-      // a batch that reaches a partner's item (readable, not editable) is refused as a whole
+      // Any batch containing a read-only partner asset must fail atomically without modifying owned items.
       await expect(
-        sut.updateAll(auth, { ids: [first.id, theirs.id], latitude: 35.68, longitude: 139.69 }),
+        service.updateAll(auth, { ids: [ownedA.id, partnerAsset.id], latitude: 35.68, longitude: 139.69 }),
       ).rejects.toThrow('Not found or no asset.update access');
       await expect(
-        sut.updateAll(auth, { ids: [first.id, theirs.id], latitude: null, longitude: null }),
+        service.updateAll(auth, { ids: [ownedA.id, partnerAsset.id], latitude: null, longitude: null }),
       ).rejects.toThrow('Not found or no asset.update access');
-      await expect(markers()).resolves.toEqual(
-        [first, second, theirs]
+
+      await expect(fetchSortedMarkers()).resolves.toEqual(
+        [ownedA, ownedB, partnerAsset]
           .map(({ id }) => ({ id, lat: 10, lon: 20 }))
           .toSorted((a, b) => a.id.localeCompare(b.id)),
       );
 
-      await sut.updateAll(auth, { ids: [first.id, second.id], latitude: 35.68, longitude: 139.69 });
-      await sut.updateAll(auth, { ids: [second.id], latitude: null, longitude: null });
+      await service.updateAll(auth, { ids: [ownedA.id, ownedB.id], latitude: 35.68, longitude: 139.69 });
+      await service.updateAll(auth, { ids: [ownedB.id], latitude: null, longitude: null });
 
-      // the moved item's place name is re-derived by the queued metadata job; the removed one has no marker
-      await expect(markers()).resolves.toEqual(
+      await expect(fetchSortedMarkers()).resolves.toEqual(
         [
-          { id: first.id, lat: 35.68, lon: 139.69 },
-          { id: theirs.id, lat: 10, lon: 20 },
+          { id: ownedA.id, lat: 35.68, lon: 139.69 },
+          { id: partnerAsset.id, lat: 10, lon: 20 },
         ].toSorted((a, b) => a.id.localeCompare(b.id)),
       );
       await expect(ctx.get(MapRepository).getMapStatistics(user.id, [partner.id])).resolves.toEqual({
@@ -2261,57 +2202,51 @@ describe(AssetService.name, () => {
       });
     });
 
-    it('should release typed place names when the items move (FL-36, V-24)', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('unlocks manually typed place names when coordinates are changed (FL-36, V-24)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, city: 'Paris', country: 'France' });
+
       await ctx.database
         .updateTable('asset_exif')
         .set({ lockedProperties: ['city', 'country', 'description'] })
         .where('assetId', '=', asset.id)
         .execute();
 
-      await sut.updateAll(auth, { ids: [asset.id], latitude: 35.68, longitude: 139.69 });
+      await service.updateAll(auth, { ids: [asset.id], latitude: 35.68, longitude: 139.69 });
 
       const { lockedProperties } = await ctx.database
         .selectFrom('asset_exif')
         .select('lockedProperties')
         .where('assetId', '=', asset.id)
         .executeTakeFirstOrThrow();
-      expect([...(lockedProperties ?? [])].sort()).toEqual(['description', 'latitude', 'longitude']);
+      expect([...(lockedProperties ?? [])].toSorted()).toEqual(['description', 'latitude', 'longitude']);
     });
 
-    it('should relatively update assets', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('shifts dateTimeOriginal by a relative minute offset', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2023-11-19T18:11:00' });
 
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeRelative: -11 });
+      await service.updateAll(factory.auth({ user }), { ids: [asset.id], dateTimeRelative: -11 });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
-          exifInfo: expect.objectContaining({
-            dateTimeOriginal: '2023-11-19T18:00:00+00:00',
-          }),
+          exifInfo: expect.objectContaining({ dateTimeOriginal: '2023-11-19T18:00:00+00:00' }),
         }),
       );
     });
 
-    it('should relatively update assets with timezone', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('preserves existing timeZone and locks properties during a relative shift', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2023-11-19T18:11:00', timeZone: 'UTC+5' });
 
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeRelative: -1441 });
+      await service.updateAll(factory.auth({ user }), { ids: [asset.id], dateTimeRelative: -1441 });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2324,15 +2259,13 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should relatively update assets and set a timezone', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('combines a relative shift with a newly assigned timeZone', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2023-11-19T18:11:00' });
 
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeRelative: -11, timeZone: 'UTC+5' });
+      await service.updateAll(factory.auth({ user }), { ids: [asset.id], dateTimeRelative: -11, timeZone: 'UTC+5' });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2344,15 +2277,13 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should set asset time zones to UTC', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('updates asset timeZone to UTC without altering dateTimeOriginal', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, dateTimeOriginal: '2023-11-19T18:11:00', timeZone: 'UTC-7' });
 
-      await sut.updateAll(auth, { ids: [asset.id], timeZone: 'UTC' });
+      await service.updateAll(factory.auth({ user }), { ids: [asset.id], timeZone: 'UTC' });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2364,15 +2295,13 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should update dateTimeOriginal', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('updates an offsetless dateTimeOriginal in bulk to UTC and locks date/timeZone fields', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: 'test', timeZone: 'America/Edmonton' });
 
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeOriginal: '2023-11-19T18:11:00' });
+      await service.updateAll(factory.auth({ user }), { ids: [asset.id], dateTimeOriginal: '2023-11-19T18:11:00' });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2387,15 +2316,16 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should update dateTimeOriginal with time zone', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('updates dateTimeOriginal in bulk with a non-UTC offset', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: 'test' });
 
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeOriginal: '2023-11-19T18:11:00.000-07:00' });
+      await service.updateAll(factory.auth({ user }), {
+        ids: [asset.id],
+        dateTimeOriginal: '2023-11-19T18:11:00.000-07:00',
+      });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2404,15 +2334,16 @@ describe(AssetService.name, () => {
       );
     });
 
-    it('should update dateTimeOriginal with UTC time zone', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('updates dateTimeOriginal in bulk with explicit Z suffix to UTC', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: 'test', timeZone: 'UTC-7' });
 
-      await sut.updateAll(auth, { ids: [asset.id], dateTimeOriginal: '2023-11-19T18:11:00.000Z' });
+      await service.updateAll(factory.auth({ user }), {
+        ids: [asset.id],
+        dateTimeOriginal: '2023-11-19T18:11:00.000Z',
+      });
 
       await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
         expect.objectContaining({
@@ -2422,34 +2353,33 @@ describe(AssetService.name, () => {
     });
   });
 
-  describe('getOcr', () => {
-    it('should require access', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset } = await ctx.newAsset({ ownerId: user2.id });
+  describe('OCR retrieval (getOcr)', () => {
+    it('rejects OCR reads for assets the caller cannot access', async () => {
+      const { service, ctx } = createHarness();
+      const { user: caller } = await ctx.newUser();
+      const { user: owner } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
 
-      await expect(sut.getOcr(auth, asset.id)).rejects.toThrow('Not found or no asset.read access');
+      await expect(service.getOcr(factory.auth({ user: caller }), asset.id)).rejects.toThrow(
+        'Not found or no asset.read access',
+      );
     });
 
-    it('should work', async () => {
-      const { sut, ctx } = setup();
+    it('returns unrotated OCR bounding boxes for an accessible asset', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, exifImageHeight: 42, exifImageWidth: 69, orientation: '1' });
       ctx.getMock(OcrRepository).getByAssetId.mockResolvedValue([factory.assetOcr()]);
 
-      await expect(sut.getOcr(auth, asset.id)).resolves.toEqual([
+      await expect(service.getOcr(factory.auth({ user }), asset.id)).resolves.toEqual([
         expect.objectContaining({ x1: 0.1, x2: 0.3, x3: 0.3, x4: 0.1, y1: 0.2, y2: 0.2, y3: 0.4, y4: 0.4 }),
       ]);
     });
 
-    it('should apply rotation', async () => {
-      const { sut, ctx } = setup();
+    it('transforms OCR coordinates when a rotation edit is present', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, exifImageHeight: 42, exifImageWidth: 69, orientation: '1' });
       await ctx.database
@@ -2458,7 +2388,7 @@ describe(AssetService.name, () => {
         .execute();
       ctx.getMock(OcrRepository).getByAssetId.mockResolvedValue([factory.assetOcr()]);
 
-      await expect(sut.getOcr(auth, asset.id)).resolves.toEqual([
+      await expect(service.getOcr(factory.auth({ user }), asset.id)).resolves.toEqual([
         expect.objectContaining({
           x1: 0.6,
           x2: 0.8,
@@ -2473,204 +2403,145 @@ describe(AssetService.name, () => {
     });
   });
 
-  describe('getOcr', () => {
-    it('should require access', async () => {
-      const { sut, ctx } = setup();
+  describe('bulk metadata upsert (upsertBulkMetadata)', () => {
+    it('inserts a metadata entry for a single asset', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset } = await ctx.newAsset({ ownerId: user2.id });
-
-      await expect(sut.getOcr(auth, asset.id)).rejects.toThrow('Not found or no asset.read access');
-    });
-
-    it('should work', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, exifImageHeight: 42, exifImageWidth: 69, orientation: '1' });
-      ctx.getMock(OcrRepository).getByAssetId.mockResolvedValue([factory.assetOcr()]);
 
-      await expect(sut.getOcr(auth, asset.id)).resolves.toEqual([
-        expect.objectContaining({ x1: 0.1, x2: 0.3, x3: 0.3, x4: 0.1, y1: 0.2, y2: 0.2, y3: 0.4, y4: 0.4 }),
-      ]);
-    });
+      await service.upsertBulkMetadata(factory.auth({ user }), {
+        items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'foo' } }],
+      });
 
-    it('should apply rotation', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, exifImageHeight: 42, exifImageWidth: 69, orientation: '1' });
-      await ctx.database
-        .insertInto('asset_edit')
-        .values({ assetId: asset.id, action: AssetEditAction.Rotate, parameters: { angle: 90 }, sequence: 1 })
-        .execute();
-      ctx.getMock(OcrRepository).getByAssetId.mockResolvedValue([factory.assetOcr()]);
-
-      await expect(sut.getOcr(auth, asset.id)).resolves.toEqual([
-        expect.objectContaining({
-          x1: 0.6,
-          x2: 0.8,
-          x3: 0.8,
-          x4: 0.6,
-          y1: expect.any(Number),
-          y2: expect.any(Number),
-          y3: 0.3,
-          y4: 0.3,
-        }),
-      ]);
-    });
-  });
-
-  describe('upsertBulkMetadata', () => {
-    it('should work', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const items = [{ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'foo' } }];
-
-      await sut.upsertBulkMetadata(auth, { items });
-
-      const metadata = await ctx.get(AssetRepository).getMetadata(asset.id);
-      expect(metadata.length).toEqual(1);
-      expect(metadata[0]).toEqual(
+      const entries = await ctx.get(AssetRepository).getMetadata(asset.id);
+      expect(entries.length).toEqual(1);
+      expect(entries[0]).toEqual(
         expect.objectContaining({ key: AssetMetadataKey.MobileApp, value: { iCloudId: 'foo' } }),
       );
     });
 
-    it('should work on conflict', async () => {
-      const { sut, ctx } = setup();
+    it('overwrites an existing metadata key on conflict', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newMetadata({ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'old-id' } });
 
-      // verify existing metadata
-      await expect(ctx.get(AssetRepository).getMetadata(asset.id)).resolves.toEqual([
+      const assets = ctx.get(AssetRepository);
+      await expect(assets.getMetadata(asset.id)).resolves.toEqual([
         expect.objectContaining({ key: AssetMetadataKey.MobileApp, value: { iCloudId: 'old-id' } }),
       ]);
 
-      const items = [{ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'new-id' } }];
-      await sut.upsertBulkMetadata(auth, { items });
+      await service.upsertBulkMetadata(factory.auth({ user }), {
+        items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'new-id' } }],
+      });
 
-      // verify updated metadata
-      await expect(ctx.get(AssetRepository).getMetadata(asset.id)).resolves.toEqual([
+      await expect(assets.getMetadata(asset.id)).resolves.toEqual([
         expect.objectContaining({ key: AssetMetadataKey.MobileApp, value: { iCloudId: 'new-id' } }),
       ]);
     });
 
-    it('should work with multiple assets', async () => {
-      const { sut, ctx } = setup();
+    it('upserts metadata entries across multiple assets in one call', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: first } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: second } = await ctx.newAsset({ ownerId: user.id });
 
-      const items = [
-        { assetId: asset1.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
-        { assetId: asset2.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id2' } },
-      ];
+      await service.upsertBulkMetadata(factory.auth({ user }), {
+        items: [
+          { assetId: first.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
+          { assetId: second.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id2' } },
+        ],
+      });
 
-      await sut.upsertBulkMetadata(auth, { items });
-
-      const metadata1 = await ctx.get(AssetRepository).getMetadata(asset1.id);
-      expect(metadata1).toEqual([
+      const assets = ctx.get(AssetRepository);
+      await expect(assets.getMetadata(first.id)).resolves.toEqual([
         expect.objectContaining({ key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } }),
       ]);
-
-      const metadata2 = await ctx.get(AssetRepository).getMetadata(asset2.id);
-      expect(metadata2).toEqual([
+      await expect(assets.getMetadata(second.id)).resolves.toEqual([
         expect.objectContaining({ key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id2' } }),
       ]);
     });
 
-    it('should work with multiple metadata for the same asset', async () => {
-      const { sut, ctx } = setup();
+    it('stores multiple distinct metadata keys for the same asset', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      const items = [
-        { assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
-        { assetId: asset.id, key: 'some-other-key', value: { foo: 'bar' } },
-      ];
+      await service.upsertBulkMetadata(factory.auth({ user }), {
+        items: [
+          { assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } },
+          { assetId: asset.id, key: 'some-other-key', value: { foo: 'bar' } },
+        ],
+      });
 
-      await sut.upsertBulkMetadata(auth, { items });
-
-      const metadata = await ctx.get(AssetRepository).getMetadata(asset.id);
-      expect(metadata).toEqual(
+      const entries = await ctx.get(AssetRepository).getMetadata(asset.id);
+      expect(entries).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            key: AssetMetadataKey.MobileApp,
-            value: { iCloudId: 'id1' },
-          }),
-          expect.objectContaining({
-            key: 'some-other-key',
-            value: { foo: 'bar' },
-          }),
+          expect.objectContaining({ key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } }),
+          expect.objectContaining({ key: 'some-other-key', value: { foo: 'bar' } }),
         ]),
       );
     });
   });
 
-  describe('deleteBulkMetadata', () => {
-    it('should work', async () => {
-      const { sut, ctx } = setup();
+  describe('bulk metadata deletion (deleteBulkMetadata)', () => {
+    it('deletes an existing metadata key from an asset', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newMetadata({ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'foo' } });
 
-      await sut.deleteBulkMetadata(auth, { items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp }] });
+      await service.deleteBulkMetadata(factory.auth({ user }), {
+        items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp }],
+      });
 
-      const metadata = await ctx.get(AssetRepository).getMetadata(asset.id);
-      expect(metadata.length).toEqual(0);
+      const entries = await ctx.get(AssetRepository).getMetadata(asset.id);
+      expect(entries.length).toEqual(0);
     });
 
-    it('should work even if the item does not exist', async () => {
-      const { sut, ctx } = setup();
+    it('succeeds cleanly when the targeted metadata key does not exist', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.deleteBulkMetadata(auth, { items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp }] });
+      await service.deleteBulkMetadata(factory.auth({ user }), {
+        items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp }],
+      });
 
-      const metadata = await ctx.get(AssetRepository).getMetadata(asset.id);
-      expect(metadata.length).toEqual(0);
+      const entries = await ctx.get(AssetRepository).getMetadata(asset.id);
+      expect(entries.length).toEqual(0);
     });
 
-    it('should work with multiple assets', async () => {
-      const { sut, ctx } = setup();
+    it('deletes metadata keys across multiple assets in one batch', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newMetadata({ assetId: asset1.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } });
-      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newMetadata({ assetId: asset2.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id2' } });
+      const { asset: first } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: second } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.deleteBulkMetadata(auth, {
+      await ctx.newMetadata({ assetId: first.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } });
+      await ctx.newMetadata({ assetId: second.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id2' } });
+
+      await service.deleteBulkMetadata(factory.auth({ user }), {
         items: [
-          { assetId: asset1.id, key: AssetMetadataKey.MobileApp },
-          { assetId: asset2.id, key: AssetMetadataKey.MobileApp },
+          { assetId: first.id, key: AssetMetadataKey.MobileApp },
+          { assetId: second.id, key: AssetMetadataKey.MobileApp },
         ],
       });
 
-      await expect(ctx.get(AssetRepository).getMetadata(asset1.id)).resolves.toEqual([]);
-      await expect(ctx.get(AssetRepository).getMetadata(asset2.id)).resolves.toEqual([]);
+      const assets = ctx.get(AssetRepository);
+      await expect(assets.getMetadata(first.id)).resolves.toEqual([]);
+      await expect(assets.getMetadata(second.id)).resolves.toEqual([]);
     });
 
-    it('should work with multiple metadata for the same asset', async () => {
-      const { sut, ctx } = setup();
+    it('deletes multiple metadata keys belonging to the same asset', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
+
       await ctx.newMetadata({ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } });
       await ctx.newMetadata({ assetId: asset.id, key: 'some-other-key', value: { foo: 'bar' } });
 
-      await sut.deleteBulkMetadata(auth, {
+      await service.deleteBulkMetadata(factory.auth({ user }), {
         items: [
           { assetId: asset.id, key: AssetMetadataKey.MobileApp },
           { assetId: asset.id, key: 'some-other-key' },
@@ -2680,127 +2551,130 @@ describe(AssetService.name, () => {
       await expect(ctx.get(AssetRepository).getMetadata(asset.id)).resolves.toEqual([]);
     });
 
-    it('should not delete unspecified keys', async () => {
-      const { sut, ctx } = setup();
+    it('leaves unspecified metadata keys intact on the asset', async () => {
+      const { service, ctx } = createHarness();
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
+
       await ctx.newMetadata({ assetId: asset.id, key: AssetMetadataKey.MobileApp, value: { iCloudId: 'id1' } });
       await ctx.newMetadata({ assetId: asset.id, key: 'some-other-key', value: { foo: 'bar' } });
 
-      await sut.deleteBulkMetadata(auth, {
+      await service.deleteBulkMetadata(factory.auth({ user }), {
         items: [{ assetId: asset.id, key: AssetMetadataKey.MobileApp }],
       });
 
-      const metadata = await ctx.get(AssetRepository).getMetadata(asset.id);
-      expect(metadata).toEqual([expect.objectContaining({ key: 'some-other-key', value: { foo: 'bar' } })]);
+      await expect(ctx.get(AssetRepository).getMetadata(asset.id)).resolves.toEqual([
+        expect.objectContaining({ key: 'some-other-key', value: { foo: 'bar' } }),
+      ]);
     });
   });
 
-  describe('editAsset', () => {
-    it('should require access', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { asset } = await ctx.newAsset({ ownerId: user2.id });
+  describe('non-destructive edits (editAsset)', () => {
+    it('rejects editing an asset owned by another user', async () => {
+      const { service, ctx } = createHarness();
+      const { user: caller } = await ctx.newUser();
+      const { user: owner } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
 
       await expect(
-        sut.editAsset(auth, asset.id, { edits: [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }] }),
+        service.editAsset(factory.auth({ user: caller }), asset.id, {
+          edits: [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }],
+        }),
       ).rejects.toThrow('Not found or no asset.edit.create access');
     });
 
-    it('should work', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('persists edit actions and marks the asset as edited', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, exifImageHeight: 42, exifImageWidth: 69, orientation: '1' });
 
-      const editAction = { action: AssetEditAction.Rotate, parameters: { angle: 90 } } as const;
-      const editResponse = { ...editAction, id: expect.any(String) };
-      await expect(sut.editAsset(auth, asset.id, { edits: [editAction] })).resolves.toEqual({
-        assetId: asset.id,
-        edits: [editResponse],
-      });
+      const rotationEdit = { action: AssetEditAction.Rotate, parameters: { angle: 90 } } as const;
+      const expectedEdit = { ...rotationEdit, id: expect.any(String) };
 
+      await expect(service.editAsset(factory.auth({ user }), asset.id, { edits: [rotationEdit] })).resolves.toEqual({
+        assetId: asset.id,
+        edits: [expectedEdit],
+      });
       await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toEqual(
         expect.objectContaining({ isEdited: true }),
       );
-      await expect(ctx.get(AssetEditRepository).getAll(asset.id)).resolves.toEqual([editResponse]);
+      await expect(ctx.get(AssetEditRepository).getAll(asset.id)).resolves.toEqual([expectedEdit]);
     });
   });
 
-  describe('moving an album cover into the Locked folder (FL-53)', () => {
-    const older = new Date('2024-01-01T00:00:00.000Z');
-    const newer = new Date('2024-06-01T00:00:00.000Z');
+  describe('album cover and person face updates on Locked move (FL-53)', () => {
+    const earlierDate = new Date('2024-01-01T00:00:00.000Z');
+    const laterDate = new Date('2024-06-01T00:00:00.000Z');
 
-    const coverSetup = async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
-      const { user } = await ctx.newUser();
-      const { user: member } = await ctx.newUser();
-      const auth = factory.auth({ user, session: { id: factory.uuid(), hasElevatedPermission: true } });
-      const { asset: cover } = await ctx.newAsset({ ownerId: user.id, fileCreatedAt: newer });
-      const { asset: fallback } = await ctx.newAsset({ ownerId: user.id, fileCreatedAt: older });
-      const { album } = await ctx.newAlbum({ ownerId: user.id, albumThumbnailAssetId: cover.id }, [
-        cover.id,
-        fallback.id,
+    const createCoverScenario = async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
+      const { user: owner } = await ctx.newUser();
+      const { user: otherOwner } = await ctx.newUser();
+      const auth = createElevatedAuth(owner);
+
+      const { asset: coverAsset } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: laterDate });
+      const { asset: alternateAsset } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: earlierDate });
+
+      const { album: ownerAlbum } = await ctx.newAlbum({ ownerId: owner.id, albumThumbnailAssetId: coverAsset.id }, [
+        coverAsset.id,
+        alternateAsset.id,
       ]);
-      // another person's album the owner added the photo to, where it is the only member
-      const { album: sharedAlbum } = await ctx.newAlbum({ ownerId: member.id, albumThumbnailAssetId: cover.id }, [
-        cover.id,
-      ]);
-      const coverOf = (albumId: string) =>
+      const { album: otherUserAlbum } = await ctx.newAlbum(
+        { ownerId: otherOwner.id, albumThumbnailAssetId: coverAsset.id },
+        [coverAsset.id],
+      );
+
+      const readCoverAssetId = (albumId: string) =>
         ctx.database
           .selectFrom('album')
           .select('albumThumbnailAssetId')
           .where('id', '=', albumId)
           .executeTakeFirstOrThrow()
-          .then(({ albumThumbnailAssetId }) => albumThumbnailAssetId);
-      return { sut, ctx, auth, cover, fallback, album, sharedAlbum, coverOf };
+          .then((row) => row.albumThumbnailAssetId);
+
+      return { service, ctx, auth, coverAsset, alternateAsset, ownerAlbum, otherUserAlbum, readCoverAssetId };
     };
 
-    it("keeps the owner's cover and releases the one in another person's album when one asset is moved", async () => {
-      const { sut, auth, cover, album, sharedAlbum, coverOf } = await coverSetup();
+    it("retains the owner's album cover and clears another user's album cover on single lock (FL-2210)", async () => {
+      const { service, auth, coverAsset, ownerAlbum, otherUserAlbum, readCoverAssetId } = await createCoverScenario();
 
-      await sut.update(auth, cover.id, { visibility: AssetVisibility.Locked });
+      await service.update(auth, coverAsset.id, { visibility: AssetVisibility.Locked });
 
-      // FL-2210: any Locked photo may be its owner's album cover
-      await expect(coverOf(album.id)).resolves.toBe(cover.id);
-      await expect(coverOf(sharedAlbum.id)).resolves.toBeNull();
+      await expect(readCoverAssetId(ownerAlbum.id)).resolves.toBe(coverAsset.id);
+      await expect(readCoverAssetId(otherUserAlbum.id)).resolves.toBeNull();
     });
 
-    it("keeps the owner's cover and releases the one in another person's album when assets are moved in bulk", async () => {
-      const { sut, auth, cover, album, sharedAlbum, coverOf } = await coverSetup();
+    it("retains the owner's album cover and clears another user's album cover on bulk lock (FL-2210)", async () => {
+      const { service, auth, coverAsset, ownerAlbum, otherUserAlbum, readCoverAssetId } = await createCoverScenario();
 
-      await sut.updateAll(auth, { ids: [cover.id], visibility: AssetVisibility.Locked });
+      await service.updateAll(auth, { ids: [coverAsset.id], visibility: AssetVisibility.Locked });
 
-      await expect(coverOf(album.id)).resolves.toBe(cover.id);
-      await expect(coverOf(sharedAlbum.id)).resolves.toBeNull();
+      await expect(readCoverAssetId(ownerAlbum.id)).resolves.toBe(coverAsset.id);
+      await expect(readCoverAssetId(otherUserAlbum.id)).resolves.toBeNull();
     });
 
-    it('keeps the cover when an asset is only archived', async () => {
-      const { sut, auth, cover, album, coverOf } = await coverSetup();
+    it('keeps the album cover unchanged when an asset is archived rather than locked', async () => {
+      const { service, auth, coverAsset, ownerAlbum, readCoverAssetId } = await createCoverScenario();
 
-      await sut.updateAll(auth, { ids: [cover.id], visibility: AssetVisibility.Archive });
+      await service.updateAll(auth, { ids: [coverAsset.id], visibility: AssetVisibility.Archive });
 
-      await expect(coverOf(album.id)).resolves.toBe(cover.id);
+      await expect(readCoverAssetId(ownerAlbum.id)).resolves.toBe(coverAsset.id);
     });
 
-    it("moves a person's featured face off the photo and queues a new thumbnail from the next face", async () => {
-      const { sut, ctx, auth, cover, fallback } = await coverSetup();
+    it("reassigns a person's featured face to the next face and queues thumbnail regeneration on lock", async () => {
+      const { service, ctx, auth, coverAsset, alternateAsset } = await createCoverScenario();
       const { person } = await ctx.newPerson({ ownerId: auth.user.id, thumbnailPath: '/thumbs/person.jpeg' });
+
       const { assetFace: lockedFace } = await ctx.newAssetFace({
-        assetId: cover.id,
+        assetId: coverAsset.id,
         personGroupId: person.personGroupId,
       });
-      const { assetFace: nextFace } = await ctx.newAssetFace({
-        assetId: fallback.id,
+      const { assetFace: replacementFace } = await ctx.newAssetFace({
+        assetId: alternateAsset.id,
         personGroupId: person.personGroupId,
       });
+
       await ctx.database
         .updateTable('person')
         .set({ faceAssetId: lockedFace.id })
@@ -2808,7 +2682,7 @@ describe(AssetService.name, () => {
         .where('personGroupId', '=', person.personGroupId)
         .execute();
 
-      await sut.updateAll(auth, { ids: [cover.id], visibility: AssetVisibility.Locked });
+      await service.updateAll(auth, { ids: [coverAsset.id], visibility: AssetVisibility.Locked });
 
       await expect(
         ctx.database
@@ -2817,7 +2691,8 @@ describe(AssetService.name, () => {
           .where('ownerId', '=', auth.user.id)
           .where('personGroupId', '=', person.personGroupId)
           .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ faceAssetId: nextFace.id, thumbnailPath: '' });
+      ).resolves.toEqual({ faceAssetId: replacementFace.id, thumbnailPath: '' });
+
       expect(ctx.getMock(JobRepository).queueAll).toHaveBeenCalledWith([
         {
           name: JobName.PersonGenerateThumbnail,
@@ -2827,87 +2702,63 @@ describe(AssetService.name, () => {
     });
   });
 
-  describe('notifying stack siblings when Locked state changes (FL-53)', () => {
-    it('pushes a real-time update for a stack sibling when the other member is locked', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+  describe('real-time notifications for stack siblings on Locked state change (FL-53)', () => {
+    it('broadcasts lock updates and hide events for both primary and sibling on single lock (FL-1767)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user, session: { id: factory.uuid(), hasElevatedPermission: true } });
+      const auth = createElevatedAuth(user);
       const { asset: primary } = await ctx.newAsset({ ownerId: user.id });
       const { asset: sibling } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newStack({ ownerId: user.id }, [primary.id, sibling.id]);
 
-      await sut.update(auth, primary.id, { visibility: AssetVisibility.Locked });
+      await service.update(auth, primary.id, { visibility: AssetVisibility.Locked });
 
-      expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenCalledWith(
-        'on_asset_update',
-        expect.any(Array), // the owner's unlocked sessions only (FL-1767)
-        expect.objectContaining({ id: primary.id, visibility: AssetVisibility.Locked }),
-      );
-      expect(ctx.getMock(WebsocketRepository).clientSendExcept).toHaveBeenCalledWith(
-        'on_asset_hidden',
-        user.id,
-        expect.any(Array),
-        primary.id,
-      );
-      expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenCalledWith(
-        'on_asset_update',
-        expect.any(Array), // the owner's unlocked sessions only (FL-1767)
-        expect.objectContaining({ id: sibling.id, visibility: AssetVisibility.Locked }),
-      );
-      expect(ctx.getMock(WebsocketRepository).clientSendExcept).toHaveBeenCalledWith(
-        'on_asset_hidden',
-        user.id,
-        expect.any(Array),
-        sibling.id,
-      );
+      const wsMock = ctx.getMock(WebsocketRepository);
+      for (const id of [primary.id, sibling.id]) {
+        expect(wsMock.clientSend).toHaveBeenCalledWith(
+          'on_asset_update',
+          expect.any(Array),
+          expect.objectContaining({ id, visibility: AssetVisibility.Locked }),
+        );
+        expect(wsMock.clientSendExcept).toHaveBeenCalledWith('on_asset_hidden', user.id, expect.any(Array), id);
+      }
     });
 
-    it('pushes a real-time update for every sibling in a bulk move', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    it('broadcasts lock updates and hide events for stack siblings during a bulk lock (FL-1767)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user, session: { id: factory.uuid(), hasElevatedPermission: true } });
+      const auth = createElevatedAuth(user);
       const { asset: primary } = await ctx.newAsset({ ownerId: user.id });
       const { asset: sibling } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newStack({ ownerId: user.id }, [primary.id, sibling.id]);
 
-      await sut.updateAll(auth, { ids: [primary.id], visibility: AssetVisibility.Locked });
+      await service.updateAll(auth, { ids: [primary.id], visibility: AssetVisibility.Locked });
 
-      expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenCalledWith(
+      const wsMock = ctx.getMock(WebsocketRepository);
+      expect(wsMock.clientSend).toHaveBeenCalledWith(
         'on_asset_update',
-        expect.any(Array), // the owner's unlocked sessions only (FL-1767)
+        expect.any(Array),
         expect.objectContaining({ id: sibling.id, visibility: AssetVisibility.Locked }),
       );
-      expect(ctx.getMock(WebsocketRepository).clientSendExcept).toHaveBeenCalledWith(
-        'on_asset_hidden',
-        user.id,
-        expect.any(Array),
-        sibling.id,
-      );
+      expect(wsMock.clientSendExcept).toHaveBeenCalledWith('on_asset_hidden', user.id, expect.any(Array), sibling.id);
     });
 
-    it('pushes only its own update for an asset that is not in a stack', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(JobRepository).queue.mockResolvedValue();
+    it('broadcasts a single lock update when locking an unstacked asset (FL-1767)', async () => {
+      const { service, ctx } = createHarness({ resolveJobs: true });
       const { user } = await ctx.newUser();
-      const auth = factory.auth({ user, session: { id: factory.uuid(), hasElevatedPermission: true } });
+      const auth = createElevatedAuth(user);
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.update(auth, asset.id, { visibility: AssetVisibility.Locked });
+      await service.update(auth, asset.id, { visibility: AssetVisibility.Locked });
 
-      expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenCalledTimes(1);
-      expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenCalledWith(
+      const wsMock = ctx.getMock(WebsocketRepository);
+      expect(wsMock.clientSend).toHaveBeenCalledTimes(1);
+      expect(wsMock.clientSend).toHaveBeenCalledWith(
         'on_asset_update',
-        expect.any(Array), // the owner's unlocked sessions only (FL-1767)
+        expect.any(Array),
         expect.objectContaining({ id: asset.id }),
       );
-      expect(ctx.getMock(WebsocketRepository).clientSendExcept).toHaveBeenCalledWith(
-        'on_asset_hidden',
-        user.id,
-        expect.any(Array),
-        asset.id,
-      );
+      expect(wsMock.clientSendExcept).toHaveBeenCalledWith('on_asset_hidden', user.id, expect.any(Array), asset.id);
     });
   });
 });

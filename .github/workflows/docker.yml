@@ -1,26 +1,16 @@
+# Frameleaf 1.4.0 container candidate build, qualification, and publication workflow.
+# Run manually on main before a release (Deploy production requires a successful same-SHA run
+# of this workflow plus a dispatched Test run covering Arm e2e lanes; FL-1733).
 name: Deploy
-
-# Run by hand on main before a release (Deploy production needs a successful same-SHA run of this
-# workflow and a dispatched Test run, the only kind with the Arm e2e lanes; FL-1733). It no longer runs
-# after every merge, so `edge` moves only when this runs.
-on:
-  workflow_dispatch:
-
-# Serialize candidate builds; do not cancel a partially published candidate.
+'on': { workflow_dispatch: null }
 concurrency:
-  group: frameleaf-container-candidates
-  cancel-in-progress: false
-
-permissions: {}
-
-jobs:
+  { group: frameleaf-container-candidates, cancel-in-progress: false }
+permissions: {} # job-scoped permissions only
+jobs: # plan, quality gates, archive builds, deploy test, publish, and summaries
   changes:
     if: github.repository == 'Frameleaf/frameleaf-app' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
-      packages: read
+    permissions: { contents: read, actions: read, packages: read }
     outputs:
       server: ${{ steps.filter.outputs.server }}
       machine-learning: ${{ steps.assistant.outputs.variant == 'cpu' || steps.filter.outputs['machine-learning'] == 'true' }}
@@ -47,28 +37,20 @@ jobs:
   integration:
     if: github.repository == 'Frameleaf/frameleaf-app' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
     uses: ./.github/workflows/frameleaf-quality.yml
-    permissions:
-      contents: read
+    permissions: { contents: read }
 
-  # FL-142 (owner decision 2026-09-27): nothing is pushed until the images just built pass a deployment
-  # test on this run's runners. The server and the CPU machine-learning image are built to OCI archives
-  # (no push), deployed together with the release Compose file and tested, and only then pushed by digest,
-  # byte for byte. A pinned OpenVINO Assistant uses the same archive path on hosted Linux amd64. Other
-  # hardware variants build and push after the deployment test. Archive builds run alongside integration; only the
-  # deployment test and every push wait for integration.
+  # FL-142: archive server and CPU ML images first, deploy-test them together, and push byte-for-byte
+  # only after deployment verification passes. Pinned OpenVINO Assistant follows the same archive gate.
   server:
     name: Build Server (archive, not pushed)
     needs: [changes]
     if: needs.changes.outputs.server == 'true'
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     with:
       image: frameleaf-server
       context: .
@@ -84,14 +66,11 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs['machine-learning'] == 'true'
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     with:
       image: frameleaf-machine-learning
       context: machine-learning
@@ -109,14 +88,11 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.assistant-variant == 'openvino'
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     with:
       image: frameleaf-machine-learning
       context: machine-learning
@@ -133,15 +109,14 @@ jobs:
     name: Qualify the pinned Assistant planner
     needs: [changes, machine-learning, machine-learning-openvino-archive]
     if: >-
-      !cancelled() && needs.changes.result == 'success' &&
-      ((needs.changes.outputs.assistant-variant == 'cpu' && needs.machine-learning.result == 'success') ||
-      (needs.changes.outputs.assistant-variant == 'openvino' && needs.machine-learning-openvino-archive.result == 'success'))
+      !cancelled() && needs.changes.result == 'success' && ((needs.changes.outputs.assistant-variant == 'cpu' &&
+      needs.machine-learning.result == 'success') || (needs.changes.outputs.assistant-variant == 'openvino' &&
+      needs.machine-learning-openvino-archive.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       amd64-manifest: ${{ steps.qualify.outputs.amd64-manifest }}
-    permissions:
-      contents: read
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,25 +156,20 @@ jobs:
       [changes, integration, server, machine-learning, assistant-qualification]
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.integration.result == 'success' &&
-      contains(fromJSON('["success","skipped"]'), needs.server.result) &&
-      contains(fromJSON('["success","skipped"]'), needs['machine-learning'].result) &&
-      ((needs.changes.outputs.assistant-qualification == 'false' && needs.assistant-qualification.result == 'skipped') ||
-      (needs.changes.outputs.assistant-qualification == 'true' && needs.assistant-qualification.result == 'success' && needs.assistant-qualification.outputs.amd64-manifest != ''))
+      contains(fromJSON('["success","skipped"]'), needs.server.result) && contains(fromJSON('["success","skipped"]'),
+      needs['machine-learning'].result) && ((needs.changes.outputs.assistant-qualification == 'false' &&
+      needs.assistant-qualification.result == 'skipped') || (needs.changes.outputs.assistant-qualification == 'true' &&
+      needs.assistant-qualification.result == 'success' && needs.assistant-qualification.outputs.amd64-manifest != ''))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    permissions:
-      contents: read
-      actions: read
-      packages: read
+    permissions: { contents: read, actions: read, packages: read }
     strategy:
       fail-fast: true
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         include:
-          - runner: ubuntu-24.04
-            architecture: amd64
-          - runner: ubuntu-24.04-arm
-            architecture: arm64
+          - { runner: ubuntu-24.04, architecture: amd64 }
+          - { runner: ubuntu-24.04-arm, architecture: arm64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,14 +212,11 @@ jobs:
     # !cancelled(): the other image's build may be skipped, which would otherwise skip this job too.
     if: ${{ !cancelled() && needs.changes.outputs.server == 'true' && needs.server.result == 'success' && needs['deploy-test'].result == 'success' }}
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     with:
       image: frameleaf-server
       context: .
@@ -265,14 +232,11 @@ jobs:
     needs: [changes, deploy-test, machine-learning, assistant-qualification]
     if: ${{ !cancelled() && needs.changes.outputs['machine-learning'] == 'true' && needs['machine-learning'].result == 'success' && needs['deploy-test'].result == 'success' }}
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     with:
       image: frameleaf-machine-learning
       context: machine-learning
@@ -290,36 +254,36 @@ jobs:
     name: Build and Push ML hardware variants
     needs: [changes, deploy-test]
     if: ${{ !cancelled() && needs.changes.outputs['machine-learning'] == 'true' && needs['deploy-test'].result == 'success' }}
-    strategy:
+    strategy: # accelerated ML build matrix
       fail-fast: false
-      matrix:
+      matrix: # CUDA and ROCm hardware variants
         include:
-          - device: cuda
-            suffix: '-cuda'
-            # FL-997: arm64 for Grace and other arm64 CUDA servers (not Jetson, which needs L4T).
-            platforms: linux/amd64,linux/arm64
-            target: prod
-          - device: rocm
-            suffix: '-rocm'
-            platforms: linux/amd64
-            target: prod
+          - {
+              device: cuda,
+              suffix: '-cuda',
+              platforms: 'linux/amd64,linux/arm64',
+              target: prod,
+            } # FL-997: arm64 CUDA servers
+          - {
+              device: rocm,
+              suffix: '-rocm',
+              platforms: 'linux/amd64',
+              target: prod,
+            }
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
-    with:
+    permissions: { contents: read, actions: read, packages: write }
+    with: # hardware build inputs
       image: frameleaf-machine-learning
-      context: machine-learning
-      dockerfile: machine-learning/Dockerfile
+      context: 'machine-learning'
+      dockerfile: 'machine-learning/Dockerfile'
       build-contexts: frameleaf=.
       source-sha: ${{ github.sha }}
       suffix: ${{ matrix.suffix }}
-      platforms: ${{ matrix.platforms }}
+      platforms: '${{ matrix.platforms }}'
       target: ${{ matrix.target }}
       device: ${{ matrix.device }}
       mode: push
@@ -328,17 +292,14 @@ jobs:
     name: Publish ML OpenVINO
     needs: [changes, deploy-test, assistant-qualification]
     if: >-
-      !cancelled() && needs['deploy-test'].result == 'success' &&
-      (needs.changes.outputs['machine-learning'] == 'true' || needs.changes.outputs.assistant-variant == 'openvino')
+      !cancelled() && needs['deploy-test'].result == 'success' && (needs.changes.outputs['machine-learning'] == 'true'
+      || needs.changes.outputs.assistant-variant == 'openvino')
     uses: ./.github/workflows/local-multi-runner-build.yml
-    # FL-1683: Forgejo does not hand org secrets to a called workflow; pass the registry tokens it reads.
+    # FL-1683: pass registry tokens explicitly for Forgejo compatibility.
     secrets:
       GH_PUBLISH_TOKEN: ${{ secrets.GH_PUBLISH_TOKEN }}
       GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     with:
       image: frameleaf-machine-learning
       context: machine-learning
@@ -357,10 +318,7 @@ jobs:
     needs: [changes, integration, deploy-test]
     if: ${{ !cancelled() && needs.changes.outputs.server == 'false' && needs['deploy-test'].result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -386,10 +344,7 @@ jobs:
     needs: [changes, integration, deploy-test]
     if: ${{ !cancelled() && needs.changes.outputs['machine-learning'] == 'false' && needs['deploy-test'].result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
-      packages: write
+    permissions: { contents: read, actions: read, packages: write }
     strategy:
       fail-fast: false
       matrix:
@@ -415,32 +370,30 @@ jobs:
           FORGEJO_TOKEN: ${{ github.token }}
         run: node .github/frameleaf-release.cjs reuse-candidate
 
-  success-check-server:
-    name: Docker Build & Push Server Success
+  success-check-server: # aggregate server publication gate
+    name: 'Docker Build & Push Server Success'
     needs: [integration, deploy-test, server-publish, retag-server]
-    if: always()
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
-    steps:
+    steps: # validate server gate outcomes
       - name: Require deployment-tested server publication
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: jq -e '.integration.result == "success" and ."deploy-test".result == "success" and ([."server-publish".result, ."retag-server".result] | any(. == "success"))' <<< "$RESULTS"
 
-  success-check-ml:
-    name: Docker Build & Push ML Success
+  success-check-ml: # aggregate ML publication gate
+    name: 'Docker Build & Push ML Success'
     needs:
-      [
-        changes,
-        integration,
-        deploy-test,
-        machine-learning-publish,
-        machine-learning-hardware,
-        machine-learning-openvino-publish,
-        retag-machine-learning,
-      ]
-    if: always()
+      - changes
+      - integration
+      - deploy-test
+      - machine-learning-publish
+      - machine-learning-hardware
+      - machine-learning-openvino-publish
+      - retag-machine-learning
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
-    steps:
+    steps: # validate ML variant gate outcomes
       - name: Require every deployment-tested ML variant
         env:
           RESULTS: ${{ toJSON(needs) }}

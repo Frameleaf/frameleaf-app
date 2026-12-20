@@ -19,8 +19,67 @@ import {
   withoutLockedSavedSearches,
 } from 'src/utils/preferences.js';
 
-/** FL-1836: the sidebar's Pinned list stays short enough to read at a glance. */
+// ============================================================================
+// Constants & Shared Enum Schemas
+// ============================================================================
+
 export const PINNED_ALBUMS_MAX = 50;
+export const SAVED_SEARCH_MAX_COUNT = 50;
+export const SAVED_SEARCH_NAME_MAX_LENGTH = 100;
+export const SAVED_SEARCH_QUERY_MAX_BYTES = 8192;
+
+const ALLOWED_RELOCK_MINUTES = new Set([5, 15, 60]);
+const LIBRARY_VIEW_GROUPS = new Set(['none', 'day', 'month', 'year']);
+const PUSH_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const PATH_SEPARATOR_PATTERN = /[/\\\0]/;
+
+const v3History = () => new HistoryBuilder().added('v3').getExtensions();
+
+const AutoStackRawJpegPrimarySchema = z
+  .enum(AUTO_STACK_RAW_JPEG_PRIMARIES)
+  .describe('Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw')
+  .meta({ id: 'AutoStackRawJpegPrimary' });
+
+const DuplicateKeepRuleSchema = z
+  .enum(DUPLICATE_KEEP_RULES)
+  .describe(
+    'FL-832: a rule for which duplicate copy to keep. raw and heic prefer that format; largest the biggest file; highestResolution the most pixels; oldest and newest the capture date; inAlbum a copy in one of your albums; hasEdits an edited copy; favorite a favourite; mostMetadata the most details',
+  )
+  .meta({ id: 'DuplicateKeepRule' });
+
+const DateFormatSchema = z
+  .enum(['auto', 'iso', 'dmy', 'mdy'])
+  .describe('FL-783: date order. auto follows the region; iso is 2026-11-01, dmy 01/11/2026, mdy 11/01/2026')
+  .meta({ id: 'DisplayDateFormat' });
+
+const HourCycleSchema = z
+  .enum(['auto', 'h12', 'h23'])
+  .describe('FL-783: clock. auto follows the region; h12 is 2:30 PM, h23 is 14:30')
+  .meta({ id: 'DisplayHourCycle' });
+
+const SuppressionScopeSchema = z.enum(['owned', 'visible']).meta({ id: 'SuppressionScope' });
+
+const SidebarSectionSchema = z
+  .enum(SIDEBAR_SECTIONS)
+  .describe('A section of the web sidebar')
+  .meta({ id: 'SidebarSection' });
+
+const SavedSearchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(SAVED_SEARCH_NAME_MAX_LENGTH).describe('Name shown in the search palette'),
+    query: z
+      .record(z.string(), z.unknown())
+      .refine((query) => Buffer.byteLength(JSON.stringify(query)) <= SAVED_SEARCH_QUERY_MAX_BYTES, {
+        message: `Saved search query must be at most ${SAVED_SEARCH_QUERY_MAX_BYTES} bytes of JSON`,
+      })
+      .describe('The search body to run, as the client sends it to the search endpoints'),
+    pinned: z.boolean().optional().describe('Whether the search is a button in the quick filters row'),
+  })
+  .meta({ id: 'SavedSearch' });
+
+// ============================================================================
+// Preference Update Schemas
+// ============================================================================
 
 const AlbumsUpdateSchema = z
   .object({
@@ -48,7 +107,6 @@ const AvatarUpdateSchema = z
   .optional()
   .meta({ id: 'AvatarUpdate' });
 
-// Clients (the photography-studio suite) is opt-in: off, it sits under Tools; on, it joins the top bar.
 const ClientsUpdateSchema = z
   .object({
     enabled: z.boolean().optional().describe('Whether Clients is in use and shown in the top bar'),
@@ -56,7 +114,6 @@ const ClientsUpdateSchema = z
   .optional()
   .meta({ id: 'ClientsUpdate' });
 
-// FL-1986
 const BoardsUpdateSchema = z
   .object({
     showInPhotos: z
@@ -89,7 +146,7 @@ const MemoriesUpdateSchema = z
       .describe('Whether to send one photo from this day in past years, at most once a day; on by default'),
     pushTime: z
       .string()
-      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .regex(PUSH_TIME_PATTERN)
       .optional()
       .describe("When the On this day notification arrives, as HH:mm on each device's own clock"),
     pushTimeZone: z
@@ -111,12 +168,6 @@ const RatingsUpdateSchema = z
   .optional()
   .meta({ id: 'RatingsUpdate' });
 
-// FL-953: bursts, quick retakes, RAW+JPEG pairs and filename-suffix variants stack themselves
-const AutoStackRawJpegPrimarySchema = z
-  .enum(AUTO_STACK_RAW_JPEG_PRIMARIES)
-  .describe('Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw')
-  .meta({ id: 'AutoStackRawJpegPrimary' });
-
 const AutoStackUpdateSchema = z
   .object({
     enabled: z.boolean().optional().describe('Whether bursts and quick retakes stack themselves, best photo on top'),
@@ -133,7 +184,7 @@ const AutoStackUpdateSchema = z
           .trim()
           .min(1)
           .max(MAX_AUTO_STACK_SUFFIX_LENGTH)
-          .refine((value) => !/[/\\\0]/.test(value), 'Suffix cannot contain path separators'),
+          .refine((value) => !PATH_SEPARATOR_PATTERN.test(value), 'Suffix cannot contain path separators'),
       )
       .max(MAX_AUTO_STACK_SUFFIXES)
       .transform((values) => normalizeAutoStackSuffixes(values))
@@ -149,7 +200,6 @@ const AutoStackUpdateSchema = z
   .optional()
   .meta({ id: 'AutoStackUpdate' });
 
-// FL-1484: whether AI work on this person's own photos may use Frameleaf Cloud. Only the person changes it.
 const CloudProcessingUpdateSchema = z
   .object({
     enabled: z
@@ -160,7 +210,6 @@ const CloudProcessingUpdateSchema = z
   .optional()
   .meta({ id: 'CloudProcessingUpdate' });
 
-// FL-813: whether what this person permanently deleted may be uploaded again. Only the person changes it.
 const BackupUpdateSchema = z
   .object({
     skipDeleted: z
@@ -195,7 +244,7 @@ const PeopleUpdateSchema = z
       .boolean()
       .optional()
       .describe('Whether a shared Space suggests which of my named people appear in it')
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
     includeArchived: z
       .boolean()
       .optional()
@@ -211,7 +260,6 @@ const SharedLinksUpdateSchema = z
   .object({
     enabled: z.boolean().optional().describe('Whether shared links are enabled'),
     sidebarWeb: z.boolean().optional().describe('Whether shared links appear in web sidebar'),
-    // FL-922: positive whole days (at most ten years); null clears it, so new links follow the server's default
     defaultExpiryDays: z
       .int()
       .min(1)
@@ -221,7 +269,7 @@ const SharedLinksUpdateSchema = z
       .describe(
         "Days a new shared link lasts when created with the default expiry; null uses the server's default (none: never expires)",
       )
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
   })
   .optional()
   .meta({ id: 'SharedLinksUpdate' });
@@ -252,22 +300,15 @@ const DownloadUpdateSchema = z
       .boolean()
       .optional()
       .describe("Whether an archive download puts each photo's details file (XMP sidecar) beside it")
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
     defaultFormat: DownloadFormatSchema.optional()
       .describe(
         'FL-826: the format downloads use unless one is chosen: original, jpeg (high-quality JPEG, full size) or web (2048 px JPEG). Archive downloads that name no format follow it',
       )
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
   })
   .optional()
   .meta({ id: 'DownloadUpdate' });
-
-const DuplicateKeepRuleSchema = z
-  .enum(DUPLICATE_KEEP_RULES)
-  .describe(
-    'FL-832: a rule for which duplicate copy to keep. raw and heic prefer that format; largest the biggest file; highestResolution the most pixels; oldest and newest the capture date; inAlbum a copy in one of your albums; hasEdits an edited copy; favorite a favourite; mostMetadata the most details',
-  )
-  .meta({ id: 'DuplicateKeepRule' });
 
 const DuplicatesUpdateSchema = z
   .object({
@@ -279,19 +320,10 @@ const DuplicatesUpdateSchema = z
       .describe(
         'Rules for which duplicate copy is suggested as the keeper, most important first; a tie goes to the next rule. Empty uses the default order (raw, heic, largest, mostMetadata). Repeats are dropped',
       )
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
   })
   .optional()
   .meta({ id: 'DuplicatesUpdate' });
-
-const DateFormatSchema = z
-  .enum(['auto', 'iso', 'dmy', 'mdy'])
-  .describe('FL-783: date order. auto follows the region; iso is 2026-11-01, dmy 01/11/2026, mdy 11/01/2026')
-  .meta({ id: 'DisplayDateFormat' });
-const HourCycleSchema = z
-  .enum(['auto', 'h12', 'h23'])
-  .describe('FL-783: clock. auto follows the region; h12 is 2:30 PM, h23 is 14:30')
-  .meta({ id: 'DisplayHourCycle' });
 
 const DisplayUpdateSchema = z
   .object({
@@ -357,15 +389,13 @@ const LockedPinUpdateSchema = z
       .int()
       .min(5)
       .max(60)
-      .refine((minutes) => [5, 15, 60].includes(minutes), { message: 'relockMinutes must be 5, 15 or 60' })
+      .refine((minutes) => ALLOWED_RELOCK_MINUTES.has(minutes), { message: 'relockMinutes must be 5, 15 or 60' })
       .optional()
       .describe('How long Locked photos stay open after the PIN unlocks them: 5, 15 or 60 minutes'),
   })
   .optional()
   .describe('Locked PIN preferences (FL-517). Only the account itself can change them')
   .meta({ id: 'LockedPinUpdate' });
-
-const SuppressionScopeSchema = z.enum(['owned', 'visible']).meta({ id: 'SuppressionScope' });
 
 const SuppressionUpdateSchema = z
   .object({
@@ -379,26 +409,6 @@ const SuppressionUpdateSchema = z
   .optional()
   .meta({ id: 'SuppressionUpdate' });
 
-/** FL-541: a draft of the Locked rules, counted before it is saved. */
-const LockedRulesDraftSchema = z
-  .object({
-    tagIds: z.array(z.uuidv4()).max(1000).describe('Tag IDs the draft locks'),
-    personIds: z.array(z.uuidv4()).max(1000).describe('Person IDs the draft locks'),
-    petIds: z.array(z.uuidv4()).max(1000).describe('Pet IDs the draft locks'),
-  })
-  .meta({ id: 'LockedRulesDraftDto' });
-
-export class LockedRulesDraftDto extends createZodDto(LockedRulesDraftSchema) {}
-
-const LockedRulesCountResponseSchema = z
-  .object({
-    photos: z.int().min(0).describe('Your photos the draft would keep Locked'),
-    videos: z.int().min(0).describe('Your videos the draft would keep Locked'),
-  })
-  .meta({ id: 'LockedRulesCountResponseDto' });
-
-export class LockedRulesCountResponseDto extends createZodDto(LockedRulesCountResponseSchema) {}
-
 const PrivacyUpdateSchema = z
   .object({
     suppression: SuppressionUpdateSchema,
@@ -406,18 +416,21 @@ const PrivacyUpdateSchema = z
   .optional()
   .describe('Privacy preferences')
   .meta({ id: 'PrivacyUpdate' });
+
 const RecentlyAddedUpdateSchema = z
   .object({
     sidebarWeb: z.boolean().optional().describe('Whether the recently added page appears in the web sidebar'),
   })
   .optional()
   .meta({ id: 'RecentlyAddedUpdate' });
+
 const PetsUpdateSchema = z
   .object({
     sidebarWeb: z.boolean().optional().describe('Whether pets appear in web sidebar'),
   })
   .optional()
   .meta({ id: 'PetsUpdate' });
+
 const BestPhotosUpdateSchema = z
   .object({
     enabled: z.boolean().optional().describe("Whether Best Photos is used; off, the account's photos are not scored"),
@@ -425,11 +438,6 @@ const BestPhotosUpdateSchema = z
   })
   .optional()
   .meta({ id: 'BestPhotosUpdate' });
-/** FL-2069 */
-const SidebarSectionSchema = z
-  .enum(SIDEBAR_SECTIONS)
-  .describe('A section of the web sidebar')
-  .meta({ id: 'SidebarSection' });
 
 const SidebarUpdateSchema = z
   .object({
@@ -489,9 +497,6 @@ const TopNavUpdateSchema = z
   .optional()
   .meta({ id: 'TopNavUpdate' });
 
-const LIBRARY_VIEW_GROUPS = new Set(['none', 'day', 'month', 'year']);
-
-/** FL-1398: the Library View menu's choices. Stored only; every client applies them itself. */
 const LibraryViewUpdateSchema = z
   .object({
     scrubber: z.boolean().optional().describe('Whether the Timeline shows the year scrubber'),
@@ -499,7 +504,6 @@ const LibraryViewUpdateSchema = z
       .boolean()
       .optional()
       .describe('Whether Browse and Work crop each photo to fill its tile; off shows the whole photo'),
-    // validated here, but a plain string in the API like the response's: no enum for a client to pin
     groupBy: z
       .string()
       .refine((value) => LIBRARY_VIEW_GROUPS.has(value), { message: 'groupBy must be none, day, month or year' })
@@ -521,7 +525,6 @@ const LibraryViewUpdateSchema = z
     workTime: z.boolean().optional().describe('Work: whether photos show the time taken'),
     workNames: z.boolean().optional().describe('Work: whether photos show the file name'),
     quickFilters: z.boolean().optional().describe('Whether the library shows the quick filters row'),
-    // ids a client knows, not an enum: a newer client's button never breaks an older one
     quickFilterButtons: z
       .array(z.string().min(1).max(50))
       .max(50)
@@ -531,25 +534,6 @@ const LibraryViewUpdateSchema = z
   .optional()
   .describe('Library View menu choices')
   .meta({ id: 'LibraryViewUpdate' });
-
-/** FL-49: limits for saved searches, kept small because every preferences read carries them */
-export const SAVED_SEARCH_MAX_COUNT = 50;
-export const SAVED_SEARCH_NAME_MAX_LENGTH = 100;
-export const SAVED_SEARCH_QUERY_MAX_BYTES = 8192;
-
-const SavedSearchSchema = z
-  .object({
-    name: z.string().trim().min(1).max(SAVED_SEARCH_NAME_MAX_LENGTH).describe('Name shown in the search palette'),
-    query: z
-      .record(z.string(), z.unknown())
-      .refine((query) => Buffer.byteLength(JSON.stringify(query)) <= SAVED_SEARCH_QUERY_MAX_BYTES, {
-        message: `Saved search query must be at most ${SAVED_SEARCH_QUERY_MAX_BYTES} bytes of JSON`,
-      })
-      .describe('The search body to run, as the client sends it to the search endpoints'),
-    // kept on the search itself, so a search withheld while Locked is locked takes its button with it
-    pinned: z.boolean().optional().describe('Whether the search is a button in the quick filters row'),
-  })
-  .meta({ id: 'SavedSearch' });
 
 const SavedSearchesUpdateSchema = z
   .array(SavedSearchSchema)
@@ -607,6 +591,10 @@ const UserPreferencesUpdateSchema = z
   })
   .meta({ id: 'UserPreferencesUpdateDto' });
 
+// ============================================================================
+// Preference Response Schemas
+// ============================================================================
+
 const AlbumsResponseSchema = z
   .object({
     defaultAssetOrder: AssetOrderSchema,
@@ -646,7 +634,6 @@ const MemoriesResponseSchema = z
     duration: z.int().describe('Memory duration in seconds'),
     sidebarWeb: z.boolean().describe('Whether memories appear in web sidebar'),
     occasions: z.boolean().describe("Whether to make Mother's Day and Father's Day memories"),
-    // a plain string in the response: a new region must not break a strict decoder
     occasionRegion: z
       .string()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
@@ -671,7 +658,7 @@ const PeopleResponseSchema = z
     suggestInSpaces: z
       .boolean()
       .describe('Whether a shared Space suggests which of my named people appear in it')
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
     includeArchived: z
       .boolean()
       .describe(
@@ -691,12 +678,10 @@ const AutoStackResponseSchema = z
   .object({
     enabled: z.boolean().describe('Whether bursts and quick retakes stack themselves, best photo on top'),
     ask: z.boolean().describe('Whether to ask once to turn automatic stacking on (accounts from before it)'),
-    // always sent; optional in the schema so clients built before RAW+JPEG/suffix stacking keep compiling
     rawJpeg: z
       .boolean()
       .optional()
       .describe('Whether RAW and JPEG/HEIC copies that share a filename stem stack themselves automatically'),
-    // a plain string in the response: a new choice must not break a strict decoder
     rawJpegPrimary: z
       .string()
       .optional()
@@ -722,7 +707,6 @@ const SharedLinksResponseSchema = z
   .object({
     enabled: z.boolean().describe('Whether shared links are enabled'),
     sidebarWeb: z.boolean().describe('Whether shared links appear in web sidebar'),
-    // always sent; optional in the schema so clients built before it existed keep compiling
     defaultExpiryDays: z
       .int()
       .nullable()
@@ -730,7 +714,7 @@ const SharedLinksResponseSchema = z
       .describe(
         "Days a new shared link lasts when created with the default expiry; null uses the server's default (none: never expires)",
       )
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
   })
   .meta({ id: 'SharedLinksResponse' });
 
@@ -757,25 +741,23 @@ const DownloadResponseSchema = z
     includeSidecar: z
       .boolean()
       .describe("Whether an archive download puts each photo's details file (XMP sidecar) beside it")
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
-    // a plain string, not an enum: a response enum can never gain a value without breaking the native apps
+      .meta(v3History()),
     defaultFormat: z
       .string()
       .optional()
       .describe('FL-826: the format downloads use unless one is chosen: original, jpeg or web (always sent)')
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
   })
   .meta({ id: 'DownloadResponse' });
 
 const DuplicatesResponseSchema = z
   .object({
-    // plain strings, not an enum: a response enum can never gain a value without breaking the native apps
     keepRules: z
       .array(z.string())
       .describe(
         'FL-832: rules for which duplicate copy is suggested as the keeper, most important first (values of DuplicateKeepRule). Empty uses the default order',
       )
-      .meta(new HistoryBuilder().added('v3').getExtensions()),
+      .meta(v3History()),
   })
   .meta({ id: 'DuplicatesResponse' });
 
@@ -855,22 +837,26 @@ const PrivacyResponseSchema = z
   })
   .describe('Privacy preferences')
   .meta({ id: 'PrivacyResponse' });
+
 const RecentlyAddedResponseSchema = z
   .object({
     sidebarWeb: z.boolean().describe('Whether the recently added page appears in the web sidebar'),
   })
   .meta({ id: 'RecentlyAddedResponse' });
+
 const PetsResponseSchema = z
   .object({
     sidebarWeb: z.boolean().describe('Whether pets appear in web sidebar'),
   })
   .meta({ id: 'PetsResponse' });
+
 const BestPhotosResponseSchema = z
   .object({
     enabled: z.boolean().describe("Whether Best Photos is used; off, the account's photos are not scored"),
     sidebarWeb: z.boolean().describe('Whether Best Photos appears in web sidebar'),
   })
   .meta({ id: 'BestPhotosResponse' });
+
 const SidebarResponseSchema = z
   .object({
     favorites: z.boolean().describe('Whether the web sidebar shows Favorites'),
@@ -911,7 +897,6 @@ const LibraryViewResponseSchema = z
   .object({
     scrubber: z.boolean().describe('Whether the Timeline shows the year scrubber'),
     crop: z.boolean().describe('Whether Browse and Work crop each photo to fill its tile; off shows the whole photo'),
-    // a plain string, not an enum: a response enum can never gain a value without breaking the native apps
     groupBy: z.string().describe('How Browse and Work group photos into sections: none, day, month or year'),
     stacksTogether: z
       .boolean()
@@ -945,20 +930,15 @@ const UserPreferencesResponseSchema = z
     notifications: NotificationLocalePreferencesSchema.optional(),
     albums: AlbumsResponseSchema,
     folders: FoldersResponseSchema,
-    // always sent; optional in the schema so clients built before Clients existed keep compiling
     clients: ClientsResponseSchema.optional(),
-    // always sent; optional in the schema so clients built before FL-1986 keep compiling
     boards: BoardsResponseSchema.optional(),
     memories: MemoriesResponseSchema,
     people: PeopleResponseSchema,
     privacy: PrivacyResponseSchema,
     ratings: RatingsResponseSchema,
-    // always sent; optional in the schema so clients built before FL-953 keep compiling
     autoStack: AutoStackResponseSchema.optional(),
-    // always sent; optional in the schema so clients built before FL-1484 keep compiling
     cloudProcessing: CloudProcessingResponseSchema.optional(),
     search: SearchPreferencesResponseSchema,
-    // always sent; optional in the schema so clients built before FL-783 keep compiling
     display: DisplayPreferencesResponseSchema.optional(),
     sharedLinks: SharedLinksResponseSchema,
     tags: TagsResponseSchema,
@@ -966,22 +946,15 @@ const UserPreferencesResponseSchema = z
     download: DownloadResponseSchema,
     purchase: PurchaseResponseSchema,
     trash: TrashResponseSchema,
-    // always sent; optional in the schema so clients built before FL-813 keep compiling
     backup: BackupResponseSchema.optional(),
     cast: CastResponseSchema,
     recentlyAdded: RecentlyAddedResponseSchema,
-    // always sent; optional in the schema so clients built before FL-1398 keep compiling
     libraryView: LibraryViewResponseSchema.optional().meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
-    // always sent; optional in the schema so clients built before it existed keep compiling
     pets: PetsResponseSchema.optional(),
-    // always sent; optional in the schema so clients built before FL-1886 keep compiling
     bestPhotos: BestPhotosResponseSchema.optional(),
     sidebar: SidebarResponseSchema.optional(),
-    // always sent; optional in the schema so clients built before topNav preferences existed keep compiling
     topNav: TopNavResponseSchema.optional(),
-    // always sent; optional in the schema so older clients keep compiling (FL-517)
     lockedPin: LockedPinResponseSchema.optional(),
-    // always sent; optional in the schema so clients built before FL-49 keep compiling
     savedSearches: z
       .array(SavedSearchSchema)
       .optional()
@@ -989,7 +962,6 @@ const UserPreferencesResponseSchema = z
         'Saved searches (always present). Empty for an administrator, and without any that names a Locked person, pet or tag while the session is locked',
       )
       .meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
-    // always sent; optional in the schema so clients built before FL-832 keep compiling
     duplicates: DuplicatesResponseSchema.optional(),
     revision: z
       .string()
@@ -1004,59 +976,25 @@ const UserPreferencesResponseSchema = z
   })
   .meta({ id: 'UserPreferencesResponseDto' });
 
-export class UserPreferencesUpdateDto extends createZodDto(UserPreferencesUpdateSchema) {}
-export class UserPreferencesResponseDto extends createZodDto(UserPreferencesResponseSchema) {}
+// ============================================================================
+// Locked Rules Preview & Preference History Schemas
+// ============================================================================
 
-/**
- * Who a preferences response is for: the account itself in an unlocked session (`self`), the
- * account in a session that is not unlocked (`locked`, FL-67), or an administrator editing it
- * (`admin`). Only `self` sees the account's Locked people, pets and tags; the others see where the
- * rules apply but not what they name (FL-77, FL-67). The revision always covers the stored rules.
- */
-export type PreferencesAudience = 'self' | 'locked' | 'admin';
+const LockedRulesDraftSchema = z
+  .object({
+    tagIds: z.array(z.uuidv4()).max(1000).describe('Tag IDs the draft locks'),
+    personIds: z.array(z.uuidv4()).max(1000).describe('Person IDs the draft locks'),
+    petIds: z.array(z.uuidv4()).max(1000).describe('Pet IDs the draft locks'),
+  })
+  .meta({ id: 'LockedRulesDraftDto' });
 
-export const mapPreferences = (
-  preferences: FrameleafUserPreferences,
-  audience: PreferencesAudience = 'self',
-): UserPreferencesResponseDto => {
-  // FL-77: an administrator's decision wins over the user's own casting choice, which stays
-  // stored so it applies again once casting is allowed.
-  const { gCastEnabled, adminDisabled } = preferences.cast;
-  const { suppression } = preferences.privacy;
-  // FL-1979: dismissed automation suggestions are the server's own record
-  const { automations: _automations, ...shown } = preferences;
-  return {
-    ...shown,
-    backup: {
-      skipDeleted: {
-        enabled: preferences.backup.skipDeleted.enabled,
-        since: preferences.backup.skipDeleted.since || null,
-      },
-    },
-    cast: { gCastEnabled: gCastEnabled && !adminDisabled, adminDisabled },
-    // FL-1745: the Downloads page reads "Pause all" from the media imports API; it is not a setting
-    boards: { showInPhotos: preferences.boards.showInPhotos },
-    privacy:
-      audience === 'self'
-        ? preferences.privacy
-        : { suppression: { tagIds: [], personIds: [], petIds: [], scope: suppression.scope } },
-    savedSearches:
-      audience === 'admin'
-        ? []
-        : audience === 'locked'
-          ? withoutLockedSavedSearches(preferences.savedSearches, suppression)
-          : preferences.savedSearches,
-    revision: getPreferencesRevision(preferences),
-    lockedRulesRevealed: audience === 'self',
-  };
-};
+const LockedRulesCountResponseSchema = z
+  .object({
+    photos: z.int().min(0).describe('Your photos the draft would keep Locked'),
+    videos: z.int().min(0).describe('Your videos the draft would keep Locked'),
+  })
+  .meta({ id: 'LockedRulesCountResponseDto' });
 
-/**
- * FL-71 (CC-10): an account's own preference history, the Change history area for accounts that
- * are not administrators (`CommandCenter.jsx` `ChangeHistory`). Values are redacted like the
- * settings history; Locked-content rules and saved searches that name Locked items are recorded
- * only as changed (`protected`), never with their values.
- */
 const UserPreferenceHistoryChangeSchema = z
   .object({
     path: z.string().describe('The changed preference, as a dotted path such as memories.enabled'),
@@ -1082,4 +1020,70 @@ const UserPreferenceHistoryResponseSchema = z
   })
   .meta({ id: 'UserPreferenceHistoryResponseDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
+export class LockedRulesDraftDto extends createZodDto(LockedRulesDraftSchema) {}
+export class LockedRulesCountResponseDto extends createZodDto(LockedRulesCountResponseSchema) {}
+export class UserPreferencesUpdateDto extends createZodDto(UserPreferencesUpdateSchema) {}
+export class UserPreferencesResponseDto extends createZodDto(UserPreferencesResponseSchema) {}
 export class UserPreferenceHistoryResponseDto extends createZodDto(UserPreferenceHistoryResponseSchema) {}
+
+// ============================================================================
+// Audience Policy & Mapper
+// ============================================================================
+
+/**
+ * Target audience for a preferences projection:
+ * - `self`: unlocked account session (sees full Locked suppression rules and saved searches)
+ * - `locked`: non-elevated account session (redacts Locked suppression IDs and searches referencing them)
+ * - `admin`: administrator view (redacts Locked suppression IDs and omits saved searches)
+ */
+export type PreferencesAudience = 'self' | 'locked' | 'admin';
+
+function projectSavedSearches(
+  preferences: FrameleafUserPreferences,
+  audience: PreferencesAudience,
+): FrameleafUserPreferences['savedSearches'] {
+  if (audience === 'admin') {
+    return [];
+  }
+  if (audience === 'locked') {
+    return withoutLockedSavedSearches(preferences.savedSearches, preferences.privacy.suppression);
+  }
+  return preferences.savedSearches;
+}
+
+export const mapPreferences = (
+  preferences: FrameleafUserPreferences,
+  audience: PreferencesAudience = 'self',
+): UserPreferencesResponseDto => {
+  const { gCastEnabled, adminDisabled } = preferences.cast;
+  const { suppression } = preferences.privacy;
+  const { automations: _automations, ...publicPreferences } = preferences;
+  const revealLockedRules = audience === 'self';
+
+  return {
+    ...publicPreferences,
+    backup: {
+      skipDeleted: {
+        enabled: preferences.backup.skipDeleted.enabled,
+        since: preferences.backup.skipDeleted.since || null,
+      },
+    },
+    cast: {
+      gCastEnabled: gCastEnabled && !adminDisabled,
+      adminDisabled,
+    },
+    boards: {
+      showInPhotos: preferences.boards.showInPhotos,
+    },
+    privacy: revealLockedRules
+      ? preferences.privacy
+      : { suppression: { tagIds: [], personIds: [], petIds: [], scope: suppression.scope } },
+    savedSearches: projectSavedSearches(preferences, audience),
+    revision: getPreferencesRevision(preferences),
+    lockedRulesRevealed: revealLockedRules,
+  };
+};

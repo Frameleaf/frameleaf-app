@@ -470,7 +470,7 @@ describe(LockedFileRepository.name, () => {
       const { ctx } = setup();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
-      const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+      const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
       url.pathname = `/${(await sql<{ name: string }>`select current_database() as name`.execute(db)).rows[0].name}`;
       const single = new Kysely<DB>({
         dialect: new PostgresJSDialect({

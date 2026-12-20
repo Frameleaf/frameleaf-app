@@ -6,11 +6,9 @@ from typing import Iterator
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
 from prometheus_client.multiprocess import MultiProcessCollector
 
-from .env_aliases import read_env
-
 
 def metrics_enabled(env: dict[str, str] | None = None) -> bool:
-    return read_env(os.environ if env is None else env, "FRAMELEAF_ML_METRICS_ENABLED").strip().lower() in {
+    return (os.environ if env is None else env).get("FRAMELEAF_ML_METRICS_ENABLED", "").strip().lower() in {
         "1",
         "true",
         "yes",

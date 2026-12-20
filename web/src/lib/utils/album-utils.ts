@@ -11,35 +11,26 @@ import {
 } from '$lib/stores/preferences.store';
 import { normalizeSearchString } from '$lib/utils/string-utils';
 
-/**
- * -------------
- * Album Search
- * -------------
- */
-const albumSearchTokens = (value: string) => normalizeSearchString(value).match(/[\p{Letter}\p{Number}]+/gu) ?? [];
+const TOKEN_PATTERN = /[\p{Letter}\p{Number}]+/gu;
+
+const tokenizeForSearch = (input: string): string[] => normalizeSearchString(input).match(TOKEN_PATTERN) ?? [];
 
 /**
- * Tokenized, order-insensitive album search: every query token must appear
- * somewhere in the album name or description, so `2004 family vacation`
- * matches `2004 - Family Vacation - Disneyland` despite the punctuation.
+ * Builds an order-insensitive tokenized predicate matching album titles and descriptions
+ * across punctuation boundaries.
  */
-export const createAlbumSearchPredicate = (searchQuery: string) => {
-  const queryTokens = albumSearchTokens(searchQuery);
-  if (queryTokens.length === 0) {
+export const createAlbumSearchPredicate = (searchQuery: string): ((album: AlbumResponseDto) => boolean) => {
+  const terms = tokenizeForSearch(searchQuery);
+  if (terms.length === 0) {
     return () => true;
   }
 
   return (album: AlbumResponseDto) => {
-    const albumText = albumSearchTokens(`${album.albumName} ${album.description}`).join(' ');
-    return queryTokens.every((token) => albumText.includes(token));
+    const haystack = tokenizeForSearch(`${album.albumName} ${album.description}`).join(' ');
+    return terms.every((term) => haystack.includes(term));
   };
 };
 
-/**
- * -------------
- * Album Sorting
- * -------------
- */
 export interface AlbumSortOptionMetadata {
   id: AlbumSortBy;
   defaultOrder: SortOrder;
@@ -79,73 +70,19 @@ export const sortOptionsMetadata: AlbumSortOptionMetadata[] = [
   },
 ];
 
-/**
- * --------------
- * Album Grouping
- * --------------
- */
 export interface AlbumGroup {
   id: string;
   name: string;
   albums: AlbumResponseDto[];
 }
 
-export const groupAlbumsByYear = (
-  albums: AlbumResponseDto[],
-  order: SortOrder,
-  useStartDate: boolean,
-  unknownYear: string,
-): AlbumGroup[] => {
-  const groups = Object.create(null) as Record<string, AlbumGroup>;
-  for (const album of albums) {
-    const date = useStartDate ? album.startDate : album.endDate;
-    const id = date ? String(new Date(date).getFullYear()) : unknownYear;
-    (groups[id] ??= { id, name: id, albums: [] }).albums.push(album);
-  }
-  const sign = order === SortOrder.Desc ? -1 : 1;
-  return Object.values(groups).sort((a, b) => {
-    if (a.id === unknownYear) {
-      return 1;
-    }
-    return b.id === unknownYear ? -1 : (Number.parseInt(a.id) - Number.parseInt(b.id)) * sign;
-  });
-};
-
-export const groupAlbumsByOwner = (
-  albums: AlbumResponseDto[],
-  order: SortOrder,
-  currentUserId: string,
-  language: string | undefined,
-  ownedLabel: string,
-): AlbumGroup[] => {
-  const groups = Object.create(null) as Record<string, AlbumGroup>;
-  for (const album of albums) {
-    const owner = album.albumUsers[0].user;
-    (groups[owner.id] ??= {
-      id: owner.id,
-      name: owner.id === currentUserId ? ownedLabel : owner.name,
-      albums: [],
-    }).albums.push(album);
-  }
-  const sign = order === SortOrder.Desc ? -1 : 1;
-  let collator: Intl.Collator | undefined;
-  return Object.values(groups).sort((a, b) => {
-    if (a.id === currentUserId) {
-      return -sign;
-    }
-    if (b.id === currentUserId) {
-      return sign;
-    }
-    collator ??= new Intl.Collator(language);
-    return collator.compare(a.name, b.name) * sign;
-  });
-};
-
 export interface AlbumGroupOptionMetadata {
   id: AlbumGroupBy;
   defaultOrder: SortOrder;
   isDisabled: () => boolean;
 }
+
+const YEAR_GROUP_INCOMPATIBLE_SORTS = new Set<string>([AlbumSortBy.DateCreated, AlbumSortBy.DateModified]);
 
 export const groupOptionsMetadata: AlbumGroupOptionMetadata[] = [
   {
@@ -156,10 +93,7 @@ export const groupOptionsMetadata: AlbumGroupOptionMetadata[] = [
   {
     id: AlbumGroupBy.Year,
     defaultOrder: SortOrder.Desc,
-    isDisabled() {
-      const disabledWithSortOptions: string[] = [AlbumSortBy.DateCreated, AlbumSortBy.DateModified];
-      return disabledWithSortOptions.includes(get(albumViewSettings).sortBy);
-    },
+    isDisabled: () => YEAR_GROUP_INCOMPATIBLE_SORTS.has(get(albumViewSettings).sortBy),
   },
   {
     id: AlbumGroupBy.Owner,
@@ -168,118 +102,144 @@ export const groupOptionsMetadata: AlbumGroupOptionMetadata[] = [
   },
 ];
 
-export const findGroupOptionMetadata = (groupBy: string) => {
-  // Default is no grouping
-  const defaultGroupOption = groupOptionsMetadata[0];
-  return groupOptionsMetadata.find(({ id }) => groupBy === id) ?? defaultGroupOption;
+export const findGroupOptionMetadata = (groupBy: string): AlbumGroupOptionMetadata =>
+  groupOptionsMetadata.find((option) => option.id === groupBy) ?? groupOptionsMetadata[0];
+
+export const getSelectedAlbumGroupOption = (settings: AlbumViewSettings): AlbumGroupBy => {
+  const option = findGroupOptionMetadata(settings.groupBy ?? AlbumGroupBy.None);
+  return option.isDisabled() ? AlbumGroupBy.None : option.id;
 };
 
-export const getSelectedAlbumGroupOption = (settings: AlbumViewSettings) => {
-  const defaultGroupOption = AlbumGroupBy.None;
-  const albumGroupOption = settings.groupBy ?? defaultGroupOption;
+const directionSign = (order: SortOrder): 1 | -1 => (order === SortOrder.Desc ? -1 : 1);
 
-  if (findGroupOptionMetadata(albumGroupOption).isDisabled()) {
-    return defaultGroupOption;
+export const groupAlbumsByYear = (
+  albums: AlbumResponseDto[],
+  order: SortOrder,
+  useStartDate: boolean,
+  unknownYear: string,
+): AlbumGroup[] => {
+  const buckets = Object.create(null) as Record<string, AlbumGroup>;
+
+  for (const album of albums) {
+    const rawDate = useStartDate ? album.startDate : album.endDate;
+    const key = rawDate ? String(new Date(rawDate).getFullYear()) : unknownYear;
+    const bucket = (buckets[key] ??= { id: key, name: key, albums: [] });
+    bucket.albums.push(album);
   }
-  return albumGroupOption;
+
+  const sign = directionSign(order);
+  return Object.values(buckets).sort((left, right) => {
+    if (left.id === unknownYear) {
+      return 1;
+    }
+    if (right.id === unknownYear) {
+      return -1;
+    }
+    return (Number.parseInt(left.id) - Number.parseInt(right.id)) * sign;
+  });
 };
 
-/**
- * ----------------------------
- * Album Groups Collapse/Expand
- * ----------------------------
- */
-const getCollapsedAlbumGroups = (settings: AlbumViewSettings) => {
-  settings.collapsedGroups ??= {};
-  const { collapsedGroups, groupBy } = settings;
-  collapsedGroups[groupBy] ??= [];
-  return collapsedGroups[groupBy];
+export const groupAlbumsByOwner = (
+  albums: AlbumResponseDto[],
+  order: SortOrder,
+  currentUserId: string,
+  language: string | undefined,
+  ownedLabel: string,
+): AlbumGroup[] => {
+  // Null-prototype record preserves numeric-key enumeration order while allowing arbitrary keys safely.
+  const buckets = Object.create(null) as Record<string, AlbumGroup>;
+
+  for (const album of albums) {
+    const owner = album.albumUsers[0].user;
+    const bucket = (buckets[owner.id] ??= {
+      id: owner.id,
+      name: owner.id === currentUserId ? ownedLabel : owner.name,
+      albums: [],
+    });
+    bucket.albums.push(album);
+  }
+
+  const sign = directionSign(order);
+  let collator: Intl.Collator | undefined;
+
+  return Object.values(buckets).sort((left, right) => {
+    if (left.id === currentUserId) {
+      return -sign;
+    }
+    if (right.id === currentUserId) {
+      return sign;
+    }
+    collator ??= new Intl.Collator(language);
+    return collator.compare(left.name, right.name) * sign;
+  });
 };
 
-export const isAlbumGroupCollapsed = (settings: AlbumViewSettings, groupId: string) => {
+export const isAlbumGroupCollapsed = (settings: AlbumViewSettings, groupId: string): boolean => {
   if (settings.groupBy === AlbumGroupBy.None) {
     return false;
   }
   return settings.collapsedGroups?.[settings.groupBy]?.includes(groupId) ?? false;
 };
 
-export const toggleAlbumGroupCollapsing = (groupId: string) => {
-  const settings = get(albumViewSettings);
-  if (settings.groupBy === AlbumGroupBy.None) {
+export const toggleAlbumGroupCollapsing = (groupId: string): void => {
+  const current = get(albumViewSettings);
+  if (current.groupBy === AlbumGroupBy.None) {
     return;
   }
-  const collapsedGroups = getCollapsedAlbumGroups(settings);
-  const groupIndex = collapsedGroups.indexOf(groupId);
-  if (groupIndex === -1) {
-    // Collapse
-    collapsedGroups.push(groupId);
+
+  const collapsedMap = (current.collapsedGroups ??= {});
+  const collapsedList = (collapsedMap[current.groupBy] ??= []);
+  const existingIndex = collapsedList.indexOf(groupId);
+
+  if (existingIndex === -1) {
+    collapsedList.push(groupId);
   } else {
-    // Expand
-    collapsedGroups.splice(groupIndex, 1);
+    collapsedList.splice(existingIndex, 1);
   }
-  albumViewSettings.set(settings);
+
+  albumViewSettings.set(current);
 };
 
-interface AlbumSortOption {
-  [option: string]: (order: SortOrder, albums: AlbumResponseDto[]) => AlbumResponseDto[];
-}
-
-const sortUnknownYearAlbums = (a: AlbumResponseDto, b: AlbumResponseDto) => {
-  if (!a.endDate) {
+const pushUndatedAlbumsLast = (left: AlbumResponseDto, right: AlbumResponseDto): number => {
+  if (!left.endDate) {
     return 1;
   }
-  if (!b.endDate) {
+  if (!right.endDate) {
     return -1;
   }
   return 0;
 };
 
-export const stringToSortOrder = (order: string) => {
-  return order === 'desc' ? SortOrder.Desc : SortOrder.Asc;
-};
+export const stringToSortOrder = (order: string): SortOrder => (order === 'desc' ? SortOrder.Desc : SortOrder.Asc);
 
-const sortOptions: AlbumSortOption = {
-  /** Sort by album title */
+type AlbumSorter = (order: SortOrder, albums: AlbumResponseDto[]) => AlbumResponseDto[];
+
+const ALBUM_SORTERS: Record<AlbumSortBy, AlbumSorter> = {
   [AlbumSortBy.Title]: (order, albums) => {
-    const sortSign = order === SortOrder.Desc ? -1 : 1;
+    const sign = directionSign(order);
     let collator: Intl.Collator | undefined;
-    return albums.slice().sort((a, b) => {
+    return [...albums].sort((left, right) => {
       collator ??= new Intl.Collator(get(locale));
-      return collator.compare(a.albumName, b.albumName) * sortSign;
+      return collator.compare(left.albumName, right.albumName) * sign;
     });
   },
-
-  /** Sort by asset count */
-  [AlbumSortBy.ItemCount]: (order, albums) => {
-    return orderBy(albums, 'assetCount', [order]);
-  },
-
-  /** Sort by last modified */
-  [AlbumSortBy.DateModified]: (order, albums) => {
-    return orderBy(albums, [({ updatedAt }) => new Date(updatedAt)], [order]);
-  },
-
-  /** Sort by creation date */
-  [AlbumSortBy.DateCreated]: (order, albums) => {
-    return orderBy(albums, [({ createdAt }) => new Date(createdAt)], [order]);
-  },
-
-  /** Sort by the most recent photo date */
-  [AlbumSortBy.MostRecentPhoto]: (order, albums) => {
-    albums = orderBy(albums, [({ endDate }) => (endDate ? new Date(endDate) : '')], [order]);
-    return albums.sort(sortUnknownYearAlbums);
-  },
-
-  /** Sort by the oldest photo date */
-  [AlbumSortBy.OldestPhoto]: (order, albums) => {
-    albums = orderBy(albums, [({ startDate }) => (startDate ? new Date(startDate) : '')], [order]);
-    return albums.sort(sortUnknownYearAlbums);
-  },
+  [AlbumSortBy.ItemCount]: (order, albums) => orderBy(albums, 'assetCount', [order]),
+  [AlbumSortBy.DateModified]: (order, albums) => orderBy(albums, [(album) => new Date(album.updatedAt)], [order]),
+  [AlbumSortBy.DateCreated]: (order, albums) => orderBy(albums, [(album) => new Date(album.createdAt)], [order]),
+  [AlbumSortBy.MostRecentPhoto]: (order, albums) =>
+    orderBy(albums, [(album) => (album.endDate ? new Date(album.endDate) : '')], [order]).sort(pushUndatedAlbumsLast),
+  [AlbumSortBy.OldestPhoto]: (order, albums) =>
+    orderBy(albums, [(album) => (album.startDate ? new Date(album.startDate) : '')], [order]).sort(
+      pushUndatedAlbumsLast,
+    ),
 };
 
-export const sortAlbums = (albums: AlbumResponseDto[], { sortBy, orderBy }: { sortBy: string; orderBy: string }) => {
-  const sort = Object.hasOwn(sortOptions, sortBy) ? sortOptions[sortBy] : sortOptions[AlbumSortBy.DateModified];
-  const order = stringToSortOrder(orderBy);
-
-  return sort(order, albums);
+export const sortAlbums = (
+  albums: AlbumResponseDto[],
+  { sortBy, orderBy: rawOrder }: { sortBy: string; orderBy: string },
+): AlbumResponseDto[] => {
+  const sorter = Object.hasOwn(ALBUM_SORTERS, sortBy)
+    ? ALBUM_SORTERS[sortBy as AlbumSortBy]
+    : ALBUM_SORTERS[AlbumSortBy.DateModified];
+  return sorter(stringToSortOrder(rawOrder), albums);
 };

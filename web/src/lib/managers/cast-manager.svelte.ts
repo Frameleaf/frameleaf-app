@@ -4,7 +4,9 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { GCastDestination } from '$lib/utils/cast/gcast-destination.svelte';
 
-// follows chrome.cast.media.PlayerState
+const CAST_SESSION_DURATION_SECONDS = Duration.fromObject({ minutes: 15 }).as('seconds');
+const TOKEN_EXPIRY_BUFFER_SECONDS = 10;
+
 export enum CastState {
   IDLE = 'IDLE',
   PLAYING = 'PLAYING',
@@ -17,57 +19,53 @@ export enum CastDestinationType {
 }
 
 export interface ICastDestination {
-  initialize(): Promise<boolean>; // returns if the cast destination can be used
-  type: CastDestinationType; // type of cast destination
+  initialize(): Promise<boolean>;
+  type: CastDestinationType;
 
-  isAvailable: boolean; // can we use the cast destination
-  isConnected: boolean; // is the cast destination actively sharing
+  isAvailable: boolean;
+  isConnected: boolean;
 
-  currentTime: number | null; // current seek time the player is at
-  duration: number | null; // duration of media
+  currentTime: number | null;
+  duration: number | null;
 
-  receiverName: string | null; // name of the cast destination
-  castState: CastState; // current state of the cast destination
+  receiverName: string | null;
+  castState: CastState;
 
-  loadMedia(mediaUrl: string, sessionKey: string, reload: boolean): Promise<void>; // load media to the cast destination
+  loadMedia(mediaUrl: string, sessionKey: string, reload: boolean): Promise<void>;
 
-  // remote player controls
   play(): void;
   pause(): void;
   seekTo(time: number): void;
   disconnect(): void;
 }
 
+type PendingSessionRequest = {
+  isCurrent: () => boolean;
+  promise: Promise<SessionCreateResponseDto>;
+};
+
 class CastManager {
-  private castDestinations = $state<ICastDestination[]>([]);
-  private current = $derived<ICastDestination | null>(this.monitorConnectedDestination());
+  // Retained as TypeScript `private` properties for direct unit-test destination injection.
+  private castDestinations = $state<ICastDestination[]>([new GCastDestination()]);
+  #activeDestination = $derived<ICastDestination | null>(
+    this.castDestinations.find((destination) => destination.isConnected) ?? null,
+  );
 
   availableDestinations = $state<ICastDestination[]>([]);
   initialized = $state(false);
-  private initialization: Promise<void> | undefined;
+  #initPromise?: Promise<void>;
 
-  isCasting = $derived<boolean>(this.current?.isConnected ?? false);
-  receiverName = $derived<string | null>(this.current?.receiverName ?? null);
-  castState = $derived<CastState | null>(this.current?.castState ?? null);
-  currentTime = $derived<number | null>(this.current?.currentTime ?? null);
-  duration = $derived<number | null>(this.current?.duration ?? null);
+  isCasting = $derived<boolean>(this.#activeDestination?.isConnected ?? false);
+  receiverName = $derived<string | null>(this.#activeDestination?.receiverName ?? null);
+  castState = $derived<CastState | null>(this.#activeDestination?.castState ?? null);
+  currentTime = $derived<number | null>(this.#activeDestination?.currentTime ?? null);
+  duration = $derived<number | null>(this.#activeDestination?.duration ?? null);
 
-  private sessionKey: SessionCreateResponseDto | null = null;
-  private sessionKeyIsCurrent: (() => boolean) | undefined;
-  private sessionKeyRequest:
-    | {
-        isCurrent: () => boolean;
-        promise: Promise<SessionCreateResponseDto>;
-      }
-    | undefined;
+  #cachedSession: SessionCreateResponseDto | null = null;
+  #cachedSessionGuard?: () => boolean;
+  #pendingSession?: PendingSessionRequest;
 
   constructor() {
-    // load each cast destination
-    this.castDestinations = [
-      new GCastDestination(),
-      // Add other cast destinations here (ie FCast)
-    ];
-
     eventManager.on({
       AppInit: () => void this.initialize().catch((error) => console.error('Failed to initialize casting', error)),
     });
@@ -77,122 +75,113 @@ class CastManager {
     if (this.initialized) {
       return Promise.resolve();
     }
-    this.initialization ??= (async () => {
-      const available: ICastDestination[] = [];
-      for (const destination of this.castDestinations) {
-        if (await destination.initialize()) {
-          available.push(destination);
-        }
-      }
-      this.availableDestinations.push(...available);
-      this.initialized = true;
-    })().finally(() => {
-      this.initialization = undefined;
+
+    this.#initPromise ??= this.#discoverDestinations().finally(() => {
+      this.#initPromise = undefined;
     });
-    return this.initialization;
+
+    return this.#initPromise;
   }
 
-  // monitor all cast destinations for changes
-  // we want to make sure only one session is active at a time
-  private monitorConnectedDestination(): ICastDestination | null {
-    // check if we have a connected destination
-    const connectedDest = this.castDestinations.find((dest) => dest.isConnected);
-    return connectedDest || null;
-  }
-
-  private isTokenValid() {
-    // check if we already have a session token
-    // we should always have a expiration date
-    if (!this.sessionKeyIsCurrent?.() || !this.sessionKey || !this.sessionKey.expiresAt) {
-      return false;
-    }
-
-    const tokenExpiration = DateTime.fromISO(this.sessionKey.expiresAt);
-
-    // we want to make sure we have at least 10 seconds remaining in the session
-    // this is to account for network latency and other delays when sending the request
-    const bufferedExpiration = tokenExpiration.minus({ seconds: 10 });
-
-    return bufferedExpiration > DateTime.now();
-  }
-
-  private async refreshSessionToken() {
-    if (this.isTokenValid()) {
-      return this.sessionKey;
-    }
-    if (this.sessionKeyRequest?.isCurrent()) {
-      return this.sessionKeyRequest.promise;
-    }
-    const request = {
-      isCurrent: authManager.captureSession(),
-      promise: createSession({
-        sessionCreateDto: {
-          duration: Duration.fromObject({ minutes: 15 }).as('seconds'),
-          deviceOS: 'Google Cast',
-          deviceType: 'Cast',
-        },
-      }),
-    };
-    this.sessionKeyRequest = request;
-    try {
-      const key = await request.promise;
-      if (request.isCurrent()) {
-        this.sessionKey = key;
-        this.sessionKeyIsCurrent = request.isCurrent;
-      }
-      return key;
-    } finally {
-      if (this.sessionKeyRequest === request) {
-        this.sessionKeyRequest = undefined;
-      }
-    }
-  }
-
-  async loadMedia(mediaUrl: string, reload: boolean = false) {
-    const destination = this.current;
+  async loadMedia(mediaUrl: string, reload = false): Promise<void> {
+    const destination = this.#activeDestination;
     if (!destination) {
       throw new Error('No active cast destination');
     }
 
     const isCurrentSession = authManager.captureSession();
-    const key = await this.refreshSessionToken();
-    if (!isCurrentSession() || this.current !== destination || !destination.isConnected) {
+    const session = await this.#ensureSessionToken();
+    if (!isCurrentSession() || this.#activeDestination !== destination || !destination.isConnected) {
       return;
     }
-    if (!key) {
+
+    if (!session) {
       throw new Error('No session key available');
     }
 
-    await destination.loadMedia(mediaUrl, key.token, reload);
+    await destination.loadMedia(mediaUrl, session.token, reload);
   }
 
-  play() {
-    this.current?.play();
+  play(): void {
+    this.#activeDestination?.play();
   }
 
-  pause() {
-    this.current?.pause();
+  pause(): void {
+    this.#activeDestination?.pause();
   }
 
-  seekTo(time: number) {
-    this.current?.seekTo(time);
+  seekTo(time: number): void {
+    this.#activeDestination?.seekTo(time);
   }
 
-  disconnect() {
-    this.current?.disconnect();
+  disconnect(): void {
+    this.#activeDestination?.disconnect();
+  }
+
+  async #discoverDestinations(): Promise<void> {
+    const discovered: ICastDestination[] = [];
+    for (const destination of this.castDestinations) {
+      if (await destination.initialize()) {
+        discovered.push(destination);
+      }
+    }
+
+    this.availableDestinations.push(...discovered);
+    this.initialized = true;
+  }
+
+  #hasUsableSessionToken(): boolean {
+    if (!this.#cachedSessionGuard?.() || !this.#cachedSession?.expiresAt) {
+      return false;
+    }
+
+    const cutoff = DateTime.fromISO(this.#cachedSession.expiresAt).minus({ seconds: TOKEN_EXPIRY_BUFFER_SECONDS });
+    return cutoff > DateTime.now();
+  }
+
+  async #ensureSessionToken(): Promise<SessionCreateResponseDto | null> {
+    if (this.#hasUsableSessionToken()) {
+      return this.#cachedSession;
+    }
+
+    if (this.#pendingSession?.isCurrent()) {
+      return this.#pendingSession.promise;
+    }
+
+    const request: PendingSessionRequest = {
+      isCurrent: authManager.captureSession(),
+      promise: createSession({
+        sessionCreateDto: {
+          duration: CAST_SESSION_DURATION_SECONDS,
+          deviceOS: 'Google Cast',
+          deviceType: 'Cast',
+        },
+      }),
+    };
+
+    this.#pendingSession = request;
+    try {
+      const created = await request.promise;
+      if (request.isCurrent()) {
+        this.#cachedSession = created;
+        this.#cachedSessionGuard = request.isCurrent;
+      }
+      return created;
+    } finally {
+      if (this.#pendingSession === request) {
+        this.#pendingSession = undefined;
+      }
+    }
   }
 }
 
-// Persist castManager across Svelte HMRs
-let castManager: CastManager;
-
-if (import.meta.hot && import.meta.hot.data) {
-  if (!import.meta.hot.data.castManager) {
-    import.meta.hot.data.castManager = new CastManager();
+const getOrCreateCastManager = (): CastManager => {
+  if (import.meta.hot?.data) {
+    import.meta.hot.data.castManager ??= new CastManager();
+    return import.meta.hot.data.castManager as CastManager;
   }
-  castManager = import.meta.hot.data.castManager;
-} else {
-  castManager = new CastManager();
-}
 
-export { castManager };
+  return new CastManager();
+};
+
+export const castManager = getOrCreateCastManager();

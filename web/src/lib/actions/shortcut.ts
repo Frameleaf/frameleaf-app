@@ -1,3 +1,4 @@
+/** Re-exports keyboard shortcut helpers and Svelte actions from `@frameleaf/ui`. */
 export {
   matchesShortcut,
   shortcut,

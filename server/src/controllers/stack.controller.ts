@@ -12,7 +12,11 @@ import { UUIDAssetIDParamDto, UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Stacks)
 @Controller('stacks')
 export class StackController {
-  constructor(private service: StackService) {}
+  constructor(private readonly stackService: StackService) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection, Auto-Stacking & Bulk Operations
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.StackRead })
@@ -22,7 +26,7 @@ export class StackController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   searchStacks(@Auth() auth: AuthDto, @Query() query: StackSearchDto): Promise<StackResponseDto[]> {
-    return this.service.search(auth, query);
+    return this.stackService.search(auth, query);
   }
 
   @Post()
@@ -33,8 +37,8 @@ export class StackController {
       'Create a new stack by providing a name and a list of asset IDs to include in the stack. If any of the provided asset IDs are primary assets of an existing stack, the existing stack will be merged into the newly created stack.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createStack(@Auth() auth: AuthDto, @Body() dto: StackCreateDto): Promise<StackResponseDto> {
-    return this.service.create(auth, dto);
+  createStack(@Auth() auth: AuthDto, @Body() body: StackCreateDto): Promise<StackResponseDto> {
+    return this.stackService.create(auth, body);
   }
 
   @Post('auto-stack/run')
@@ -47,7 +51,7 @@ export class StackController {
     history: new HistoryBuilder().added('v3'),
   })
   runAutoStack(@Auth() auth: AuthDto): Promise<void> {
-    return this.service.runAutoStack(auth);
+    return this.stackService.runAutoStack(auth);
   }
 
   @Delete()
@@ -58,9 +62,13 @@ export class StackController {
     description: 'Delete multiple stacks by providing a list of stack IDs.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteStacks(@Auth() auth: AuthDto, @Body() dto: BulkIdsDto): Promise<void> {
-    return this.service.deleteAll(auth, dto);
+  deleteStacks(@Auth() auth: AuthDto, @Body() body: BulkIdsDto): Promise<void> {
+    return this.stackService.deleteAll(auth, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Individual Stack & Member Operations
+  // ---------------------------------------------------------------------------
 
   @Get(':id')
   @Authenticated({ permission: Permission.StackRead })
@@ -69,8 +77,8 @@ export class StackController {
     description: 'Retrieve a specific stack by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getStack(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<StackResponseDto> {
-    return this.service.get(auth, id);
+  getStack(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<StackResponseDto> {
+    return this.stackService.get(auth, params.id);
   }
 
   @Put(':id')
@@ -86,10 +94,10 @@ export class StackController {
   })
   updateStack(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: StackUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: StackUpdateDto,
   ): Promise<StackResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.stackService.update(auth, params.id, body);
   }
 
   @Patch(':id')
@@ -97,10 +105,10 @@ export class StackController {
   @Authenticated({ permission: Permission.StackUpdate })
   updateStackV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: StackUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: StackUpdateDto,
   ): Promise<StackResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.stackService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -111,8 +119,8 @@ export class StackController {
     description: 'Delete a specific stack by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteStack(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deleteStack(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.stackService.delete(auth, params.id);
   }
 
   @Delete(':id/assets/:assetId')
@@ -123,7 +131,7 @@ export class StackController {
     description: 'Remove a specific asset from a stack by providing the stack ID and asset ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  removeAssetFromStack(@Auth() auth: AuthDto, @Param() dto: UUIDAssetIDParamDto): Promise<void> {
-    return this.service.removeAsset(auth, dto);
+  removeAssetFromStack(@Auth() auth: AuthDto, @Param() params: UUIDAssetIDParamDto): Promise<void> {
+    return this.stackService.removeAsset(auth, params);
   }
 }

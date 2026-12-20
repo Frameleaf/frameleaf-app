@@ -1,96 +1,122 @@
-import { AssetVisibility, type AssetResponseDto } from '@frameleaf/sdk';
-import '@testing-library/jest-dom';
-import { fireEvent } from '@testing-library/svelte';
-import { renderWithTooltips } from '$tests/helpers';
-import { assetFactory } from '@test-data/factories/asset-factory';
-import DeleteAction from './DeleteAction.svelte';
+import type { AssetResponseDto } from '@frameleaf/sdk';
+import { AssetVisibility } from '@frameleaf/sdk';
+import '@testing-library/jest-dom/vitest';
+import * as testingLibrary from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithTooltips as mountWithTooltips } from '$tests/helpers';
+import { assetFactory as buildAsset } from '@test-data/factories/asset-factory';
+import DeleteActionControl from './DeleteAction.svelte';
 
-vi.mock(import('$lib/managers/feature-flags-manager.svelte'), () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value: { trash: true } } as any };
-});
+const { fireEvent } = testingLibrary;
 
-let asset: AssetResponseDto;
+vi.mock(import('$lib/managers/feature-flags-manager.svelte'), () => ({
+  featureFlagsManager: {
+    init: vi.fn(),
+    loadFeatureFlags: vi.fn(),
+    value: { trash: true },
+  } as never,
+}));
 
-describe('DeleteAction component', () => {
-  describe('given an asset which is not trashed yet', () => {
-    beforeEach(() => {
-      asset = assetFactory.build({ isTrashed: false });
-    });
+function renderDeleteControl(target: AssetResponseDto) {
+  const props = { asset: target, onAction: vi.fn(), preAction: vi.fn() };
 
-    it('displays a button to move the asset to the trash bin', () => {
-      const { getByLabelText, queryByTitle } = renderWithTooltips(DeleteAction, {
-        asset,
-        onAction: vi.fn(),
-        preAction: vi.fn(),
-      });
-      expect(getByLabelText('frameleaf_viewer_move_to_trash')).toBeInTheDocument();
-      expect(queryByTitle('frameleaf_viewer_delete_permanently')).toBeNull();
-    });
-  });
+  return mountWithTooltips(DeleteActionControl, props);
+}
 
-  describe('the delete keys', () => {
-    beforeEach(() => {
-      asset = assetFactory.build({ isTrashed: false });
-    });
-    afterEach(() => {
-      document.body.replaceChildren();
-    });
+function buildActiveAsset() {
+  return buildAsset.build({ isTrashed: false });
+}
 
-    const renderAction = () => {
-      const preAction = vi.fn(() => Promise.reject(new Error('stop before the request')));
-      renderWithTooltips(DeleteAction, { asset, onAction: vi.fn(), preAction });
-      return preAction;
-    };
+function buildTrashedAsset() {
+  return buildAsset.build({ isTrashed: true, visibility: AssetVisibility.Timeline });
+}
 
-    it('moves the item to the trash on Backspace from the viewer itself', async () => {
-      const preAction = renderAction();
-      await fireEvent.keyDown(document.body, { key: 'Backspace' });
-      expect(preAction).toHaveBeenCalledTimes(1);
-    });
+function deleteKeysSuite() {
+  let asset: AssetResponseDto;
 
-    it('leaves Backspace to a focused control', async () => {
-      const preAction = renderAction();
-      const button = document.createElement('button');
-      document.body.append(button);
-      await fireEvent.keyDown(button, { key: 'Backspace' });
-      expect(preAction).not.toHaveBeenCalled();
-    });
+  beforeEach(() => (asset = buildActiveAsset()));
 
-    it('does nothing while a dialog is open over the viewer', async () => {
-      const preAction = renderAction();
-      const dialog = document.createElement('dialog');
-      dialog.setAttribute('open', '');
-      document.body.append(dialog);
-      await fireEvent.keyDown(document.body, { key: 'Backspace' });
-      await fireEvent.keyDown(document.body, { key: 'Delete' });
-      expect(preAction).not.toHaveBeenCalled();
-    });
-  });
+  afterEach(() => document.body.replaceChildren());
 
-  describe('but if the asset is already trashed', () => {
-    beforeEach(() => {
-      asset = assetFactory.build({ isTrashed: true, visibility: AssetVisibility.Timeline });
-    });
+  const renderAction = () => {
+    const preAction = vi.fn(() => Promise.reject(new Error('stop before the request')));
+    mountWithTooltips(DeleteActionControl, { asset, onAction: vi.fn(), preAction });
+    return preAction;
+  };
 
-    it('displays Restore and Delete permanently in place of Move to trash (V-4)', () => {
-      const { getByLabelText, queryByLabelText } = renderWithTooltips(DeleteAction, {
-        asset,
-        onAction: vi.fn(),
-        preAction: vi.fn(),
-      });
-      expect(getByLabelText('restore')).toBeInTheDocument();
-      expect(getByLabelText('frameleaf_viewer_delete_permanently')).toBeInTheDocument();
-      expect(queryByLabelText('frameleaf_viewer_move_to_trash')).toBeNull();
-    });
+  async function verifyBackspaceMovesToTrash() {
+    const preAction = renderAction();
+    await fireEvent.keyDown(document.body, { key: 'Backspace' });
+    expect(preAction).toHaveBeenCalledTimes(1);
+  }
 
-    it('never offers Restore for a Locked item', () => {
-      const { queryByLabelText } = renderWithTooltips(DeleteAction, {
-        asset: { ...asset, visibility: AssetVisibility.Locked },
-        onAction: vi.fn(),
-        preAction: vi.fn(),
-      });
-      expect(queryByLabelText('restore')).toBeNull();
-    });
-  });
-});
+  async function verifyBackspaceIgnoredOnFocusedControl() {
+    const preAction = renderAction();
+    const button = document.createElement('button');
+    document.body.append(button);
+    await fireEvent.keyDown(button, { key: 'Backspace' });
+    expect(preAction).not.toHaveBeenCalled();
+  }
+
+  async function verifyDeleteKeysIgnoredWhileDialogOpen() {
+    const preAction = renderAction();
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.append(dialog);
+    await fireEvent.keyDown(document.body, { key: 'Backspace' });
+    await fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(preAction).not.toHaveBeenCalled();
+  }
+
+  it('moves the item to the trash on Backspace from the viewer itself', verifyBackspaceMovesToTrash);
+
+  it('leaves Backspace to a focused control', verifyBackspaceIgnoredOnFocusedControl);
+
+  it('does nothing while a dialog is open over the viewer', verifyDeleteKeysIgnoredWhileDialogOpen);
+}
+
+function activeAssetSuite() {
+  let asset: AssetResponseDto;
+
+  beforeEach(() => (asset = buildActiveAsset()));
+
+  function verifyMoveToTrashControl() {
+    const view = renderDeleteControl(asset);
+    expect(view.getByLabelText('frameleaf_viewer_move_to_trash')).toBeInTheDocument();
+    expect(view.queryByTitle('frameleaf_viewer_delete_permanently')).toBeNull();
+  }
+
+  it('renders a move-to-trash control without a permanent delete tooltip', verifyMoveToTrashControl);
+}
+
+function trashedAssetSuite() {
+  let asset: AssetResponseDto;
+
+  beforeEach(() => (asset = buildTrashedAsset()));
+
+  function verifyRestoreAndDeletePermanently() {
+    const view = renderDeleteControl(asset);
+    expect(view.getByLabelText('restore')).toBeInTheDocument();
+    expect(view.getByLabelText('frameleaf_viewer_delete_permanently')).toBeInTheDocument();
+    expect(view.queryByLabelText('frameleaf_viewer_move_to_trash')).toBeNull();
+  }
+
+  function verifyNoRestoreForLocked() {
+    const view = renderDeleteControl({ ...asset, visibility: AssetVisibility.Locked });
+    expect(view.queryByLabelText('restore')).toBeNull();
+  }
+
+  it('displays Restore and Delete permanently in place of Move to trash (V-4)', verifyRestoreAndDeletePermanently);
+
+  it('never offers Restore for a Locked item', verifyNoRestoreForLocked);
+}
+
+function deleteActionSuite() {
+  describe('active (non-trashed) assets', activeAssetSuite);
+
+  describe('the delete keys', deleteKeysSuite);
+
+  describe('trashed assets', trashedAssetSuite);
+}
+
+describe('DeleteAction', deleteActionSuite);

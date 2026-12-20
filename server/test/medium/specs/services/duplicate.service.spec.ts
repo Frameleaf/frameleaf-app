@@ -22,11 +22,27 @@ import { MediumTestContext, newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+type SeedAssetInput = {
+  ownerId: string;
+  duplicateId?: string;
+  isFavorite?: boolean;
+  visibility?: AssetVisibility;
+  originalFileName?: string;
+};
 
-const setup = (db?: Kysely<DB>) => {
-  const { sut, ctx } = newMediumService(DuplicateService, {
-    database: db || defaultDatabase,
+type SeedExifInput = {
+  rating?: number;
+  description?: string;
+  latitude?: number;
+  longitude?: number;
+  fileSizeInByte?: number;
+};
+
+let sharedDb: Kysely<DB>;
+
+const createDuplicateHarness = (db?: Kysely<DB>) => {
+  const harness = newMediumService(DuplicateService, {
+    database: db ?? sharedDb,
     real: [
       AccessRepository,
       AlbumRepository,
@@ -40,46 +56,54 @@ const setup = (db?: Kysely<DB>) => {
     mock: [EventRepository, JobRepository, LoggingRepository, WebsocketRepository],
   });
 
+  const { ctx } = harness;
   ctx.getMock(EventRepository).emit.mockResolvedValue();
   ctx.getMock(JobRepository).queueAll.mockResolvedValue();
   ctx.getMock(JobRepository).queueInTransaction.mockResolvedValue();
   ctx.getMock(JobRepository).removeJob.mockResolvedValue();
   ctx.getMock(WebsocketRepository).clientSend.mockReturnValue();
 
-  return { sut, ctx };
+  return harness;
 };
 
-const newDuplicateAsset = async (
+const seedDuplicateEntry = async (
   ctx: MediumTestContext,
-  {
-    ownerId,
-    duplicateId,
-    ...dto
-  }: {
-    ownerId: string;
-    duplicateId?: string;
-    isFavorite?: boolean;
-    visibility?: AssetVisibility;
-    originalFileName?: string;
-  },
-  exif: { rating?: number; description?: string; latitude?: number; longitude?: number; fileSizeInByte?: number } = {},
+  assetInput: SeedAssetInput,
+  exifInput: SeedExifInput = {},
 ) => {
-  // These are copies of one capture; distinct nearby capture times describe a burst.
-  const { asset } = await ctx.newAsset({ ownerId, duplicateId, localDateTime: new Date('2026-01-01'), ...dto });
-  await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1000, ...exif });
+  // Identical timestamps represent copies of the same capture; offset timestamps denote burst frames.
+  const { asset } = await ctx.newAsset({
+    localDateTime: new Date('2026-01-01'),
+    ...assetInput,
+  });
+  await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1000, ...exifInput });
   return asset;
 };
 
-const newTag = async (ctx: MediumTestContext, userId: string, value: string) => {
-  return ctx.get(TagRepository).create({ userId, value });
-};
+const createUserTag = (ctx: MediumTestContext, userId: string, value: string) =>
+  ctx.get(TagRepository).create({ userId, value });
 
-const expectSuccess = (results: BulkIdResponseDto[], duplicateId: string) => {
+const assertGroupResolved = (results: BulkIdResponseDto[], duplicateId: string) => {
   expect(results).toEqual([{ id: duplicateId, success: true }]);
 };
 
+const applyScopedConfig = async (
+  ctx: MediumTestContext,
+  transform: (
+    current: Awaited<ReturnType<MediumTestContext['getConfig']>>,
+  ) => Awaited<ReturnType<MediumTestContext['getConfig']>>,
+) => {
+  const original = await ctx.getConfig();
+  onTestFinished(async () => {
+    await ctx.updateConfig(original);
+    clearConfigCache();
+  });
+  await ctx.updateConfig(transform(original));
+  clearConfigCache();
+};
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 beforeEach(() => {
@@ -88,207 +112,243 @@ beforeEach(() => {
 
 describe(DuplicateService.name, () => {
   describe('getDuplicates', () => {
-    it('should return an empty list when the user has no duplicates', async () => {
-      const { sut, ctx } = setup();
+    it('returns an empty list when the account has no duplicate groups', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user: { id: user.id } });
 
       await expect(sut.getDuplicates(auth)).resolves.toEqual([]);
     });
 
-    it('should return a duplicate group with a suggested keeper', async () => {
-      const { sut, ctx } = setup();
+    it('suggests keeping the largest file in a duplicate group', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const small = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { fileSizeInByte: 1000 });
-      const large = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { fileSizeInByte: 2000 });
+      const smaller = await seedDuplicateEntry(
+        ctx,
+        { ownerId: user.id, duplicateId: groupId },
+        { fileSizeInByte: 1000 },
+      );
+      const larger = await seedDuplicateEntry(
+        ctx,
+        { ownerId: user.id, duplicateId: groupId },
+        { fileSizeInByte: 2000 },
+      );
 
       const auth = factory.auth({ user: { id: user.id } });
-      const duplicates = await sut.getDuplicates(auth);
+      const groups = await sut.getDuplicates(auth);
 
-      expect(duplicates).toHaveLength(1);
-      expect(duplicates[0].duplicateId).toBe(duplicateId);
-      expect(duplicates[0].assets.map(({ id }) => id).sort()).toEqual([small.id, large.id].sort());
-      // largest file size wins
-      expect(duplicates[0].suggestedKeepAssetIds).toEqual([large.id]);
+      expect(groups).toHaveLength(1);
+      expect(groups[0].duplicateId).toBe(groupId);
+      expect(groups[0].assets.map((item) => item.id).sort()).toEqual([smaller.id, larger.id].sort());
+      expect(groups[0].suggestedKeepAssetIds).toEqual([larger.id]);
     });
 
     it.each(['HEIC', 'HEIF', 'HIF'])(
-      'retains a smaller %s with the legacy format setting disabled',
-      async (extension) => {
-        const { sut, ctx } = setup();
+      'prefers a smaller %s original even when preferOriginalFormat is disabled',
+      async (ext) => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
-        const heic = await newDuplicateAsset(
+        const groupId = factory.uuid();
+
+        const highEfficiency = await seedDuplicateEntry(
           ctx,
-          { ownerId: user.id, duplicateId, originalFileName: `capture.${extension}` },
+          { ownerId: user.id, duplicateId: groupId, originalFileName: `capture.${ext}` },
           { fileSizeInByte: 1000 },
         );
-        const jpeg = await newDuplicateAsset(
+        const jpegCopy = await seedDuplicateEntry(
           ctx,
-          { ownerId: user.id, duplicateId, originalFileName: 'capture.JPG' },
+          { ownerId: user.id, duplicateId: groupId, originalFileName: 'capture.JPG' },
           { fileSizeInByte: 10_000 },
         );
-        const config = await ctx.getConfig();
-        onTestFinished(async () => {
-          await ctx.updateConfig(config);
-          clearConfigCache();
-        });
-        await ctx.updateConfig({
-          ...config,
+
+        await applyScopedConfig(ctx, (cfg) => ({
+          ...cfg,
           machineLearning: {
-            ...config.machineLearning,
-            duplicateDetection: { ...config.machineLearning.duplicateDetection, preferOriginalFormat: false },
+            ...cfg.machineLearning,
+            duplicateDetection: {
+              ...cfg.machineLearning.duplicateDetection,
+              preferOriginalFormat: false,
+            },
           },
-        });
-        clearConfigCache();
+        }));
+
         const auth = factory.auth({ user: { id: user.id } });
         const [group] = await sut.getDuplicates(auth);
-        expect(group.suggestedKeepAssetIds).toEqual([heic.id]);
+        expect(group.suggestedKeepAssetIds).toEqual([highEfficiency.id]);
         expect(group.reviewRequiredReasons).toBeUndefined();
-        expectSuccess(
-          await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: group.suggestedKeepAssetIds, trashAssetIds: [jpeg.id] }],
-          }),
-          duplicateId,
-        );
-        await expect(ctx.get(AssetRepository).getById(heic.id)).resolves.toMatchObject({ deletedAt: null });
-        await expect(ctx.get(AssetRepository).getById(jpeg.id)).resolves.toMatchObject({
-          deletedAt: expect.any(Date),
+
+        const resolution = await sut.resolve(auth, {
+          groups: [
+            {
+              duplicateId: groupId,
+              keepAssetIds: group.suggestedKeepAssetIds,
+              trashAssetIds: [jpegCopy.id],
+            },
+          ],
         });
+        assertGroupResolved(resolution, groupId);
+
+        const assetRepo = ctx.get(AssetRepository);
+        await expect(assetRepo.getById(highEfficiency.id)).resolves.toMatchObject({ deletedAt: null });
+        await expect(assetRepo.getById(jpegCopy.id)).resolves.toMatchObject({ deletedAt: expect.any(Date) });
       },
     );
 
     it.each(['edited-copy', 'develop-history', 'distinct-motion'])(
-      'retains a disposable copy with %s',
-      async (reason) => {
-        const { sut, ctx } = setup();
+      'blocks disposal when a candidate duplicate carries %s',
+      async (reviewReason) => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
-        const heic = await newDuplicateAsset(ctx, {
+        const groupId = factory.uuid();
+
+        const heicOriginal = await seedDuplicateEntry(ctx, {
           ownerId: user.id,
-          duplicateId,
+          duplicateId: groupId,
           originalFileName: 'capture.HEIC',
         });
-        const jpeg = await newDuplicateAsset(ctx, {
+        const jpegCopy = await seedDuplicateEntry(ctx, {
           ownerId: user.id,
-          duplicateId,
+          duplicateId: groupId,
           originalFileName: 'capture.jpg',
         });
-        const assets = ctx.get(AssetRepository);
-        switch (reason) {
-          case 'edited-copy': {
-            await assets.update({ id: jpeg.id, isEdited: true });
-            break;
-          }
-          case 'develop-history': {
-            const develop = ctx.get(AssetDevelopRepository);
-            const revision = await develop.create({
-              assetId: jpeg.id,
-              ownerId: user.id,
-              recipe: defaultDevelopRecipe(),
-              recipeVersion: 1,
-              label: null,
-              status: AssetDevelopRevisionStatus.Saved,
-            });
-            await develop.requestCancel(revision.id);
-            await develop.update(revision.id, { status: AssetDevelopRevisionStatus.Cancelled });
-            await develop.setCurrent(jpeg.id, null);
-            break;
-          }
-          case 'distinct-motion': {
-            const { asset: motion } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
-            await assets.update({ id: jpeg.id, livePhotoVideoId: motion.id });
-            break;
-          }
+
+        const assetRepo = ctx.get(AssetRepository);
+        if (reviewReason === 'edited-copy') {
+          await assetRepo.update({ id: jpegCopy.id, isEdited: true });
+        } else if (reviewReason === 'develop-history') {
+          const developRepo = ctx.get(AssetDevelopRepository);
+          const rev = await developRepo.create({
+            assetId: jpegCopy.id,
+            ownerId: user.id,
+            recipe: defaultDevelopRecipe(),
+            recipeVersion: 1,
+            label: null,
+            status: AssetDevelopRevisionStatus.Saved,
+          });
+          await developRepo.requestCancel(rev.id);
+          await developRepo.update(rev.id, { status: AssetDevelopRevisionStatus.Cancelled });
+          await developRepo.setCurrent(jpegCopy.id, null);
+        } else {
+          const { asset: liveClip } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+          await assetRepo.update({ id: jpegCopy.id, livePhotoVideoId: liveClip.id });
         }
-        const before = await assets.getById(jpeg.id);
+
+        const snapshotBefore = await assetRepo.getById(jpegCopy.id);
         const auth = factory.auth({ user: { id: user.id } });
         const [group] = await sut.getDuplicates(auth);
-        expect(group.suggestedKeepAssetIds).toEqual([heic.id]);
-        expect(group.reviewRequiredReasons).toContain(reason);
+
+        expect(group.suggestedKeepAssetIds).toEqual([heicOriginal.id]);
+        expect(group.reviewRequiredReasons).toContain(reviewReason);
+
         await expect(
-          sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [heic.id], trashAssetIds: [jpeg.id] }] }),
+          sut.resolve(auth, {
+            groups: [{ duplicateId: groupId, keepAssetIds: [heicOriginal.id], trashAssetIds: [jpegCopy.id] }],
+          }),
         ).resolves.toEqual([
-          expect.objectContaining({ id: duplicateId, success: false, error: BulkIdErrorReason.VALIDATION }),
+          expect.objectContaining({ id: groupId, success: false, error: BulkIdErrorReason.VALIDATION }),
         ]);
-        await expect(assets.getById(jpeg.id)).resolves.toMatchObject({
-          duplicateId,
+
+        await expect(assetRepo.getById(jpegCopy.id)).resolves.toMatchObject({
+          duplicateId: groupId,
           deletedAt: null,
-          checksum: before!.checksum,
-          livePhotoVideoId: before!.livePhotoVideoId,
+          checksum: snapshotBefore!.checksum,
+          livePhotoVideoId: snapshotBefore!.livePhotoVideoId,
         });
         expect(ctx.getMock(JobRepository).queueInTransaction).not.toHaveBeenCalled();
       },
     );
 
-    it('does not suggest disposing distinct burst frames even when one is HEIC', async () => {
-      const { sut, ctx } = setup();
+    it('leaves suggested keepers empty for distinct burst frames even when one is HEIC', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
-      await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, originalFileName: 'frame-1.HEIC' });
-      const frame = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, originalFileName: 'frame-2.JPG' });
-      await ctx.get(AssetRepository).update({ id: frame.id, localDateTime: new Date('2026-01-01T00:00:01Z') });
+      const groupId = factory.uuid();
+
+      await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId, originalFileName: 'frame-1.HEIC' });
+      const nextFrame = await seedDuplicateEntry(ctx, {
+        ownerId: user.id,
+        duplicateId: groupId,
+        originalFileName: 'frame-2.JPG',
+      });
+      await ctx.get(AssetRepository).update({
+        id: nextFrame.id,
+        localDateTime: new Date('2026-01-01T00:00:01Z'),
+      });
+
       const [group] = await sut.getDuplicates(factory.auth({ user: { id: user.id } }));
       expect(group.suggestedKeepAssetIds).toEqual([]);
     });
 
-    it('keeps recommendations visible but refuses disposal when Develop evidence is unavailable', async () => {
-      const { sut, ctx } = setup();
+    it('surfaces recommendations while blocking resolution when develop revision storage is unavailable', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
-      const heic = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, originalFileName: 'capture.HEIC' });
-      const jpeg = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, originalFileName: 'capture.JPG' });
-      await sql`ALTER TABLE asset_develop_revision RENAME TO unavailable_develop_evidence`.execute(defaultDatabase);
+      const groupId = factory.uuid();
+
+      const heicOriginal = await seedDuplicateEntry(ctx, {
+        ownerId: user.id,
+        duplicateId: groupId,
+        originalFileName: 'capture.HEIC',
+      });
+      const jpegCopy = await seedDuplicateEntry(ctx, {
+        ownerId: user.id,
+        duplicateId: groupId,
+        originalFileName: 'capture.JPG',
+      });
+
+      await sql`ALTER TABLE asset_develop_revision RENAME TO unavailable_develop_evidence`.execute(sharedDb);
       try {
         const auth = factory.auth({ user: { id: user.id } });
         const [group] = await sut.getDuplicates(auth);
-        expect(group.suggestedKeepAssetIds).toEqual([heic.id]);
+
+        expect(group.suggestedKeepAssetIds).toEqual([heicOriginal.id]);
         expect(group.reviewRequiredReasons).toEqual(['evidence-unavailable']);
+
         await expect(
-          sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [heic.id], trashAssetIds: [jpeg.id] }] }),
-        ).resolves.toEqual([expect.objectContaining({ id: duplicateId, success: false })]);
-        await expect(ctx.get(AssetRepository).getById(jpeg.id)).resolves.toMatchObject({
-          duplicateId,
+          sut.resolve(auth, {
+            groups: [{ duplicateId: groupId, keepAssetIds: [heicOriginal.id], trashAssetIds: [jpegCopy.id] }],
+          }),
+        ).resolves.toEqual([expect.objectContaining({ id: groupId, success: false })]);
+
+        await expect(ctx.get(AssetRepository).getById(jpegCopy.id)).resolves.toMatchObject({
+          duplicateId: groupId,
           deletedAt: null,
         });
         expect(ctx.getMock(JobRepository).queueInTransaction).not.toHaveBeenCalled();
       } finally {
-        await sql`ALTER TABLE unavailable_develop_evidence RENAME TO asset_develop_revision`.execute(defaultDatabase);
+        await sql`ALTER TABLE unavailable_develop_evidence RENAME TO asset_develop_revision`.execute(sharedDb);
       }
     });
 
-    it('should not return duplicates owned by someone else', async () => {
-      const { sut, ctx } = setup();
+    it('excludes duplicate groups belonging to other accounts', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user: owner } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const { user: bystander } = await ctx.newUser();
+      const groupId = factory.uuid();
 
-      await newDuplicateAsset(ctx, { ownerId: owner.id, duplicateId });
-      await newDuplicateAsset(ctx, { ownerId: owner.id, duplicateId });
+      await seedDuplicateEntry(ctx, { ownerId: owner.id, duplicateId: groupId });
+      await seedDuplicateEntry(ctx, { ownerId: owner.id, duplicateId: groupId });
 
-      const auth = factory.auth({ user: { id: other.id } });
-      await expect(sut.getDuplicates(auth)).resolves.toEqual([]);
+      const bystanderAuth = factory.auth({ user: { id: bystander.id } });
+      await expect(sut.getDuplicates(bystanderAuth)).resolves.toEqual([]);
     });
 
-    it('should clear the duplicateId of a singleton group', async () => {
-      const { sut, ctx } = setup();
+    it('clears duplicateId from singleton groups and omits them from results', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const asset = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-
+      const soloAsset = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
       const auth = factory.auth({ user: { id: user.id } });
-      await expect(sut.getDuplicates(auth)).resolves.toEqual([]);
 
-      await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ duplicateId: null });
+      await expect(sut.getDuplicates(auth)).resolves.toEqual([]);
+      await expect(ctx.get(AssetRepository).getById(soloAsset.id)).resolves.toMatchObject({ duplicateId: null });
     });
   });
 
   describe('resolve', () => {
-    it('should throw when the duplicate group does not exist', async () => {
-      const { sut, ctx } = setup();
+    it('throws when the requested duplicate group does not exist', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user: { id: user.id } });
 
@@ -297,79 +357,85 @@ describe(DuplicateService.name, () => {
       ).rejects.toThrow('Not found or no duplicate.delete access');
     });
 
-    it('should throw when the duplicate group belongs to another user', async () => {
-      const { sut, ctx } = setup();
+    it('throws when the requested duplicate group belongs to another account', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user: owner } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const { user: outsider } = await ctx.newUser();
+      const groupId = factory.uuid();
 
-      const asset1 = await newDuplicateAsset(ctx, { ownerId: owner.id, duplicateId });
-      const asset2 = await newDuplicateAsset(ctx, { ownerId: owner.id, duplicateId });
+      const first = await seedDuplicateEntry(ctx, { ownerId: owner.id, duplicateId: groupId });
+      const second = await seedDuplicateEntry(ctx, { ownerId: owner.id, duplicateId: groupId });
 
-      const auth = factory.auth({ user: { id: other.id } });
+      const outsiderAuth = factory.auth({ user: { id: outsider.id } });
       await expect(
-        sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [asset1.id], trashAssetIds: [asset2.id] }] }),
+        sut.resolve(outsiderAuth, {
+          groups: [{ duplicateId: groupId, keepAssetIds: [first.id], trashAssetIds: [second.id] }],
+        }),
       ).rejects.toThrow('Not found or no duplicate.delete access');
     });
 
-    it('should clear the duplicateId of the keeper and trash the rest', async () => {
-      const { sut, ctx } = setup();
+    it('clears duplicateId on the retained asset and moves rejected assets to trash', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+      const retained = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      const discarded = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
       const auth = factory.auth({ user: { id: user.id } });
       await expect(
-        sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }] }),
-      ).resolves.toEqual([{ id: duplicateId, success: true }]);
+        sut.resolve(auth, {
+          groups: [{ duplicateId: groupId, keepAssetIds: [retained.id], trashAssetIds: [discarded.id] }],
+        }),
+      ).resolves.toEqual([{ id: groupId, success: true }]);
 
       const assetRepo = ctx.get(AssetRepository);
-      await expect(assetRepo.getById(keeper.id)).resolves.toMatchObject({
+      await expect(assetRepo.getById(retained.id)).resolves.toMatchObject({
         duplicateId: null,
         deletedAt: null,
       });
-      await expect(assetRepo.getById(trashed.id)).resolves.toMatchObject({
+      await expect(assetRepo.getById(discarded.id)).resolves.toMatchObject({
         duplicateId: null,
         status: AssetStatus.Trashed,
       });
     });
 
-    it('should emit AssetTrashAll for the trashed assets', async () => {
-      const { sut, ctx } = setup();
+    it('emits AssetTrashAll with the trashed asset identifiers', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+      const retained = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      const discarded = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
       const auth = factory.auth({ user: { id: user.id } });
-      expectSuccess(
-        await sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }] }),
-        duplicateId,
-      );
+      const results = await sut.resolve(auth, {
+        groups: [{ duplicateId: groupId, keepAssetIds: [retained.id], trashAssetIds: [discarded.id] }],
+      });
+      assertGroupResolved(results, groupId);
 
       expect(ctx.getMock(EventRepository).emit).toHaveBeenCalledWith('AssetTrashAll', {
-        assetIds: [trashed.id],
+        assetIds: [discarded.id],
         userId: user.id,
       });
     });
 
-    it('should fail when an asset is in both keepAssetIds and trashAssetIds', async () => {
-      const { sut, ctx } = setup();
+    it('returns a validation error when an asset appears in both keepAssetIds and trashAssetIds', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const asset1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+      const conflict = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
       const auth = factory.auth({ user: { id: user.id } });
       await expect(
-        sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [asset1.id], trashAssetIds: [asset1.id] }] }),
+        sut.resolve(auth, {
+          groups: [{ duplicateId: groupId, keepAssetIds: [conflict.id], trashAssetIds: [conflict.id] }],
+        }),
       ).resolves.toEqual([
         {
-          id: duplicateId,
+          id: groupId,
           success: false,
           error: BulkIdErrorReason.VALIDATION,
           errorMessage: 'An asset cannot be in both keepAssetIds and trashAssetIds',
@@ -377,21 +443,23 @@ describe(DuplicateService.name, () => {
       ]);
     });
 
-    it('should fail when the group is only partially covered', async () => {
-      const { sut, ctx } = setup();
+    it('returns a validation error when not all group members are accounted for', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const asset1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const asset2 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+      const first = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      const second = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
       const auth = factory.auth({ user: { id: user.id } });
       await expect(
-        sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [asset1.id], trashAssetIds: [asset2.id] }] }),
+        sut.resolve(auth, {
+          groups: [{ duplicateId: groupId, keepAssetIds: [first.id], trashAssetIds: [second.id] }],
+        }),
       ).resolves.toEqual([
         {
-          id: duplicateId,
+          id: groupId,
           success: false,
           error: BulkIdErrorReason.VALIDATION,
           errorMessage: 'Every asset must be in either keepAssetIds or trashAssetIds',
@@ -399,163 +467,167 @@ describe(DuplicateService.name, () => {
       ]);
     });
 
-    it('should reject nonmember ids without changing any assets', async () => {
-      const { sut, ctx } = setup();
+    it('rejects asset IDs outside the group without mutating records or dispatching side effects', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const asset1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const asset2 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const outsider = await newDuplicateAsset(ctx, { ownerId: user.id });
+      const memberA = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      const memberB = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      const unrelated = await seedDuplicateEntry(ctx, { ownerId: user.id });
 
-      const assetRepository = ctx.get(AssetRepository);
-      const ids = [asset1.id, asset2.id, outsider.id];
-      const before = await Promise.all(ids.map((id) => assetRepository.getById(id)));
+      const assetRepo = ctx.get(AssetRepository);
+      const trackedIds = [memberA.id, memberB.id, unrelated.id];
+      const beforeState = await Promise.all(trackedIds.map((id) => assetRepo.getById(id)));
+
       const auth = factory.auth({ user: { id: user.id } });
       await expect(
-        sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [asset1.id], trashAssetIds: [outsider.id] }] }),
+        sut.resolve(auth, {
+          groups: [{ duplicateId: groupId, keepAssetIds: [memberA.id], trashAssetIds: [unrelated.id] }],
+        }),
       ).resolves.toEqual([
         {
-          id: duplicateId,
+          id: groupId,
           success: false,
           error: BulkIdErrorReason.NOT_FOUND,
           errorMessage: 'One or more assetIds are not part of this duplicate group',
         },
       ]);
 
-      expect(await Promise.all(ids.map((id) => assetRepository.getById(id)))).toEqual(before);
+      const afterState = await Promise.all(trackedIds.map((id) => assetRepo.getById(id)));
+      expect(afterState).toEqual(beforeState);
       expect(ctx.getMock(JobRepository).queueAll).not.toHaveBeenCalled();
       expect(ctx.getMock(EventRepository).emit).not.toHaveBeenCalled();
     });
 
-    it('should trash every asset when no keepers are given', async () => {
-      const { sut, ctx } = setup();
+    it('trashes every member of a group when keepAssetIds is empty', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+      const groupId = factory.uuid();
 
-      const asset1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const asset2 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+      const first = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+      const second = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
       const auth = factory.auth({ user: { id: user.id } });
       await expect(
         sut.resolve(auth, {
-          groups: [{ duplicateId, keepAssetIds: [], trashAssetIds: [asset1.id, asset2.id] }],
+          groups: [{ duplicateId: groupId, keepAssetIds: [], trashAssetIds: [first.id, second.id] }],
         }),
-      ).resolves.toEqual([{ id: duplicateId, success: true }]);
+      ).resolves.toEqual([{ id: groupId, success: true }]);
 
       const assetRepo = ctx.get(AssetRepository);
-      for (const { id } of [asset1, asset2]) {
-        await expect(assetRepo.getById(id)).resolves.toMatchObject({
+      for (const entry of [first, second]) {
+        await expect(assetRepo.getById(entry.id)).resolves.toMatchObject({
           duplicateId: null,
           status: AssetStatus.Trashed,
         });
       }
     });
 
-    it('should fail without permission to delete an asset owned by someone else', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const duplicateId = factory.uuid();
+    it('returns NO_PERMISSION when asked to trash an asset owned by another user', async () => {
+      const { sut, ctx } = createDuplicateHarness();
+      const { user: caller } = await ctx.newUser();
+      const { user: peer } = await ctx.newUser();
+      const groupId = factory.uuid();
 
-      const mine = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-      const theirs = await newDuplicateAsset(ctx, { ownerId: other.id, duplicateId });
+      const callerAsset = await seedDuplicateEntry(ctx, { ownerId: caller.id, duplicateId: groupId });
+      const peerAsset = await seedDuplicateEntry(ctx, { ownerId: peer.id, duplicateId: groupId });
 
-      const auth = factory.auth({ user: { id: user.id } });
+      const auth = factory.auth({ user: { id: caller.id } });
       await expect(
-        sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [mine.id], trashAssetIds: [theirs.id] }] }),
+        sut.resolve(auth, {
+          groups: [{ duplicateId: groupId, keepAssetIds: [callerAsset.id], trashAssetIds: [peerAsset.id] }],
+        }),
       ).resolves.toEqual([
         {
-          id: duplicateId,
+          id: groupId,
           success: false,
           error: BulkIdErrorReason.NO_PERMISSION,
           errorMessage: 'No permission to delete assets',
         },
       ]);
 
-      await expect(ctx.get(AssetRepository).getById(theirs.id)).resolves.toMatchObject({ deletedAt: null });
+      await expect(ctx.get(AssetRepository).getById(peerAsset.id)).resolves.toMatchObject({ deletedAt: null });
     });
 
-    it('should resolve several groups in one request', async () => {
-      const { sut, ctx } = setup();
+    it('resolves multiple duplicate groups in a single batch call', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const duplicateId1 = factory.uuid();
-      const duplicateId2 = factory.uuid();
+      const groupOneId = factory.uuid();
+      const groupTwoId = factory.uuid();
 
-      const keeper1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: duplicateId1 });
-      const trashed1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: duplicateId1 });
-      const keeper2 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: duplicateId2 });
-      const trashed2 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: duplicateId2 });
+      const keepOne = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupOneId });
+      const trashOne = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupOneId });
+      const keepTwo = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupTwoId });
+      const trashTwo = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupTwoId });
 
       const auth = factory.auth({ user: { id: user.id } });
       await expect(
         sut.resolve(auth, {
           groups: [
-            { duplicateId: duplicateId1, keepAssetIds: [keeper1.id], trashAssetIds: [trashed1.id] },
-            { duplicateId: duplicateId2, keepAssetIds: [keeper2.id], trashAssetIds: [trashed2.id] },
+            { duplicateId: groupOneId, keepAssetIds: [keepOne.id], trashAssetIds: [trashOne.id] },
+            { duplicateId: groupTwoId, keepAssetIds: [keepTwo.id], trashAssetIds: [trashTwo.id] },
           ],
         }),
       ).resolves.toEqual([
-        { id: duplicateId1, success: true },
-        { id: duplicateId2, success: true },
+        { id: groupOneId, success: true },
+        { id: groupTwoId, success: true },
       ]);
 
       const assetRepo = ctx.get(AssetRepository);
-      await expect(assetRepo.getById(trashed1.id)).resolves.toMatchObject({ status: AssetStatus.Trashed });
-      await expect(assetRepo.getById(trashed2.id)).resolves.toMatchObject({ status: AssetStatus.Trashed });
+      await expect(assetRepo.getById(trashOne.id)).resolves.toMatchObject({ status: AssetStatus.Trashed });
+      await expect(assetRepo.getById(trashTwo.id)).resolves.toMatchObject({ status: AssetStatus.Trashed });
     });
 
-    it('should report per-group failures without abandoning the valid groups', async () => {
-      const { sut, ctx } = setup();
+    it('processes valid groups even when another group in the same batch fails validation', async () => {
+      const { sut, ctx } = createDuplicateHarness();
       const { user } = await ctx.newUser();
-      const goodId = factory.uuid();
-      const badId = factory.uuid();
+      const validGroupId = factory.uuid();
+      const incompleteGroupId = factory.uuid();
 
-      const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: goodId });
-      const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: goodId });
-      // the bad group exists (so access passes) but is left partially covered
-      const badKeeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: badId });
-      await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId: badId });
+      const validKeep = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: validGroupId });
+      const validTrash = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: validGroupId });
+      const partialKeep = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: incompleteGroupId });
+      await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: incompleteGroupId });
 
       const auth = factory.auth({ user: { id: user.id } });
-      const results = await sut.resolve(auth, {
+      const outcome = await sut.resolve(auth, {
         groups: [
-          { duplicateId: goodId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] },
-          { duplicateId: badId, keepAssetIds: [badKeeper.id], trashAssetIds: [] },
+          { duplicateId: validGroupId, keepAssetIds: [validKeep.id], trashAssetIds: [validTrash.id] },
+          { duplicateId: incompleteGroupId, keepAssetIds: [partialKeep.id], trashAssetIds: [] },
         ],
       });
 
-      expect(results).toEqual([
-        { id: goodId, success: true },
+      expect(outcome).toEqual([
+        { id: validGroupId, success: true },
         {
-          id: badId,
+          id: incompleteGroupId,
           success: false,
           error: BulkIdErrorReason.VALIDATION,
           errorMessage: 'Every asset must be in either keepAssetIds or trashAssetIds',
         },
       ]);
 
-      // the good group still went through
-      await expect(ctx.get(AssetRepository).getById(trashed.id)).resolves.toMatchObject({
+      await expect(ctx.get(AssetRepository).getById(validTrash.id)).resolves.toMatchObject({
         status: AssetStatus.Trashed,
       });
     });
 
     describe('metadata merging', () => {
-      it('should merge isFavorite into the keeper', async () => {
-        const { sut, ctx } = setup();
+      it('propagates favorite status from trashed duplicates onto the keeper', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, isFavorite: false });
-        const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, isFavorite: true });
+        const keeper = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId, isFavorite: false });
+        const discarded = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId, isFavorite: true });
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
         await expect(ctx.get(AssetRepository).getById(keeper.id)).resolves.toMatchObject({
@@ -564,189 +636,209 @@ describe(DuplicateService.name, () => {
         });
       });
 
-      it('should merge the most restrictive visibility into the keeper', async () => {
-        const { sut, ctx } = setup();
+      it('applies the most restrictive visibility from the group onto the keeper', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeperAsset = await newDuplicateAsset(ctx, {
+        const keeper = await seedDuplicateEntry(ctx, {
           ownerId: user.id,
-          duplicateId,
+          duplicateId: groupId,
           visibility: AssetVisibility.Timeline,
         });
-        const trashedAsset = await newDuplicateAsset(ctx, {
+        const discarded = await seedDuplicateEntry(ctx, {
           ownerId: user.id,
-          duplicateId,
+          duplicateId: groupId,
           visibility: AssetVisibility.Archive,
         });
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeperAsset.id], trashAssetIds: [trashedAsset.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
-        await expect(ctx.get(AssetRepository).getById(keeperAsset.id)).resolves.toMatchObject({
+        await expect(ctx.get(AssetRepository).getById(keeper.id)).resolves.toMatchObject({
           visibility: AssetVisibility.Archive,
           duplicateId: null,
         });
       });
 
-      it('should merge the highest rating into the keeper', async () => {
-        const { sut, ctx } = setup();
+      it('keeps the highest star rating across the group on the keeper', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { rating: 1 });
-        const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { rating: 5 });
+        const keeper = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId }, { rating: 1 });
+        const discarded = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId }, { rating: 5 });
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
-        const result = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
-        expect(result?.exifInfo).toMatchObject({ rating: 5 });
+        const updated = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
+        expect(updated?.exifInfo).toMatchObject({ rating: 5 });
       });
 
-      it('should merge distinct description lines into the keeper', async () => {
-        const { sut, ctx } = setup();
+      it('combines distinct description lines from keeper and trashed assets', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { description: 'from keeper' });
-        const trashed = await newDuplicateAsset(
+        const keeper = await seedDuplicateEntry(
           ctx,
-          { ownerId: user.id, duplicateId },
+          { ownerId: user.id, duplicateId: groupId },
+          { description: 'from keeper' },
+        );
+        const discarded = await seedDuplicateEntry(
+          ctx,
+          { ownerId: user.id, duplicateId: groupId },
           { description: 'from trashed' },
         );
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
-        const result = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
-        expect(result?.exifInfo?.description?.split('\n').sort()).toEqual(['from keeper', 'from trashed']);
+        const updated = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
+        expect(updated?.exifInfo?.description?.split('\n').sort()).toEqual(['from keeper', 'from trashed']);
       });
 
-      it('should merge a location that both assets agree on', async () => {
-        const { sut, ctx } = setup();
+      it('copies coordinates onto the keeper when no conflicting location exists', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-        const trashed = await newDuplicateAsset(
+        const keeper = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+        const discarded = await seedDuplicateEntry(
           ctx,
-          { ownerId: user.id, duplicateId },
+          { ownerId: user.id, duplicateId: groupId },
           { latitude: 40.7128, longitude: -74.006 },
         );
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
-        const result = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
-        expect(result?.exifInfo).toMatchObject({ latitude: 40.7128, longitude: -74.006 });
+        const updated = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
+        expect(updated?.exifInfo).toMatchObject({ latitude: 40.7128, longitude: -74.006 });
       });
 
-      it('should not merge a location the assets disagree on', async () => {
-        const { sut, ctx } = setup();
+      it('preserves the keeper coordinates when duplicate assets have conflicting locations', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { latitude: 1, longitude: 1 });
-        const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId }, { latitude: 2, longitude: 2 });
-
-        const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
-          await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
-          }),
-          duplicateId,
+        const keeper = await seedDuplicateEntry(
+          ctx,
+          { ownerId: user.id, duplicateId: groupId },
+          { latitude: 1, longitude: 1 },
+        );
+        const discarded = await seedDuplicateEntry(
+          ctx,
+          { ownerId: user.id, duplicateId: groupId },
+          { latitude: 2, longitude: 2 },
         );
 
-        const result = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
-        expect(result?.exifInfo).toMatchObject({ latitude: 1, longitude: 1 });
+        const auth = factory.auth({ user: { id: user.id } });
+        assertGroupResolved(
+          await sut.resolve(auth, {
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
+          }),
+          groupId,
+        );
+
+        const updated = await ctx.get(AssetRepository).getById(keeper.id, { exifInfo: true });
+        expect(updated?.exifInfo).toMatchObject({ latitude: 1, longitude: 1 });
       });
 
-      it('should add the keeper to every album the group belonged to', async () => {
-        const { sut, ctx } = setup();
+      it('ensures the keeper belongs to every album associated with the duplicate group', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-        const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+        const keeper = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+        const discarded = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
-        const { album: album1 } = await ctx.newAlbum({ ownerId: user.id }, [keeper.id]);
-        const { album: album2 } = await ctx.newAlbum({ ownerId: user.id }, [trashed.id]);
+        const { album: primaryAlbum } = await ctx.newAlbum({ ownerId: user.id }, [keeper.id]);
+        const { album: secondaryAlbum } = await ctx.newAlbum({ ownerId: user.id }, [discarded.id]);
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
         const albumRepo = ctx.get(AlbumRepository);
-        await expect(albumRepo.getAssetIds(album1.id, [keeper.id])).resolves.toEqual(new Set([keeper.id]));
-        await expect(albumRepo.getAssetIds(album2.id, [keeper.id])).resolves.toEqual(new Set([keeper.id]));
+        await expect(albumRepo.getAssetIds(primaryAlbum.id, [keeper.id])).resolves.toEqual(new Set([keeper.id]));
+        await expect(albumRepo.getAssetIds(secondaryAlbum.id, [keeper.id])).resolves.toEqual(new Set([keeper.id]));
       });
 
-      it('should merge the tags of the group onto the keeper', async () => {
-        const { sut, ctx } = setup();
+      it('unions tags from all group members onto the keeper', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-        const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+        const keeper = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+        const discarded = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
-        const tag1 = await newTag(ctx, user.id, 'tag1');
-        const tag2 = await newTag(ctx, user.id, 'tag2');
-        await ctx.newTagAsset({ tagIds: [tag1.id], assetIds: [keeper.id] });
-        await ctx.newTagAsset({ tagIds: [tag2.id], assetIds: [trashed.id] });
+        const firstTag = await createUserTag(ctx, user.id, 'tag1');
+        const secondTag = await createUserTag(ctx, user.id, 'tag2');
+        await ctx.newTagAsset({ tagIds: [firstTag.id], assetIds: [keeper.id] });
+        await ctx.newTagAsset({ tagIds: [secondTag.id], assetIds: [discarded.id] });
 
         const auth = factory.auth({ user: { id: user.id } });
-        expectSuccess(
+        assertGroupResolved(
           await sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [discarded.id] }],
           }),
-          duplicateId,
+          groupId,
         );
 
-        const result = await ctx.get(AssetRepository).getById(keeper.id, { tags: true });
-        expect(result?.tags?.map(({ id }) => id).sort()).toEqual([tag1.id, tag2.id].sort());
+        const updated = await ctx.get(AssetRepository).getById(keeper.id, { tags: true });
+        expect(updated?.tags?.map((entry) => entry.id).sort()).toEqual([firstTag.id, secondTag.id].sort());
       });
 
-      it('should not merge metadata when there is more than one keeper', async () => {
-        const { sut, ctx } = setup();
+      it('skips metadata merging when more than one keeper is retained', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper1 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, isFavorite: false });
-        const keeper2 = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId, isFavorite: true });
+        const firstKeeper = await seedDuplicateEntry(ctx, {
+          ownerId: user.id,
+          duplicateId: groupId,
+          isFavorite: false,
+        });
+        const secondKeeper = await seedDuplicateEntry(ctx, {
+          ownerId: user.id,
+          duplicateId: groupId,
+          isFavorite: true,
+        });
 
         const auth = factory.auth({ user: { id: user.id } });
         await expect(
           sut.resolve(auth, {
-            groups: [{ duplicateId, keepAssetIds: [keeper1.id, keeper2.id], trashAssetIds: [] }],
+            groups: [{ duplicateId: groupId, keepAssetIds: [firstKeeper.id, secondKeeper.id], trashAssetIds: [] }],
           }),
-        ).resolves.toEqual([{ id: duplicateId, success: true }]);
+        ).resolves.toEqual([{ id: groupId, success: true }]);
 
-        await expect(ctx.get(AssetRepository).getById(keeper1.id)).resolves.toMatchObject({
+        await expect(ctx.get(AssetRepository).getById(firstKeeper.id)).resolves.toMatchObject({
           isFavorite: false,
           duplicateId: null,
         });
@@ -754,34 +846,32 @@ describe(DuplicateService.name, () => {
     });
 
     describe('when trash is disabled', () => {
-      it('should delete instead of trash', async () => {
-        const { sut, ctx } = setup();
+      it('permanently deletes rejected duplicates and emits AssetDeleteAll', async () => {
+        const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();
-        const duplicateId = factory.uuid();
+        const groupId = factory.uuid();
 
-        const keeper = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
-        const trashed = await newDuplicateAsset(ctx, { ownerId: user.id, duplicateId });
+        const keeper = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
+        const removed = await seedDuplicateEntry(ctx, { ownerId: user.id, duplicateId: groupId });
 
-        const config = await ctx.getConfig();
-        onTestFinished(async () => {
-          await ctx.updateConfig(config);
-          clearConfigCache();
-        });
-        await ctx.updateConfig({ ...config, trash: { ...config.trash, enabled: false } });
-        clearConfigCache();
+        await applyScopedConfig(ctx, (cfg) => ({
+          ...cfg,
+          trash: { ...cfg.trash, enabled: false },
+        }));
 
         const auth = factory.auth({ user: { id: user.id } });
         await expect(
-          sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds: [keeper.id], trashAssetIds: [trashed.id] }] }),
-        ).resolves.toEqual([{ id: duplicateId, success: true }]);
+          sut.resolve(auth, {
+            groups: [{ duplicateId: groupId, keepAssetIds: [keeper.id], trashAssetIds: [removed.id] }],
+          }),
+        ).resolves.toEqual([{ id: groupId, success: true }]);
 
-        await expect(ctx.get(AssetRepository).getById(trashed.id)).resolves.toMatchObject({
+        await expect(ctx.get(AssetRepository).getById(removed.id)).resolves.toMatchObject({
           duplicateId: null,
           status: AssetStatus.Deleted,
         });
-
         expect(ctx.getMock(EventRepository).emit).toHaveBeenCalledWith('AssetDeleteAll', {
-          assetIds: [trashed.id],
+          assetIds: [removed.id],
           userId: user.id,
         });
       });

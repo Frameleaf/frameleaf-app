@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { Section, Text } from 'react-email';
 import type { RestoreReportEmailProps } from 'src/repositories/email.repository.js';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { useEmailText } from 'src/emails/components/email-locale.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 
 /**
  * FL-900: sent to administrators after each scheduled restore drill (FL-879), passed or failed. It says
@@ -14,7 +14,7 @@ export const RestoreReportEmail = ({ baseUrl, showBranding, ...data }: RestoreRe
   const t = useEmailText();
   const passed = data.result === 'passed';
   return (
-    <ImmichLayout
+    <FrameleafLayout
       baseUrl={baseUrl}
       showBranding={showBranding}
       preview={t(passed ? 'restore_passed_preview' : 'restore_failed_preview')}
@@ -44,10 +44,10 @@ export const RestoreReportEmail = ({ baseUrl, showBranding, ...data }: RestoreRe
       </Text>
       {baseUrl && (
         <Section className="my-6">
-          <ImmichButton href={`${baseUrl}${data.link}`}>{t(passed ? 'see_report' : 'check_recovery_key')}</ImmichButton>
+          <FrameleafButton href={`${baseUrl}${data.link}`}>{t(passed ? 'see_report' : 'check_recovery_key')}</FrameleafButton>
         </Section>
       )}
       <Text className="text-sm">{t('restore_footer')}</Text>
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };

@@ -13,7 +13,7 @@ import en from '../../../../../../i18n/en.json';
 import AutomationBlanks from './AutomationBlanks.svelte';
 
 const homeTag: PluginTemplateResponseDto = {
-  key: 'immich-plugin-core#home-tag',
+  key: 'frameleaf-plugin-core#home-tag',
   title: 'Tag photos taken at home',
   description: 'Taken at a place you choose',
   trigger: WorkflowTrigger.AssetCreate,
@@ -32,7 +32,7 @@ const homeTag: PluginTemplateResponseDto = {
 };
 
 const portfolio: PluginTemplateResponseDto = {
-  key: 'immich-plugin-core#portfolio',
+  key: 'frameleaf-plugin-core#portfolio',
   title: 'Five stars to the portfolio',
   description: 'Rated 5 stars, taken with a camera you choose',
   trigger: WorkflowTrigger.AssetChanged,
@@ -142,7 +142,7 @@ describe('AutomationBlanks', () => {
   it('keeps showing the chosen tag after a search that leaves it out (FL-1970)', async () => {
     const downloads: PluginTemplateResponseDto = {
       ...homeTag,
-      key: 'immich-plugin-core#downloads',
+      key: 'frameleaf-plugin-core#downloads',
       source: { filter: {} },
       blanks: [homeTag.blanks![1]],
     };

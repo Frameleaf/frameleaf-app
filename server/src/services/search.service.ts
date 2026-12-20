@@ -2,14 +2,13 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { LRUMap } from 'mnemonist';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { LibraryViewScope } from 'src/enum.js';
 import type {
   AssetSearchOptions,
   AssetSearchScope,
   SearchFacetOptions,
   SearchFacetResult,
 } from 'src/repositories/search.repository.js';
-import { AssetMapOptions, AssetResponseDto, MapAsset, mapAsset } from 'src/dtos/asset-response.dto.js';
+import { type AssetMapOptions, AssetResponseDto, type MapAsset, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { PersonResponseDto, mapPerson } from 'src/dtos/person.dto.js';
 import {
   AskSearchDto,
@@ -40,7 +39,15 @@ import {
   isNewShapeRequest,
   mapPlaces,
 } from 'src/dtos/search.dto.js';
-import { AssetOrder, AssetType, AssetVisibility, CacheControl, LibraryScope, Permission } from 'src/enum.js';
+import {
+  AssetOrder,
+  AssetType,
+  AssetVisibility,
+  CacheControl,
+  LibraryScope,
+  type LibraryViewScope,
+  Permission,
+} from 'src/enum.js';
 import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted, requireElevatedPermission } from 'src/utils/access.js';
@@ -79,16 +86,21 @@ import {
 } from 'src/utils/search-relevance.js';
 
 type AskName = { id: string; name: string };
-/** FL-2114: how long how close nonsense gets to a library is reused, as `WorkflowService` does. */
 const NONSENSE_REACH_MS = 5 * 60_000;
 const NONSENSE_RETRY_MS = 30_000;
 const PLACE_PREPOSITIONS = new Set(['in', 'near', 'around', 'at', 'from', 'to']);
+const EMBEDDING_CACHE_CAPACITY = 100;
+const NONSENSE_CACHE_CAPACITY = 1000;
+const DEFAULT_METADATA_PAGE_SIZE = 250;
+const DEFAULT_SMART_PAGE_SIZE = 100;
+const PLACE_RESULTS_LIMIT = 20;
 
 @Injectable()
 export class SearchService extends BaseService {
-  private embeddingCache = new LRUMap<string, string>(100);
-  /** FL-2114: how close `NONSENSE_SEARCH_TEXTS` get to each person's library, by person, library and model. */
-  private nonsenseReach = new LRUMap<string, { at: number; reach: Promise<SearchReach[]> }>(1000);
+  private readonly embeddingCache = new LRUMap<string, string>(EMBEDDING_CACHE_CAPACITY);
+  private readonly nonsenseReach = new LRUMap<string, { at: number; reach: Promise<SearchReach[]> }>(
+    NONSENSE_CACHE_CAPACITY,
+  );
 
   async askSearch(auth: AuthDto, dto: AskSearchDto): Promise<AskSearchResponseDto> {
     const { localFeatures, machineLearning } = await this.getConfig({ withCache: false });
@@ -155,73 +167,89 @@ export class SearchService extends BaseService {
   }
 
   async searchPerson(auth: AuthDto, dto: SearchPeopleDto): Promise<PersonResponseDto[]> {
-    const people = await this.personRepository.getByName(auth.user.id, dto.name, {
+    const queryOptions = {
       ...getHiddenContentQueryOptions(auth),
       withHidden: dto.withHidden,
-      // FL-941: the People search box finds the caller's own people by their notes too
       matchNotes: true,
-    });
-    return people.map((person) => mapPerson(person));
+    };
+    const matches = await this.personRepository.getByName(auth.user.id, dto.name, queryOptions);
+    return matches.map((person) => mapPerson(person));
   }
 
   async searchPlaces(auth: AuthDto, dto: SearchPlacesDto): Promise<PlacesResponseDto[]> {
-    const english = await this.searchRepository.searchPlaces(dto.name);
-    // FL-1027: names in the viewer's language come first; a failure there leaves the English results
-    const inLanguage = await this.getPlaceNameLanguage(auth)
+    const englishMatches = await this.searchRepository.searchPlaces(dto.name);
+    const localMatches = await this.getPlaceNameLanguage(auth)
       .then((lang) =>
         lang ? this.searchRepository.searchPlacesByLocalName(lang, placeNameSpellings(dto.name, lang)) : [],
       )
       .catch(() => []);
-    const seen = new Set<number>();
-    const places = [...inLanguage, ...english].filter(({ id }) => !seen.has(id) && !!seen.add(id)).slice(0, 20);
-    const localized = await this.getLocalizedPlaces(auth, places);
-    return places.map((place) => {
-      const placeNamesLocalized = localized.get(place.id);
-      return { ...mapPlaces(place), ...(placeNamesLocalized && { placeNamesLocalized }) };
+
+    const seenIds = new Set<number>();
+    const combined: typeof englishMatches = [];
+    for (const candidate of [...localMatches, ...englishMatches]) {
+      if (seenIds.has(candidate.id)) {
+        continue;
+      }
+      seenIds.add(candidate.id);
+      combined.push(candidate);
+      if (combined.length >= PLACE_RESULTS_LIMIT) {
+        break;
+      }
+    }
+
+    const localizedById = await this.getLocalizedPlaces(auth, combined);
+    return combined.map((place) => {
+      const placeNamesLocalized = localizedById.get(place.id);
+      return {
+        ...mapPlaces(place),
+        ...(placeNamesLocalized ? { placeNamesLocalized } : {}),
+      };
     });
   }
 
   async getExploreData(auth: AuthDto) {
-    const options = { ...getHiddenContentQueryOptions(auth), maxFields: 12, minAssetsPerField: 5 };
-
-    // the two sections are independent: read them side by side, not one after the other
-    const loadField = async (field: Promise<{ fieldName: string; items: Array<{ data: string }> }>) => {
-      const { fieldName, items } = await field;
-      const assets = await this.assetRepository.getByIdsWithAllRelationsButStacks(
-        items.map(({ data }) => data),
-        auth.user.id,
-        { ...options, ownerId: auth.user.id },
-      );
-      return { fieldName, assets };
+    const exploreOpts = {
+      ...getHiddenContentQueryOptions(auth),
+      maxFields: 12,
+      minAssetsPerField: 5,
     };
-    const [cities, recents] = await Promise.all([
-      loadField(this.assetRepository.getAssetIdByCity(auth.user.id, options)),
-      loadField(this.assetRepository.getRecentlyCreatedAssetIds(auth.user.id, options)),
+
+    const hydrateSection = async (sectionPromise: Promise<{ fieldName: string; items: Array<{ data: string }> }>) => {
+      const { fieldName, items } = await sectionPromise;
+      const hydrated = await this.assetRepository.getByIdsWithAllRelationsButStacks(
+        items.map((entry) => entry.data),
+        auth.user.id,
+        { ...exploreOpts, ownerId: auth.user.id },
+      );
+      return { fieldName, assets: hydrated };
+    };
+
+    const [citySection, recentSection] = await Promise.all([
+      hydrateSection(this.assetRepository.getAssetIdByCity(auth.user.id, exploreOpts)),
+      hydrateSection(this.assetRepository.getRecentlyCreatedAssetIds(auth.user.id, exploreOpts)),
     ]);
-    const cityItems = cities.assets.map((asset) => ({
+
+    const cityEntries = citySection.assets.map((asset) => ({
       value: asset.exifInfo!.city!,
       data: mapAsset(asset, { auth }),
     }));
-    const recentAssets = recents.assets;
-    const recentItems = recentAssets.map((asset) => ({
+    const recentEntries = recentSection.assets.map((asset) => ({
       value: asset.createdAt.toISOString(),
       data: mapAsset(asset, { auth }),
     }));
 
-    // FL-987: `value` stays the stored English city, which is what the city filter matches
     await this.localizeAssetPlaces(
       auth,
-      [...cityItems, ...recentItems].map(({ data }) => data),
+      [...cityEntries, ...recentEntries].map((entry) => entry.data),
     );
 
     return [
-      { fieldName: cities.fieldName, items: cityItems },
-      { fieldName: recents.fieldName, items: recentItems },
+      { fieldName: citySection.fieldName, items: cityEntries },
+      { fieldName: recentSection.fieldName, items: recentEntries },
     ];
   }
 
   async searchMetadata(auth: AuthDto, dto: MetadataSearchDto, withTotal = false): Promise<SearchResponseDto> {
-    // Metadata filters and counts can reveal EXIF even when result fields are stripped.
     if (auth.sharedLink && !auth.sharedLink.showExif) {
       throw new BadRequestException('This link does not allow metadata search');
     }
@@ -229,62 +257,56 @@ export class SearchService extends BaseService {
       return this.searchMetadataV3(auth, dto, withTotal);
     }
 
-    const { suppressedOnly, ...searchDto } = dto;
-    const privacyOptions = getPrivacyQueryOptions(auth, suppressedOnly);
-
-    if (dto.visibility === AssetVisibility.Locked) {
-      requireElevatedPermission(auth);
-    }
-
+    const { suppressedOnly, ...filters } = dto;
+    const visibilityGuard = this.resolveLegacyVisibility(auth, dto.visibility);
     requirePetFilterAllowed(auth, dto.petIds);
 
-    let checksum: Buffer | undefined;
-    if (dto.checksum) {
-      // Supports SHA-1 (legacy) and SHA-256 (current) digests, both hex and base64.
-      checksum = fromChecksum(dto.checksum);
-    }
-
-    let userIds: string[] | undefined;
+    const parsedChecksum = dto.checksum ? fromChecksum(dto.checksum) : undefined;
+    let scopedUserIds: string[] | undefined;
 
     if (dto.albumIds && dto.albumIds.length > 0) {
       await this.requireAccess({ auth, ids: dto.albumIds, permission: Permission.AlbumRead });
     } else if (auth.sharedLink) {
       throw new BadRequestException('Shared link access is only allowed in combination with an albumIds filter');
     } else {
-      userIds = this.getUserIdsToSearch(auth);
+      scopedUserIds = this.getUserIdsToSearch(auth);
     }
 
-    const page = dto.page ?? 1;
-    const size = dto.size || 250;
-    const options: AssetSearchOptions = {
-      ...searchDto,
-      checksum,
-      ...privacyOptions,
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
-      // server derived and set after the request's own fields, so a request can never name another owner
+    const currentPage = dto.page ?? 1;
+    const pageSize = dto.size || DEFAULT_METADATA_PAGE_SIZE;
+    const queryOptions: AssetSearchOptions = {
+      ...filters,
+      checksum: parsedChecksum,
+      ...getPrivacyQueryOptions(auth, suppressedOnly),
+      visibility: visibilityGuard,
       lockedOwnerId: getLockedOwnerId(auth),
       hideLockedMotion: true,
-      userIds,
+      userIds: scopedUserIds,
       viewingUserId: auth.user.id,
-      sharedLink: !!auth.sharedLink,
+      sharedLink: Boolean(auth.sharedLink),
       orderDirection: dto.order ?? AssetOrder.Desc,
     };
-    const { hasNextPage, items } = await this.searchRepository.searchMetadata({ page, size }, options);
-    const response = await this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
-    // FL-232: an internal count projection reuses the cover's exact authorized legacy predicate.
-    // Public callers retain the existing page-sized total unless they explicitly opt in.
+
+    const { hasNextPage, items } = await this.searchRepository.searchMetadata(
+      { page: currentPage, size: pageSize },
+      queryOptions,
+    );
+    const result = await this.mapResponse(items, { auth }, { nextPage: hasNextPage ? String(currentPage + 1) : null });
+
     if (withTotal) {
-      response.assets.total = (await this.searchRepository.searchStatistics(options)).total;
+      const stats = await this.searchRepository.searchStatistics(queryOptions);
+      result.assets.total = stats.total;
     }
-    return response;
+
+    return result;
   }
 
   async searchStatistics(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
     if (isNewShapeRequest(dto)) {
       return this.searchStatisticsV3(auth, dto);
     }
-
-    return await this.searchRepository.searchStatistics(this.getLegacyStatisticsOptions(auth, dto));
+    const legacyOpts = this.getLegacyStatisticsOptions(auth, dto);
+    return this.searchRepository.searchStatistics(legacyOpts);
   }
 
   /**
@@ -405,21 +427,29 @@ export class SearchService extends BaseService {
     return count;
   }
 
-  /** The options a legacy (flat) statistics body resolves to; shared with facets, histogram and smart counts. */
-  private getLegacyStatisticsOptions(auth: AuthDto, dto: Omit<StatisticsSearchDto, 'filter'>): AssetSearchOptions {
-    const { suppressedOnly, ...searchDto } = dto;
-    const userIds = this.getUserIdsToSearch(auth);
-    if (dto.visibility === AssetVisibility.Locked) {
+  private resolveLegacyVisibility(
+    auth: AuthDto,
+    requested?: AssetVisibility,
+  ): AssetVisibility | 'not-locked' | undefined {
+    if (requested === AssetVisibility.Locked) {
       requireElevatedPermission(auth);
     }
+    if (requested !== undefined) {
+      return requested;
+    }
+    return auth.session?.hasElevatedPermission ? undefined : 'not-locked';
+  }
 
+  private getLegacyStatisticsOptions(auth: AuthDto, dto: Omit<StatisticsSearchDto, 'filter'>): AssetSearchOptions {
+    const { suppressedOnly, ...filters } = dto;
+    const visibility = this.resolveLegacyVisibility(auth, dto.visibility);
     return {
-      ...searchDto,
+      ...filters,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      visibility,
       lockedOwnerId: getLockedOwnerId(auth),
       hideLockedMotion: true,
-      userIds,
+      userIds: this.getUserIdsToSearch(auth),
       viewingUserId: auth.user.id,
     };
   }
@@ -429,62 +459,54 @@ export class SearchService extends BaseService {
       return this.searchRandomV3(auth, dto);
     }
 
-    const { suppressedOnly, ...searchDto } = dto;
+    const { suppressedOnly, ...filters } = dto;
+    const visibility = this.resolveLegacyVisibility(auth, dto.visibility);
+    const limit = dto.size || DEFAULT_METADATA_PAGE_SIZE;
 
-    if (dto.visibility === AssetVisibility.Locked) {
-      requireElevatedPermission(auth);
-    }
-
-    const userIds = this.getUserIdsToSearch(auth);
-    const items = await this.searchRepository.searchRandom(dto.size || 250, {
-      ...searchDto,
+    const matched = await this.searchRepository.searchRandom(limit, {
+      ...filters,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      visibility,
       lockedOwnerId: getLockedOwnerId(auth),
       hideLockedMotion: true,
-      userIds,
+      userIds: this.getUserIdsToSearch(auth),
       viewingUserId: auth.user.id,
     });
+
     return this.localizeAssetPlaces(
       auth,
-      items.map((item) => mapAsset(item, { auth })),
+      matched.map((asset) => mapAsset(asset, { auth })),
     );
   }
 
   async searchLargeAssets(auth: AuthDto, dto: LargeAssetSearchDto): Promise<AssetResponseDto[]> {
-    const { suppressedOnly, ...searchDto } = dto;
+    const { suppressedOnly, ...filters } = dto;
+    const visibility = this.resolveLegacyVisibility(auth, dto.visibility);
+    const limit = dto.size || DEFAULT_METADATA_PAGE_SIZE;
 
-    if (dto.visibility === AssetVisibility.Locked) {
-      requireElevatedPermission(auth);
-    }
-
-    const userIds = this.getUserIdsToSearch(auth);
-    const items = await this.searchRepository.searchLargeAssets(dto.size || 250, {
-      ...searchDto,
+    const matched = await this.searchRepository.searchLargeAssets(limit, {
+      ...filters,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      visibility,
       lockedOwnerId: getLockedOwnerId(auth),
       hideLockedMotion: true,
-      userIds,
+      userIds: this.getUserIdsToSearch(auth),
       viewingUserId: auth.user.id,
     });
+
     return this.localizeAssetPlaces(
       auth,
-      items.map((item) => mapAsset(item, { auth })),
+      matched.map((asset) => mapAsset(asset, { auth })),
     );
   }
 
-  /** `endless` ranks everything the filters keep, down past where nothing looks like the words (FL-2114). */
   async searchSmart(auth: AuthDto, dto: SmartSearchDto, { endless = false } = {}): Promise<SearchResponseDto> {
     if (isNewShapeRequest(dto)) {
       return this.searchSmartV3(auth, dto, endless);
     }
 
-    const { suppressedOnly, ...searchDto } = dto;
-
-    if (dto.visibility === AssetVisibility.Locked) {
-      requireElevatedPermission(auth);
-    }
+    const { suppressedOnly, ...filters } = dto;
+    const visibility = this.resolveLegacyVisibility(auth, dto.visibility);
 
     const { machineLearning } = await this.getConfig({ withCache: false });
     if (!isSmartSearchEnabled(machineLearning)) {
@@ -496,49 +518,56 @@ export class SearchService extends BaseService {
       return this.mapResponse([], { auth }, { nextPage: null });
     }
 
-    const userIds = this.getUserIdsToSearch(auth);
-    const read = await this.machineLearningRepository.captureClipRead();
-    const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
-    const { rank, unrelated } = await this.smartRank(auth, dto, embedding, userIds, machineLearning, dto.libraryScope);
-    const page = dto.page ?? 1;
-    const size = dto.size || 100;
+    const scopedUserIds = this.getUserIdsToSearch(auth);
+    const clipRead = await this.machineLearningRepository.captureClipRead();
+    const queryEmbedding = await this.resolveEmbedding(auth, dto, machineLearning);
+    const { rank, unrelated } = await this.smartRank(
+      auth,
+      dto,
+      queryEmbedding,
+      scopedUserIds,
+      machineLearning,
+      dto.libraryScope,
+    );
+
+    const currentPage = dto.page ?? 1;
+    const pageSize = dto.size || DEFAULT_SMART_PAGE_SIZE;
     const { hasNextPage, items } = await this.searchRepository.searchSmart(
-      { page, size },
+      { page: currentPage, size: pageSize },
       {
-        ...searchDto,
+        ...filters,
         ...getPrivacyQueryOptions(auth, suppressedOnly),
-        userIds,
+        userIds: scopedUserIds,
         viewingUserId: auth.user.id,
         ...rank,
         line: endless ? undefined : rank.line,
-        visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+        visibility,
         lockedOwnerId: getLockedOwnerId(auth),
         hideLockedMotion: true,
       },
     );
 
-    await read.assertCurrent();
-    // only a first page starts at the best result
-    const closeMatches = page === 1 ? this.closeMatches(dto, items, unrelated) : undefined;
+    await clipRead.assertCurrent();
+
+    const firstPageCloseCount = currentPage === 1 ? this.closeMatches(dto, items, unrelated) : undefined;
+    const closeMatches = firstPageCloseCount === items.length && hasNextPage ? undefined : firstPageCloseCount;
+
     return this.mapResponse(
       items,
       { auth },
       {
-        nextPage: hasNextPage ? (page + 1).toString() : null,
-        // A first page that is close all through says nothing about where the line falls on the next one,
-        // and the web would put every later page under "More results".
-        closeMatches: closeMatches === items.length && hasNextPage ? undefined : closeMatches,
+        nextPage: hasNextPage ? String(currentPage + 1) : null,
+        closeMatches,
       },
     );
   }
 
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
-    // grouped by place, so partners who hide their locations contribute nothing here
-    const userIds = this.getUserIdsToSearch(auth);
-    const assets = await this.searchRepository.getAssetsByCity(userIds, getHiddenContentQueryOptions(auth));
+    const scopedUserIds = this.getUserIdsToSearch(auth);
+    const grouped = await this.searchRepository.getAssetsByCity(scopedUserIds, getHiddenContentQueryOptions(auth));
     return this.localizeAssetPlaces(
       auth,
-      assets.map((asset) => mapAsset(asset)),
+      grouped.map((asset) => mapAsset(asset)),
     );
   }
 
@@ -592,53 +621,47 @@ export class SearchService extends BaseService {
     return new FileDownloadResponse({ path, contentType: 'image/png', cacheControl: CacheControl.PrivateWithCache });
   }
 
-  async getSearchSuggestions(auth: AuthDto, dto: SearchSuggestionRequestDto) {
-    const userIds = this.getUserIdsToSearch(auth);
-    const suggestions = await this.getSuggestions(userIds, dto, auth);
-    if (dto.includeNull) {
-      suggestions.push(null);
-    }
-    return suggestions;
+  async getSearchSuggestions(auth: AuthDto, dto: SearchSuggestionRequestDto): Promise<Array<string | null>> {
+    const scopedUserIds = this.getUserIdsToSearch(auth);
+    const values = await this.fetchSuggestionValues(scopedUserIds, dto, auth);
+    return dto.includeNull ? [...values, null] : values;
   }
 
-  private getSuggestions(
+  private fetchSuggestionValues(
     userIds: string[],
     dto: SearchSuggestionRequestDto,
     auth: AuthDto,
   ): Promise<Array<string | null>> {
-    const nsfwOptions = getHiddenContentQueryOptions(auth);
+    const hiddenOpts = getHiddenContentQueryOptions(auth);
 
-    switch (dto.type) {
-      case SearchSuggestionType.COUNTRY: {
-        return this.searchRepository.getCountries(userIds, nsfwOptions);
-      }
-      case SearchSuggestionType.STATE: {
-        return this.searchRepository.getStates(userIds, { country: dto.country, ...nsfwOptions });
-      }
-      case SearchSuggestionType.CITY: {
-        return this.searchRepository.getCities(userIds, { country: dto.country, state: dto.state, ...nsfwOptions });
-      }
-      case SearchSuggestionType.CAMERA_MAKE: {
-        return this.searchRepository.getCameraMakes(userIds, {
+    const lookupByType: Partial<Record<SearchSuggestionType, () => Promise<Array<string | null>>>> = {
+      [SearchSuggestionType.COUNTRY]: () => this.searchRepository.getCountries(userIds, hiddenOpts),
+      [SearchSuggestionType.STATE]: () =>
+        this.searchRepository.getStates(userIds, { country: dto.country, ...hiddenOpts }),
+      [SearchSuggestionType.CITY]: () =>
+        this.searchRepository.getCities(userIds, { country: dto.country, state: dto.state, ...hiddenOpts }),
+      [SearchSuggestionType.CAMERA_MAKE]: () =>
+        this.searchRepository.getCameraMakes(userIds, {
           model: dto.model,
           lensModel: dto.lensModel,
-          ...nsfwOptions,
-        });
-      }
-      case SearchSuggestionType.CAMERA_MODEL: {
-        return this.searchRepository.getCameraModels(userIds, {
+          ...hiddenOpts,
+        }),
+      [SearchSuggestionType.CAMERA_MODEL]: () =>
+        this.searchRepository.getCameraModels(userIds, {
           make: dto.make,
           lensModel: dto.lensModel,
-          ...nsfwOptions,
-        });
-      }
-      case SearchSuggestionType.CAMERA_LENS_MODEL: {
-        return this.searchRepository.getCameraLensModels(userIds, { make: dto.make, model: dto.model, ...nsfwOptions });
-      }
-      default: {
-        return Promise.resolve([]);
-      }
-    }
+          ...hiddenOpts,
+        }),
+      [SearchSuggestionType.CAMERA_LENS_MODEL]: () =>
+        this.searchRepository.getCameraLensModels(userIds, {
+          make: dto.make,
+          model: dto.model,
+          ...hiddenOpts,
+        }),
+    };
+
+    const resolver = lookupByType[dto.type];
+    return resolver ? resolver() : Promise.resolve([]);
   }
 
   private async searchMetadataV3(auth: AuthDto, dto: MetadataSearchDto, withTotal = false): Promise<SearchResponseDto> {
@@ -938,23 +961,24 @@ export class SearchService extends BaseService {
   private async mapResponse(
     assets: MapAsset[],
     options: AssetMapOptions & { auth: AuthDto },
-    page: { nextPage?: string | null; nextCursor?: string | null; closeMatches?: number } = {},
+    pagination: { nextPage?: string | null; nextCursor?: string | null; closeMatches?: number } = {},
   ): Promise<SearchResponseDto> {
-    const items = await this.localizeAssetPlaces(
-      options.auth,
-      assets.map((asset) => mapAsset(asset, options)),
-    );
+    const mappedItems = assets.map((item) => mapAsset(item, options));
+    const localizedItems = await this.localizeAssetPlaces(options.auth, mappedItems);
+
+    const assetSection = {
+      total: assets.length,
+      count: assets.length,
+      items: localizedItems,
+      facets: [],
+      nextPage: pagination.nextPage ?? null,
+      nextCursor: pagination.nextCursor ?? null,
+      ...(pagination.closeMatches !== undefined ? { closeMatches: pagination.closeMatches } : {}),
+    };
+
     return {
       albums: { total: 0, count: 0, items: [], facets: [] },
-      assets: {
-        total: assets.length,
-        count: assets.length,
-        items,
-        facets: [],
-        nextPage: page.nextPage ?? null,
-        nextCursor: page.nextCursor ?? null,
-        ...(page.closeMatches !== undefined && { closeMatches: page.closeMatches }),
-      },
+      assets: assetSection,
     };
   }
 
@@ -1092,7 +1116,7 @@ export class SearchService extends BaseService {
     ] as const;
     const lists = await Promise.all(
       kinds.map(async ([kind, type]) =>
-        ((await this.getSuggestions(this.getUserIdsToSearch(auth), { type }, auth)) ?? []).flatMap((name) =>
+        ((await this.fetchSuggestionValues(this.getUserIdsToSearch(auth), { type }, auth)) ?? []).flatMap((name) =>
           name ? [{ kind, name }] : [],
         ),
       ),

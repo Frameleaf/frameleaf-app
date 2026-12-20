@@ -1,9 +1,10 @@
-import { schemaDiff } from '@frameleaf/sql-tools';
 import { Injectable } from '@nestjs/common';
 import { isAbsolute, join } from 'node:path';
+import type { schemaDiff } from '@frameleaf/sql-tools';
+import type { MaintenanceAuthDto } from 'src/dtos/maintenance.dto.js';
+import type { UserAdminResponseDto } from 'src/dtos/user.dto.js';
 import { SALT_ROUNDS } from 'src/constants.js';
-import { MaintenanceAuthDto } from 'src/dtos/maintenance.dto.js';
-import { UserAdminResponseDto, mapUserAdmin } from 'src/dtos/user.dto.js';
+import { mapUserAdmin } from 'src/dtos/user.dto.js';
 import { MaintenanceAction, SystemMetadataKey } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { compareCodeUnits } from 'src/utils/compare.js';
@@ -11,282 +12,259 @@ import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-g
 import { createMaintenanceLoginUrl, generateMaintenanceSecret } from 'src/utils/maintenance.js';
 import { DEFAULT_SIGN_IN_REQUIREMENT } from 'src/utils/sign-in-policy.js';
 
-export type SchemaReport = {
-  migrations: MigrationStatus[];
-  drift: ReturnType<typeof schemaDiff>;
-};
-
 type MigrationStatus = {
   name: string;
   status: 'applied' | 'missing' | 'deleted';
 };
 
+export type SchemaReport = {
+  migrations: MigrationStatus[];
+  drift: ReturnType<typeof schemaDiff>;
+};
+
+const LOWERCASE_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const BACKUP_VOUCH_DOMAIN = 'frameleaf-backup-machine-attach-v1';
+const CLI_MAINTENANCE_ACTOR: MaintenanceAuthDto = { username: 'cli-admin' };
+const SERVER_CLI_SOURCE = { source: 'server-cli' } as const;
+
+const stripRelativePrefix = (folderPath: string): string =>
+  folderPath.startsWith('./') ? folderPath.slice(2) : folderPath;
+
+const buildMigrationStatuses = (diskEntries: string[], appliedEntries: { name: string }[]): MigrationStatus[] => {
+  const presentOnDisk = new Set<string>();
+  const statusByName = new Map<string, MigrationStatus['status']>();
+
+  for (const entry of diskEntries) {
+    if (!entry.endsWith('.js')) {
+      continue;
+    }
+    const migrationName = entry.slice(0, -3);
+    presentOnDisk.add(migrationName);
+    statusByName.set(migrationName, 'missing');
+  }
+
+  for (const record of appliedEntries) {
+    statusByName.set(record.name, presentOnDisk.has(record.name) ? 'applied' : 'deleted');
+  }
+
+  return Array.from(statusByName, ([name, status]) => ({ name, status })).sort((left, right) =>
+    compareCodeUnits(left.name, right.name),
+  );
+};
+
 @Injectable()
 export class CliService extends BaseService {
   async schemaReport(): Promise<SchemaReport> {
-    const allFiles = await this.storageRepository.readdir(join(import.meta.dirname, '../schema/migrations'));
-    const files = new Set<string>();
-    const migrations = new Map<string, MigrationStatus['status']>();
-    for (const file of allFiles) {
-      if (!file.endsWith('.js')) {
-        continue;
-      }
-      const name = file.slice(0, -3);
-      files.add(name);
-      migrations.set(name, 'missing');
-    }
-    for (const { name } of await this.databaseRepository.getMigrations()) {
-      migrations.set(name, files.has(name) ? 'applied' : 'deleted');
-    }
-
+    const migrationsDir = join(import.meta.dirname, '../schema/migrations');
+    const diskEntries = await this.storageRepository.readdir(migrationsDir);
+    const appliedEntries = await this.databaseRepository.getMigrations();
     const drift = await this.databaseRepository.getSchemaDrift();
 
     return {
-      migrations: Array.from(migrations, ([name, status]) => ({ name, status })).sort((a, b) =>
-        compareCodeUnits(a.name, b.name),
-      ),
+      migrations: buildMigrationStatuses(diskEntries, appliedEntries),
       drift,
     };
   }
 
   async listUsers(): Promise<UserAdminResponseDto[]> {
-    const users = await this.userRepository.getList({ withDeleted: true });
-    return users.map((user) => mapUserAdmin(user));
+    const accounts = await this.userRepository.getList({ withDeleted: true });
+    return accounts.map((account) => mapUserAdmin(account));
   }
 
   async resetAdminPassword(
-    ask: (admin: UserAdminResponseDto) => Promise<{ newPassword: string | undefined; invalidateSessions: boolean }>,
+    promptUser: (admin: UserAdminResponseDto) => Promise<{
+      newPassword: string | undefined;
+      invalidateSessions: boolean;
+    }>,
   ) {
-    const admin = await this.userRepository.getAdmin();
-    if (!admin) {
+    const adminAccount = await this.userRepository.getAdmin();
+    if (!adminAccount) {
       throw new Error('Admin account does not exist');
     }
 
-    const { newPassword: providedPassword, invalidateSessions } = await ask(mapUserAdmin(admin));
-    const password = providedPassword || this.cryptoRepository.randomBytesAsText(24);
-    const hashedPassword = await this.cryptoRepository.hashBcrypt(password, SALT_ROUNDS);
+    const answer = await promptUser(mapUserAdmin(adminAccount));
+    const plainPassword = answer.newPassword || this.cryptoRepository.randomBytesAsText(24);
+    const passwordHash = await this.cryptoRepository.hashBcrypt(plainPassword, SALT_ROUNDS);
 
-    await this.userRepository.update(admin.id, { password: hashedPassword });
+    await this.userRepository.update(adminAccount.id, { password: passwordHash });
 
-    if (invalidateSessions) {
-      // frameleaf-admin has no event handlers or socket server to tell open tabs: they sign out on their
-      // next request, which the deleted session fails with 401
-      await this.sessionRepository.invalidateAll({ userId: admin.id });
+    if (answer.invalidateSessions) {
+      // CLI runs without websocket push; deleting sessions signs out open clients on their next request.
+      await this.sessionRepository.invalidateAll({ userId: adminAccount.id });
     }
 
-    return { admin, password, provided: !!providedPassword };
+    return {
+      admin: adminAccount,
+      password: plainPassword,
+      provided: Boolean(answer.newPassword),
+    };
   }
 
   async disablePasswordLogin(): Promise<void> {
-    await this.updateConfigExclusively(
-      (config) => {
-        config.passwordLogin.enabled = false;
-      },
-      { source: 'server-cli' },
-    );
+    await this.setPasswordLoginEnabled(false);
+  }
+
+  async enablePasswordLogin(): Promise<void> {
+    await this.setPasswordLoginEnabled(true);
+  }
+
+  async disableOAuthLogin(): Promise<void> {
+    await this.setOAuthLoginEnabled(false);
+  }
+
+  async enableOAuthLogin(): Promise<void> {
+    await this.setOAuthLoginEnabled(true);
+  }
+
+  /** Restores the default sign-in policy to recover from owner lockouts. */
+  async resetSignInPolicy(): Promise<void> {
+    await this.updateConfigExclusively((draft) => {
+      draft.signInPolicy.require = DEFAULT_SIGN_IN_REQUIREMENT;
+    }, SERVER_CLI_SOURCE);
   }
 
   /**
-   * FL-1673: vouches for the Manager on this machine, so its Server Backup shares this server's licence and
-   * plan in Frameleaf Cloud. The statement names this server and the Manager's own Cloud id, and is signed
-   * with this server's identity key; Manager hands it to Cloud. It holds nothing secret and grants nothing
-   * by itself: Cloud accepts it only from that Manager, in the same account, for ten minutes.
-   * The fields and their order are Cloud's contract (`frameleaf-backup-machine-attach-v1`).
+   * FL-1673: signs a short-lived statement vouching for the co-located Manager backup machine
+   * under the `frameleaf-backup-machine-attach-v1` contract.
    */
-  async vouchForBackupMachine(machineInstanceId: string, now = new Date()) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(machineInstanceId)) {
+  async vouchForBackupMachine(machineInstanceId: string, issuedAtDate = new Date()) {
+    if (!LOWERCASE_UUID_PATTERN.test(machineInstanceId)) {
       throw new Error('That is not a backup machine id');
     }
-    const deps = {
+
+    const cloudDeps = {
       configRepository: this.configRepository,
       databaseRepository: this.databaseRepository,
       systemMetadataRepository: this.systemMetadataRepository,
       instanceIdentityRepository: this.instanceIdentityRepository,
       frameleafCloudRepository: this.frameleafCloudRepository,
     };
-    const { link, linked } = await readCloudLink(deps);
+
+    const { link, linked } = await readCloudLink(cloudDeps);
     if (!linked || !link?.instanceId) {
       throw new Error('This server is not linked to Frameleaf Cloud');
     }
-    await loadInstanceIdentity(deps);
+
+    await loadInstanceIdentity(cloudDeps);
     const signer = this.instanceIdentityRepository.currentSigner();
     if (!signer.signBytes) {
       throw new Error('The identity key cannot sign raw bytes');
     }
+
     const statement = {
       version: 1 as const,
       parentInstanceId: link.instanceId,
       machineInstanceId,
-      issuedAt: now.toISOString(),
+      issuedAt: issuedAtDate.toISOString(),
       signerKid: signer.kid,
     };
-    const signed = `frameleaf-backup-machine-attach-v1\n${JSON.stringify(statement)}`;
-    return { statement, signature: Buffer.from(signer.signBytes(Buffer.from(signed, 'utf8'))).toString('base64url') };
-  }
-
-  /** Unified sign-in: back to "administrators away from home", for an owner who locked themselves out. */
-  async resetSignInPolicy(): Promise<void> {
-    await this.updateConfigExclusively(
-      (config) => {
-        config.signInPolicy.require = DEFAULT_SIGN_IN_REQUIREMENT;
-      },
-      { source: 'server-cli' },
-    );
-  }
-
-  async enablePasswordLogin(): Promise<void> {
-    await this.updateConfigExclusively(
-      (config) => {
-        config.passwordLogin.enabled = true;
-      },
-      { source: 'server-cli' },
-    );
+    const payload = `${BACKUP_VOUCH_DOMAIN}\n${JSON.stringify(statement)}`;
+    const signature = Buffer.from(signer.signBytes(Buffer.from(payload, 'utf8'))).toString('base64url');
+    return { statement, signature };
   }
 
   async disableMaintenanceMode(): Promise<{ alreadyDisabled: boolean }> {
-    const currentState = (await this.systemMetadataRepository.get(SystemMetadataKey.MaintenanceMode)) ?? {
-      isMaintenanceMode: false as const,
-    };
-
-    if (!currentState.isMaintenanceMode) {
-      return {
-        alreadyDisabled: true,
-      };
+    const existing = await this.systemMetadataRepository.get(SystemMetadataKey.MaintenanceMode);
+    if (!existing?.isMaintenanceMode) {
+      return { alreadyDisabled: true };
     }
 
-    const state = { isMaintenanceMode: false as const };
-    await this.systemMetadataRepository.set(SystemMetadataKey.MaintenanceMode, state);
-    await this.appRepository.sendOneShotAppRestart(state);
+    const disabledState = { isMaintenanceMode: false as const };
+    await this.systemMetadataRepository.set(SystemMetadataKey.MaintenanceMode, disabledState);
+    await this.appRepository.sendOneShotAppRestart(disabledState);
 
-    return {
-      alreadyDisabled: false,
-    };
+    return { alreadyDisabled: false };
   }
 
   async enableMaintenanceMode(): Promise<{ authUrl: string; alreadyEnabled: boolean }> {
     const { server } = await this.getConfig({ withCache: true });
-    const baseUrl = await this.getPublicUrl(server);
+    const publicUrl = await this.getPublicUrl(server);
+    const existing = await this.systemMetadataRepository.get(SystemMetadataKey.MaintenanceMode);
 
-    const payload: MaintenanceAuthDto = {
-      username: 'cli-admin',
-    };
-
-    const state = (await this.systemMetadataRepository.get(SystemMetadataKey.MaintenanceMode)) ?? {
-      isMaintenanceMode: false as const,
-    };
-
-    if (state.isMaintenanceMode) {
-      return {
-        authUrl: await createMaintenanceLoginUrl(baseUrl, payload, state.secret),
-        alreadyEnabled: true,
-      };
+    if (existing?.isMaintenanceMode) {
+      const authUrl = await createMaintenanceLoginUrl(publicUrl, CLI_MAINTENANCE_ACTOR, existing.secret);
+      return { authUrl, alreadyEnabled: true };
     }
 
     const secret = generateMaintenanceSecret();
-
     await this.systemMetadataRepository.set(SystemMetadataKey.MaintenanceMode, {
       isMaintenanceMode: true,
       secret,
-      action: {
-        action: MaintenanceAction.Start,
-      },
+      action: { action: MaintenanceAction.Start },
     });
+    await this.appRepository.sendOneShotAppRestart({ isMaintenanceMode: true });
 
-    await this.appRepository.sendOneShotAppRestart({
-      isMaintenanceMode: true,
-    });
-
-    return {
-      authUrl: await createMaintenanceLoginUrl(baseUrl, payload, secret),
-      alreadyEnabled: false,
-    };
+    const authUrl = await createMaintenanceLoginUrl(publicUrl, CLI_MAINTENANCE_ACTOR, secret);
+    return { authUrl, alreadyEnabled: false };
   }
 
   async grantAdminAccess(email: string): Promise<void> {
-    const user = await this.userRepository.getByEmail(email);
-    if (!user) {
-      throw new Error('User does not exist');
-    }
-
-    await this.userRepository.update(user.id, { isAdmin: true });
+    await this.setUserAdminRole(email, true);
   }
 
   async revokeAdminAccess(email: string): Promise<void> {
-    const user = await this.userRepository.getByEmail(email);
-    if (!user) {
-      throw new Error('User does not exist');
-    }
-
-    await this.userRepository.update(user.id, { isAdmin: false });
-  }
-
-  async disableOAuthLogin(): Promise<void> {
-    await this.updateConfigExclusively(
-      (config) => {
-        config.oauth.enabled = false;
-      },
-      { source: 'server-cli' },
-    );
-  }
-
-  async enableOAuthLogin(): Promise<void> {
-    await this.updateConfigExclusively(
-      (config) => {
-        config.oauth.enabled = true;
-      },
-      { source: 'server-cli' },
-    );
+    await this.setUserAdminRole(email, false);
   }
 
   async getSampleFilePaths(): Promise<string[]> {
-    const [assets, people, users] = await Promise.all([
+    const [assetSamples, personSamples, userSamples] = await Promise.all([
       this.assetRepository.getFileSamples(),
       this.personRepository.getFileSamples(),
       this.userRepository.getFileSamples(),
     ]);
 
-    const paths = Array.from(people, (person) => person.thumbnailPath);
+    const collected = [
+      ...personSamples.map((entry) => entry.thumbnailPath),
+      ...userSamples.map((entry) => entry.profileImagePath),
+      ...assetSamples.map((entry) => entry.path),
+    ];
 
-    for (const user of users) {
-      paths.push(user.profileImagePath);
-    }
-
-    for (const asset of assets) {
-      paths.push(asset.path);
-    }
-
-    return paths.filter(Boolean) as string[];
+    return collected.filter((value): value is string => Boolean(value));
   }
 
-  async migrateFilePaths({
-    oldValue,
-    newValue,
-    confirm,
-  }: {
+  async migrateFilePaths(params: {
     oldValue: string;
     newValue: string;
     confirm: (data: { sourceFolder: string; targetFolder: string }) => Promise<boolean>;
   }): Promise<boolean> {
-    let sourceFolder = oldValue;
-    if (sourceFolder.startsWith('./')) {
-      sourceFolder = sourceFolder.slice(2);
-    }
+    const sourceFolder = stripRelativePrefix(params.oldValue);
+    const targetFolder = params.newValue;
 
-    const targetFolder = newValue;
     if (!isAbsolute(targetFolder)) {
       throw new Error('Target media location must be an absolute path');
     }
 
-    if (!(await confirm({ sourceFolder, targetFolder }))) {
+    const confirmed = await params.confirm({ sourceFolder, targetFolder });
+    if (!confirmed) {
       return false;
     }
 
     await this.databaseRepository.migrateFilePaths(sourceFolder, targetFolder);
-
     return true;
   }
 
   cleanup() {
     return this.databaseRepository.shutdown();
+  }
+
+  private async setPasswordLoginEnabled(enabled: boolean): Promise<void> {
+    await this.updateConfigExclusively((draft) => {
+      draft.passwordLogin.enabled = enabled;
+    }, SERVER_CLI_SOURCE);
+  }
+
+  private async setOAuthLoginEnabled(enabled: boolean): Promise<void> {
+    await this.updateConfigExclusively((draft) => {
+      draft.oauth.enabled = enabled;
+    }, SERVER_CLI_SOURCE);
+  }
+
+  private async setUserAdminRole(email: string, isAdmin: boolean): Promise<void> {
+    const account = await this.userRepository.getByEmail(email);
+    if (!account) {
+      throw new Error('User does not exist');
+    }
+
+    await this.userRepository.update(account.id, { isAdmin });
   }
 }

@@ -7,28 +7,23 @@
     value: string;
   };
 
-  export const asComboboxOptions = (values: string[]) =>
-    values.map((value) => {
-      if (value === '') {
-        return { label: get(t)('unknown'), value: '' };
-      }
+  export const asComboboxOptions = (values: string[]): ComboBoxOption[] =>
+    values.map((entry) => (entry === '' ? { label: get(t)('unknown'), value: '' } : { label: entry, value: entry }));
 
-      return { label: value, value };
-    });
-
-  export const asSelectedOption = (value?: string) => (value === undefined ? undefined : asComboboxOptions([value])[0]);
+  export const asSelectedOption = (value?: string): ComboBoxOption | undefined =>
+    value === undefined ? undefined : asComboboxOptions([value])[0];
 </script>
 
 <script lang="ts">
   import { focusOutside } from '$lib/actions/focus-outside';
   import { shortcuts } from '$lib/actions/shortcut';
+  import { motionFly } from '$lib/frameleaf/motion';
   import { generateId } from '$lib/utils/generate-id';
   import { Icon, IconButton, Label } from '@frameleaf/ui';
   import { mdiChevronDown, mdiClose, mdiMagnify } from '@mdi/js';
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { FormEventHandler } from 'svelte/elements';
-  import { motionFly } from '$lib/frameleaf/motion';
 
   interface Props {
     label: string;
@@ -37,19 +32,15 @@
     options?: ComboBoxOption[];
     selectedOption?: ComboBoxOption | undefined;
     placeholder?: string;
-    /**
-     * whether creating new items is allowed.
-     */
+    /** Permits entering and selecting a new value not present in `options`. */
     allowCreate?: boolean;
-    /**
-     * select first matching option on enter key.
-     */
+    /** Automatically highlights the first matching option while typing. */
     defaultFirstOption?: boolean;
     onSelect?: (option: ComboBoxOption | undefined) => void;
     forceFocus?: boolean;
-    /** What the list says when a search matches nothing; "No results" by default. */
+    /** Fallback text shown when no options match the query. */
     emptyText?: string;
-    /** What was typed, each time it changes (and '' on opening), for options the caller searches for. */
+    /** Invoked on open (`''`) and whenever the typed query changes. */
     onSearch?: (query: string) => void;
   }
 
@@ -68,239 +59,228 @@
     onSearch,
   }: Props = $props();
 
-  /**
-   * Unique identifier for the combobox.
-   */
-  let id: string = generateId();
-  /**
-   * Indicates whether or not the dropdown autocomplete list should be visible.
-   */
-  let isOpen = $state(false);
-  /**
-   * Keeps track of whether the combobox is actively being used.
-   */
-  let isActive = $state(false);
-  let searchQuery = $derived(selectedOption?.label || '');
-  let selectedIndex: number | undefined = $state();
-  let optionRefs: HTMLElement[] = $state([]);
-  let input = $state<HTMLInputElement>();
-  let bounds: DOMRect | undefined = $state();
+  const EDGE_MARGIN_PX = 15;
+  const BOTTOM_SPACE_THRESHOLD_PX = 225;
 
-  const inputId = `combobox-${id}`;
-  const listboxId = `listbox-${id}`;
-  /**
-   * Buffer distance between the dropdown and top/bottom of the viewport.
-   */
-  const dropdownOffset = 15;
-  /**
-   * Minimum space required for the dropdown to be displayed at the bottom of the input.
-   */
-  const bottomBreakpoint = 225;
-  let viewport = $state<VisualViewport | null>(null);
-  onMount(() => {
-    if (!input) {
+  const instanceId = generateId();
+  const inputId = `combobox-${instanceId}`;
+  const listboxId = `listbox-${instanceId}`;
+
+  let open = $state(false);
+  let editing = $state(false);
+  let queryText = $derived(selectedOption?.label ?? '');
+  let highlightedIndex = $state<number | undefined>();
+  let optionElements = $state<HTMLElement[]>([]);
+  let inputEl = $state<HTMLInputElement | undefined>();
+  let anchorRect = $state<DOMRect | undefined>();
+  let activeViewport = $state<VisualViewport | null>(null);
+
+  const matchingOptions = $derived.by(() => {
+    const normalized = queryText.trim().toLowerCase();
+    const matches = options.filter((item) => item.label.toLowerCase().includes(normalized));
+
+    if (allowCreate && queryText !== '' && matches.every((item) => item.label !== queryText)) {
+      return [{ label: queryText, value: queryText }, ...matches];
+    }
+
+    return matches;
+  });
+
+  $effect.pre(() => {
+    if (highlightedIndex !== undefined && highlightedIndex >= matchingOptions.length) {
+      highlightedIndex = Math.max(matchingOptions.length - 1, 0);
+    }
+  });
+
+  const placement = $derived.by((): 'bottom' | 'top' => {
+    if (!anchorRect) {
+      return 'bottom';
+    }
+    const vpHeight = activeViewport?.height || 0;
+    const spaceBelow = vpHeight - anchorRect.bottom;
+    const spaceAbove = anchorRect.top;
+    const zoomed = Boolean(vpHeight && Math.floor(vpHeight) !== Math.floor(window.innerHeight));
+
+    return spaceBelow <= BOTTOM_SPACE_THRESHOLD_PX && spaceAbove > spaceBelow && !zoomed ? 'top' : 'bottom';
+  });
+
+  const clampMaxHeight = (availablePx: number) => `min(${Math.max(availablePx, 0)}px,18rem)`;
+
+  const readContainingDialogRect = (): DOMRect | undefined => {
+    const dialogRoot = inputEl?.closest('[data-dialog-content]');
+    if (!dialogRoot || !getComputedStyle(dialogRoot).contain.includes('layout')) {
+      return undefined;
+    }
+    return dialogRoot.getBoundingClientRect();
+  };
+
+  const listStyle = $derived.by(() => {
+    if (!anchorRect) {
+      return undefined;
+    }
+
+    const dialogRect = readContainingDialogRect();
+    const originTop = dialogRect?.top || 0;
+    const originLeft = dialogRect?.left || 0;
+    const containerHeight = dialogRect?.height || window.innerHeight;
+
+    const topOffset = anchorRect.top - originTop;
+    const bottomOffset = anchorRect.bottom - originTop;
+    const leftOffset = anchorRect.left - originLeft;
+
+    if (placement === 'top') {
+      return {
+        top: undefined,
+        bottom: `${containerHeight - topOffset}px`,
+        left: `${leftOffset}px`,
+        width: `${anchorRect.width}px`,
+        maxHeight: clampMaxHeight(anchorRect.top - EDGE_MARGIN_PX),
+      };
+    }
+
+    const viewportHeight = activeViewport?.height || window.innerHeight;
+    const roomBelow = viewportHeight - anchorRect.bottom;
+    return {
+      top: `${bottomOffset}px`,
+      bottom: undefined,
+      left: `${leftOffset}px`,
+      width: `${anchorRect.width}px`,
+      maxHeight: clampMaxHeight(roomBelow - EDGE_MARGIN_PX),
+    };
+  });
+
+  const activeDescendantId = $derived(highlightedIndex !== undefined ? `${listboxId}-${highlightedIndex}` : '');
+
+  const measureAnchor = () => {
+    anchorRect = inputEl?.getBoundingClientRect();
+  };
+
+  const syncPositionIfOpen = () => {
+    if (open) {
+      measureAnchor();
+    }
+  };
+
+  $effect(() => {
+    const target = inputEl;
+    if (!target) {
       return;
     }
+
     const observer = new IntersectionObserver(
       (entries) => {
-        const inputEntry = entries[0];
-        if (inputEntry && inputEntry.intersectionRatio < 1) {
-          isOpen = false;
+        const entry = entries[0];
+        if (entry && entry.intersectionRatio < 1) {
+          open = false;
         }
       },
       { threshold: 0.5 },
     );
-    observer.observe(input);
-    const scrollableAncestor = input.closest('.overflow-y-auto, .overflow-y-scroll');
-    const visualViewport = window.visualViewport;
-    viewport = visualViewport;
-    scrollableAncestor?.addEventListener('scroll', onPositionChange, { passive: true });
-    visualViewport?.addEventListener('resize', onPositionChange, { passive: true });
-    visualViewport?.addEventListener('scroll', onPositionChange, { passive: true });
+    observer.observe(target);
+
+    const scrollParent = target.closest('.overflow-y-auto, .overflow-y-scroll');
+    const vv = window.visualViewport;
+    activeViewport = vv;
+
+    scrollParent?.addEventListener('scroll', syncPositionIfOpen, { passive: true });
+    vv?.addEventListener('resize', syncPositionIfOpen, { passive: true });
+    vv?.addEventListener('scroll', syncPositionIfOpen, { passive: true });
 
     return () => {
       observer.disconnect();
-      scrollableAncestor?.removeEventListener('scroll', onPositionChange);
-      visualViewport?.removeEventListener('resize', onPositionChange);
-      visualViewport?.removeEventListener('scroll', onPositionChange);
+      scrollParent?.removeEventListener('scroll', syncPositionIfOpen);
+      vv?.removeEventListener('resize', syncPositionIfOpen);
+      vv?.removeEventListener('scroll', syncPositionIfOpen);
     };
   });
 
-  const forceFocusInput = (el: HTMLDivElement) => {
+  const applyInitialFocus = (node: HTMLElement) => {
     if (forceFocus) {
-      el.focus();
+      node.focus();
     }
   };
 
-  const activate = () => {
-    isActive = true;
-    searchQuery = '';
+  const openList = () => {
+    open = true;
+    measureAnchor();
+  };
+
+  const closeList = () => {
+    open = false;
+    highlightedIndex = undefined;
+  };
+
+  const enterEditMode = () => {
+    editing = true;
+    queryText = '';
     onSearch?.('');
-    openDropdown();
+    openList();
   };
 
-  const deactivate = () => {
-    searchQuery = selectedOption ? selectedOption.label : '';
-    isActive = false;
-    closeDropdown();
+  const leaveEditMode = () => {
+    queryText = selectedOption?.label ?? '';
+    editing = false;
+    closeList();
   };
 
-  const openDropdown = () => {
-    isOpen = true;
-    bounds = getInputPosition();
-  };
-
-  const closeDropdown = () => {
-    isOpen = false;
-    selectedIndex = undefined;
-  };
-
-  const incrementSelectedIndex = async (increment: number) => {
-    if (filteredOptions.length === 0) {
-      selectedIndex = 0;
-    } else if (selectedIndex === undefined) {
-      selectedIndex = increment === 1 ? 0 : filteredOptions.length - 1;
+  const moveHighlight = async (delta: number) => {
+    const count = matchingOptions.length;
+    if (count === 0) {
+      highlightedIndex = 0;
+    } else if (highlightedIndex === undefined) {
+      highlightedIndex = delta > 0 ? 0 : count - 1;
     } else {
-      selectedIndex = (selectedIndex + increment + filteredOptions.length) % filteredOptions.length;
+      highlightedIndex = (highlightedIndex + delta + count) % count;
     }
     await tick();
-    optionRefs[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+    optionElements[highlightedIndex]?.scrollIntoView({ block: 'nearest' });
   };
 
-  const onInput: FormEventHandler<HTMLInputElement> = (event) => {
-    openDropdown();
-    searchQuery = event.currentTarget.value;
-    onSearch?.(searchQuery);
-    selectedIndex = defaultFirstOption ? 0 : undefined;
-    optionRefs[0]?.scrollIntoView({ block: 'nearest' });
+  const handleInput: FormEventHandler<HTMLInputElement> = (event) => {
+    openList();
+    queryText = event.currentTarget.value;
+    onSearch?.(queryText);
+    highlightedIndex = defaultFirstOption ? 0 : undefined;
+    optionElements[0]?.scrollIntoView({ block: 'nearest' });
   };
 
-  let handleSelect = (option: ComboBoxOption) => {
+  const chooseOption = (option: ComboBoxOption) => {
     selectedOption = option;
-    searchQuery = option.label;
+    queryText = option.label;
     onSelect(option);
-    closeDropdown();
+    closeList();
   };
 
-  const onClear = () => {
-    input?.focus();
-    selectedIndex = undefined;
+  const clearSelection = () => {
+    inputEl?.focus();
+    highlightedIndex = undefined;
     selectedOption = undefined;
-    searchQuery = '';
-    onSelect(selectedOption);
+    queryText = '';
+    onSelect(undefined);
   };
-
-  // TODO: move this combobox component into @frameleaf/ui
-  // Bits UI dialogs use `contain: layout` so fixed descendants are positioned in dialog space
-  const getModalBounds = () => {
-    const modalRoot = input?.closest('[data-dialog-content]');
-    if (!modalRoot || !getComputedStyle(modalRoot).contain.includes('layout')) {
-      return;
-    }
-
-    return modalRoot.getBoundingClientRect();
-  };
-
-  const calculatePosition = (boundary: DOMRect | undefined) => {
-    if (!boundary) {
-      return;
-    }
-
-    const modalBounds = getModalBounds();
-    const offsetTop = modalBounds?.top || 0;
-    const offsetLeft = modalBounds?.left || 0;
-    const rootHeight = modalBounds?.height || window.innerHeight;
-
-    const top = boundary.top - offsetTop;
-    const bottom = boundary.bottom - offsetTop;
-    const left = boundary.left - offsetLeft;
-
-    if (dropdownDirection === 'top') {
-      return {
-        bottom: `${rootHeight - top}px`,
-        left: `${left}px`,
-        width: `${boundary.width}px`,
-        maxHeight: maxHeight(boundary.top - dropdownOffset),
-      };
-    }
-
-    const viewportHeight = viewport?.height || window.innerHeight;
-    const availableHeight = viewportHeight - boundary.bottom;
-    return {
-      top: `${bottom}px`,
-      left: `${left}px`,
-      width: `${boundary.width}px`,
-      maxHeight: maxHeight(availableHeight - dropdownOffset),
-    };
-  };
-
-  const maxHeight = (size: number) => `min(${Math.max(size, 0)}px,18rem)`;
-
-  const onPositionChange = () => {
-    if (!isOpen) {
-      return;
-    }
-    bounds = getInputPosition();
-  };
-
-  const getComboboxDirection = (
-    boundary: DOMRect | undefined,
-    visualViewport: VisualViewport | null,
-  ): 'bottom' | 'top' => {
-    if (!boundary) {
-      return 'bottom';
-    }
-
-    const visualHeight = visualViewport?.height || 0;
-    const heightBelow = visualHeight - boundary.bottom;
-    const heightAbove = boundary.top;
-
-    const isViewportScaled = visualHeight && Math.floor(visualHeight) !== Math.floor(window.innerHeight);
-
-    return heightBelow <= bottomBreakpoint && heightAbove > heightBelow && !isViewportScaled ? 'top' : 'bottom';
-  };
-
-  const getInputPosition = () => input?.getBoundingClientRect();
-
-  let filteredOptions = $derived.by(() => {
-    const query = searchQuery.trim().toLowerCase();
-    const _options = options.filter((option) => option.label.toLowerCase().includes(query));
-
-    if (allowCreate && searchQuery !== '' && _options.every((option) => option.label !== searchQuery)) {
-      _options.unshift({ label: searchQuery, value: searchQuery });
-    }
-
-    return _options;
-  });
-  $effect.pre(() => {
-    if (selectedIndex !== undefined && selectedIndex >= filteredOptions.length) {
-      selectedIndex = Math.max(filteredOptions.length - 1, 0);
-    }
-  });
-  let position = $derived(calculatePosition(bounds));
-  let dropdownDirection: 'bottom' | 'top' = $derived(getComboboxDirection(bounds, viewport));
 </script>
 
-<!-- A list opened while its dialog was still arriving was measured mid-move: measure again at rest. -->
-<svelte:window onresize={onPositionChange} onanimationend={onPositionChange} />
+<svelte:window onresize={syncPositionIfOpen} onanimationend={syncPositionIfOpen} />
+
 {#if !hideLabel}
   <Label class="mb-2 block text-xs text-(--fl-muted)" for={inputId}>{label}</Label>
 {/if}
+
 <div
   class="relative w-full text-base text-(--fl-text)"
-  use:focusOutside={{ onFocusOut: deactivate }}
+  use:focusOutside={{ onFocusOut: leaveEditMode }}
   use:shortcuts={[
     {
       shortcut: { key: 'Escape' },
       onShortcut: (event) => {
         event.stopPropagation();
-        closeDropdown();
+        closeList();
       },
     },
   ]}
 >
   <div>
-    {#if isActive}
+    {#if editing}
       <div class="absolute inset-y-0 inset-s-0 flex items-center ps-3">
         <div class="text-(--fl-muted)">
           <Icon icon={mdiMagnify} aria-hidden />
@@ -309,134 +289,134 @@
     {/if}
 
     <input
+      id={inputId}
+      type="text"
+      role="combobox"
+      autocomplete="off"
       {placeholder}
       {disabled}
-      aria-activedescendant={selectedIndex || selectedIndex === 0 ? `${listboxId}-${selectedIndex}` : ''}
+      value={queryText}
+      aria-activedescendant={activeDescendantId}
       aria-autocomplete="list"
       aria-controls={listboxId}
-      aria-expanded={isOpen}
-      autocomplete="off"
-      bind:this={input}
-      class:ps-8!={isActive}
-      class:rounded-b-none!={isOpen && dropdownDirection === 'bottom'}
-      class:rounded-t-none!={isOpen && dropdownDirection === 'top'}
-      class:cursor-pointer={!isActive}
-      class="immich-form-input w-full pe-12! text-sm transition-colors"
-      id={inputId}
-      onfocus={activate}
-      oninput={onInput}
-      role="combobox"
-      type="text"
-      value={searchQuery}
-      use:forceFocusInput
+      aria-expanded={open}
+      bind:this={inputEl}
+      onfocus={enterEditMode}
+      oninput={handleInput}
+      class={[
+        'fl-form-input w-full pe-12! text-sm transition-colors',
+        editing && 'ps-8!',
+        !editing && 'cursor-pointer',
+        open && placement === 'bottom' && 'rounded-b-none!',
+        open && placement === 'top' && 'rounded-t-none!',
+      ]}
+      use:applyInitialFocus
       use:shortcuts={[
         {
           shortcut: { key: 'ArrowUp' },
           onShortcut: () => {
-            openDropdown();
-            void incrementSelectedIndex(-1);
+            openList();
+            void moveHighlight(-1);
           },
         },
         {
           shortcut: { key: 'ArrowDown' },
           onShortcut: () => {
-            openDropdown();
-            void incrementSelectedIndex(1);
+            openList();
+            void moveHighlight(1);
           },
         },
         {
           shortcut: { key: 'ArrowDown', alt: true },
           onShortcut: () => {
-            openDropdown();
+            openList();
           },
         },
         {
           shortcut: { key: 'Enter' },
           onShortcut: () => {
-            if (selectedIndex !== undefined && filteredOptions.length > 0) {
-              handleSelect(filteredOptions[selectedIndex]);
+            if (highlightedIndex !== undefined && matchingOptions.length > 0) {
+              chooseOption(matchingOptions[highlightedIndex]);
             }
-            closeDropdown();
+            closeList();
           },
         },
         {
           shortcut: { key: 'Escape' },
           onShortcut: (event) => {
-            if (!isOpen) {
+            if (!open) {
               return;
             }
-
             event.stopPropagation();
-            closeDropdown();
+            closeList();
           },
         },
       ]}
     />
 
     <div
-      class="absolute inset-e-0 top-0 flex h-full content-between items-center justify-center px-4"
-      class:pe-2={selectedOption}
-      class:pointer-events-none={!selectedOption}
+      class={[
+        'absolute inset-e-0 top-0 flex h-full content-between items-center justify-center px-4',
+        selectedOption ? 'pe-2' : 'pointer-events-none',
+      ]}
     >
       {#if selectedOption}
         <IconButton
           shape="round"
           color="secondary"
           variant="ghost"
-          onclick={onClear}
+          onclick={clearSelection}
           aria-label={$t('clear_value')}
           icon={mdiClose}
           size="small"
         />
-      {:else if !isOpen}
+      {:else if !open}
         <Icon icon={mdiChevronDown} aria-hidden />
       {/if}
     </div>
   </div>
 
   <ul
-    role="listbox"
     id={listboxId}
-    in:motionFly={{ duration: 250 }}
-    class="fl-combobox-list fixed z-1 w-full overflow-y-auto border-(--fl-border) bg-(--fl-panel) text-start text-sm text-(--fl-text)"
-    class:open={isOpen}
-    class:top={dropdownDirection === 'top'}
-    class:rounded-b-xl={dropdownDirection === 'bottom'}
-    class:rounded-t-xl={dropdownDirection === 'top'}
-    class:shadow-sm={dropdownDirection === 'bottom'}
-    class:border={isOpen}
-    style:top={position?.top}
-    style:bottom={position?.bottom}
-    style:left={position?.left}
-    style:width={position?.width}
-    style:max-height={position?.maxHeight}
+    role="listbox"
     tabindex="-1"
+    in:motionFly={{ duration: 250 }}
+    class={[
+      'fl-combobox-list fixed z-1 w-full overflow-y-auto border-(--fl-border) bg-(--fl-panel) text-start text-sm text-(--fl-text)',
+      open && 'open border',
+      placement === 'top' ? 'top rounded-t-xl' : 'rounded-b-xl shadow-sm',
+    ]}
+    style:top={listStyle?.top}
+    style:bottom={listStyle?.bottom}
+    style:left={listStyle?.left}
+    style:width={listStyle?.width}
+    style:max-height={listStyle?.maxHeight}
   >
-    {#if isOpen}
-      {#if filteredOptions.length === 0}
+    {#if open}
+      {#if matchingOptions.length === 0}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li
+          id={`${listboxId}-0`}
           role="option"
-          aria-selected={selectedIndex === 0}
+          aria-selected={highlightedIndex === 0}
           aria-disabled={true}
           class="w-full cursor-default px-4 py-2 text-start text-(--fl-muted)"
-          id={`${listboxId}-0`}
-          onclick={closeDropdown}
+          onclick={closeList}
         >
-          {allowCreate ? searchQuery : (emptyText ?? $t('no_results'))}
+          {allowCreate ? queryText : (emptyText ?? $t('no_results'))}
         </li>
       {/if}
-      {#each filteredOptions as option, index (option.id || option.label)}
+      {#each matchingOptions as item, idx (item.id || item.label)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li
-          aria-selected={index === selectedIndex}
-          bind:this={optionRefs[index]}
-          class="wrap-break-words w-full cursor-pointer px-4 py-2 text-start transition-colors hover:bg-(--fl-raised) aria-selected:bg-(--fl-raised)"
-          id={`${listboxId}-${index}`}
-          onclick={() => handleSelect(option)}
+          id={`${listboxId}-${idx}`}
           role="option"
+          aria-selected={idx === highlightedIndex}
+          bind:this={optionElements[idx]}
+          class="wrap-break-words w-full cursor-pointer px-4 py-2 text-start transition-colors hover:bg-(--fl-raised) aria-selected:bg-(--fl-raised)"
+          onclick={() => chooseOption(item)}
         >
-          {option.label}
+          {item.label}
         </li>
       {/each}
     {/if}
@@ -444,11 +424,6 @@
 </div>
 
 <style>
-  /*
-   * The option list is a Frameleaf popup: the panel surface with the menu elevation, opening on
-   * the Pop pattern (base.css keyframes) from the edge it hangs from. Under Reduce Motion it
-   * crossfades; the rule is !important to outrank the global motion clamp.
-   */
   .fl-combobox-list.open {
     box-shadow: var(--fl-shadow-2);
     transform-origin: top center;

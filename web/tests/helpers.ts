@@ -1,13 +1,11 @@
-import { render, type RenderResult } from '@testing-library/svelte';
-import { type Component } from 'svelte';
+import { render } from '@testing-library/svelte';
+import type { Component, ComponentProps } from 'svelte';
 import TestWrapper from '$lib/components/TestWrapper.svelte';
 
-export const renderWithTooltips = <T extends Record<string, unknown>, K extends Component<T>>(
-  component: K,
-  props: T,
-) => {
-  return render(TestWrapper as Component<{ component: K; componentProps: T }>, {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Svelte's ComponentProps<K> requires Component<any, any, any>
+export const renderWithTooltips = <K extends Component<any, any, any>>(component: K, props: ComponentProps<K>) => {
+  return render(TestWrapper as Component<{ component: K; componentProps: ComponentProps<K> }>, {
     component,
     componentProps: props,
-  }) as unknown as RenderResult<K>;
+  });
 };

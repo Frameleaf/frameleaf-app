@@ -42,7 +42,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Albums)
 @Controller('albums')
 export class AlbumController {
-  constructor(private service: AlbumService) {}
+  constructor(private readonly albumService: AlbumService) {}
+
+  // =========================================================================
+  // Collection Listing, Directory Projections & Batch Operations
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.AlbumRead })
@@ -51,8 +55,8 @@ export class AlbumController {
     description: 'Retrieve a list of albums available to the authenticated user.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAllAlbums(@Auth() auth: AuthDto, @Query() query: GetAlbumsDto): Promise<AlbumResponseDto[]> {
-    return this.service.getAll(auth, query);
+  getAllAlbums(@Auth() auth: AuthDto, @Query() filter: GetAlbumsDto): Promise<AlbumResponseDto[]> {
+    return this.albumService.getAll(auth, filter);
   }
 
   @Post()
@@ -62,8 +66,8 @@ export class AlbumController {
     description: 'Create a new album. The album can also be created with initial users and assets.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createAlbum(@Auth() auth: AuthDto, @Body() dto: CreateAlbumDto): Promise<AlbumResponseDto> {
-    return this.service.create(auth, dto);
+  createAlbum(@Auth() auth: AuthDto, @Body() payload: CreateAlbumDto): Promise<AlbumResponseDto> {
+    return this.albumService.create(auth, payload);
   }
 
   @Get('recently-added')
@@ -73,8 +77,8 @@ export class AlbumController {
     description: 'Returns the albums the user may add to, the one that most recently received an item first.',
     history: new HistoryBuilder().added('v2').beta('v2'),
   })
-  getRecentlyAddedAlbums(@Auth() auth: AuthDto, @Query() dto: AlbumViewDto): Promise<AlbumRecentlyAddedResponseDto> {
-    return this.service.getRecentlyAdded(auth, dto);
+  getRecentlyAddedAlbums(@Auth() auth: AuthDto, @Query() view: AlbumViewDto): Promise<AlbumRecentlyAddedResponseDto> {
+    return this.albumService.getRecentlyAdded(auth, view);
   }
 
   @Get('statistics')
@@ -85,7 +89,7 @@ export class AlbumController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getAlbumStatistics(@Auth() auth: AuthDto): Promise<AlbumStatisticsResponseDto> {
-    return this.service.getStatistics(auth);
+    return this.albumService.getStatistics(auth);
   }
 
   @Get('tree')
@@ -97,7 +101,7 @@ export class AlbumController {
     history: new HistoryBuilder().added('v3'),
   })
   getAlbumTree(@Auth() auth: AuthDto, @Query() query: AlbumTreeQueryDto): Promise<AlbumTreeResponseDto> {
-    return this.service.getTree(auth, query);
+    return this.albumService.getTree(auth, query);
   }
 
   @Get('hierarchy')
@@ -107,8 +111,8 @@ export class AlbumController {
     description: 'Albums and collections with their visible descendants. Shared spaces remain at the top level.',
     history: new HistoryBuilder().added('v3'),
   })
-  getAlbumHierarchy(@Auth() auth: AuthDto, @Query() query: AlbumViewDto): Promise<AlbumHierarchyResponseDto> {
-    return this.service.getHierarchy(auth, query);
+  getAlbumHierarchy(@Auth() auth: AuthDto, @Query() view: AlbumViewDto): Promise<AlbumHierarchyResponseDto> {
+    return this.albumService.getHierarchy(auth, view);
   }
 
   @Get('rail')
@@ -119,21 +123,8 @@ export class AlbumController {
       'The same albums, parents and order as /albums/hierarchy, as one list with only what a navigation rail draws: name, parent, icon, colour, counts and your own role. No members, shared links, covers or dates.',
     history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
   })
-  getAlbumRail(@Auth() auth: AuthDto, @Query() query: AlbumViewDto): Promise<AlbumRailResponseDto> {
-    return this.service.getRail(auth, query);
-  }
-
-  @Post('stats')
-  @Authenticated({ permission: Permission.AlbumRead })
-  @HttpCode(HttpStatus.OK)
-  @Endpoint({
-    summary: 'Retrieve the counts and dates of some albums',
-    description:
-      'The numbers an album list shows, for the given albums only. Use it to ask again for albums a list reported as statsPending instead of reading the whole list again.',
-    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
-  })
-  getAlbumStats(@Auth() auth: AuthDto, @Body() dto: AlbumStatsDto): Promise<AlbumStatsResponseDto> {
-    return this.service.getStats(auth, dto);
+  getAlbumRail(@Auth() auth: AuthDto, @Query() view: AlbumViewDto): Promise<AlbumRailResponseDto> {
+    return this.albumService.getRail(auth, view);
   }
 
   @Get('icons')
@@ -145,7 +136,20 @@ export class AlbumController {
     history: new HistoryBuilder().added('v3'),
   })
   getAlbumIconCatalogue(): AlbumIconCatalogueResponseDto {
-    return this.service.getIconCatalogue();
+    return this.albumService.getIconCatalogue();
+  }
+
+  @Post('stats')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Retrieve the counts and dates of some albums',
+    description:
+      'The numbers an album list shows, for the given albums only. Use it to ask again for albums a list reported as statsPending instead of reading the whole list again.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getAlbumStats(@Auth() auth: AuthDto, @Body() payload: AlbumStatsDto): Promise<AlbumStatsResponseDto> {
+    return this.albumService.getStats(auth, payload);
   }
 
   @Put('order')
@@ -157,12 +161,27 @@ export class AlbumController {
       "Save the authenticated user's own custom order for one group of their album directory: the albums inside a collection, or at the top level the collections, the albums on their own, or the shared spaces. The order is personal and changes organization only; access and membership are untouched. The ids must be exactly the group as it is now, otherwise 409.",
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  setAlbumOrder(@Auth() auth: AuthDto, @Body() dto: AlbumOrderDto): Promise<void> {
-    return this.service.setOrder(auth, dto);
+  setAlbumOrder(@Auth() auth: AuthDto, @Body() payload: AlbumOrderDto): Promise<void> {
+    return this.albumService.setOrder(auth, payload);
   }
 
-  @Authenticated({ permission: Permission.AlbumRead, sharedLink: true })
+  @Put('assets')
+  @Authenticated({ permission: Permission.AlbumAssetCreate })
+  @Endpoint({
+    summary: 'Add assets to albums',
+    description: 'Send a list of asset IDs and album IDs to add each asset to each album.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  addAssetsToAlbums(@Auth() auth: AuthDto, @Body() payload: AlbumsAddAssetsDto): Promise<AlbumsAddAssetsResponseDto> {
+    return this.albumService.addAssetsToAlbums(auth, payload);
+  }
+
+  // =========================================================================
+  // Individual Album Management
+  // =========================================================================
+
   @Get(':id')
+  @Authenticated({ permission: Permission.AlbumRead, sharedLink: true })
   @Endpoint({
     summary: 'Retrieve an album',
     description: 'Retrieve information about a specific album by its ID.',
@@ -170,10 +189,10 @@ export class AlbumController {
   })
   getAlbumInfo(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
+    @Param() params: UUIDParamDto,
     @Query() query: GetAlbumInfoDto,
   ): Promise<AlbumResponseDto> {
-    return this.service.get(auth, id, query);
+    return this.albumService.get(auth, params.id, query);
   }
 
   @Patch(':id')
@@ -186,54 +205,10 @@ export class AlbumController {
   })
   updateAlbumInfo(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UpdateAlbumDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: UpdateAlbumDto,
   ): Promise<AlbumResponseDto> {
-    return this.service.update(auth, id, dto);
-  }
-
-  @Get(':id/folders')
-  @Authenticated({ permission: Permission.AlbumRead })
-  @Endpoint({
-    summary: 'Retrieve how the folders in an album show',
-    description:
-      'For an album made from a folder (one of your external libraries keeps it in sync): the folders inside its folder (such as Original, RAW, Edits and Video), how each shows in the album, the photos found in more than one of them and how they matched, and what the album shows with these choices. 400 for any other album.',
-    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
-  })
-  getAlbumFolders(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AlbumFoldersResponseDto> {
-    return this.service.getFolders(auth, id);
-  }
-
-  @Put(':id/folders')
-  @Authenticated({ permission: Permission.AlbumUpdate })
-  @Endpoint({
-    summary: 'Choose how the folders in an album show',
-    description:
-      "Per folder inside an album made from a folder: with the others, in a section of its own, as an album inside, or hidden (hidden photos stay in the library, in search and in the folder); and whether the same photo in more than one folder shows once or every time. With applyToLibrary the choices become the library's, for every album from it without a choice of its own. Only the library's owner may change them.",
-    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
-  })
-  updateAlbumFolders(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AlbumFoldersUpdateDto,
-  ): Promise<AlbumFoldersResponseDto> {
-    return this.service.updateFolders(auth, id, dto);
-  }
-
-  @Get(':id/versions')
-  @Authenticated({ permission: Permission.AlbumRead })
-  @Endpoint({
-    summary: 'Retrieve the versions of a photo in an album',
-    description:
-      'For an album made from a folder: the files of the same photo found in more than one of its folders (matched by file name, or by capture time for an edit saved under a new name), the one the album shows in front first. Empty when the photo has no others.',
-    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
-  })
-  getAlbumVersions(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: AlbumVersionsDto,
-  ): Promise<AlbumVersionsResponseDto> {
-    return this.service.getVersions(auth, id, dto);
+    return this.albumService.update(auth, params.id, payload);
   }
 
   @Delete(':id')
@@ -244,50 +219,8 @@ export class AlbumController {
     description: 'Delete a specific album by its ID. Direct children move to its parent; original media is preserved.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteAlbum(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto) {
-    return this.service.delete(auth, id);
-  }
-
-  @Authenticated({ permission: Permission.AlbumRead, sharedLink: true })
-  @Get(':id/map-markers')
-  @Endpoint({
-    summary: 'Retrieve album map markers',
-    description: 'Retrieve map marker information for a specific album by its ID.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  getAlbumMapMarkers(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: AlbumMapMarkerDto,
-  ): Promise<MapMarkerResponseDto[]> {
-    return this.service.getMapMarkers(auth, id, dto);
-  }
-
-  @Authenticated({ permission: Permission.AlbumRead, sharedLink: true })
-  @Get(':id/people')
-  @Endpoint({
-    summary: 'Retrieve the people in an album',
-    description:
-      'The named people who appear in an album, most often first, with how many of its items show each (at most 50). Hidden people, unnamed faces, and items that are Locked or in the trash are left out. A shared link gets them only when it shows metadata.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  getAlbumPeople(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AlbumPersonResponseDto[]> {
-    return this.service.getPeople(auth, id);
-  }
-
-  @Authenticated({ permission: Permission.AlbumRead })
-  @Get(':id/descendant-count')
-  @Endpoint({
-    summary: 'Count descendant albums',
-    description:
-      'Return the number of descendant albums (children, grandchildren, etc.) for a specific album. Deleting an album preserves its descendants.',
-    history: new HistoryBuilder().added('v3'),
-  })
-  getAlbumDescendantCount(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-  ): Promise<AlbumDescendantCountResponseDto> {
-    return this.service.getDescendantCount(auth, id);
+  deleteAlbum(@Auth() auth: AuthDto, @Param() params: UUIDParamDto) {
+    return this.albumService.delete(auth, params.id);
   }
 
   @Put(':id/collection')
@@ -300,11 +233,105 @@ export class AlbumController {
   })
   moveAlbumToCollection(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: MoveAlbumDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: MoveAlbumDto,
   ): Promise<AlbumResponseDto> {
-    return this.service.moveToCollection(auth, id, dto);
+    return this.albumService.moveToCollection(auth, params.id, payload);
   }
+
+  @Get(':id/descendant-count')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @Endpoint({
+    summary: 'Count descendant albums',
+    description:
+      'Return the number of descendant albums (children, grandchildren, etc.) for a specific album. Deleting an album preserves its descendants.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAlbumDescendantCount(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+  ): Promise<AlbumDescendantCountResponseDto> {
+    return this.albumService.getDescendantCount(auth, params.id);
+  }
+
+  // =========================================================================
+  // Folder Display, Versions & Album Insights
+  // =========================================================================
+
+  @Get(':id/folders')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @Endpoint({
+    summary: 'Retrieve how the folders in an album show',
+    description:
+      'For an album made from a folder (one of your external libraries keeps it in sync): the folders inside its folder (such as Original, RAW, Edits and Video), how each shows in the album, the photos found in more than one of them and how they matched, and what the album shows with these choices. 400 for any other album.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getAlbumFolders(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AlbumFoldersResponseDto> {
+    return this.albumService.getFolders(auth, params.id);
+  }
+
+  @Put(':id/folders')
+  @Authenticated({ permission: Permission.AlbumUpdate })
+  @Endpoint({
+    summary: 'Choose how the folders in an album show',
+    description:
+      "Per folder inside an album made from a folder: with the others, in a section of its own, as an album inside, or hidden (hidden photos stay in the library, in search and in the folder); and whether the same photo in more than one folder shows once or every time. With applyToLibrary the choices become the library's, for every album from it without a choice of its own. Only the library's owner may change them.",
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  updateAlbumFolders(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: AlbumFoldersUpdateDto,
+  ): Promise<AlbumFoldersResponseDto> {
+    return this.albumService.updateFolders(auth, params.id, payload);
+  }
+
+  @Get(':id/versions')
+  @Authenticated({ permission: Permission.AlbumRead })
+  @Endpoint({
+    summary: 'Retrieve the versions of a photo in an album',
+    description:
+      'For an album made from a folder: the files of the same photo found in more than one of its folders (matched by file name, or by capture time for an edit saved under a new name), the one the album shows in front first. Empty when the photo has no others.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getAlbumVersions(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: AlbumVersionsDto,
+  ): Promise<AlbumVersionsResponseDto> {
+    return this.albumService.getVersions(auth, params.id, query);
+  }
+
+  @Get(':id/map-markers')
+  @Authenticated({ permission: Permission.AlbumRead, sharedLink: true })
+  @Endpoint({
+    summary: 'Retrieve album map markers',
+    description: 'Retrieve map marker information for a specific album by its ID.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAlbumMapMarkers(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: AlbumMapMarkerDto,
+  ): Promise<MapMarkerResponseDto[]> {
+    return this.albumService.getMapMarkers(auth, params.id, query);
+  }
+
+  @Get(':id/people')
+  @Authenticated({ permission: Permission.AlbumRead, sharedLink: true })
+  @Endpoint({
+    summary: 'Retrieve the people in an album',
+    description:
+      'The named people who appear in an album, most often first, with how many of its items show each (at most 50). Hidden people, unnamed faces, and items that are Locked or in the trash are left out. A shared link gets them only when it shows metadata.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAlbumPeople(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AlbumPersonResponseDto[]> {
+    return this.albumService.getPeople(auth, params.id);
+  }
+
+  // =========================================================================
+  // Album Asset & User Membership
+  // =========================================================================
 
   @Put(':id/assets')
   @Authenticated({ permission: Permission.AlbumAssetCreate })
@@ -315,21 +342,10 @@ export class AlbumController {
   })
   addAssetsToAlbum(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: BulkIdsDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: BulkIdsDto,
   ): Promise<BulkIdResponseDto[]> {
-    return this.service.addAssets(auth, id, dto);
-  }
-
-  @Put('assets')
-  @Authenticated({ permission: Permission.AlbumAssetCreate })
-  @Endpoint({
-    summary: 'Add assets to albums',
-    description: 'Send a list of asset IDs and album IDs to add each asset to each album.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  addAssetsToAlbums(@Auth() auth: AuthDto, @Body() dto: AlbumsAddAssetsDto): Promise<AlbumsAddAssetsResponseDto> {
-    return this.service.addAssetsToAlbums(auth, dto);
+    return this.albumService.addAssets(auth, params.id, payload);
   }
 
   @Delete(':id/assets')
@@ -341,10 +357,10 @@ export class AlbumController {
   })
   removeAssetFromAlbum(
     @Auth() auth: AuthDto,
-    @Body() dto: BulkIdsDto,
-    @Param() { id }: UUIDParamDto,
+    @Body() payload: BulkIdsDto,
+    @Param() params: UUIDParamDto,
   ): Promise<BulkIdResponseDto[]> {
-    return this.service.removeAssets(auth, id, dto);
+    return this.albumService.removeAssets(auth, params.id, payload);
   }
 
   @Put(':id/users')
@@ -356,10 +372,10 @@ export class AlbumController {
   })
   addUsersToAlbum(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AddUsersDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: AddUsersDto,
   ): Promise<AlbumResponseDto> {
-    return this.service.addUsers(auth, id, dto);
+    return this.albumService.addUsers(auth, params.id, payload);
   }
 
   @Put(':id/user/:userId')
@@ -372,10 +388,10 @@ export class AlbumController {
   })
   updateAlbumUser(
     @Auth() auth: AuthDto,
-    @Param() { id, userId }: AlbumUserParamDto,
-    @Body() dto: UpdateAlbumUserDto,
+    @Param() params: AlbumUserParamDto,
+    @Body() payload: UpdateAlbumUserDto,
   ): Promise<void> {
-    return this.service.updateUser(auth, id, userId, dto);
+    return this.albumService.updateUser(auth, params.id, params.userId, payload);
   }
 
   @Delete(':id/user/:userId')
@@ -386,7 +402,7 @@ export class AlbumController {
     description: 'Remove a user from an album. Use an ID of "me" to leave a shared album.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  removeUserFromAlbum(@Auth() auth: AuthDto, @Param() { id, userId }: AlbumUserParamDto): Promise<void> {
-    return this.service.removeUser(auth, id, userId);
+  removeUserFromAlbum(@Auth() auth: AuthDto, @Param() params: AlbumUserParamDto): Promise<void> {
+    return this.albumService.removeUser(auth, params.id, params.userId);
   }
 }

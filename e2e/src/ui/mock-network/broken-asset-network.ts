@@ -7,7 +7,7 @@ import {
   type ProcessingFailureResponseDto,
   type StackResponseDto,
 } from '@frameleaf/sdk';
-import { BrowserContext } from '@playwright/test';
+import { type BrowserContext, type Route } from '@playwright/test';
 import { randomPreview, randomThumbnail } from 'src/ui/generators/timeline.js';
 
 export type MockStack = {
@@ -18,31 +18,39 @@ export type MockStack = {
   assetMap: Map<string, AssetResponseDto>;
 };
 
+const THUMBNAIL_URL_PATTERN = /\/api\/assets\/(?<assetId>[^/]+)\/thumbnail\?size=(?<size>preview|thumbnail)/;
+const DEFAULT_WIDTH = 3000;
+const DEFAULT_HEIGHT = 4000;
+
+const respondJson = (route: Route, json: unknown) =>
+  route.fulfill({ status: 200, contentType: 'application/json', json });
+
 export const createMockStackAsset = (ownerId: string): AssetResponseDto => {
-  const assetId = faker.string.uuid();
-  const now = new Date().toISOString();
+  const id = faker.string.uuid();
+  const timestamp = new Date().toISOString();
+
   return {
-    id: assetId,
+    id,
     ownerId,
     owner: {
       id: ownerId,
       email: 'admin@example.com',
       name: 'Admin',
       profileImagePath: '',
-      profileChangedAt: now,
+      profileChangedAt: timestamp,
       avatarColor: 'blue' as never,
     },
     libraryId: `library-${ownerId}`,
     type: AssetTypeEnum.Image,
-    originalPath: `/original/${assetId}.jpg`,
-    originalFileName: `${assetId}.jpg`,
+    originalPath: `/original/${id}.jpg`,
+    originalFileName: `${id}.jpg`,
     originalMimeType: 'image/jpeg',
     thumbhash: null,
-    fileCreatedAt: now,
-    fileModifiedAt: now,
-    localDateTime: now,
-    updatedAt: now,
-    createdAt: now,
+    fileCreatedAt: timestamp,
+    fileModifiedAt: timestamp,
+    localDateTime: timestamp,
+    updatedAt: timestamp,
+    createdAt: timestamp,
     isFavorite: false,
     isArchived: false,
     isTrashed: false,
@@ -51,11 +59,11 @@ export const createMockStackAsset = (ownerId: string): AssetResponseDto => {
     exifInfo: {
       make: null,
       model: null,
-      exifImageWidth: 3000,
-      exifImageHeight: 4000,
+      exifImageWidth: DEFAULT_WIDTH,
+      exifImageHeight: DEFAULT_HEIGHT,
       fileSizeInByte: null,
       orientation: null,
-      dateTimeOriginal: now,
+      dateTimeOriginal: timestamp,
       modifyDate: null,
       timeZone: null,
       lensModel: null,
@@ -79,8 +87,8 @@ export const createMockStackAsset = (ownerId: string): AssetResponseDto => {
     duplicateId: null,
     resized: true,
     checksum: faker.string.alphanumeric({ length: 28 }),
-    width: 3000,
-    height: 4000,
+    width: DEFAULT_WIDTH,
+    height: DEFAULT_HEIGHT,
     isEdited: false,
   };
 };
@@ -90,124 +98,98 @@ export const createMockStack = (
   additionalAssets: AssetResponseDto[],
   brokenAssetIds?: Set<string>,
 ): MockStack => {
-  const stackId = faker.string.uuid();
-  const allAssets = [primaryAssetDto, ...additionalAssets];
-  const resolvedBrokenIds = brokenAssetIds ?? new Set(additionalAssets.map((a) => a.id));
-  const assetMap = new Map(allAssets.map((a) => [a.id, a]));
+  const id = faker.string.uuid();
+  const assets = [primaryAssetDto, ...additionalAssets];
+  const assetMap = new Map(assets.map((entry) => [entry.id, entry]));
 
   primaryAssetDto.stack = {
-    id: stackId,
-    assetCount: allAssets.length,
+    id,
+    assetCount: assets.length,
     primaryAssetId: primaryAssetDto.id,
   };
 
   return {
-    id: stackId,
+    id,
     primaryAssetId: primaryAssetDto.id,
-    assets: allAssets,
-    brokenAssetIds: resolvedBrokenIds,
+    assets,
+    brokenAssetIds: brokenAssetIds ?? new Set(additionalAssets.map((entry) => entry.id)),
     assetMap,
   };
 };
 
+const buildFailureRecords = (mockStack: MockStack): ProcessingFailureResponseDto[] =>
+  [...mockStack.brokenAssetIds].map((assetId) => ({
+    assetId,
+    attempts: 3,
+    cause: 'decode_failed',
+    fileName: `${assetId}.jpg`,
+    lastFailedAt: '2026-11-10T10:00:00.000Z',
+    ownerId: mockStack.assetMap.get(assetId)?.ownerId ?? '',
+    ownerName: 'Admin',
+    quarantinedAt: null,
+    step: ProcessingFailureStep.AssetGenerateThumbnails,
+  }));
+
 export const setupBrokenAssetMockApiRoutes = async (context: BrowserContext, mockStack: MockStack) => {
-  // The info panel's enrichment and pet sections load for every owned photo. Unserved, they raise
-  // error toasts, which dock at the bottom centre over the viewer's stack card (VIEWER-P3).
-  await context.route('**/api/assets/*/image-enrichment', async (route, request) => {
-    if (request.method() !== 'GET') {
+  await context.route('**/api/assets/*/image-enrichment', (route, req) => {
+    if (req.method() !== 'GET') {
       return route.fallback();
     }
-    const assetId = new URL(request.url()).pathname.split('/').at(-2)!;
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      json: {
-        assetId,
-        description: { status: 'missing', appliedDescription: false, appliedTags: false },
-        nsfwDetection: { status: 'missing', appliedTags: false, effectiveIsNsfw: false },
-      },
+    const assetId = new URL(req.url()).pathname.split('/').at(-2)!;
+    return respondJson(route, {
+      assetId,
+      description: { status: 'missing', appliedDescription: false, appliedTags: false },
+      nsfwDetection: { status: 'missing', appliedTags: false, effectiveIsNsfw: false },
     });
   });
-  await context.route('**/api/pets**', async (route, request) => {
-    if (request.method() !== 'GET') {
-      return route.fallback();
-    }
-    // no pets, and none in this photo
-    return route.fulfill({ status: 200, contentType: 'application/json', json: [] });
-  });
 
-  await context.route('**/api/stacks/*', async (route, request) => {
-    if (request.method() !== 'GET') {
+  await context.route('**/api/pets**', (route, req) =>
+    req.method() === 'GET' ? respondJson(route, []) : route.fallback(),
+  );
+
+  await context.route('**/api/stacks/*', (route, req) => {
+    if (req.method() !== 'GET') {
       return route.fallback();
     }
-    const stackResponse: StackResponseDto = {
+    const dto: StackResponseDto = {
       id: mockStack.id,
       primaryAssetId: mockStack.primaryAssetId,
       assets: mockStack.assets,
     };
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      json: stackResponse,
-    });
+    return respondJson(route, dto);
   });
 
-  await context.route('**/api/assets/*', async (route, request) => {
-    if (request.method() !== 'GET') {
+  await context.route('**/api/assets/*', (route, req) => {
+    if (req.method() !== 'GET') {
       return route.fallback();
     }
-    const url = new URL(request.url());
-    const segments = url.pathname.split('/');
-    const assetId = segments.at(-1);
-    if (assetId && mockStack.assetMap.has(assetId)) {
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        json: mockStack.assetMap.get(assetId),
-      });
-    }
-    return route.fallback();
+    const assetId = new URL(req.url()).pathname.split('/').at(-1);
+    const found = assetId ? mockStack.assetMap.get(assetId) : undefined;
+    return found ? respondJson(route, found) : route.fallback();
   });
 
-  await context.route('**/api/assets/*/thumbnail?size=*', async (route, request) => {
+  await context.route('**/api/assets/*/thumbnail?size=*', async (route, req) => {
     if (!route.request().serviceWorker()) {
       return route.continue();
     }
-    const pattern = /\/api\/assets\/(?<assetId>[^/]+)\/thumbnail\?size=(?<size>preview|thumbnail)/;
-    const match = request.url().match(pattern);
-    if (!match?.groups || !mockStack.assetMap.has(match.groups.assetId)) {
+    const match = req.url().match(THUMBNAIL_URL_PATTERN);
+    const assetId = match?.groups?.assetId;
+    const size = match?.groups?.size;
+    if (!assetId || !mockStack.assetMap.has(assetId)) {
       return route.fallback();
     }
-    if (mockStack.brokenAssetIds.has(match.groups.assetId)) {
+    if (mockStack.brokenAssetIds.has(assetId)) {
       return route.fulfill({ status: 404 });
     }
-    const asset = mockStack.assetMap.get(match.groups.assetId)!;
-    const ratio = (asset.exifInfo?.exifImageWidth ?? 3000) / (asset.exifInfo?.exifImageHeight ?? 4000);
-    const body =
-      match.groups.size === 'preview'
-        ? await randomPreview(match.groups.assetId, ratio)
-        : await randomThumbnail(match.groups.assetId, ratio);
-    return route.fulfill({
-      status: 200,
-      headers: { 'content-type': 'image/jpeg' },
-      body,
-    });
+
+    const asset = mockStack.assetMap.get(assetId)!;
+    const ratio =
+      (asset.exifInfo?.exifImageWidth ?? DEFAULT_WIDTH) / (asset.exifInfo?.exifImageHeight ?? DEFAULT_HEIGHT);
+    const body = size === 'preview' ? await randomPreview(assetId, ratio) : await randomThumbnail(assetId, ratio);
+    return route.fulfill({ status: 200, headers: { 'content-type': 'image/jpeg' }, body });
   });
 
-  // FL-1457: a photo whose thumbnail can't be made is listed by Library care's failures, which is how the viewer's
-  // strips (as the Library's tiles) tell "can't show" from "still getting ready".
-  await context.route('**/api/assets/processing-failures*', async (route) => {
-    const rows: ProcessingFailureResponseDto[] = [...mockStack.brokenAssetIds].map((assetId) => ({
-      assetId,
-      attempts: 3,
-      cause: 'decode_failed',
-      fileName: `${assetId}.jpg`,
-      lastFailedAt: '2026-11-10T10:00:00.000Z',
-      ownerId: mockStack.assetMap.get(assetId)?.ownerId ?? '',
-      ownerName: 'Admin',
-      quarantinedAt: null,
-      step: ProcessingFailureStep.AssetGenerateThumbnails,
-    }));
-    return route.fulfill({ status: 200, contentType: 'application/json', json: rows });
-  });
+  await context.route('**/api/assets/processing-failures*', (route) =>
+    respondJson(route, buildFailureRecords(mockStack)),
+  );
 };

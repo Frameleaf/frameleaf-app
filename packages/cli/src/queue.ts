@@ -1,13 +1,15 @@
 import * as fastq from 'fastq';
 import { uniqueId } from 'lodash-es';
 
+export type TaskStatus = 'idle' | 'processing' | 'succeeded' | 'failed';
+
 export type Task<T, R> = {
   readonly id: string;
-  status: 'idle' | 'processing' | 'succeeded' | 'failed';
+  status: TaskStatus;
   data: T;
-  error: unknown | undefined;
+  error: unknown;
   count: number;
-  result: undefined | R;
+  result: R | undefined;
 };
 
 export type QueueOptions = {
@@ -18,71 +20,58 @@ export type QueueOptions = {
 
 export type ComputedQueueOptions = Required<QueueOptions>;
 
-export const defaultQueueOptions = {
+export const defaultQueueOptions: ComputedQueueOptions = {
   concurrency: 1,
   retry: 0,
   verbose: false,
 };
 
 /**
- * An in-memory queue that processes tasks in parallel with a given concurrency.
- * @see {@link https://www.npmjs.com/package/fastq}
- * @template T - The type of the worker task data.
- * @template R - The type of the worker output data.
+ * Bounded-concurrency in-memory task queue backed by `fastq` with per-task state tracking and retries.
  */
 export class Queue<T, R> {
-  private readonly queue: fastq.queueAsPromised<string, Task<T, R>>;
-  private readonly store = new Map<string, Task<T, R>>();
+  private readonly runner: fastq.queueAsPromised<string, Task<T, R>>;
+  private readonly taskMap = new Map<string, Task<T, R>>();
   readonly options: ComputedQueueOptions;
   readonly worker: (data: T) => Promise<R>;
 
-  /**
-   * Create a new queue.
-   * @param worker - The worker function that processes the task.
-   * @param options - The queue options.
-   */
   constructor(worker: (data: T) => Promise<R>, options?: QueueOptions) {
     this.options = { ...defaultQueueOptions, ...options };
     this.worker = worker;
-    this.queue = fastq.promise((id: string) => this.work(this.getTask(id)), this.options.concurrency);
+    this.runner = fastq.promise((taskId: string) => this.execute(this.getTask(taskId)), this.options.concurrency);
   }
 
   get tasks(): Task<T, R>[] {
-    return this.store.values().toArray();
+    return this.taskMap.values().toArray();
   }
 
   getTask(id: string): Task<T, R> {
-    const task = this.store.get(id);
-    if (!task) {
+    const found = this.taskMap.get(id);
+    if (!found) {
       throw new Error(`Task with id ${id} not found`);
     }
-    return task;
+    return found;
   }
 
-  /**
-   * Wait for the queue to be empty.
-   * @returns Promise<void> - The returned Promise will be resolved when all tasks in the queue have been processed by a worker.
-   * This promise could be ignored as it will not lead to a `unhandledRejection`.
-   */
   drained(): Promise<void> {
-    return this.queue.drained();
+    return this.runner.drained();
   }
 
-  /**
-   * Add a task at the end of the queue.
-   * @see {@link https://www.npmjs.com/package/fastq}
-   * @param data
-   * @returns Promise<void> - A Promise that will be fulfilled (rejected) when the task is completed successfully (unsuccessfully).
-   * This promise could be ignored as it will not lead to a `unhandledRejection`.
-   */
   async push(data: T): Promise<Task<T, R>> {
     const id = uniqueId();
-    const task: Task<T, R> = { id, status: 'idle', error: undefined, count: 0, data, result: undefined };
-    this.store.set(id, task);
-    return this.queue.push(id);
+    const record: Task<T, R> = {
+      id,
+      status: 'idle',
+      data,
+      error: undefined,
+      count: 0,
+      result: undefined,
+    };
+    this.taskMap.set(id, record);
+    return this.runner.push(id);
   }
 
-  private async work(task: Task<T, R>): Promise<Task<T, R>> {
+  private async execute(task: Task<T, R>): Promise<Task<T, R>> {
     for (;;) {
       task.count += 1;
       task.error = undefined;
@@ -90,6 +79,7 @@ export class Queue<T, R> {
       if (this.options.verbose) {
         console.log('[task] processing:', task);
       }
+
       try {
         task.result = await this.worker(task.data);
         task.status = 'succeeded';

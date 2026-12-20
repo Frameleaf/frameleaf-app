@@ -25,7 +25,7 @@ describe(EdgeProxyService.name, () => {
       const headers = upstreamHeaders(
         {
           host: 'r.u225vlzhsdlhwh4l.frameleaf.net',
-          cookie: 'immich_access_token=abc',
+          cookie: 'frameleaf_access_token=abc',
           range: 'bytes=0-99',
           connection: 'keep-alive, x-custom-hop',
           'x-custom-hop': 'dropped',
@@ -47,7 +47,7 @@ describe(EdgeProxyService.name, () => {
       );
       expect(headers).toEqual({
         host: 'r.u225vlzhsdlhwh4l.frameleaf.net',
-        cookie: 'immich_access_token=abc',
+        cookie: 'frameleaf_access_token=abc',
         range: 'bytes=0-99',
         'x-frameleaf-worker-session': 'kept',
         'x-forwarded-for': '203.0.113.9',

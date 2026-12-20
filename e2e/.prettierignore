@@ -1,16 +1,21 @@
-.DS_Store
-node_modules
+# Lockfiles
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# Build and package outputs
 /build
 /package
+coverage
+dist
+node_modules
+
+# Environment & OS metadata
+.DS_Store
 .env
 .env.*
 !.env.example
-*.md
-*.json
-coverage
-dist
 
-# Ignore files for PNPM, NPM and YARN
-pnpm-lock.yaml
-package-lock.json
-yarn.lock
+# Documentation & JSON fixtures
+*.json
+*.md

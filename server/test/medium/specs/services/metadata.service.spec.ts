@@ -34,33 +34,34 @@ import { canonicalDatabaseUrl } from 'test/fixtures/canonical-database.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB, newRandomImage } from 'test/utils.js';
 
-type TimeZoneTest = {
-  description: string;
-  serverTimeZone?: string;
-  exifData: Record<string, any>;
+interface TimeZoneCase {
+  label: string;
+  serverTz?: string;
+  tags: Record<string, any>;
   expected: {
     localDateTime: string;
     dateTimeOriginal: string;
     timeZone: string | null;
   };
-};
+}
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  const { sut, ctx } = newMediumService(MetadataService, {
-    database: db || defaultDatabase,
+const createMetadataHarness = (database: Kysely<DB> = sharedDb) => {
+  const harness = newMediumService(MetadataService, {
+    database,
     real: [
-      AssetRepository,
       AssetJobRepository,
+      AssetRepository,
       ConfigRepository,
       MetadataRepository,
       SystemMetadataRepository,
       TagRepository,
     ],
-    mock: [EventRepository, JobRepository, StorageRepository, LoggingRepository, MapRepository],
+    mock: [EventRepository, JobRepository, LoggingRepository, MapRepository, StorageRepository],
   });
 
+  const { ctx } = harness;
   ctx.getMock(EventRepository).emit.mockResolvedValue();
   ctx
     .getMock(MapRepository)
@@ -72,22 +73,95 @@ const setup = (db?: Kysely<DB>) => {
     birthtimeMs: 654_322,
   } as Stats);
 
-  return { sut, ctx };
+  return harness;
 };
 
-const createTestFile = async (exifData: Record<string, any>) => {
-  const { ctx } = setup();
-  const data = newRandomImage();
-  const dir = await mkdtemp(join(tmpdir(), 'metadata-test-'));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  const filePath = join(dir, 'test.png');
-  await writeFile(filePath, data);
-  await ctx.get(MetadataRepository).writeTags(filePath, exifData);
-  return { filePath };
+const createTempWorkspace = async (prefix: string) => {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+};
+
+const writeTaggedPng = async (tags: Record<string, any>) => {
+  const { ctx } = createMetadataHarness();
+  const directory = await createTempWorkspace('metadata-test-');
+  const filePath = join(directory, 'test.png');
+  await writeFile(filePath, newRandomImage());
+  await ctx.get(MetadataRepository).writeTags(filePath, tags);
+  return { filePath, directory };
+};
+
+const buildExtractionExecution = (assetId: string): QueueExecution => ({
+  claim: {
+    id: randomUUID(),
+    token: randomUUID(),
+    workerId: randomUUID(),
+    queue: QueueName.MetadataExtraction,
+    name: JobName.AssetExtractMetadata,
+    data: { id: assetId },
+    attempt: 1,
+    runId: null,
+    itemKey: null,
+    deadlineMs: 60_000,
+    startedAt: new Date(),
+  },
+  signal: new AbortController().signal,
+  progress: vi.fn(),
+  progressUnits: 0,
+  buffering: false,
+  adoptions: [],
+  followups: [],
+});
+
+/** Wires MetadataService against a dedicated temporary media directory for real sidecar I/O. */
+const createSidecarHarness = async () => {
+  const mediaRoot = await createTempWorkspace('partner-copy-sidecar-');
+  let priorMediaRoot: string | undefined;
+  try {
+    priorMediaRoot = StorageCore.getMediaLocation();
+  } catch {
+    // StorageCore had no configured media location prior to this test.
+  }
+
+  StorageCore.reset();
+  StorageCore.setMediaLocation(mediaRoot);
+  onTestFinished(() => {
+    StorageCore.reset();
+    if (priorMediaRoot !== undefined) {
+      StorageCore.setMediaLocation(priorMediaRoot);
+    }
+  });
+
+  const harness = newMediumService(MetadataService, {
+    database: sharedDb,
+    real: [
+      AssetJobRepository,
+      AssetRepository,
+      ConfigRepository,
+      DatabaseRepository,
+      MetadataRepository,
+      PartnerOriginRepository,
+      PhysicalFileRepository,
+      SystemMetadataRepository,
+      TagRepository,
+    ],
+    mock: [EventRepository, JobRepository, LoggingRepository, MapRepository, StorageRepository],
+  });
+
+  const { ctx } = harness;
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+  ctx.getMock(MapRepository).reverseGeocode.mockResolvedValue({ country: 'Canada', state: 'Alberta', city: 'Calgary' });
+  ctx
+    .getMock(StorageRepository)
+    .stat.mockResolvedValue({ size: 1, mtime: new Date(0), mtimeMs: 0, birthtimeMs: 0 } as Stats);
+  ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
+  ctx.getMock(StorageRepository).mkdirSync.mockImplementation((target) => void mkdirSync(target, { recursive: true }));
+
+  return { ...harness, mediaRoot };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(MetadataService.name, () => {
@@ -95,112 +169,112 @@ describe(MetadataService.name, () => {
     vi.unstubAllEnvs();
   });
 
-  it('should be defined', () => {
-    const { sut } = setup();
+  it('instantiates the service cleanly', () => {
+    const { sut } = createMetadataHarness();
     expect(sut).toBeDefined();
   });
 
   describe('handleMetadataExtraction', () => {
     it.each([false, true])(
-      'applies intake credits when upload extraction overlaps (intake publishes first: %s)',
+      'retains intake credit defaults regardless of adoption order during concurrent upload extraction (intakeFirst: %s)',
       async (intakeFirst) => {
-        const { sut, ctx } = setup();
+        const { sut, ctx } = createMetadataHarness();
         ctx.getMock(JobRepository).queue.mockResolvedValue();
-        const { filePath } = await createTestFile({});
+
+        const { filePath } = await writeTaggedPng({});
         await chmod(filePath, 0o444);
-        const original = await readFile(filePath);
+        const originalBytes = await readFile(filePath);
+
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
         const { album } = await ctx.newAlbum({ ownerId: user.id }, [asset.id]);
-        const prepare = async () => {
-          const context: QueueExecution = {
-            claim: {
-              id: randomUUID(),
-              token: randomUUID(),
-              workerId: randomUUID(),
-              queue: QueueName.MetadataExtraction,
-              name: JobName.AssetExtractMetadata,
-              data: { id: asset.id },
-              attempt: 1,
-              runId: null,
-              itemKey: null,
-              deadlineMs: 60_000,
-              startedAt: new Date(),
-            },
-            signal: new AbortController().signal,
-            progress: vi.fn(),
-            progressUnits: 0,
-            buffering: false,
-            adoptions: [],
-            followups: [],
-          };
-          await queueExecution.run(context, () => sut.handleMetadataExtraction({ id: asset.id }));
-          expect(context.adoptions).toHaveLength(1);
+
+        const stageExtraction = async () => {
+          const execution = buildExtractionExecution(asset.id);
+          await queueExecution.run(execution, () => sut.handleMetadataExtraction({ id: asset.id }));
+          expect(execution.adoptions).toHaveLength(1);
+
           return () =>
             ctx.database.transaction().execute((tx) =>
               publicationTransaction.run(tx, () =>
-                queueExecution.run(context, async () => {
-                  for (const adopt of context.adoptions) await adopt(tx);
+                queueExecution.run(execution, async () => {
+                  for (const adopt of execution.adoptions) {
+                    await adopt(tx);
+                  }
                 }),
               ),
             );
         };
-        // Both attempts take the same empty EXIF revision, either side of intake's commit.
-        const upload = await prepare();
-        const defaults = { artist: 'Synthetic Studio', copyright: 'Synthetic fixture only' };
-        const workflow = new PhotographyWorkflowRepository(ctx.database);
+
+        const publishUpload = await stageExtraction();
+        const creditDefaults = { artist: 'Synthetic Studio', copyright: 'Synthetic fixture only' };
+        const workflowRepo = new PhotographyWorkflowRepository(ctx.database);
         await ctx.database.transaction().execute(async (tx) => {
-          expect(await workflow.addIntakeCreditDefaults(tx, user.id, album.id, [asset.id], defaults)).toEqual([
-            { assetId: asset.id },
-          ]);
+          const updated = await workflowRepo.addIntakeCreditDefaults(tx, user.id, album.id, [asset.id], creditDefaults);
+          expect(updated).toEqual([{ assetId: asset.id }]);
         });
-        const intake = await prepare();
-        for (const publish of intakeFirst ? [intake, upload] : [upload, intake]) await publish();
+        const publishIntake = await stageExtraction();
+
+        const orderedPublications = intakeFirst ? [publishIntake, publishUpload] : [publishUpload, publishIntake];
+        for (const publish of orderedPublications) {
+          await publish();
+        }
+
         await expect(
           ctx.database
             .selectFrom('asset_exif')
             .select(['artist', 'copyright', 'lockedProperties'])
             .where('assetId', '=', asset.id)
             .executeTakeFirstOrThrow(),
-        ).resolves.toEqual({ ...defaults, lockedProperties: null });
-        expect(await readFile(filePath)).toEqual(original);
+        ).resolves.toEqual({ ...creditDefaults, lockedProperties: null });
+
+        expect(await readFile(filePath)).toEqual(originalBytes);
       },
     );
 
-    it.each(['source', 'locked', 'edit', 'clear', 'unlock'])(
-      'preserves source and owner credits with intake defaults: %s',
-      async (scenario) => {
-        const { sut, ctx } = setup();
-        const { filePath } = await createTestFile(scenario === 'source' ? { Artist: 'File photographer' } : {});
+    it.each(['source', 'locked', 'edit', 'clear', 'unlock'] as const)(
+      'respects embedded file credits and owner overrides alongside intake defaults (%s)',
+      async (mode) => {
+        const { sut, ctx } = createMetadataHarness();
+        const { filePath } = await writeTaggedPng(mode === 'source' ? { Artist: 'File photographer' } : {});
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
-        const assets = ctx.get(AssetRepository);
-        await assets.upsertMetadata(asset.id, [
+
+        const assetRepo = ctx.get(AssetRepository);
+        await assetRepo.upsertMetadata(asset.id, [
           { key: PHOTOGRAPHY_INTAKE_CREDITS_KEY, value: { artist: 'Shoot photographer', copyright: 'Shoot rights' } },
         ]);
-        const ownerCredits = {
-          artist: scenario === 'clear' || scenario === 'unlock' ? null : 'Owner photographer',
+
+        const expectedOwnerCredits = {
+          artist: mode === 'clear' || mode === 'unlock' ? null : 'Owner photographer',
           copyright: null,
         };
-        const edit = async () => {
-          await assets.upsertExif({
-            exif: { assetId: asset.id, ...ownerCredits, lockedProperties: ['artist', 'copyright'] },
+
+        const applyOwnerEdit = async () => {
+          await assetRepo.upsertExif({
+            exif: { assetId: asset.id, ...expectedOwnerCredits, lockedProperties: ['artist', 'copyright'] },
             lockedPropertiesBehavior: 'append',
           });
-          if (scenario === 'unlock') await assets.unlockProperties(asset.id, ['artist', 'copyright']);
+          if (mode === 'unlock') {
+            await assetRepo.unlockProperties(asset.id, ['artist', 'copyright']);
+          }
         };
-        if (scenario === 'locked') await edit();
-        if (['edit', 'clear', 'unlock'].includes(scenario)) {
-          const metadata = ctx.get(MetadataRepository);
-          const readTags = metadata.readTags.bind(metadata);
-          const read = vi.spyOn(metadata, 'readTags').mockImplementationOnce(async (path) => {
-            const tags = await readTags(path);
-            await edit();
+
+        if (mode === 'locked') {
+          await applyOwnerEdit();
+        } else if (['edit', 'clear', 'unlock'].includes(mode)) {
+          const metadataRepo = ctx.get(MetadataRepository);
+          const originalReadTags = metadataRepo.readTags.bind(metadataRepo);
+          const readSpy = vi.spyOn(metadataRepo, 'readTags').mockImplementationOnce(async (targetPath) => {
+            const tags = await originalReadTags(targetPath);
+            await applyOwnerEdit();
             return tags;
           });
-          onTestFinished(() => read.mockRestore());
+          onTestFinished(() => readSpy.mockRestore());
         }
+
         await sut.handleMetadataExtraction({ id: asset.id });
+
         await expect(
           ctx.database
             .selectFrom('asset_exif')
@@ -208,23 +282,25 @@ describe(MetadataService.name, () => {
             .where('assetId', '=', asset.id)
             .executeTakeFirstOrThrow(),
         ).resolves.toEqual(
-          scenario === 'source' ? { artist: 'File photographer', copyright: 'Shoot rights' } : ownerCredits,
+          mode === 'source' ? { artist: 'File photographer', copyright: 'Shoot rights' } : expectedOwnerCredits,
         );
       },
     );
 
-    it('extracts a real metadata-free synthetic JPEG using local JPEGDigest', async () => {
-      const { sut, ctx } = setup();
+    it('records JPEGDigest camera-identification suggestion for a metadata-free synthetic JPEG', async () => {
+      const { sut, ctx } = createMetadataHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({
         ownerId: user.id,
         originalPath: resolve('test/fixtures/camera-metadata/synthetic.jpg'),
       });
+
       await sut.handleMetadataExtraction({ id: asset.id });
-      const evidence = (await ctx.get(AssetRepository).getMetadata(asset.id)).find(
-        (item) => item.key === 'camera-identification',
-      )?.value;
-      expect(evidence).toMatchObject({
+
+      const metadataRows = await ctx.get(AssetRepository).getMetadata(asset.id);
+      const cameraEvidence = metadataRows.find((entry) => entry.key === 'camera-identification')?.value;
+
+      expect(cameraEvidence).toMatchObject({
         version: 1,
         recorded: null,
         alternatives: [],
@@ -234,65 +310,83 @@ describe(MetadataService.name, () => {
           matches: expect.stringContaining('Independent JPEG Group'),
         },
       });
-      expect(
-        await ctx.database
+
+      await expect(
+        ctx.database
           .selectFrom('asset_exif')
           .select(['make', 'model'])
           .where('assetId', '=', asset.id)
           .executeTakeFirstOrThrow(),
-      ).toEqual({ make: null, model: null });
+      ).resolves.toEqual({ make: null, model: null });
     });
 
-    it.each([null, 0])('preserves an imported unrated value through metadata extraction: %s', async (rating) => {
-      const { sut, ctx } = setup();
-      const { filePath } = await createTestFile({ Rating: 5 });
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
-      await ctx.newExif({ assetId: asset.id, rating, lockedProperties: ['rating'] });
-      await sut.handleMetadataExtraction({ id: asset.id });
-      const exif = await ctx.database
-        .selectFrom('asset_exif')
-        .select(['rating', 'lockedProperties'])
-        .where('assetId', '=', asset.id)
-        .executeTakeFirstOrThrow();
-      expect(exif.rating).toBe(rating);
-      expect(exif.lockedProperties).toContain('rating');
-    });
+    it.each([null, 0])(
+      'keeps a locked unrated value intact when source file has a star rating (%s)',
+      async (rating) => {
+        const { sut, ctx } = createMetadataHarness();
+        const { filePath } = await writeTaggedPng({ Rating: 5 });
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+        await ctx.newExif({ assetId: asset.id, rating, lockedProperties: ['rating'] });
 
-    it.each([false, true])('roundtrips rejected XMP ratings and respects a catalog lock: %s', async (locked) => {
-      const { sut, ctx } = setup();
-      const { filePath } = await createTestFile({ Rating: -1 });
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
-      if (locked) {
-        await ctx.newExif({ assetId: asset.id, rating: 4, lockedProperties: ['rating'] });
-      }
-      await sut.handleMetadataExtraction({ id: asset.id });
-      const exif = await ctx.database
-        .selectFrom('asset_exif')
-        .selectAll()
-        .where('assetId', '=', asset.id)
-        .executeTakeFirstOrThrow();
-      expect(exif.rating).toBe(locked ? 4 : -1);
-      expect(ExifResponseSchema.parse(mapExif(exif))).toMatchObject({ rating: locked ? 4 : null, isRejected: !locked });
-    });
+        await sut.handleMetadataExtraction({ id: asset.id });
+
+        const row = await ctx.database
+          .selectFrom('asset_exif')
+          .select(['rating', 'lockedProperties'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow();
+
+        expect(row.rating).toBe(rating);
+        expect(row.lockedProperties).toContain('rating');
+      },
+    );
+
+    it.each([false, true])(
+      'maps rejected XMP ratings (-1) while honoring catalog rating locks (locked: %s)',
+      async (isLocked) => {
+        const { sut, ctx } = createMetadataHarness();
+        const { filePath } = await writeTaggedPng({ Rating: -1 });
+        const { user } = await ctx.newUser();
+        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+
+        if (isLocked) {
+          await ctx.newExif({ assetId: asset.id, rating: 4, lockedProperties: ['rating'] });
+        }
+
+        await sut.handleMetadataExtraction({ id: asset.id });
+
+        const exifRow = await ctx.database
+          .selectFrom('asset_exif')
+          .selectAll()
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow();
+
+        expect(exifRow.rating).toBe(isLocked ? 4 : -1);
+        expect(ExifResponseSchema.parse(mapExif(exifRow))).toMatchObject({
+          rating: isLocked ? 4 : null,
+          isRejected: !isLocked,
+        });
+      },
+    );
 
     it.each([true, false, null])(
-      'keeps newer sidecar values after an unlock (initially locked: %s)',
+      'prevents stale extraction reads from overwriting concurrent sidecar writes and unlocks (initiallyLocked: %s)',
       async (initiallyLocked) => {
-        const { sut, ctx } = setup();
-        ctx.getMock(EventRepository).emit.mockResolvedValue();
-        const { filePath } = await createTestFile({ Rating: 1 });
-        const dir = await mkdtemp(join(tmpdir(), 'fl202-sidecar-'));
-        const sidecarPath = join(dir, 'metadata.xmp');
-        const metadata = ctx.get(MetadataRepository);
-        await metadata.writeTags(sidecarPath, { Rating: 1, GPSLatitude: 1, GPSLongitude: 2 });
+        const { sut, ctx } = createMetadataHarness();
+        const { filePath } = await writeTaggedPng({ Rating: 1 });
+        const sidecarDir = await createTempWorkspace('fl202-sidecar-');
+        const sidecarPath = join(sidecarDir, 'metadata.xmp');
+
+        const metadataRepo = ctx.get(MetadataRepository);
+        await metadataRepo.writeTags(sidecarPath, { Rating: 1, GPSLatitude: 1, GPSLongitude: 2 });
+
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
-        const repository = ctx.get(AssetRepository);
-        await repository.upsertFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecarPath });
-        const properties = ['rating', 'latitude', 'longitude'] as const;
-        // null starts without an EXIF row, to cover an edit inserting it during the file read.
+        const assetRepo = ctx.get(AssetRepository);
+        await assetRepo.upsertFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecarPath });
+
+        const trackedFields = ['rating', 'latitude', 'longitude'] as const;
         if (initiallyLocked !== null) {
           await ctx.newExif({
             assetId: asset.id,
@@ -302,17 +396,17 @@ describe(MetadataService.name, () => {
             city: 'Stored city',
             state: 'Stored state',
             country: 'Stored country',
-            lockedProperties: initiallyLocked ? [...properties] : null,
+            lockedProperties: initiallyLocked ? [...trackedFields] : null,
           });
         }
-        const readTags = metadata.readTags.bind(metadata);
-        const read = vi.spyOn(metadata, 'readTags').mockImplementation(async (path) => {
-          const staleTags = await readTags(path);
-          if (path === sidecarPath) {
-            // Finish a sidecar write after extraction has read the old file but before it applies it.
-            // Starting unlocked also proves a locked-property snapshot alone cannot close this race.
+
+        const originalReadTags = metadataRepo.readTags.bind(metadataRepo);
+        const readSpy = vi.spyOn(metadataRepo, 'readTags').mockImplementation(async (targetPath) => {
+          const staleTags = await originalReadTags(targetPath);
+          if (targetPath === sidecarPath) {
+            // Simulate a concurrent edit completing its sidecar flush and unlock mid-extraction.
             if (!initiallyLocked) {
-              await repository.upsertExif({
+              await assetRepo.upsertExif({
                 exif: {
                   assetId: asset.id,
                   rating: 5,
@@ -321,21 +415,23 @@ describe(MetadataService.name, () => {
                   city: 'Stored city',
                   state: 'Stored state',
                   country: 'Stored country',
-                  lockedProperties: [...properties],
+                  lockedProperties: [...trackedFields],
                 },
                 lockedPropertiesBehavior: 'append',
               });
             }
-            await metadata.writeTags(sidecarPath, { Rating: 5, GPSLatitude: 50, GPSLongitude: -110 });
-            await repository.unlockProperties(asset.id, [...properties]);
+            await metadataRepo.writeTags(sidecarPath, { Rating: 5, GPSLatitude: 50, GPSLongitude: -110 });
+            await assetRepo.unlockProperties(asset.id, [...trackedFields]);
           }
           return staleTags;
         });
+
         try {
           await sut.handleMetadataExtraction({ id: asset.id });
         } finally {
-          read.mockRestore();
+          readSpy.mockRestore();
         }
+
         await expect(
           ctx.database
             .selectFrom('asset_exif')
@@ -355,17 +451,19 @@ describe(MetadataService.name, () => {
     );
 
     it.each([true, false, null])(
-      'applies an unchanged EXIF revision while respecting locks (locked: %s)',
+      'applies extracted rating when EXIF revision is unchanged unless property is locked (locked: %s)',
       async (locked) => {
-        const { sut, ctx } = setup();
-        ctx.getMock(EventRepository).emit.mockResolvedValue();
-        const { filePath } = await createTestFile({ Rating: 1 });
+        const { sut, ctx } = createMetadataHarness();
+        const { filePath } = await writeTaggedPng({ Rating: 1 });
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
+
         if (locked !== null) {
           await ctx.newExif({ assetId: asset.id, rating: 5, lockedProperties: locked ? ['rating'] : null });
         }
+
         await sut.handleMetadataExtraction({ id: asset.id });
+
         await expect(
           ctx.database
             .selectFrom('asset_exif')
@@ -376,30 +474,33 @@ describe(MetadataService.name, () => {
       },
     );
 
-    it('keeps newer values when a sidecar is created after the asset file list is fetched', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const { filePath } = await createTestFile({ Rating: 1 });
+    it('preserves updated values when a new sidecar appears after extraction fetches the asset files', async () => {
+      const { sut, ctx } = createMetadataHarness();
+      const { filePath } = await writeTaggedPng({ Rating: 1 });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, rating: 5, lockedProperties: ['rating'] });
-      const repository = ctx.get(AssetRepository);
-      const jobs = ctx.get(AssetJobRepository);
-      const getAsset = jobs.getForMetadataExtraction.bind(jobs);
-      const fetch = vi.spyOn(jobs, 'getForMetadataExtraction').mockImplementation(async (id) => {
-        const staleAsset = await getAsset(id);
-        const dir = await mkdtemp(join(tmpdir(), 'fl202-new-sidecar-'));
-        const path = join(dir, 'metadata.xmp');
-        await ctx.get(MetadataRepository).writeTags(path, { Rating: 5 });
-        await repository.upsertFile({ assetId: id, type: AssetFileType.Sidecar, path });
-        await repository.unlockProperties(id, ['rating']);
-        return staleAsset;
+
+      const assetRepo = ctx.get(AssetRepository);
+      const assetJobRepo = ctx.get(AssetJobRepository);
+      const originalFetch = assetJobRepo.getForMetadataExtraction.bind(assetJobRepo);
+
+      const fetchSpy = vi.spyOn(assetJobRepo, 'getForMetadataExtraction').mockImplementation(async (assetId) => {
+        const snapshot = await originalFetch(assetId);
+        const sidecarDir = await createTempWorkspace('fl202-new-sidecar-');
+        const sidecarPath = join(sidecarDir, 'metadata.xmp');
+        await ctx.get(MetadataRepository).writeTags(sidecarPath, { Rating: 5 });
+        await assetRepo.upsertFile({ assetId, type: AssetFileType.Sidecar, path: sidecarPath });
+        await assetRepo.unlockProperties(assetId, ['rating']);
+        return snapshot;
       });
+
       try {
         await sut.handleMetadataExtraction({ id: asset.id });
       } finally {
-        fetch.mockRestore();
+        fetchSpy.mockRestore();
       }
+
       await expect(
         ctx.database
           .selectFrom('asset_exif')
@@ -409,12 +510,10 @@ describe(MetadataService.name, () => {
       ).resolves.toEqual({ rating: 5 });
     });
 
-    const timeZoneTests: TimeZoneTest[] = [
+    const timeZoneCases: TimeZoneCase[] = [
       {
-        description: 'should handle no time zone information',
-        exifData: {
-          DateTimeOriginal: '2022:01:01 00:00:00',
-        },
+        label: 'stores null timeZone when EXIF DateTimeOriginal omits an offset',
+        tags: { DateTimeOriginal: '2022:01:01 00:00:00' },
         expected: {
           localDateTime: '2022-01-01T00:00:00.000Z',
           dateTimeOriginal: '2022-01-01T00:00:00.000Z',
@@ -422,10 +521,8 @@ describe(MetadataService.name, () => {
         },
       },
       {
-        description: 'should handle a +13:00 time zone',
-        exifData: {
-          DateTimeOriginal: '2022:01:01 00:00:00+13:00',
-        },
+        label: 'normalizes UTC+13 offset into dateTimeOriginal and localDateTime',
+        tags: { DateTimeOriginal: '2022:01:01 00:00:00+13:00' },
         expected: {
           localDateTime: '2022-01-01T00:00:00.000Z',
           dateTimeOriginal: '2021-12-31T11:00:00.000Z',
@@ -434,12 +531,11 @@ describe(MetadataService.name, () => {
       },
     ];
 
-    it.each(timeZoneTests)('$description', async ({ exifData, serverTimeZone, expected }) => {
-      vi.stubEnv('TZ', serverTimeZone);
+    it.each(timeZoneCases)('$label', async ({ tags, serverTz, expected }) => {
+      vi.stubEnv('TZ', serverTz);
 
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const { filePath } = await createTestFile(exifData);
+      const { sut, ctx } = createMetadataHarness();
+      const { filePath } = await writeTaggedPng(tags);
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: '' });
@@ -463,22 +559,26 @@ describe(MetadataService.name, () => {
       );
     });
 
-    it('lists pre-2009 captures, zoned and unzoned, in their own timeline months (FL-432)', async () => {
-      const { sut, ctx } = setup();
+    it('buckets zoned and unzoned pre-2009 captures into their respective timeline months (FL-432)', async () => {
+      const { sut, ctx } = createMetadataHarness();
       const { user } = await ctx.newUser();
-      // The EXIF of the e2e nature album's cyclamen_persicum.jpg (a +09:00 capture whose CreateDate is a
-      // year later) and notocactus_minimus.jpg (no offset, IPTC time in UTC).
-      const files = [
+
+      const captureTagSets = [
         {
           DateTimeOriginal: '2007:12:06 14:33:18+09:00',
           CreateDate: '2008:12:14 23:50:20+09:00',
           DateCreated: '2007:12:06',
           TimeCreated: '14:33:18+09:00',
         },
-        { DateTimeOriginal: '2008:05:23 15:54:59', CreateDate: '2008:05:23 15:54:59', TimeCreated: '15:54:59+00:00' },
+        {
+          DateTimeOriginal: '2008:05:23 15:54:59',
+          CreateDate: '2008:05:23 15:54:59',
+          TimeCreated: '15:54:59+00:00',
+        },
       ];
-      for (const exifData of files) {
-        const { filePath } = await createTestFile(exifData);
+
+      for (const tags of captureTagSets) {
+        const { filePath } = await writeTaggedPng(tags);
         const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
         await sut.handleMetadataExtraction({ id: asset.id });
       }
@@ -491,10 +591,9 @@ describe(MetadataService.name, () => {
       ]);
     });
 
-    it('should handle dates far in the future', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const { filePath } = await createTestFile({ CreateDate: '42603:05:04 04:12:48' });
+    it('parses malformed far-future CreateDate values without throwing', async () => {
+      const { sut, ctx } = createMetadataHarness();
+      const { filePath } = await writeTaggedPng({ CreateDate: '42603:05:04 04:12:48' });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: '' });
@@ -504,17 +603,15 @@ describe(MetadataService.name, () => {
       await expect(
         ctx.database
           .selectFrom('asset_exif')
-          .where('assetId', '=', asset.id)
           .select('dateTimeOriginal')
+          .where('assetId', '=', asset.id)
           .executeTakeFirstOrThrow(),
-        // note that this date is technically wrong. it does not throw though and should get the user's attention either way.
       ).resolves.toEqual({ dateTimeOriginal: new Date('4260-03-05T04:04:12.000Z') });
     });
 
-    it('should ignore IFD1 thumbnail orientation when extracting metadata', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const { filePath } = await createTestFile({ 'IFD1:Orientation#': 6 });
+    it('ignores IFD1 thumbnail orientation tags during extraction', async () => {
+      const { sut, ctx } = createMetadataHarness();
+      const { filePath } = await writeTaggedPng({ 'IFD1:Orientation#': 6 });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: '' });
@@ -530,10 +627,9 @@ describe(MetadataService.name, () => {
       ).resolves.toEqual({ orientation: null });
     });
 
-    it('should ignore IFD1 thumbnail dimensions when extracting metadata', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const { filePath } = await createTestFile({ 'IFD1:ImageWidth#': 160, 'IFD1:ImageHeight#': 120 });
+    it('ignores IFD1 thumbnail width and height tags during extraction', async () => {
+      const { sut, ctx } = createMetadataHarness();
+      const { filePath } = await writeTaggedPng({ 'IFD1:ImageWidth#': 160, 'IFD1:ImageHeight#': 120 });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: '' });
@@ -545,10 +641,9 @@ describe(MetadataService.name, () => {
       );
     });
 
-    it('should keep IFD0 orientation when extracting metadata', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const { filePath } = await createTestFile({ 'IFD0:Orientation#': 6 });
+    it('persists primary IFD0 orientation tag values during extraction', async () => {
+      const { sut, ctx } = createMetadataHarness();
+      const { filePath } = await writeTaggedPng({ 'IFD0:Orientation#': 6 });
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, description: '' });
@@ -565,10 +660,9 @@ describe(MetadataService.name, () => {
     });
   });
 
-  it('should handle float lens models (#30492)', async () => {
-    const { sut, ctx } = setup();
-    ctx.getMock(EventRepository).emit.mockResolvedValue();
-    const { filePath } = await createTestFile({ LensModel: 1.8 });
+  it('coerces numeric floating-point LensModel values to strings (#30492)', async () => {
+    const { sut, ctx } = createMetadataHarness();
+    const { filePath } = await writeTaggedPng({ LensModel: 1.8 });
     const { user } = await ctx.newUser();
     const { asset } = await ctx.newAsset({ originalPath: filePath, ownerId: user.id });
     await ctx.newExif({ assetId: asset.id, description: '' });
@@ -578,258 +672,239 @@ describe(MetadataService.name, () => {
     await expect(
       ctx.database
         .selectFrom('asset_exif')
-        .where('assetId', '=', asset.id)
         .select('lensModel')
+        .where('assetId', '=', asset.id)
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ lensModel: '1.8' });
   });
 });
 
 describe('sidecar writes (FL-195)', () => {
-  it('finish with the sidecar queue as wide as the connection pool', async () => {
-    // Each holder of the per-asset sidecar lock runs its queries on the lock's own connection. Had it
-    // needed a second one, two writes on a two-connection pool would wait for each other forever.
-    const suffix = `fl195_${Math.random().toString(36).slice(2, 7)}`;
-    const clone = await getKyselyDB(suffix);
-    let database: string;
+  it('completes concurrent sidecar writes without deadlocking on a two-connection pool', async () => {
+    const dbSuffix = `fl195_${Math.random().toString(36).slice(2, 7)}`;
+    const clonedDb = await getKyselyDB(dbSuffix);
+    let clonedDbName: string;
     try {
-      database = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(clone)).rows[0].name;
+      clonedDbName = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(clonedDb)).rows[0].name;
     } finally {
-      await clone.destroy();
+      await clonedDb.destroy();
     }
-    const url = canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, database);
-    const narrow = new Kysely<DB>({
+
+    const dbUrl = canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, clonedDbName);
+    const narrowPoolDb = new Kysely<DB>({
       dialect: new PostgresJSDialect({
-        postgres: createPostgres({ maxConnections: 2, connection: { connectionType: 'url', url } }),
+        postgres: createPostgres({ maxConnections: 2, connection: { connectionType: 'url', url: dbUrl } }),
       }),
     });
+
     try {
-      // the storage core is a singleton; an earlier test's may hold another mock storage repository
+      // Reset the StorageCore singleton so this test does not reuse mocks from earlier suites.
       StorageCore.reset();
       const { sut, ctx } = newMediumService(MetadataService, {
-        database: narrow,
-        real: [AssetRepository, AssetJobRepository, DatabaseRepository, MetadataRepository, PhysicalFileRepository],
-        mock: [EventRepository, StorageRepository, LoggingRepository],
+        database: narrowPoolDb,
+        real: [AssetJobRepository, AssetRepository, DatabaseRepository, MetadataRepository, PhysicalFileRepository],
+        mock: [EventRepository, LoggingRepository, StorageRepository],
       });
-      ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(void 0);
-      const dir = await mkdtemp(join(tmpdir(), 'fl195-sidecar-'));
+      ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(undefined);
+
+      const tempDir = await createTempWorkspace('fl195-sidecar-');
       const { user } = await ctx.newUser();
-      const ids: string[] = [];
-      for (let index = 0; index < 3; index++) {
-        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: join(dir, `${index}.png`) });
+      const assetIds: string[] = [];
+      for (let idx = 0; idx < 3; idx++) {
+        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: join(tempDir, `${idx}.png`) });
         await ctx.newExif({
           assetId: asset.id,
           latitude: 12,
           longitude: 12,
           lockedProperties: ['latitude', 'longitude'],
         });
-        ids.push(asset.id);
+        assetIds.push(asset.id);
       }
 
-      // two writes of one asset and one each of two others, on two connections
-      const jobs = Promise.all([ids[0], ids[0], ids[1], ids[2]].map((id) => sut.handleSidecarWrite({ id })));
-      let timer: NodeJS.Timeout | undefined;
-      const stuck = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('sidecar writes deadlocked')), 20_000);
+      const concurrentWrites = Promise.all(
+        [assetIds[0], assetIds[0], assetIds[1], assetIds[2]].map((id) => sut.handleSidecarWrite({ id })),
+      );
+      let deadlockTimer: NodeJS.Timeout | undefined;
+      const deadlockGuard = new Promise<never>((_, reject) => {
+        deadlockTimer = setTimeout(() => reject(new Error('sidecar writes deadlocked')), 20_000);
       });
-      const results = await Promise.race([jobs, stuck]).finally(() => clearTimeout(timer));
-      // the second write of the same asset finds nothing left locked to write
-      expect(results.toSorted()).toEqual([JobStatus.Skipped, JobStatus.Success, JobStatus.Success, JobStatus.Success]);
+
+      const outcomes = await Promise.race([concurrentWrites, deadlockGuard]).finally(() => clearTimeout(deadlockTimer));
+      expect(outcomes.toSorted()).toEqual([JobStatus.Skipped, JobStatus.Success, JobStatus.Success, JobStatus.Success]);
     } finally {
-      await narrow.destroy();
+      await narrowPoolDb.destroy();
     }
   }, 60_000);
 });
 
-/** The service with real files, sidecars included, in a media folder of its own. */
-const setupWithSidecars = async () => {
-  const media = await mkdtemp(join(tmpdir(), 'partner-copy-sidecar-'));
-  let previousMediaLocation: string | undefined;
-  try {
-    previousMediaLocation = StorageCore.getMediaLocation();
-  } catch {
-    // no media location configured for this run
-  }
-  StorageCore.reset();
-  StorageCore.setMediaLocation(media);
-  onTestFinished(async () => {
-    StorageCore.reset();
-    if (previousMediaLocation !== undefined) {
-      StorageCore.setMediaLocation(previousMediaLocation);
-    }
-    await rm(media, { recursive: true, force: true });
-  });
-  const { sut, ctx } = newMediumService(MetadataService, {
-    database: defaultDatabase,
-    real: [
-      AssetRepository,
-      AssetJobRepository,
-      ConfigRepository,
-      DatabaseRepository,
-      MetadataRepository,
-      PartnerOriginRepository,
-      PhysicalFileRepository,
-      SystemMetadataRepository,
-      TagRepository,
-    ],
-    mock: [EventRepository, JobRepository, StorageRepository, LoggingRepository, MapRepository],
-  });
-  ctx.getMock(EventRepository).emit.mockResolvedValue();
-  ctx.getMock(MapRepository).reverseGeocode.mockResolvedValue({ country: 'Canada', state: 'Alberta', city: 'Calgary' });
-  ctx
-    .getMock(StorageRepository)
-    .stat.mockResolvedValue({ size: 1, mtime: new Date(0), mtimeMs: 0, birthtimeMs: 0 } as Stats);
-  ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
-  ctx.getMock(StorageRepository).mkdirSync.mockImplementation((path) => void mkdirSync(path, { recursive: true }));
-  return { sut, ctx, media };
-};
-
 describe('partner copy sidecar writes', () => {
-  it("keep the source's time zone and local time when the copy's owner edits it", async () => {
-    const { sut, ctx, media } = await setupWithSidecars();
-    const metadata = ctx.get(MetadataRepository);
-    const assets = ctx.get(AssetRepository);
+  it('preserves the source time zone, local time, and coordinates when a partner copy is edited', async () => {
+    const { sut, ctx, mediaRoot } = await createSidecarHarness();
+    const metadataRepo = ctx.get(MetadataRepository);
+    const assetRepo = ctx.get(AssetRepository);
 
-    // The camera wrote no zone; the owner's date and location edit lives in her sidecar.
-    const originalPath = join(media, 'IMG_7155995.png');
-    await writeFile(originalPath, newRandomImage());
-    await metadata.writeTags(originalPath, { DateTimeOriginal: '2025:09:20 21:15:00' });
-    await metadata.writeTags(`${originalPath}.xmp`, {
+    const sourcePath = join(mediaRoot, 'IMG_7155995.png');
+    await writeFile(sourcePath, newRandomImage());
+    await metadataRepo.writeTags(sourcePath, { DateTimeOriginal: '2025:09:20 21:15:00' });
+    await metadataRepo.writeTags(`${sourcePath}.xmp`, {
       DateTimeOriginal: '2025-09-20T15:15:00.000-06:00',
       GPSLatitude: 51.0605,
       GPSLongitude: -114.09032,
     });
-    const { user: taylor } = await ctx.newUser();
-    const { user: jamie } = await ctx.newUser();
-    await ctx.newPartner({ sharedById: taylor.id, sharedWithId: jamie.id });
-    const { asset: source } = await ctx.newAsset({ ownerId: taylor.id, originalPath });
-    await ctx.newExif({ assetId: source.id, fileSizeInByte: 1 });
-    await assets.upsertFile({ assetId: source.id, type: AssetFileType.Sidecar, path: `${originalPath}.xmp` });
-    await sut.handleMetadataExtraction({ id: source.id });
-    const original = await ctx.get(PhysicalFileRepository).ensureOriginalPhysicalFile(source.id);
 
-    const copyId = await ctx.get(PartnerOriginRepository).insertAssetCopy({
-      sourceAssetId: source.id,
-      ownerId: jamie.id,
-      rootOwnerId: taylor.id,
-      partnerSharedById: taylor.id,
-      original: { id: original!.id, path: original!.path },
+    const { user: sourceOwner } = await ctx.newUser();
+    const { user: recipient } = await ctx.newUser();
+    await ctx.newPartner({ sharedById: sourceOwner.id, sharedWithId: recipient.id });
+
+    const { asset: sourceAsset } = await ctx.newAsset({ ownerId: sourceOwner.id, originalPath: sourcePath });
+    await ctx.newExif({ assetId: sourceAsset.id, fileSizeInByte: 1 });
+    await assetRepo.upsertFile({ assetId: sourceAsset.id, type: AssetFileType.Sidecar, path: `${sourcePath}.xmp` });
+    await sut.handleMetadataExtraction({ id: sourceAsset.id });
+
+    const physicalOriginal = await ctx.get(PhysicalFileRepository).ensureOriginalPhysicalFile(sourceAsset.id);
+    const copyAssetId = await ctx.get(PartnerOriginRepository).insertAssetCopy({
+      sourceAssetId: sourceAsset.id,
+      ownerId: recipient.id,
+      rootOwnerId: sourceOwner.id,
+      partnerSharedById: sourceOwner.id,
+      original: { id: physicalOriginal!.id, path: physicalOriginal!.path },
     });
-    // Jamie edits the copy's description: its first sidecar is written and the metadata read again.
-    await assets.upsertExif({
-      exif: { assetId: copyId!, description: 'Cake time', lockedProperties: ['description'] },
+
+    await assetRepo.upsertExif({
+      exif: { assetId: copyAssetId!, description: 'Cake time', lockedProperties: ['description'] },
       lockedPropertiesBehavior: 'append',
     });
-    await expect(sut.handleSidecarWrite({ id: copyId! })).resolves.toBe(JobStatus.Success);
-    await sut.handleMetadataExtraction({ id: copyId! });
+    await expect(sut.handleSidecarWrite({ id: copyAssetId! })).resolves.toBe(JobStatus.Success);
+    await sut.handleMetadataExtraction({ id: copyAssetId! });
 
-    const read = (id: string) =>
+    const loadTemporalAndGeo = (assetId: string) =>
       ctx.database
         .selectFrom('asset')
         .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
         .select(['localDateTime', 'dateTimeOriginal', 'timeZone', 'latitude', 'longitude'])
-        .where('asset.id', '=', id)
+        .where('asset.id', '=', assetId)
         .executeTakeFirstOrThrow();
-    const expected = await read(source.id);
-    expect(expected).toMatchObject({
+
+    const sourceSnapshot = await loadTemporalAndGeo(sourceAsset.id);
+    expect(sourceSnapshot).toMatchObject({
       localDateTime: new Date('2025-09-20T15:15:00.000Z'),
       dateTimeOriginal: new Date('2025-09-20T21:15:00.000Z'),
     });
-    expect(expected.timeZone).not.toBeNull();
-    await expect(read(copyId!)).resolves.toEqual(expected);
+    expect(sourceSnapshot.timeZone).not.toBeNull();
+
+    await expect(loadTemporalAndGeo(copyAssetId!)).resolves.toEqual(sourceSnapshot);
     await expect(
       ctx.database
         .selectFrom('asset_exif')
         .select('description')
-        .where('assetId', '=', copyId!)
+        .where('assetId', '=', copyAssetId!)
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ description: 'Cake time' });
   });
 });
 
 describe('a date imported as an instant (FL-2092)', () => {
-  const jasper = { latitude: 52.8737, longitude: -118.0814 };
+  const jasperCoords = { latitude: 52.8737, longitude: -118.0814 };
 
-  it.each([
+  const instantZoneCases = [
     {
-      name: 'the EXIF offset, wherever the photo was placed',
-      file: { DateTimeOriginal: '2025:08:17 19:45:00', OffsetTimeOriginal: '-06:00' },
-      place: { latitude: 48.8566, longitude: 2.3522 },
-      timeZone: 'UTC-6',
-      local: '2025-08-17T19:45:00.000Z',
+      scenario: 'EXIF offset overriding exported coordinates',
+      fileTags: { DateTimeOriginal: '2025:08:17 19:45:00', OffsetTimeOriginal: '-06:00' },
+      exportedPlace: { latitude: 48.8566, longitude: 2.3522 },
+      expectedZone: 'UTC-6',
+      expectedLocalIso: '2025-08-17T19:45:00.000Z',
     },
     {
-      name: 'the place from the export, without EXIF',
-      file: {},
-      place: jasper,
-      timeZone: 'America/Edmonton',
-      local: '2025-08-17T19:45:00.000Z',
+      scenario: 'exported coordinates when EXIF has no zone or GPS',
+      fileTags: {},
+      exportedPlace: jasperCoords,
+      expectedZone: 'America/Edmonton',
+      expectedLocalIso: '2025-08-17T19:45:00.000Z',
     },
     {
-      name: 'the place in EXIF',
-      file: { GPSLatitude: jasper.latitude, GPSLongitude: jasper.longitude, GPSLongitudeRef: 'W', GPSLatitudeRef: 'N' },
-      place: undefined,
-      timeZone: 'America/Edmonton',
-      local: '2025-08-17T19:45:00.000Z',
+      scenario: 'GPS coordinates embedded in EXIF',
+      fileTags: {
+        GPSLatitude: jasperCoords.latitude,
+        GPSLongitude: jasperCoords.longitude,
+        GPSLongitudeRef: 'W',
+        GPSLatitudeRef: 'N',
+      },
+      exportedPlace: undefined,
+      expectedZone: 'America/Edmonton',
+      expectedLocalIso: '2025-08-17T19:45:00.000Z',
     },
     {
-      name: 'UTC when the photo says neither',
-      file: {},
-      place: undefined,
-      timeZone: 'UTC',
-      local: '2025-08-18T01:45:00.000Z',
+      scenario: 'UTC fallback when neither offset nor coordinates exist',
+      fileTags: {},
+      exportedPlace: undefined,
+      expectedZone: 'UTC',
+      expectedLocalIso: '2025-08-18T01:45:00.000Z',
     },
-  ])('is shown in $name', async ({ file, place, timeZone, local }) => {
-    const { sut, ctx, media } = await setupWithSidecars();
-    const instant = new Date('2025-08-18T01:45:00.000Z');
-    const originalPath = join(media, `${randomUUID()}.png`);
-    await writeFile(originalPath, newRandomImage());
-    if (Object.keys(file).length > 0) {
-      await ctx.get(MetadataRepository).writeTags(originalPath, file as never);
-    }
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({
-      ownerId: user.id,
-      originalPath,
-      fileCreatedAt: instant,
-      localDateTime: instant,
-    });
-    // What the import writes, and what 1.3.12 left behind.
-    await ctx.newExif({
-      assetId: asset.id,
-      dateTimeOriginal: instant,
-      timeZone: 'UTC',
-      ...place,
-      lockedProperties: ['dateTimeOriginal', 'timeZone', ...(place ? (['latitude', 'longitude'] as const) : [])],
-    });
-    const read = () =>
-      ctx.database
-        .selectFrom('asset')
-        .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-        .select(['localDateTime', 'fileCreatedAt', 'dateTimeOriginal', 'timeZone', 'lockedProperties'])
-        .where('asset.id', '=', asset.id)
-        .executeTakeFirstOrThrow();
+  ];
 
-    await expect(sut.handleSidecarWrite({ id: asset.id, releaseDateLock: ['timeZone'] })).resolves.toBe(
-      JobStatus.Success,
-    );
-    await sut.handleMetadataExtraction({ id: asset.id });
+  it.each(instantZoneCases)(
+    'resolves imported UTC instant using $scenario and stays stable across subsequent sidecar rewrites',
+    async ({ fileTags, exportedPlace, expectedZone, expectedLocalIso }) => {
+      const { sut, ctx, mediaRoot } = await createSidecarHarness();
+      const importedInstant = new Date('2025-08-18T01:45:00.000Z');
+      const filePath = join(mediaRoot, `${randomUUID()}.png`);
 
-    const expected = {
-      dateTimeOriginal: instant,
-      fileCreatedAt: instant,
-      localDateTime: new Date(local),
-      lockedProperties: ['dateTimeOriginal'],
-    };
-    const first = await read();
-    expect(first).toMatchObject(expected);
-    expect(first.timeZone?.replace(/\+0$/, '')).toBe(timeZone);
+      await writeFile(filePath, newRandomImage());
+      if (Object.keys(fileTags).length > 0) {
+        await ctx.get(MetadataRepository).writeTags(filePath, fileTags as never);
+      }
 
-    // A later edit writes the sidecar again, this time with the zone found; nothing moves.
-    await sut.handleSidecarWrite({ id: asset.id });
-    await sut.handleMetadataExtraction({ id: asset.id });
-    const second = await read();
-    expect(second).toMatchObject(expected);
-    expect(second.timeZone?.replace(/\+0$/, '')).toBe(timeZone);
-  });
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: filePath,
+        fileCreatedAt: importedInstant,
+        localDateTime: importedInstant,
+      });
+
+      await ctx.newExif({
+        assetId: asset.id,
+        dateTimeOriginal: importedInstant,
+        timeZone: 'UTC',
+        ...exportedPlace,
+        lockedProperties: [
+          'dateTimeOriginal',
+          'timeZone',
+          ...(exportedPlace ? (['latitude', 'longitude'] as const) : []),
+        ],
+      });
+
+      const loadState = () =>
+        ctx.database
+          .selectFrom('asset')
+          .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+          .select(['localDateTime', 'fileCreatedAt', 'dateTimeOriginal', 'timeZone', 'lockedProperties'])
+          .where('asset.id', '=', asset.id)
+          .executeTakeFirstOrThrow();
+
+      await expect(sut.handleSidecarWrite({ id: asset.id, releaseDateLock: ['timeZone'] })).resolves.toBe(
+        JobStatus.Success,
+      );
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      const expectedCore = {
+        dateTimeOriginal: importedInstant,
+        fileCreatedAt: importedInstant,
+        localDateTime: new Date(expectedLocalIso),
+        lockedProperties: ['dateTimeOriginal'],
+      };
+
+      const afterFirstCycle = await loadState();
+      expect(afterFirstCycle).toMatchObject(expectedCore);
+      expect(afterFirstCycle.timeZone?.replace(/\+0$/, '')).toBe(expectedZone);
+
+      // A subsequent sidecar write and extraction must preserve the resolved local time and zone.
+      await sut.handleSidecarWrite({ id: asset.id });
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      const afterSecondCycle = await loadState();
+      expect(afterSecondCycle).toMatchObject(expectedCore);
+      expect(afterSecondCycle.timeZone?.replace(/\+0$/, '')).toBe(expectedZone);
+    },
+  );
 });

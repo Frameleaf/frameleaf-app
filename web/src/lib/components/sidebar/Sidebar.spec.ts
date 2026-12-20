@@ -1,77 +1,71 @@
-import { render, screen } from '@testing-library/svelte';
+import * as testingLibrary from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { vi } from 'vitest';
-import SideBarSection from '$lib/components/sidebar/Sidebar.svelte';
-import { sidebarStore } from '$lib/stores/sidebar.svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import SidebarPanel from '$lib/components/sidebar/Sidebar.svelte';
+import { sidebarStore as sidebarState } from '$lib/stores/sidebar.svelte';
 
-const mocks = vi.hoisted(() => {
-  return {
-    mediaQueryManager: {
-      isFullSidebar: false,
-    },
-  };
-});
+const { render, screen } = testingLibrary;
+function buildSidebarStubs() {
+  const mediaQueryManager = { isFullSidebar: false };
+  const sidebarStore = { isOpen: false, reset: vi.fn() };
+  return { mediaQueryManager, sidebarStore };
+}
+const hoistedStubs = vi.hoisted(buildSidebarStubs);
+vi.mock('$lib/stores/media-query-manager.svelte', () => ({ mediaQueryManager: hoistedStubs.mediaQueryManager }));
+vi.mock('$lib/stores/sidebar.svelte', () => ({ sidebarStore: hoistedStubs.sidebarStore }));
 
-vi.mock('$lib/stores/media-query-manager.svelte', () => ({
-  mediaQueryManager: mocks.mediaQueryManager,
-}));
+const configureSidebarState = (fullSidebar: boolean, open: boolean) => {
+  hoistedStubs.mediaQueryManager.isFullSidebar = fullSidebar;
+  sidebarState.isOpen = open;
+};
 
-vi.mock('$lib/stores/sidebar.svelte', () => ({
-  sidebarStore: {
-    isOpen: false,
-    reset: vi.fn(),
-  },
-}));
+const resetSidebarMocks = () => {
+  vi.resetAllMocks();
+  configureSidebarState(false, false);
+};
 
-describe('Sidebar component', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.mediaQueryManager.isFullSidebar = false;
-    sidebarStore.isOpen = false;
-  });
+const INERT_MATRIX = [
+  { fullSidebar: false, open: false, inert: true },
+  { fullSidebar: false, open: true, inert: false },
+  { fullSidebar: true, open: false, inert: false },
+  { fullSidebar: true, open: true, inert: false },
+] as const;
 
-  it.each`
-    isFullSidebar | isSidebarOpen | expectedInert
-    ${false}      | ${false}      | ${true}
-    ${false}      | ${true}       | ${false}
-    ${true}       | ${false}      | ${false}
-    ${true}       | ${true}       | ${false}
-  `(
-    'inert is $expectedInert when isFullSidebar=$isFullSidebar and isSidebarOpen=$isSidebarOpen',
-    ({ isFullSidebar, isSidebarOpen, expectedInert }) => {
-      // setup
-      mocks.mediaQueryManager.isFullSidebar = isFullSidebar;
-      sidebarStore.isOpen = isSidebarOpen;
+function verifyInertState({ fullSidebar, open, inert }: { fullSidebar: boolean; open: boolean; inert: boolean }) {
+  configureSidebarState(fullSidebar, open);
+  render(SidebarPanel);
+  expect(screen.getByTestId('sidebar-parent').inert).toBe(inert);
+}
 
-      // when
-      render(SideBarSection);
-      const parent = screen.getByTestId('sidebar-parent');
+function verifyExpandedDrawerClasses() {
+  configureSidebarState(false, true);
+  render(SidebarPanel);
+  const drawerRoot = screen.getByTestId('sidebar-parent');
+  expect(drawerRoot.classList).toContain('sidebar:w-(--sidebar-width)'); // width driven by the --sidebar-width CSS var
+  expect(Array.from(drawerRoot.classList)).toEqual(expect.arrayContaining(['w-[min(100vw,16rem)]', 'shadow-2xl']));
+}
 
-      // then
-      expect(parent.inert).toBe(expectedInert);
-    },
-  );
+function verifyResetOnInitialMount() {
+  configureSidebarState(false, true);
+  render(SidebarPanel);
+  expect(sidebarState.reset).toHaveBeenCalledTimes(1);
+}
 
-  it('should set width when sidebar is expanded', () => {
-    // setup
-    mocks.mediaQueryManager.isFullSidebar = false;
-    sidebarStore.isOpen = true;
+function viewportAndDrawerSuite() {
+  it.each(INERT_MATRIX)('sets inert=$inert when fullSidebar=$fullSidebar and open=$open', verifyInertState);
+  it('applies drawer width and elevation classes when expanded on narrow viewports', verifyExpandedDrawerClasses);
+  it('resets an initially open narrow-viewport sidebar on mount', verifyResetOnInitialMount);
+}
 
-    // when
-    render(SideBarSection);
-    const parent = screen.getByTestId('sidebar-parent');
-
-    // then
-    expect(parent.classList).toContain('sidebar:w-(--sidebar-width)'); // width driven by the --sidebar-width CSS var
-    expect(parent.classList).toContain('w-[min(100vw,16rem)]');
-    expect(parent.classList).toContain('shadow-2xl');
-  });
-
+function sidebarSuite() {
+  beforeEach(resetSidebarMocks);
+  describe('viewport responsiveness and drawer behavior', viewportAndDrawerSuite);
+  // Footer placement outside the scrollable sidebar list
   it('keeps a footer outside the list that scrolls, after it', () => {
     const children = createRawSnippet(() => ({ render: () => '<a href="/photos">Library</a>' }));
     const footer = createRawSnippet(() => ({ render: () => '<a href="/user-settings">Settings</a>' }));
 
-    render(SideBarSection, { children, footer });
+    render(SidebarPanel, { children, footer });
     const list = screen.getByTestId('sidebar-parent').querySelector<HTMLElement>('.fl-sidebar-list')!;
     const settings = screen.getByRole('link', { name: 'Settings' });
 
@@ -79,16 +73,6 @@ describe('Sidebar component', () => {
     expect(list).not.toContainElement(settings);
     expect(list.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+}
 
-  it('should close the sidebar if it is open on initial render', () => {
-    // setup
-    mocks.mediaQueryManager.isFullSidebar = false;
-    sidebarStore.isOpen = true;
-
-    // when
-    render(SideBarSection);
-
-    // then
-    expect(sidebarStore.reset).toHaveBeenCalled();
-  });
-});
+describe('Sidebar', sidebarSuite);

@@ -1,0 +1,335 @@
+/**
+ * Frameleaf UI 1.4.0 theme tokens.
+ * Derives Tailwind semantic color scales directly from Frameleaf `--fl-*` design tokens.
+ */
+
+@import 'tailwindcss';
+
+@theme {
+  --spacing-control-bar-container: --spacing(18);
+  --spacing-control-bar: --spacing(16);
+}
+
+@theme inline {
+  --color-primary-50: var(--fl-ui-primary-50);
+  --color-primary-100: var(--fl-ui-primary-100);
+  --color-primary-200: var(--fl-ui-primary-200);
+  --color-primary-300: var(--fl-ui-primary-300);
+  --color-primary-400: var(--fl-ui-primary-400);
+  --color-primary-500: var(--fl-ui-primary-500);
+  --color-primary-600: var(--fl-ui-primary-600);
+  --color-primary-700: var(--fl-ui-primary-700);
+  --color-primary-800: var(--fl-ui-primary-800);
+  --color-primary-900: var(--fl-ui-primary-900);
+  --color-primary-950: var(--fl-ui-primary-950);
+
+  --color-success-50: var(--fl-ui-success-50);
+  --color-success-100: var(--fl-ui-success-100);
+  --color-success-200: var(--fl-ui-success-200);
+  --color-success-300: var(--fl-ui-success-300);
+  --color-success-400: var(--fl-ui-success-400);
+  --color-success-500: var(--fl-ui-success-500);
+  --color-success-600: var(--fl-ui-success-600);
+  --color-success-700: var(--fl-ui-success-700);
+  --color-success-800: var(--fl-ui-success-800);
+  --color-success-900: var(--fl-ui-success-900);
+  --color-success-950: var(--fl-ui-success-950);
+
+  --color-danger-50: var(--fl-ui-danger-50);
+  --color-danger-100: var(--fl-ui-danger-100);
+  --color-danger-200: var(--fl-ui-danger-200);
+  --color-danger-300: var(--fl-ui-danger-300);
+  --color-danger-400: var(--fl-ui-danger-400);
+  --color-danger-500: var(--fl-ui-danger-500);
+  --color-danger-600: var(--fl-ui-danger-600);
+  --color-danger-700: var(--fl-ui-danger-700);
+  --color-danger-800: var(--fl-ui-danger-800);
+  --color-danger-900: var(--fl-ui-danger-900);
+  --color-danger-950: var(--fl-ui-danger-950);
+
+  --color-warning-50: var(--fl-ui-warning-50);
+  --color-warning-100: var(--fl-ui-warning-100);
+  --color-warning-200: var(--fl-ui-warning-200);
+  --color-warning-300: var(--fl-ui-warning-300);
+  --color-warning-400: var(--fl-ui-warning-400);
+  --color-warning-500: var(--fl-ui-warning-500);
+  --color-warning-600: var(--fl-ui-warning-600);
+  --color-warning-700: var(--fl-ui-warning-700);
+  --color-warning-800: var(--fl-ui-warning-800);
+  --color-warning-900: var(--fl-ui-warning-900);
+  --color-warning-950: var(--fl-ui-warning-950);
+
+  --color-info-50: var(--fl-ui-info-50);
+  --color-info-100: var(--fl-ui-info-100);
+  --color-info-200: var(--fl-ui-info-200);
+  --color-info-300: var(--fl-ui-info-300);
+  --color-info-400: var(--fl-ui-info-400);
+  --color-info-500: var(--fl-ui-info-500);
+  --color-info-600: var(--fl-ui-info-600);
+  --color-info-700: var(--fl-ui-info-700);
+  --color-info-800: var(--fl-ui-info-800);
+  --color-info-900: var(--fl-ui-info-900);
+  --color-info-950: var(--fl-ui-info-950);
+
+  --color-light-50: var(--fl-ui-light-50);
+  --color-light-100: var(--fl-ui-light-100);
+  --color-light-200: var(--fl-ui-light-200);
+  --color-light-300: var(--fl-ui-light-300);
+  --color-light-400: var(--fl-ui-light-400);
+  --color-light-500: var(--fl-ui-light-500);
+  --color-light-600: var(--fl-ui-light-600);
+  --color-light-700: var(--fl-ui-light-700);
+  --color-light-800: var(--fl-ui-light-800);
+  --color-light-900: var(--fl-ui-light-900);
+  --color-light-950: var(--fl-ui-light-950);
+
+  --color-dark-50: var(--fl-ui-dark-50);
+  --color-dark-100: var(--fl-ui-dark-100);
+  --color-dark-200: var(--fl-ui-dark-200);
+  --color-dark-300: var(--fl-ui-dark-300);
+  --color-dark-400: var(--fl-ui-dark-400);
+  --color-dark-500: var(--fl-ui-dark-500);
+  --color-dark-600: var(--fl-ui-dark-600);
+  --color-dark-700: var(--fl-ui-dark-700);
+  --color-dark-800: var(--fl-ui-dark-800);
+  --color-dark-900: var(--fl-ui-dark-900);
+  --color-dark-950: var(--fl-ui-dark-950);
+
+  --color-primary: var(--fl-ui-primary-500);
+  --color-success: var(--fl-ui-success-500);
+  --color-danger: var(--fl-ui-danger-500);
+  --color-warning: var(--fl-ui-warning-500);
+  --color-info: var(--fl-ui-info-500);
+  --color-light: var(--fl-ui-light);
+  --color-dark: var(--fl-ui-dark);
+  --color-muted: var(--fl-ui-muted);
+  --color-subtle: var(--fl-ui-subtle);
+}
+
+@custom-variant dark (&:where(.dark, .dark *):not(.light));
+
+@layer base {
+  :root,
+  .light {
+    --fl-ui-primary-50: color-mix(in srgb, var(--fl-accent, #157b40) 8%, var(--fl-panel, #ffffff));
+    --fl-ui-primary-100: color-mix(in srgb, var(--fl-accent, #157b40) 15%, var(--fl-panel, #ffffff));
+    --fl-ui-primary-200: color-mix(in srgb, var(--fl-accent, #157b40) 30%, var(--fl-panel, #ffffff));
+    --fl-ui-primary-300: color-mix(in srgb, var(--fl-accent, #157b40) 50%, var(--fl-panel, #ffffff));
+    --fl-ui-primary-400: color-mix(in srgb, var(--fl-accent, #157b40) 75%, var(--fl-panel, #ffffff));
+    --fl-ui-primary-500: var(--fl-accent, #157b40);
+    --fl-ui-primary-600: color-mix(in srgb, var(--fl-accent, #157b40) 85%, var(--fl-text, #142026));
+    --fl-ui-primary-700: color-mix(in srgb, var(--fl-accent, #157b40) 70%, var(--fl-text, #142026));
+    --fl-ui-primary-800: color-mix(in srgb, var(--fl-accent, #157b40) 55%, var(--fl-text, #142026));
+    --fl-ui-primary-900: color-mix(in srgb, var(--fl-accent, #157b40) 40%, var(--fl-text, #142026));
+    --fl-ui-primary-950: color-mix(in srgb, var(--fl-accent, #157b40) 25%, var(--fl-text, #142026));
+
+    --fl-ui-success-50: color-mix(in srgb, var(--fl-success, #157b40) 8%, var(--fl-panel, #ffffff));
+    --fl-ui-success-100: color-mix(in srgb, var(--fl-success, #157b40) 15%, var(--fl-panel, #ffffff));
+    --fl-ui-success-200: color-mix(in srgb, var(--fl-success, #157b40) 30%, var(--fl-panel, #ffffff));
+    --fl-ui-success-300: color-mix(in srgb, var(--fl-success, #157b40) 50%, var(--fl-panel, #ffffff));
+    --fl-ui-success-400: color-mix(in srgb, var(--fl-success, #157b40) 75%, var(--fl-panel, #ffffff));
+    --fl-ui-success-500: var(--fl-success, #157b40);
+    --fl-ui-success-600: color-mix(in srgb, var(--fl-success, #157b40) 85%, var(--fl-text, #142026));
+    --fl-ui-success-700: color-mix(in srgb, var(--fl-success, #157b40) 70%, var(--fl-text, #142026));
+    --fl-ui-success-800: color-mix(in srgb, var(--fl-success, #157b40) 55%, var(--fl-text, #142026));
+    --fl-ui-success-900: color-mix(in srgb, var(--fl-success, #157b40) 40%, var(--fl-text, #142026));
+    --fl-ui-success-950: color-mix(in srgb, var(--fl-success, #157b40) 25%, var(--fl-text, #142026));
+
+    --fl-ui-danger-50: color-mix(in srgb, var(--fl-danger, #c62828) 8%, var(--fl-panel, #ffffff));
+    --fl-ui-danger-100: color-mix(in srgb, var(--fl-danger, #c62828) 15%, var(--fl-panel, #ffffff));
+    --fl-ui-danger-200: color-mix(in srgb, var(--fl-danger, #c62828) 30%, var(--fl-panel, #ffffff));
+    --fl-ui-danger-300: color-mix(in srgb, var(--fl-danger, #c62828) 50%, var(--fl-panel, #ffffff));
+    --fl-ui-danger-400: color-mix(in srgb, var(--fl-danger, #c62828) 75%, var(--fl-panel, #ffffff));
+    --fl-ui-danger-500: var(--fl-danger, #c62828);
+    --fl-ui-danger-600: color-mix(in srgb, var(--fl-danger, #c62828) 85%, var(--fl-text, #142026));
+    --fl-ui-danger-700: color-mix(in srgb, var(--fl-danger, #c62828) 70%, var(--fl-text, #142026));
+    --fl-ui-danger-800: color-mix(in srgb, var(--fl-danger, #c62828) 55%, var(--fl-text, #142026));
+    --fl-ui-danger-900: color-mix(in srgb, var(--fl-danger, #c62828) 40%, var(--fl-text, #142026));
+    --fl-ui-danger-950: color-mix(in srgb, var(--fl-danger, #c62828) 25%, var(--fl-text, #142026));
+
+    --fl-ui-warning-50: color-mix(in srgb, var(--fl-warning, #886100) 8%, var(--fl-panel, #ffffff));
+    --fl-ui-warning-100: color-mix(in srgb, var(--fl-warning, #886100) 15%, var(--fl-panel, #ffffff));
+    --fl-ui-warning-200: color-mix(in srgb, var(--fl-warning, #886100) 30%, var(--fl-panel, #ffffff));
+    --fl-ui-warning-300: color-mix(in srgb, var(--fl-warning, #886100) 50%, var(--fl-panel, #ffffff));
+    --fl-ui-warning-400: color-mix(in srgb, var(--fl-warning, #886100) 75%, var(--fl-panel, #ffffff));
+    --fl-ui-warning-500: var(--fl-warning, #886100);
+    --fl-ui-warning-600: color-mix(in srgb, var(--fl-warning, #886100) 85%, var(--fl-text, #142026));
+    --fl-ui-warning-700: color-mix(in srgb, var(--fl-warning, #886100) 70%, var(--fl-text, #142026));
+    --fl-ui-warning-800: color-mix(in srgb, var(--fl-warning, #886100) 55%, var(--fl-text, #142026));
+    --fl-ui-warning-900: color-mix(in srgb, var(--fl-warning, #886100) 40%, var(--fl-text, #142026));
+    --fl-ui-warning-950: color-mix(in srgb, var(--fl-warning, #886100) 25%, var(--fl-text, #142026));
+
+    --fl-ui-info-50: color-mix(in srgb, var(--fl-blue, #2563eb) 8%, var(--fl-panel, #ffffff));
+    --fl-ui-info-100: color-mix(in srgb, var(--fl-blue, #2563eb) 15%, var(--fl-panel, #ffffff));
+    --fl-ui-info-200: color-mix(in srgb, var(--fl-blue, #2563eb) 30%, var(--fl-panel, #ffffff));
+    --fl-ui-info-300: color-mix(in srgb, var(--fl-blue, #2563eb) 50%, var(--fl-panel, #ffffff));
+    --fl-ui-info-400: color-mix(in srgb, var(--fl-blue, #2563eb) 75%, var(--fl-panel, #ffffff));
+    --fl-ui-info-500: var(--fl-blue, #2563eb);
+    --fl-ui-info-600: color-mix(in srgb, var(--fl-blue, #2563eb) 85%, var(--fl-text, #142026));
+    --fl-ui-info-700: color-mix(in srgb, var(--fl-blue, #2563eb) 70%, var(--fl-text, #142026));
+    --fl-ui-info-800: color-mix(in srgb, var(--fl-blue, #2563eb) 55%, var(--fl-text, #142026));
+    --fl-ui-info-900: color-mix(in srgb, var(--fl-blue, #2563eb) 40%, var(--fl-text, #142026));
+    --fl-ui-info-950: color-mix(in srgb, var(--fl-blue, #2563eb) 25%, var(--fl-text, #142026));
+
+    --fl-ui-light-50: var(--color-neutral-50);
+    --fl-ui-light-100: var(--color-neutral-100);
+    --fl-ui-light-200: var(--color-neutral-200);
+    --fl-ui-light-300: var(--color-neutral-300);
+    --fl-ui-light-400: var(--color-neutral-400);
+    --fl-ui-light-500: var(--color-neutral-500);
+    --fl-ui-light-600: var(--color-neutral-600);
+    --fl-ui-light-700: var(--color-neutral-700);
+    --fl-ui-light-800: var(--color-neutral-800);
+    --fl-ui-light-900: var(--color-neutral-900);
+    --fl-ui-light-950: var(--color-neutral-950);
+
+    --fl-ui-dark-50: var(--color-neutral-950);
+    --fl-ui-dark-100: var(--color-neutral-900);
+    --fl-ui-dark-200: var(--color-neutral-800);
+    --fl-ui-dark-300: var(--color-neutral-700);
+    --fl-ui-dark-400: var(--color-neutral-600);
+    --fl-ui-dark-500: var(--color-neutral-500);
+    --fl-ui-dark-600: var(--color-neutral-400);
+    --fl-ui-dark-700: var(--color-neutral-300);
+    --fl-ui-dark-800: var(--color-neutral-200);
+    --fl-ui-dark-900: var(--color-neutral-100);
+    --fl-ui-dark-950: var(--color-neutral-50);
+
+    --fl-ui-light: var(--fl-panel, #ffffff);
+    --fl-ui-dark: var(--fl-text, #142026);
+    --fl-ui-muted: var(--fl-muted, #4c5b65);
+    --fl-ui-subtle: var(--fl-canvas, #f3f5f6);
+    --fl-ui-border: var(--fl-border, #d6dde1);
+  }
+
+  .dark {
+    --fl-ui-primary-50: color-mix(in srgb, var(--fl-accent, #22c55e) 10%, var(--fl-canvas, #101416));
+    --fl-ui-primary-100: color-mix(in srgb, var(--fl-accent, #22c55e) 18%, var(--fl-canvas, #101416));
+    --fl-ui-primary-200: color-mix(in srgb, var(--fl-accent, #22c55e) 30%, var(--fl-canvas, #101416));
+    --fl-ui-primary-300: color-mix(in srgb, var(--fl-accent, #22c55e) 45%, var(--fl-canvas, #101416));
+    --fl-ui-primary-400: color-mix(in srgb, var(--fl-accent, #22c55e) 70%, var(--fl-canvas, #101416));
+    --fl-ui-primary-500: var(--fl-accent, #22c55e);
+    --fl-ui-primary-600: color-mix(in srgb, var(--fl-accent, #22c55e) 85%, var(--fl-text, #e8ecee));
+    --fl-ui-primary-700: color-mix(in srgb, var(--fl-accent, #22c55e) 70%, var(--fl-text, #e8ecee));
+    --fl-ui-primary-800: color-mix(in srgb, var(--fl-accent, #22c55e) 50%, var(--fl-text, #e8ecee));
+    --fl-ui-primary-900: color-mix(in srgb, var(--fl-accent, #22c55e) 30%, var(--fl-text, #e8ecee));
+    --fl-ui-primary-950: color-mix(in srgb, var(--fl-accent, #22c55e) 15%, var(--fl-text, #e8ecee));
+
+    --fl-ui-success-50: color-mix(in srgb, var(--fl-success, #22c55e) 10%, var(--fl-canvas, #101416));
+    --fl-ui-success-100: color-mix(in srgb, var(--fl-success, #22c55e) 18%, var(--fl-canvas, #101416));
+    --fl-ui-success-200: color-mix(in srgb, var(--fl-success, #22c55e) 30%, var(--fl-canvas, #101416));
+    --fl-ui-success-300: color-mix(in srgb, var(--fl-success, #22c55e) 45%, var(--fl-canvas, #101416));
+    --fl-ui-success-400: color-mix(in srgb, var(--fl-success, #22c55e) 70%, var(--fl-canvas, #101416));
+    --fl-ui-success-500: var(--fl-success, #22c55e);
+    --fl-ui-success-600: color-mix(in srgb, var(--fl-success, #22c55e) 85%, var(--fl-text, #e8ecee));
+    --fl-ui-success-700: color-mix(in srgb, var(--fl-success, #22c55e) 70%, var(--fl-text, #e8ecee));
+    --fl-ui-success-800: color-mix(in srgb, var(--fl-success, #22c55e) 50%, var(--fl-text, #e8ecee));
+    --fl-ui-success-900: color-mix(in srgb, var(--fl-success, #22c55e) 30%, var(--fl-text, #e8ecee));
+    --fl-ui-success-950: color-mix(in srgb, var(--fl-success, #22c55e) 15%, var(--fl-text, #e8ecee));
+
+    --fl-ui-danger-50: color-mix(in srgb, var(--fl-danger, #f0625d) 10%, var(--fl-canvas, #101416));
+    --fl-ui-danger-100: color-mix(in srgb, var(--fl-danger, #f0625d) 18%, var(--fl-canvas, #101416));
+    --fl-ui-danger-200: color-mix(in srgb, var(--fl-danger, #f0625d) 30%, var(--fl-canvas, #101416));
+    --fl-ui-danger-300: color-mix(in srgb, var(--fl-danger, #f0625d) 45%, var(--fl-canvas, #101416));
+    --fl-ui-danger-400: color-mix(in srgb, var(--fl-danger, #f0625d) 70%, var(--fl-canvas, #101416));
+    --fl-ui-danger-500: var(--fl-danger, #f0625d);
+    --fl-ui-danger-600: color-mix(in srgb, var(--fl-danger, #f0625d) 85%, var(--fl-text, #e8ecee));
+    --fl-ui-danger-700: color-mix(in srgb, var(--fl-danger, #f0625d) 70%, var(--fl-text, #e8ecee));
+    --fl-ui-danger-800: color-mix(in srgb, var(--fl-danger, #f0625d) 50%, var(--fl-text, #e8ecee));
+    --fl-ui-danger-900: color-mix(in srgb, var(--fl-danger, #f0625d) 30%, var(--fl-text, #e8ecee));
+    --fl-ui-danger-950: color-mix(in srgb, var(--fl-danger, #f0625d) 15%, var(--fl-text, #e8ecee));
+
+    --fl-ui-warning-50: color-mix(in srgb, var(--fl-warning, #e4bd69) 10%, var(--fl-canvas, #101416));
+    --fl-ui-warning-100: color-mix(in srgb, var(--fl-warning, #e4bd69) 18%, var(--fl-canvas, #101416));
+    --fl-ui-warning-200: color-mix(in srgb, var(--fl-warning, #e4bd69) 30%, var(--fl-canvas, #101416));
+    --fl-ui-warning-300: color-mix(in srgb, var(--fl-warning, #e4bd69) 45%, var(--fl-canvas, #101416));
+    --fl-ui-warning-400: color-mix(in srgb, var(--fl-warning, #e4bd69) 70%, var(--fl-canvas, #101416));
+    --fl-ui-warning-500: var(--fl-warning, #e4bd69);
+    --fl-ui-warning-600: color-mix(in srgb, var(--fl-warning, #e4bd69) 85%, var(--fl-text, #e8ecee));
+    --fl-ui-warning-700: color-mix(in srgb, var(--fl-warning, #e4bd69) 70%, var(--fl-text, #e8ecee));
+    --fl-ui-warning-800: color-mix(in srgb, var(--fl-warning, #e4bd69) 50%, var(--fl-text, #e8ecee));
+    --fl-ui-warning-900: color-mix(in srgb, var(--fl-warning, #e4bd69) 30%, var(--fl-text, #e8ecee));
+    --fl-ui-warning-950: color-mix(in srgb, var(--fl-warning, #e4bd69) 15%, var(--fl-text, #e8ecee));
+
+    --fl-ui-info-50: color-mix(in srgb, var(--fl-blue, #4c8dff) 10%, var(--fl-canvas, #101416));
+    --fl-ui-info-100: color-mix(in srgb, var(--fl-blue, #4c8dff) 18%, var(--fl-canvas, #101416));
+    --fl-ui-info-200: color-mix(in srgb, var(--fl-blue, #4c8dff) 30%, var(--fl-canvas, #101416));
+    --fl-ui-info-300: color-mix(in srgb, var(--fl-blue, #4c8dff) 45%, var(--fl-canvas, #101416));
+    --fl-ui-info-400: color-mix(in srgb, var(--fl-blue, #4c8dff) 70%, var(--fl-canvas, #101416));
+    --fl-ui-info-500: var(--fl-blue, #4c8dff);
+    --fl-ui-info-600: color-mix(in srgb, var(--fl-blue, #4c8dff) 85%, var(--fl-text, #e8ecee));
+    --fl-ui-info-700: color-mix(in srgb, var(--fl-blue, #4c8dff) 70%, var(--fl-text, #e8ecee));
+    --fl-ui-info-800: color-mix(in srgb, var(--fl-blue, #4c8dff) 50%, var(--fl-text, #e8ecee));
+    --fl-ui-info-900: color-mix(in srgb, var(--fl-blue, #4c8dff) 30%, var(--fl-text, #e8ecee));
+    --fl-ui-info-950: color-mix(in srgb, var(--fl-blue, #4c8dff) 15%, var(--fl-text, #e8ecee));
+
+    --fl-ui-light-50: var(--color-neutral-950);
+    --fl-ui-light-100: var(--color-neutral-900);
+    --fl-ui-light-200: var(--color-neutral-800);
+    --fl-ui-light-300: var(--color-neutral-700);
+    --fl-ui-light-400: var(--color-neutral-600);
+    --fl-ui-light-500: var(--color-neutral-500);
+    --fl-ui-light-600: var(--color-neutral-400);
+    --fl-ui-light-700: var(--color-neutral-300);
+    --fl-ui-light-800: var(--color-neutral-200);
+    --fl-ui-light-900: var(--color-neutral-100);
+    --fl-ui-light-950: var(--color-neutral-50);
+
+    --fl-ui-dark-50: var(--color-neutral-50);
+    --fl-ui-dark-100: var(--color-neutral-100);
+    --fl-ui-dark-200: var(--color-neutral-200);
+    --fl-ui-dark-300: var(--color-neutral-300);
+    --fl-ui-dark-400: var(--color-neutral-400);
+    --fl-ui-dark-500: var(--color-neutral-500);
+    --fl-ui-dark-600: var(--color-neutral-600);
+    --fl-ui-dark-700: var(--color-neutral-700);
+    --fl-ui-dark-800: var(--color-neutral-800);
+    --fl-ui-dark-900: var(--color-neutral-900);
+    --fl-ui-dark-950: var(--color-neutral-950);
+
+    --fl-ui-light: var(--fl-canvas, #101416);
+    --fl-ui-dark: var(--fl-text, #e8ecee);
+    --fl-ui-muted: var(--fl-muted, #a2adb5);
+    --fl-ui-subtle: var(--fl-panel, #171d21);
+    --fl-ui-border: var(--fl-border, #2c353b);
+  }
+
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--fl-ui-border);
+  }
+}
+
+.fl-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  visibility: hidden;
+}
+
+.fl-scrollbar::-webkit-scrollbar-track {
+  background-color: var(--fl-ui-light-100);
+  border-radius: 4px;
+  visibility: hidden;
+}
+
+.fl-scrollbar::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--fl-ui-light-600) 40%, transparent);
+  border-radius: 4px;
+  visibility: hidden;
+}
+
+.fl-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--fl-ui-primary-500) 70%, transparent);
+}
+
+.fl-scrollbar:hover::-webkit-scrollbar,
+.fl-scrollbar:active::-webkit-scrollbar,
+.fl-scrollbar:hover::-webkit-scrollbar-track,
+.fl-scrollbar:active::-webkit-scrollbar-track,
+.fl-scrollbar:hover::-webkit-scrollbar-thumb,
+.fl-scrollbar:active::-webkit-scrollbar-thumb {
+  visibility: visible;
+}

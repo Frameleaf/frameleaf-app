@@ -4,8 +4,8 @@
 
 <script lang="ts">
   import { useActions, type ActionArray } from '$lib/actions/use-actions';
-  import { useUserShell, type ShellPage } from '$lib/components/layouts/user-shell.svelte';
   import UserShell from '$lib/components/layouts/UserShell.svelte';
+  import { useUserShell, type ShellPage } from '$lib/components/layouts/user-shell.svelte';
   import type { HeaderButtonActionItem } from '$lib/types';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { Button, ContextMenuButton, HStack, isMenuItemType, type MenuItemType } from '@frameleaf/ui';
@@ -20,24 +20,17 @@
     scrollbar?: boolean;
     use?: ActionArray;
     actions?: Array<HeaderButtonActionItem | MenuItemType>;
-    /** Extra content inside the library rail, below the navigation (the Albums page's skip link). */
+    /** Extra content mounted inside the library rail beneath navigation. */
     railExtra?: Snippet;
-    /**
-     * Show the library rail. Studio has none, as in the prototype, where the rail belongs to the
-     * library workspace and the Studio screen gives the whole width to its own work.
-     */
+    /** Controls whether the library rail is visible for this route. */
     rail?: boolean;
-    /**
-     * A full-height workspace (Studio, Photography) fills the page body edge to edge: no inset,
-     * and the body is a flex column that does not scroll, so the child sets `flex: 1` and scrolls
-     * its own panes. The phone tab bar's space is still kept clear.
-     */
+    /** Edge-to-edge flex column workspace mode where child panes manage their own scrolling. */
     fill?: boolean;
     buttons?: Snippet;
     children?: Snippet;
   }
 
-  let {
+  const {
     hideNavbar = false,
     onUploadClick = () => void openFileUploadDialog(),
     title = undefined,
@@ -52,12 +45,7 @@
     children,
   }: Props = $props();
 
-  /*
-   * FL-1796: the top bar and the rail belong to the shell `(user)/+layout.svelte` keeps mounted;
-   * this page only tells it what it wants and draws its own body. Outside that layout (the root
-   * error page) there is no shell, and the page draws one for itself.
-   */
-  const shellPage: ShellPage = {
+  const shellConfig: ShellPage = {
     get hideNavbar() {
       return hideNavbar;
     },
@@ -71,33 +59,27 @@
       return railExtra;
     },
   };
-  const shell = useUserShell();
-  if (shell) {
-    onDestroy(shell.add(shellPage));
+
+  const activeShell = useUserShell();
+  if (activeShell) {
+    onDestroy(activeShell.add(shellConfig));
   }
 
-  const enabledActions = $derived(
-    actions
-      .filter((action): action is HeaderButtonActionItem => !isMenuItemType(action))
-      .filter((action) => action.$if?.() ?? true),
+  const visibleHeaderActions = $derived(
+    actions.filter((entry): entry is HeaderButtonActionItem => !isMenuItemType(entry) && (entry.$if?.() ?? true)),
   );
 
-  let scrollbarClass = $derived(scrollbar ? 'immich-scrollbar' : 'scrollbar-hidden');
-  let hasTitleClass = $derived(title ? 'top-16 h-[calc(100%-(--spacing(16)))]' : 'top-0 h-full');
+  const scrollClass = $derived(scrollbar ? 'fl-scrollbar' : 'scrollbar-hidden');
+  const bodyOffsetClass = $derived(title ? 'top-16 h-[calc(100%-(--spacing(16)))]' : 'top-0 h-full');
+  const bodyLayoutClass = $derived(fill ? 'flex flex-col overflow-hidden' : `${scrollClass} overflow-y-auto p-2`);
+  const bottomInset = $derived(fill ? 'var(--fl-tabbar-space, 0px)' : 'max(0.5rem, var(--fl-tabbar-space, 0px))');
 </script>
 
-{#snippet body()}
+{#snippet pageContent()}
   <main class="relative">
-    <!-- On phones the frosted tab bar floats over the foot of the page (TabBar.svelte). -->
-    <!--
-      `fl-scope` (tokens.css, base.css): the Frameleaf baseline classes and primitives work in page
-      content without a local wrapper, and no element already on these pages is restyled.
-    -->
     <div
-      class="fl-scope absolute {hasTitleClass} w-full {fill
-        ? 'flex flex-col overflow-hidden'
-        : `${scrollbarClass} overflow-y-auto p-2`}"
-      style:padding-bottom={fill ? 'var(--fl-tabbar-space, 0px)' : 'max(0.5rem, var(--fl-tabbar-space, 0px))'}
+      class="fl-scope absolute {bodyOffsetClass} w-full {bodyLayoutClass}"
+      style:padding-bottom={bottomInset}
       data-fill={fill || undefined}
       use:useActions={use}
     >
@@ -105,11 +87,6 @@
     </div>
 
     {#if title || buttons}
-      <!--
-        The prototype's one-row collection header (styles.css `.collection-header`, `h1 small`): the
-        title with its note beside it, the page's controls at the end. A page that draws its own
-        heading passes no `title`, so the name is on screen once.
-      -->
       <div class="fl-page-header absolute flex h-16 w-full items-center justify-between gap-3 px-4 md:px-6">
         <div class="fl-page-heading">
           {#if title}
@@ -122,19 +99,19 @@
 
         {@render buttons?.()}
 
-        {#if enabledActions.length > 0}
+        {#if visibleHeaderActions.length > 0}
           <div class="hidden md:block">
             <HStack gap={0}>
-              {#each enabledActions as action, i (i)}
+              {#each visibleHeaderActions as item, idx (idx)}
                 <Button
                   variant="ghost"
                   size="small"
-                  color={action.color ?? 'secondary'}
-                  leadingIcon={action.icon}
-                  onclick={() => action.onAction(action)}
-                  title={action.data?.title}
+                  color={item.color ?? 'secondary'}
+                  leadingIcon={item.icon}
+                  onclick={() => item.onAction(item)}
+                  title={item.data?.title}
                 >
-                  {action.title}
+                  {item.title}
                 </Button>
               {/each}
             </HStack>
@@ -147,10 +124,10 @@
   </main>
 {/snippet}
 
-{#if shell}
-  {@render body()}
+{#if activeShell}
+  {@render pageContent()}
 {:else}
-  <UserShell page={shellPage}>{@render body()}</UserShell>
+  <UserShell page={shellConfig}>{@render pageContent()}</UserShell>
 {/if}
 
 <style>
@@ -160,7 +137,6 @@
   }
   .fl-page-heading {
     display: flex;
-    /* A note that does not fit beside the title goes under it; the 64px bar holds both lines. */
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0 var(--fl-space-4);

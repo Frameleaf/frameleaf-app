@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import semver, { SemVer } from 'semver';
+import semver, { type SemVer } from 'semver';
 import {
   JsonFile,
   RELEASE_TYPES,
@@ -13,131 +13,127 @@ import {
   TextFile,
 } from 'src/types.js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../../../');
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../');
+const WORKSPACE_PACKAGE_DIRS = ['web', 'packages/cli', 'packages/sdk', 'e2e', 'server'] as const;
 
-const Files = {
-  PackageJson: {
-    Root: join(root, 'package.json'),
-    Rest: ['web', 'packages/cli', 'packages/sdk', 'e2e', 'server'].map(
-      (folder) => join(root, folder, `package.json`),
-    ),
-  },
-  ExampleEnv: join(root, 'docker/example.env'),
-  Docs: {
-    Env: join(root, 'docs/docs/install/environment-variables.md'),
-    Upgrading: join(root, 'docs/docs/install/upgrading.md'),
-  },
+const RELEASE_FILES = {
+  rootManifest: join(REPO_ROOT, 'package.json'),
+  workspaceManifests: WORKSPACE_PACKAGE_DIRS.map((dir) => join(REPO_ROOT, dir, 'package.json')),
+  exampleEnv: join(REPO_ROOT, 'docker/example.env'),
+  envDocs: join(REPO_ROOT, 'docs/docs/install/environment-variables.md'),
+  upgradeDocs: join(REPO_ROOT, 'docs/docs/install/upgrading.md'),
 };
 
-export const handleRelease = ({ type }: ReleaseOptions) => {
-  const versionRaw = getVersion();
-  const newVersionRaw = getNewVersion(versionRaw, type);
-  const newVersion = semver.parse(normalize(newVersionRaw));
-  if (!newVersion) {
+function stripLeadingV(version: string): string {
+  return version.startsWith('v') ? version.slice(1) : version;
+}
+
+function hasPrereleaseTag(version: SemVer): boolean {
+  return version.prerelease.length > 0;
+}
+
+function isReleaseType(value: string): value is ReleaseType {
+  return (RELEASE_TYPES as readonly string[]).includes(value);
+}
+
+function replaceInFile(filePath: string, pattern: RegExp, replacement: string): void {
+  const file = new TextFile(filePath);
+  file.write(file.read().replace(pattern, replacement));
+}
+
+function readCurrentVersion(): string {
+  return new JsonFile<{ version: string }>(RELEASE_FILES.rootManifest).read().version;
+}
+
+function nextVersionString(current: SemVer, type: ReleaseType): string {
+  if (type === 'release') {
+    return `${current.major}.${current.minor}.${current.patch}`;
+  }
+  const incremented = semver.inc(current, type, {}, 'rc');
+  if (!incremented) {
+    throw new ReleaseInputError();
+  }
+  return stripLeadingV(incremented);
+}
+
+function isAllowedTransition(current: SemVer, candidate: SemVer, type: ReleaseType): boolean {
+  const currentIsPre = hasPrereleaseTag(current);
+  const candidateIsPre = hasPrereleaseTag(candidate);
+
+  if (type === 'release' || type === 'prerelease') {
+    if (!currentIsPre) {
+      return false;
+    }
+  } else if (type !== 'preminor' && type !== 'premajor' && currentIsPre) {
+    return false;
+  }
+
+  // Promoting a prerelease to stable must keep the same major.minor.patch tuple.
+  if (currentIsPre && !candidateIsPre) {
+    return (
+      current.major === candidate.major &&
+      current.minor === candidate.minor &&
+      current.patch === candidate.patch
+    );
+  }
+
+  return true;
+}
+
+export function getNewVersion(versionRaw: string, type: string): string {
+  if (!versionRaw || !type || !isReleaseType(type)) {
     throw new ReleaseInputError();
   }
 
-  // pump versions everywhere
-
-  // package.json
-  for (const file of [Files.PackageJson.Root, ...Files.PackageJson.Rest]) {
-    pump(file, /^  "version": ".*"/m, `  "version": "${newVersionRaw}"`);
+  const normalizedCurrent = stripLeadingV(versionRaw);
+  const current = semver.parse(normalizedCurrent);
+  if (!current) {
+    throw new ReleaseInputError();
   }
 
-  // machine-learning
-  execSync(`uv version --directory machine-learning ${newVersionRaw}`, {
-    cwd: root,
+  const candidateRaw = nextVersionString(current, type);
+  const candidate = semver.parse(candidateRaw);
+  if (!candidate) {
+    throw new ReleaseInputError();
+  }
+
+  if (!isAllowedTransition(current, candidate, type)) {
+    throw new ReleaseError({
+      version: normalizedCurrent,
+      newVersion: candidateRaw,
+    });
+  }
+
+  return candidateRaw;
+}
+
+export function handleRelease({ type }: ReleaseOptions): string {
+  const currentVersion = readCurrentVersion();
+  const nextVersionRaw = getNewVersion(currentVersion, type);
+  const parsedNext = semver.parse(stripLeadingV(nextVersionRaw));
+  if (!parsedNext) {
+    throw new ReleaseInputError();
+  }
+
+  for (const manifestPath of [RELEASE_FILES.rootManifest, ...RELEASE_FILES.workspaceManifests]) {
+    replaceInFile(manifestPath, /^  "version": ".*"/m, `  "version": "${nextVersionRaw}"`);
+  }
+
+  execSync(`uv version --directory machine-learning ${nextVersionRaw}`, {
+    cwd: REPO_ROOT,
     stdio: 'inherit',
   });
 
   if (type === 'release') {
-    // docker tag references (v2, :v2, etc) in docs
-    const major = `v${newVersion.major}`;
-
-    // sync major tag references in docs and example env file
-    pump(
-      Files.ExampleEnv,
-      /^FRAMELEAF_VERSION=v\d+$/m,
-      `FRAMELEAF_VERSION=${major}`,
-    );
-    pump(Files.Docs.Env, /(`FRAMELEAF_VERSION`.*?)`v\d+`/, `$1\`${major}\``);
-    pump(Files.Docs.Upgrading, /:v\d+/, `:${major}`);
+    const majorTag = `v${parsedNext.major}`;
+    replaceInFile(RELEASE_FILES.exampleEnv, /^FRAMELEAF_VERSION=v\d+$/m, `FRAMELEAF_VERSION=${majorTag}`);
+    replaceInFile(RELEASE_FILES.envDocs, /(`FRAMELEAF_VERSION`.*?)`v\d+`/, `$1\`${majorTag}\``);
+    replaceInFile(RELEASE_FILES.upgradeDocs, /:v\d+/, `:${majorTag}`);
   }
 
   if (process.env.GITHUB_ENV) {
-    // make available for following steps
-    appendFileSync(
-      process.env.GITHUB_ENV,
-      `FRAMELEAF_VERSION=v${newVersionRaw}\n`,
-    );
+    appendFileSync(process.env.GITHUB_ENV, `FRAMELEAF_VERSION=v${nextVersionRaw}\n`);
   }
 
-  return newVersionRaw;
-};
-
-const getVersion = () =>
-  new JsonFile<{ version: string }>(Files.PackageJson.Root).read().version;
-
-export const getNewVersion = (versionRaw: string, type: string) => {
-  if (!versionRaw || !type || !RELEASE_TYPES.includes(type as ReleaseType)) {
-    throw new ReleaseInputError();
-  }
-
-  versionRaw = normalize(versionRaw);
-
-  const version = semver.parse(versionRaw);
-  if (!version) {
-    throw new ReleaseInputError();
-  }
-
-  let valid = true;
-  if (type === 'release' || type === 'prerelease') {
-    valid = isPrerelease(version);
-  } else if (type !== 'preminor' && type !== 'premajor') {
-    valid = !isPrerelease(version);
-  }
-
-  const newVersionRaw =
-    type === 'release'
-      ? `${version.major}.${version.minor}.${version.patch}`
-      : normalize(inc(version, type as ReleaseType));
-
-  const newVersion = semver.parse(newVersionRaw);
-  if (!newVersion) {
-    throw new ReleaseInputError();
-  }
-
-  const invalidUpgrade =
-    isPrerelease(version) &&
-    !isPrerelease(newVersion) &&
-    (version.major !== newVersion.major ||
-      version.minor !== newVersion.minor ||
-      version.patch !== newVersion.patch);
-
-  if (!valid || invalidUpgrade) {
-    throw new ReleaseError({
-      version: versionRaw,
-      newVersion: newVersionRaw,
-    });
-  }
-
-  return newVersionRaw;
-};
-
-const pump = (path: string, pattern: RegExp, replacement: string) => {
-  const file = new TextFile(path);
-  const update = file.read().replace(pattern, replacement);
-  file.write(update);
-};
-
-const isPrerelease = (version: SemVer) => version.prerelease.length > 0;
-
-/**
- * @param {SemVer} version
- * @returns {boolean}
- */
-const inc = (version: SemVer, type: ReleaseType) =>
-  `v${semver.inc(version, type, {}, 'rc')}`;
-
-const normalize = (version: string) =>
-  version.startsWith('v') ? version.slice(1) : version;
+  return nextVersionRaw;
+}

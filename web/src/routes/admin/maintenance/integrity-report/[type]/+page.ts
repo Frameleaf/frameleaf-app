@@ -4,9 +4,16 @@ import { Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import type { PageLoad } from './$types';
 
-/** FL-71: an integrity report opens inside Maintenance → Integrity checks; this address only redirects. */
-export const load = (async ({ params, url }) => {
+const TEMPORARY_REDIRECT = 307;
+const VALID_REPORTS = new Set<string>(Object.values(IntegrityReport));
+
+function resolveReportKind(rawType: string): IntegrityReport | undefined {
+  return VALID_REPORTS.has(rawType) ? (rawType as IntegrityReport) : undefined;
+}
+
+export const load: PageLoad = async ({ params, url }) => {
   await authenticate(url, { admin: true });
-  const reportType = Object.values(IntegrityReport).find((type) => type === params.type);
-  redirect(307, reportType ? Route.systemMaintenanceIntegrityReport({ reportType }) : Route.systemMaintenance());
-}) satisfies PageLoad;
+  const reportType = resolveReportKind(params.type);
+  const destination = reportType ? Route.systemMaintenanceIntegrityReport({ reportType }) : Route.systemMaintenance();
+  redirect(TEMPORARY_REDIRECT, destination);
+};

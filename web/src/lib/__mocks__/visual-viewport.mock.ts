@@ -1,9 +1,14 @@
-export const getVisualViewportMock = () => ({
-  height: window.innerHeight,
-  width: window.innerWidth,
-  scale: 1,
-  offsetLeft: 0,
-  offsetTop: 0,
-  addEventListener: vi.fn(),
-  removeEventListener: vi.fn(),
-});
+import { vi } from 'vitest';
+
+export function getVisualViewportMock() {
+  const { innerWidth: width, innerHeight: height } = globalThis;
+  return {
+    width,
+    height,
+    scale: 1,
+    offsetTop: 0,
+    offsetLeft: 0,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  };
+}

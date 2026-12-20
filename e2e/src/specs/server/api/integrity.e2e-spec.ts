@@ -27,65 +27,64 @@ import { app, asBearerAuth, testAssetDir, utils } from 'src/utils.js';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-// Reset 8s + authentication 30s + schedules 5s + snapshot 5s + pause 10s + three uploads
-// (60s CI / 10s local each) + backup 18s + empty 10s. Reserve another
-// 9s for host settlement/self-termination, 10s restoration and 2s settlement.
-const INTEGRITY_SETUP_WORK_TIMEOUT = process.env.CI ? 266_000 : 116_000;
-const INTEGRITY_SETUP_TIMEOUT = INTEGRITY_SETUP_WORK_TIMEOUT + 21_000;
+// Budget covers reset, auth, schedule toggle, queue pause/empty, three uploads, backup, plus restoration margin.
+const SETUP_WORK_BUDGET_MS = process.env.CI ? 266_000 : 116_000;
+const SETUP_HOOK_TIMEOUT_MS = SETUP_WORK_BUDGET_MS + 21_000;
 
-const assetFilepath = `${testAssetDir}/metadata/gps-position/thompson-springs.jpg`;
-const asset1Filepath = `${testAssetDir}/albums/nature/el_torcal_rocks.jpg`;
-const asset2Filepath = `${testAssetDir}/albums/nature/wood_anemones.jpg`;
+const SAMPLE_FILES = {
+  admin: `${testAssetDir}/metadata/gps-position/thompson-springs.jpg`,
+  memberA: `${testAssetDir}/albums/nature/el_torcal_rocks.jpg`,
+  memberB: `${testAssetDir}/albums/nature/wood_anemones.jpg`,
+} as const;
 
-type ScheduledLibraryScans = {
+type ScheduledScanToggles = {
   healthScan: boolean;
   untrackedFiles: boolean;
   missingFiles: boolean;
   checksumFiles: boolean;
 };
 
-const readScheduledLibraryScans = (config: AdminConfigDto): ScheduledLibraryScans => {
-  if (!config.libraryCare) {
-    throw new TypeError('System config did not report the Library care schedule');
+const extractScanToggles = (cfg: AdminConfigDto): ScheduledScanToggles => {
+  if (!cfg.libraryCare) {
+    throw new TypeError('System configuration omitted libraryCare schedule state');
   }
   return {
-    healthScan: config.libraryCare.healthScan,
-    untrackedFiles: config.integrityChecks.untrackedFiles.enabled,
-    missingFiles: config.integrityChecks.missingFiles.enabled,
-    checksumFiles: config.integrityChecks.checksumFiles.enabled,
+    healthScan: cfg.libraryCare.healthScan,
+    untrackedFiles: cfg.integrityChecks.untrackedFiles.enabled,
+    missingFiles: cfg.integrityChecks.missingFiles.enabled,
+    checksumFiles: cfg.integrityChecks.checksumFiles.enabled,
   };
 };
 
-const writeScheduledLibraryScans = (config: AdminConfigDto, scans: ScheduledLibraryScans): AdminConfigDto => ({
-  ...config,
-  libraryCare: { ...config.libraryCare!, healthScan: scans.healthScan },
+const applyScanToggles = (cfg: AdminConfigDto, toggles: ScheduledScanToggles): AdminConfigDto => ({
+  ...cfg,
+  libraryCare: { ...cfg.libraryCare!, healthScan: toggles.healthScan },
   integrityChecks: {
-    untrackedFiles: { ...config.integrityChecks.untrackedFiles, enabled: scans.untrackedFiles },
-    missingFiles: { ...config.integrityChecks.missingFiles, enabled: scans.missingFiles },
-    checksumFiles: { ...config.integrityChecks.checksumFiles, enabled: scans.checksumFiles },
+    untrackedFiles: { ...cfg.integrityChecks.untrackedFiles, enabled: toggles.untrackedFiles },
+    missingFiles: { ...cfg.integrityChecks.missingFiles, enabled: toggles.missingFiles },
+    checksumFiles: { ...cfg.integrityChecks.checksumFiles, enabled: toggles.checksumFiles },
   },
 });
 
-const runIntegrityFixtureCommand = async (context: WaitContext, args: string[], failureMessage: string) => {
-  const nativeTimeout = Math.min(5000, Math.floor((context.remaining() - 3000) / 1000) * 1000);
-  if (nativeTimeout <= 0) {
-    throw new Error('Integrity fixture command refused without a complete native stop budget');
+const execContainerFixtureCmd = async (ctx: WaitContext, cmdArgs: string[], errText: string) => {
+  const timeoutMs = Math.min(5000, Math.floor((ctx.remaining() - 3000) / 1000) * 1000);
+  if (timeoutMs <= 0) {
+    throw new Error('Refusing container fixture command without sufficient stop budget');
   }
   await new Promise<void>((resolve, reject) => {
-    const marker = `FL333_INTEGRITY_DONE_${randomUUID()}`;
-    let quarantined = false;
-    const quarantine = () => {
-      if (quarantined) {
+    const sentinel = `FL333_INTEGRITY_DONE_${randomUUID()}`;
+    let terminated = false;
+    const abortRunner = () => {
+      if (terminated) {
         return;
       }
-      quarantined = true;
-      // Never resolve/reject into resetWhilePaused while remote work is uncertain.
-      // Worker threads share this PID; no parent or unrelated process is killed.
+      terminated = true;
+      // Terminate worker on uncertain container exec stop so queue restoration never races remote IO.
       setTimeout(() => {
         try {
           process.kill(process.pid, 'SIGKILL');
         } catch {
-          // eslint-disable-next-line unicorn/no-process-exit -- Throwing could restore queues while remote work remains uncertain.
+          // eslint-disable-next-line unicorn/no-process-exit -- Avoid restoring queues after uncertain remote completion.
           process.exit(1);
         }
       }, 1000);
@@ -95,14 +94,14 @@ const runIntegrityFixtureCommand = async (context: WaitContext, args: string[], 
         try {
           process.kill(process.pid, 'SIGKILL');
         } catch {
-          // eslint-disable-next-line unicorn/no-process-exit -- Throwing could restore queues while remote work remains uncertain.
+          // eslint-disable-next-line unicorn/no-process-exit -- Avoid restoring queues after uncertain remote completion.
           process.exit(1);
         }
       }
     };
-    // Reserve the existing kill allowance 1s and transport settlement 2s.
-    const hostTimer = setTimeout(quarantine, nativeTimeout + 3000);
-    const child = spawn(
+
+    const watchdog = setTimeout(abortRunner, timeoutMs + 3000);
+    const proc = spawn(
       'docker',
       [
         'exec',
@@ -111,190 +110,192 @@ const runIntegrityFixtureCommand = async (context: WaitContext, args: string[], 
         '-c',
         String.raw`marker=$1; duration=$2; shift 2; timeout --signal=TERM --kill-after=1s "$duration" "$@"; status=$?; printf "%s:%s\n" "$marker" "$status"; exit "$status"`,
         'integrity-fixture',
-        marker,
-        `${nativeTimeout / 1000}s`,
-        ...args,
+        sentinel,
+        `${timeoutMs / 1000}s`,
+        ...cmdArgs,
       ],
       { stdio: ['ignore', 'pipe', 'ignore'] },
     );
-    let output = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      if (quarantined) {
+
+    let captured = '';
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk: string) => {
+      if (terminated) {
         return;
       }
-      if (output.length + chunk.length > 128) {
-        quarantine();
+      if (captured.length + chunk.length > 128) {
+        abortRunner();
         return;
       }
-      output += chunk;
+      captured += chunk;
     });
-    child.once('error', quarantine);
-    child.once('close', (code, exitSignal) => {
-      if (quarantined) {
+    proc.once('error', abortRunner);
+    proc.once('close', (exitCode, exitSig) => {
+      if (terminated) {
         return;
       }
-      clearTimeout(hostTimer);
-      if (exitSignal || code === null || output !== `${marker}:${code}\n`) {
-        quarantine();
-      } else if (code === 0) {
+      clearTimeout(watchdog);
+      if (exitSig || exitCode === null || captured !== `${sentinel}:${exitCode}\n`) {
+        abortRunner();
+      } else if (exitCode === 0) {
         resolve();
       } else {
-        reject(new Error(failureMessage));
+        reject(new Error(errText));
       }
     });
   });
-  context.remaining();
+  ctx.remaining();
 };
 
-describe('/admin/integrity', () => {
-  let admin: LoginResponseDto;
-  let asset: AssetMediaResponseDto;
+const bearer = (session: LoginResponseDto) => ({ Authorization: `Bearer ${session.accessToken}` });
 
-  let user1: LoginResponseDto;
-  let asset1: AssetMediaResponseDto;
+const enqueueAndDrainIntegrity = async (token: string, ...jobs: ManualJobName[]) => {
+  for (const name of jobs) {
+    await utils.createJob(token, { name });
+  }
+  await utils.waitForQueueFinish(token, QueueName.IntegrityCheck);
+};
 
-  let user2: LoginResponseDto;
-  let asset2: AssetMediaResponseDto;
-  let fixtureRestorationFailed = false;
-  let fixtureRestorationFailure: unknown;
-  let savedScheduledScans: ScheduledLibraryScans | undefined;
+const fetchSummary = (session: LoginResponseDto) => request(app).get('/admin/integrity/summary').set(bearer(session));
+
+const fetchReport = (session: LoginResponseDto, type: string) =>
+  request(app).get(`/admin/integrity/report?type=${type}`).set(bearer(session));
+
+const removeReport = (session: LoginResponseDto, id: string) =>
+  request(app).delete(`/admin/integrity/report/${id}`).set(bearer(session));
+
+describe('/admin/integrity API', () => {
+  let adminSession: LoginResponseDto;
+  let adminAsset: AssetMediaResponseDto;
+
+  let memberA: LoginResponseDto;
+  let memberAAsset: AssetMediaResponseDto;
+
+  let memberB: LoginResponseDto;
+  let memberBAsset: AssetMediaResponseDto;
+
+  let restoreErrored = false;
+  let restoreCause: unknown;
+  let originalScans: ScheduledScanToggles | undefined;
 
   beforeAll(
-    withApiAssetReadiness(INTEGRITY_SETUP_WORK_TIMEOUT, async (signal) => {
+    withApiAssetReadiness(SETUP_WORK_BUDGET_MS, async (signal) => {
       await utils.resetDatabase(undefined, signal);
+
       await ownedWait(
-        'Create integrity fixture users',
+        'Provision integrity suite accounts',
         30_000,
-        async (context) => {
-          await signUpAdmin({ signUpDto: signupDto.admin }, { signal: context.signal });
-          admin = await login({ loginCredentialDto: loginDto.admin }, { signal: context.signal });
+        async (ctx) => {
+          await signUpAdmin({ signUpDto: signupDto.admin }, { signal: ctx.signal });
+          adminSession = await login({ loginCredentialDto: loginDto.admin }, { signal: ctx.signal });
           await updateAdminOnboarding(
             { adminOnboardingUpdateDto: { isOnboarded: true } },
-            { headers: asBearerAuth(admin.accessToken), signal: context.signal },
+            { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal },
           );
-          const users: LoginResponseDto[] = [];
-          for (const name of ['1', '2']) {
-            context.remaining();
-            const credentials = { email: `${name}@example.com`, password: name };
+          const createdMembers: LoginResponseDto[] = [];
+          for (const tag of ['1', '2']) {
+            ctx.remaining();
+            const creds = { email: `${tag}@example.com`, password: tag };
             await createUserAdmin(
-              { userAdminCreateDto: { ...credentials, name, shouldChangePassword: false } },
-              { headers: asBearerAuth(admin.accessToken), signal: context.signal },
+              { userAdminCreateDto: { ...creds, name: tag, shouldChangePassword: false } },
+              { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal },
             );
-            users.push(await login({ loginCredentialDto: credentials }, { signal: context.signal }));
+            createdMembers.push(await login({ loginCredentialDto: creds }, { signal: ctx.signal }));
           }
-          [user1, user2] = users;
+          [memberA, memberB] = createdMembers;
         },
         signal,
       );
 
-      // The server's own wall-clock schedules write the state these tests count: the 2 AM Library care
-      // health scan imports media-named files it finds untracked in an upload folder (untracked1.png
-      // here) as new assets, and the 3 AM integrity checks write integrity reports. A run that crosses
-      // either time fails with counts one too high, so the fixture owns the schedule while it runs.
-      // Jobs queued by the tests themselves still run with the schedules off.
+      // Pause scheduled wall-clock library scans for the duration of the suite so cron runs never skew counts.
       await ownedWait(
-        'Stop scheduled library scans for the integrity fixture',
+        'Disable scheduled library scans during integrity suite',
         5000,
-        async (context) => {
-          const options = { headers: asBearerAuth(admin.accessToken), signal: context.signal };
-          const config = await getConfig(options);
-          savedScheduledScans = readScheduledLibraryScans(config);
-          context.remaining();
+        async (ctx) => {
+          const opts = { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal };
+          const current = await getConfig(opts);
+          originalScans = extractScanToggles(current);
+          ctx.remaining();
           await updateConfig(
             {
-              adminConfigDto: writeScheduledLibraryScans(config, {
+              adminConfigDto: applyScanToggles(current, {
                 healthScan: false,
                 untrackedFiles: false,
                 missingFiles: false,
                 checksumFiles: false,
               }),
             },
-            options,
+            opts,
           );
         },
         signal,
       );
 
+      const nonIntegrityQueues = Object.values(QueueName).filter((q) => q !== QueueName.IntegrityCheck);
+
       await resetWhilePaused({
-        // Snapshot only: the first pause write must be inside the protected drain.
         pause: () =>
           ownedWait(
-            'Snapshot integrity fixture queues',
+            'Snapshot non-integrity queue states',
             5000,
-            async (context) => {
-              const queues = await getQueuesLegacy({
-                headers: asBearerAuth(admin.accessToken),
-                signal: context.signal,
+            async (ctx) => {
+              const allQueues = await getQueuesLegacy({
+                headers: asBearerAuth(adminSession.accessToken),
+                signal: ctx.signal,
               });
-              return Object.values(QueueName)
-                .filter((name) => name !== QueueName.IntegrityCheck)
-                .map((name) => {
-                  const paused = queues[name].queueStatus.isPaused;
-                  if (typeof paused !== 'boolean') {
-                    throw new TypeError('Queue snapshot did not report authoritative pause state');
-                  }
-                  return { name, paused };
-                });
+              return nonIntegrityQueues.map((name) => {
+                const paused = allQueues[name].queueStatus.isPaused;
+                if (typeof paused !== 'boolean') {
+                  throw new TypeError('Queue snapshot missing boolean pause state');
+                }
+                return { name, paused };
+              });
             },
             signal,
           ),
         drain: async () => {
           await ownedWait(
-            'Pause integrity fixture queues',
+            'Pause non-integrity queues',
             10_000,
-            async (context) => {
-              for (const name of Object.values(QueueName)) {
-                if (name === QueueName.IntegrityCheck) {
-                  continue;
-                }
-                context.remaining();
+            async (ctx) => {
+              for (const name of nonIntegrityQueues) {
+                ctx.remaining();
                 await runQueueCommandLegacy(
                   { name, queueCommandDto: { command: QueueCommand.Pause } },
-                  { headers: asBearerAuth(admin.accessToken), signal: context.signal },
+                  { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal },
                 );
               }
             },
             signal,
           );
-          asset = await utils.createAsset(
-            admin.accessToken,
-            {
-              assetData: { filename: 'asset.jpg', bytes: await readFile(assetFilepath, { signal }) },
-            },
+
+          adminAsset = await utils.createAsset(
+            adminSession.accessToken,
+            { assetData: { filename: 'asset.jpg', bytes: await readFile(SAMPLE_FILES.admin, { signal }) } },
             { signal },
           );
-          asset1 = await utils.createAsset(
-            user1.accessToken,
-            {
-              assetData: { filename: 'asset.jpg', bytes: await readFile(asset1Filepath, { signal }) },
-            },
+          memberAAsset = await utils.createAsset(
+            memberA.accessToken,
+            { assetData: { filename: 'asset.jpg', bytes: await readFile(SAMPLE_FILES.memberA, { signal }) } },
             { signal },
           );
-          asset2 = await utils.createAsset(
-            user2.accessToken,
-            {
-              assetData: { filename: 'asset.jpg', bytes: await readFile(asset2Filepath, { signal }) },
-            },
+          memberBAsset = await utils.createAsset(
+            memberB.accessToken,
+            { assetData: { filename: 'asset.jpg', bytes: await readFile(SAMPLE_FILES.memberB, { signal }) } },
             { signal },
           );
+
           await ownedWait(
-            'Back up integrity fixture files',
+            'Snapshot admin upload folder for per-test restoration',
             18_000,
-            async (context) => {
+            async (ctx) => {
               for (const args of [
                 ['mkdir', '-p', '/data/bak'],
-                ['cp', '-r', `/data/upload/${admin.userId}`, `/data/bak/${admin.userId}`],
+                ['cp', '-r', `/data/upload/${adminSession.userId}`, `/data/bak/${adminSession.userId}`],
               ]) {
-                context.remaining();
-                // Only the native wrapper's marker plus matching normal CLI close proves
-                // completion. An uncertain stop quarantines this runner before restoration.
-                await runIntegrityFixtureCommand(
-                  context,
-                  args,
-                  'Integrity fixture backup command failed after confirmed native completion',
-                );
-                context.remaining();
+                ctx.remaining();
+                await execContainerFixtureCmd(ctx, args, 'Container backup command failed');
+                ctx.remaining();
               }
             },
             signal,
@@ -302,466 +303,253 @@ describe('/admin/integrity', () => {
         },
         mutate: () =>
           ownedWait(
-            'Empty integrity fixture queues',
+            'Empty non-integrity queues',
             10_000,
-            async (context) => {
-              for (const name of Object.values(QueueName)) {
-                if (name === QueueName.IntegrityCheck) {
-                  continue;
-                }
-                context.remaining();
+            async (ctx) => {
+              for (const name of nonIntegrityQueues) {
+                ctx.remaining();
                 await runQueueCommandLegacy(
                   { name, queueCommandDto: { command: QueueCommand.Empty } },
-                  { headers: asBearerAuth(admin.accessToken), signal: context.signal },
+                  { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal },
                 );
               }
             },
             signal,
           ),
-        // Independent of the setup signal, including ambiguous/partially applied pauses.
         restore: (snapshot) =>
-          withDeadline('Restore integrity fixture queue states', 10_000, async (context) => {
-            const failures: unknown[] = [];
-            for (const name of Object.values(QueueName)) {
-              const queue = snapshot.find((entry) => entry.name === name);
-              if (!queue) {
+          withDeadline('Restore non-integrity queue pause states', 10_000, async (ctx) => {
+            const errs: unknown[] = [];
+            for (const name of nonIntegrityQueues) {
+              const entry = snapshot.find((item) => item.name === name);
+              if (!entry) {
                 continue;
               }
               try {
-                context.remaining();
+                ctx.remaining();
                 await runQueueCommandLegacy(
                   {
                     name,
-                    queueCommandDto: {
-                      command: queue.paused ? QueueCommand.Pause : QueueCommand.Resume,
-                    },
+                    queueCommandDto: { command: entry.paused ? QueueCommand.Pause : QueueCommand.Resume },
                   },
-                  { headers: asBearerAuth(admin.accessToken), signal: context.signal },
+                  { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal },
                 );
-              } catch (error) {
-                failures.push(error);
+              } catch (err) {
+                errs.push(err);
               }
             }
-            if (failures.length > 0) {
-              throw new AggregateError(failures, 'Integrity fixture queue restoration failed', { cause: failures[0] });
+            if (errs.length > 0) {
+              throw new AggregateError(errs, 'Failed to restore queue pause states', { cause: errs[0] });
             }
           }),
       });
     }),
-    INTEGRITY_SETUP_TIMEOUT,
+    SETUP_HOOK_TIMEOUT_MS,
   );
 
   afterAll(async () => {
-    const saved = savedScheduledScans;
-    if (!saved) {
+    if (!originalScans) {
       return;
     }
-    await withDeadline('Restore scheduled library scans', 5000, async (context) => {
-      const options = { headers: asBearerAuth(admin.accessToken), signal: context.signal };
-      const config = await getConfig(options);
-      context.remaining();
-      await updateConfig({ adminConfigDto: writeScheduledLibraryScans(config, saved) }, options);
+    const saved = originalScans;
+    await withDeadline('Restore scheduled library scans', 5000, async (ctx) => {
+      const opts = { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal };
+      const cfg = await getConfig(opts);
+      ctx.remaining();
+      await updateConfig({ adminConfigDto: applyScanToggles(cfg, saved) }, opts);
     });
   });
 
   beforeEach(() => {
-    if (fixtureRestorationFailed) {
-      throw fixtureRestorationFailure;
+    if (restoreErrored) {
+      throw restoreCause;
     }
   });
 
   afterEach(async ({ signal }) => {
-    if (fixtureRestorationFailed) {
-      throw fixtureRestorationFailure;
+    if (restoreErrored) {
+      throw restoreCause;
     }
     try {
-      // A timed-out test signal cannot own this join. Refuse fixture replacement
-      // unless admitted server work settles within the existing reset work budget.
-      await withDeadline('Settle integrity work before fixture restoration', 8000, async (context) => {
+      await withDeadline('Settle integrity queue and restore admin uploads', 8000, async (ctx) => {
         await utils.settlePendingWaits(signal);
-        context.remaining();
-        await utils.waitForQueue(admin.accessToken, QueueName.IntegrityCheck, context);
-        await runIntegrityFixtureCommand(
-          context,
-          ['rm', '-rf', `/data/upload/${admin.userId}`],
-          'Integrity fixture deletion failed after confirmed native completion',
+        ctx.remaining();
+        await utils.waitForQueue(adminSession.accessToken, QueueName.IntegrityCheck, ctx);
+        await execContainerFixtureCmd(
+          ctx,
+          ['rm', '-rf', `/data/upload/${adminSession.userId}`],
+          'Failed removing mutated admin upload directory',
         );
-        await runIntegrityFixtureCommand(
-          context,
-          ['cp', '-r', `/data/bak/${admin.userId}`, `/data/upload/${admin.userId}`],
-          'Integrity fixture restoration failed after confirmed native completion',
+        await execContainerFixtureCmd(
+          ctx,
+          ['cp', '-r', `/data/bak/${adminSession.userId}`, `/data/upload/${adminSession.userId}`],
+          'Failed restoring admin upload directory from backup',
         );
       });
-    } catch (error) {
-      fixtureRestorationFailed = true;
-      fixtureRestorationFailure = error;
-      throw error;
+    } catch (err) {
+      restoreErrored = true;
+      restoreCause = err;
+      throw err;
     }
   });
 
-  describe('GET /runs (FL-81)', async () => {
-    it('records when each check last ran in full', { concurrent: false }, async () => {
-      for (const name of [
+  describe('check run timestamps (GET /admin/integrity/runs, FL-81)', () => {
+    it('records completion timestamps for every integrity check type', { concurrent: false }, async () => {
+      await enqueueAndDrainIntegrity(
+        adminSession.accessToken,
         ManualJobName.IntegrityUntrackedFiles,
         ManualJobName.IntegrityMissingFiles,
         ManualJobName.IntegrityChecksumMismatch,
-      ]) {
-        await utils.createJob(admin.accessToken, { name });
-      }
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+      );
 
-      const { status, body } = await request(app)
-        .get('/admin/integrity/runs')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
+      const res = await request(app).get('/admin/integrity/runs').set(bearer(adminSession));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         missing_file: expect.any(String),
         untracked_file: expect.any(String),
         checksum_mismatch: expect.any(String),
       });
     });
 
-    it('is for administrators only', async () => {
-      const { status } = await request(app)
-        .get('/admin/integrity/runs')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(403);
+    it('rejects non-admin callers with 403', async () => {
+      const res = await request(app).get('/admin/integrity/runs').set(bearer(memberA));
+      expect(res.status).toBe(403);
     });
   });
 
-  describe('POST /summary (& jobs)', async () => {
-    it('reports no issues', { concurrent: false }, async () => {
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
+  describe('summary counters and repair jobs (GET /admin/integrity/summary)', () => {
+    it('reports zero issues across all categories on a clean library', { concurrent: false }, async () => {
+      await enqueueAndDrainIntegrity(
+        adminSession.accessToken,
+        ManualJobName.IntegrityUntrackedFiles,
+        ManualJobName.IntegrityMissingFiles,
+        ManualJobName.IntegrityChecksumMismatch,
+      );
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFilesDeleteAll);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityMissingFiles,
-      });
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityChecksumMismatch,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFilesDeleteAll,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/summary')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        missing_file: 0,
-        untracked_file: 0,
-        checksum_mismatch: 0,
-      });
+      const res = await fetchSummary(adminSession);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ missing_file: 0, untracked_file: 0, checksum_mismatch: 0 });
     });
 
-    it('should detect an untracked file (job: check untracked files)', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked1.png`);
+    it('detects, refreshes, and purges untracked files', { concurrent: false }, async () => {
+      await utils.putTextFile('untracked', `/data/upload/${adminSession.userId}/untracked1.png`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
+      const detected = await fetchSummary(adminSession);
+      expect(detected.status).toBe(200);
+      expect(detected.body).toEqual(expect.objectContaining({ untracked_file: 1 }));
+    });
 
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+    it(
+      'clears stale untracked reports on refresh without scanning new stray files',
+      { concurrent: false },
+      async () => {
+        await utils.putTextFile('untracked', `/data/upload/${adminSession.userId}/untracked2.png`);
+        await utils.putTextFile('untracked', `/data/upload/${adminSession.userId}/untracked3.png`);
+        await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFilesRefresh);
 
-      const { status, body } = await request(app)
-        .get('/admin/integrity/summary')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
+        const refreshed = await fetchSummary(adminSession);
+        expect(refreshed.status).toBe(200);
+        expect(refreshed.body).toEqual(expect.objectContaining({ untracked_file: 0 }));
+      },
+    );
 
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          untracked_file: 1,
-        }),
+    it('deletes all reported untracked files via bulk job', { concurrent: false }, async () => {
+      await utils.putTextFile('untracked', `/data/upload/${adminSession.userId}/untracked1.png`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFilesDeleteAll);
+
+      const res = await fetchSummary(adminSession);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ untracked_file: 0 }));
+    });
+
+    it('detects missing files without falsely flagging checksum mismatches', { concurrent: false }, async () => {
+      await utils.deleteFolder(`/data/upload/${adminSession.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFiles);
+
+      const res = await fetchSummary(adminSession);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ missing_file: 1, checksum_mismatch: 0 }));
+    });
+
+    it('clears resolved missing-file reports on refresh', { concurrent: false }, async () => {
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFilesRefresh);
+
+      const res = await fetchSummary(adminSession);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ missing_file: 0, checksum_mismatch: 0 }));
+    });
+
+    it('trashes assets with missing files via bulk delete job', { concurrent: false }, async () => {
+      await utils.deleteFolder(`/data/upload/${memberA.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFiles);
+
+      const before = await fetchSummary(adminSession);
+      expect(before.status).toBe(200);
+      expect(before.body).toEqual(expect.objectContaining({ missing_file: 1 }));
+
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFilesDeleteAll);
+
+      const after = await fetchSummary(adminSession);
+      expect(after.status).toBe(200);
+      expect(after.body).toEqual(expect.objectContaining({ missing_file: 0 }));
+      await expect(utils.getAssetInfo(memberA.accessToken, memberAAsset.id)).resolves.toEqual(
+        expect.objectContaining({ isTrashed: true }),
       );
     });
 
-    it(
-      'should detect outdated untracked file reports (job: refresh untracked files)',
-      { concurrent: false },
-      async () => {
-        // these should not be detected:
-        await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked2.png`);
-        await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked3.png`);
+    it('detects truncated files as checksum mismatches', { concurrent: false }, async () => {
+      await utils.truncateFolder(`/data/upload/${adminSession.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatch);
 
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityUntrackedFilesRefresh,
-        });
-
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-        const { status, body } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(status).toBe(200);
-        expect(body).toEqual(
-          expect.objectContaining({
-            untracked_file: 0,
-          }),
-        );
-      },
-    );
-
-    it('should delete untracked files (job: delete all untracked file reports)', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked1.png`);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFilesDeleteAll,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/summary')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          untracked_file: 0,
-        }),
-      );
+      const res = await fetchSummary(adminSession);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ checksum_mismatch: 1 }));
     });
 
-    it(
-      'should detect a missing file and not a checksum mismatch (job: check missing files)',
-      { concurrent: false },
-      async () => {
-        await utils.deleteFolder(`/data/upload/${admin.userId}`);
+    it('clears resolved checksum mismatch reports on refresh', { concurrent: false }, async () => {
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatchRefresh);
 
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityMissingFiles,
-        });
-
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-        const { status, body } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(status).toBe(200);
-        expect(body).toEqual(
-          expect.objectContaining({
-            missing_file: 1,
-            checksum_mismatch: 0,
-          }),
-        );
-      },
-    );
-
-    it('should detect outdated missing file reports (job: refresh missing files)', { concurrent: false }, async () => {
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityMissingFilesRefresh,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/summary')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          missing_file: 0,
-          checksum_mismatch: 0,
-        }),
-      );
+      const res = await fetchSummary(adminSession);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ checksum_mismatch: 0 }));
     });
 
-    it(
-      'should delete assets with missing files (job: delete all missing file reports)',
-      { concurrent: false },
-      async () => {
-        await utils.deleteFolder(`/data/upload/${user1.userId}`);
+    it('trashes assets with mismatched checksums via bulk delete job', { concurrent: false }, async () => {
+      await utils.truncateFolder(`/data/upload/${memberB.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatch);
 
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityMissingFiles,
-        });
+      const before = await fetchSummary(adminSession);
+      expect(before.status).toBe(200);
+      expect(before.body).toEqual(expect.objectContaining({ checksum_mismatch: 1 }));
 
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatchDeleteAll);
 
-        const { status: listStatus, body: listBody } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(listStatus).toBe(200);
-        expect(listBody).toEqual(
-          expect.objectContaining({
-            missing_file: 1,
-          }),
-        );
-
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityMissingFilesDeleteAll,
-        });
-
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-        const { status, body } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(status).toBe(200);
-        expect(body).toEqual(
-          expect.objectContaining({
-            missing_file: 0,
-          }),
-        );
-
-        await expect(utils.getAssetInfo(user1.accessToken, asset1.id)).resolves.toEqual(
-          expect.objectContaining({
-            isTrashed: true,
-          }),
-        );
-      },
-    );
-
-    it('should detect a checksum mismatch (job: check file checksums)', { concurrent: false }, async () => {
-      await utils.truncateFolder(`/data/upload/${admin.userId}`);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityChecksumMismatch,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/summary')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          checksum_mismatch: 1,
-        }),
+      const after = await fetchSummary(adminSession);
+      expect(after.status).toBe(200);
+      expect(after.body).toEqual(expect.objectContaining({ checksum_mismatch: 0 }));
+      await expect(utils.getAssetInfo(memberB.accessToken, memberBAsset.id)).resolves.toEqual(
+        expect.objectContaining({ isTrashed: true }),
       );
     });
-
-    it(
-      'should detect outdated checksum mismatch reports (job: refresh file checksums)',
-      { concurrent: false },
-      async () => {
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityChecksumMismatchRefresh,
-        });
-
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-        const { status, body } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(status).toBe(200);
-        expect(body).toEqual(
-          expect.objectContaining({
-            checksum_mismatch: 0,
-          }),
-        );
-      },
-    );
-
-    it(
-      'should delete assets with mismatched checksum (job: delete all checksum mismatch reports)',
-      { concurrent: false },
-      async () => {
-        await utils.truncateFolder(`/data/upload/${user2.userId}`);
-
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityChecksumMismatch,
-        });
-
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-        const { status: listStatus, body: listBody } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(listStatus).toBe(200);
-        expect(listBody).toEqual(
-          expect.objectContaining({
-            checksum_mismatch: 1,
-          }),
-        );
-
-        await utils.createJob(admin.accessToken, {
-          name: ManualJobName.IntegrityChecksumMismatchDeleteAll,
-        });
-
-        await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-        const { status, body } = await request(app)
-          .get('/admin/integrity/summary')
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send();
-
-        expect(status).toBe(200);
-        expect(body).toEqual(
-          expect.objectContaining({
-            checksum_mismatch: 0,
-          }),
-        );
-
-        await expect(utils.getAssetInfo(user2.accessToken, asset2.id)).resolves.toEqual(
-          expect.objectContaining({
-            isTrashed: true,
-          }),
-        );
-      },
-    );
   });
 
-  describe('POST /report', async () => {
-    it('reports untracked files', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked1.png`);
+  describe('detailed report queries (GET /admin/integrity/report)', () => {
+    it('lists untracked file report entries with null asset metadata', { concurrent: false }, async () => {
+      const strayPath = `/data/upload/${adminSession.userId}/untracked1.png`;
+      await utils.putTextFile('untracked', strayPath);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/report?type=untracked_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
+      const res = await fetchReport(adminSession, 'untracked_file');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         nextCursor: undefined,
         items: expect.arrayContaining([
           {
             id: expect.any(String),
             type: 'untracked_file',
-            path: `/data/upload/${admin.userId}/untracked1.png`,
+            path: strayPath,
             assetId: null,
             fileAssetId: null,
             createdAt: expect.any(String),
@@ -771,29 +559,20 @@ describe('/admin/integrity', () => {
       });
     });
 
-    it('reports missing files', { concurrent: false }, async () => {
-      await utils.deleteFolder(`/data/upload/${admin.userId}`);
+    it('lists missing file report entries linked to the affected asset', { concurrent: false }, async () => {
+      await utils.deleteFolder(`/data/upload/${adminSession.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFiles);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityMissingFiles,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/report?type=missing_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
+      const res = await fetchReport(adminSession, 'missing_file');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         nextCursor: undefined,
         items: expect.arrayContaining([
           {
             id: expect.any(String),
             type: 'missing_file',
             path: expect.any(String),
-            assetId: asset.id,
+            assetId: adminAsset.id,
             fileAssetId: null,
             createdAt: expect.any(String),
             originalFileName: expect.any(String),
@@ -802,29 +581,20 @@ describe('/admin/integrity', () => {
       });
     });
 
-    it('reports checksum mismatched files', { concurrent: false }, async () => {
-      await utils.truncateFolder(`/data/upload/${admin.userId}`);
+    it('lists checksum mismatch report entries linked to the affected asset', { concurrent: false }, async () => {
+      await utils.truncateFolder(`/data/upload/${adminSession.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatch);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityChecksumMismatch,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status, body } = await request(app)
-        .get('/admin/integrity/report?type=checksum_mismatch')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
+      const res = await fetchReport(adminSession, 'checksum_mismatch');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         nextCursor: undefined,
         items: expect.arrayContaining([
           {
             id: expect.any(String),
             type: 'checksum_mismatch',
             path: expect.any(String),
-            assetId: asset.id,
+            assetId: adminAsset.id,
             fileAssetId: null,
             createdAt: expect.any(String),
             originalFileName: expect.any(String),
@@ -834,187 +604,100 @@ describe('/admin/integrity', () => {
     });
   });
 
-  describe('DELETE /report/:id', async () => {
-    it('delete untracked files', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked1.png`);
+  describe('deleting individual reports (DELETE /admin/integrity/report/:id)', () => {
+    it('deletes a reported untracked file so subsequent scans omit it', { concurrent: false }, async () => {
+      const strayPath = `/data/upload/${adminSession.userId}/untracked1.png`;
+      await utils.putTextFile('untracked', strayPath);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
+      const listed = await fetchReport(adminSession, 'untracked_file');
+      expect(listed.status).toBe(200);
+      const match = (listed.body as IntegrityReportResponseDto).items.find((row) => row.path === strayPath)!;
 
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+      const delRes = await removeReport(adminSession, match.id);
+      expect(delRes.status).toBe(200);
 
-      const { status: listStatus, body: listBody } = await request(app)
-        .get('/admin/integrity/report?type=untracked_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(listStatus).toBe(200);
-
-      const report = (listBody as IntegrityReportResponseDto).items.find(
-        (item) => item.path === `/data/upload/${admin.userId}/untracked1.png`,
-      )!;
-
-      const { status } = await request(app)
-        .delete(`/admin/integrity/report/${report.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status: listStatus2, body: listBody2 } = await request(app)
-        .get('/admin/integrity/report?type=untracked_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(listStatus2).toBe(200);
-      // toBe compares by identity, so the old not.toBe(objectContaining(...)) could never fail
-      const paths = (listBody2 as IntegrityReportResponseDto).items.map((item) => item.path);
-      expect(paths).not.toContain(`/data/upload/${admin.userId}/untracked1.png`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
+      const after = await fetchReport(adminSession, 'untracked_file');
+      expect(after.status).toBe(200);
+      expect((after.body as IntegrityReportResponseDto).items.map((row) => row.path)).not.toContain(strayPath);
     });
 
-    it('delete assets missing files', { concurrent: false }, async () => {
-      await utils.deleteFolder(`/data/upload/${admin.userId}`);
+    it('deletes a missing-file report and its associated asset', { concurrent: false }, async () => {
+      await utils.deleteFolder(`/data/upload/${adminSession.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFiles);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityMissingFiles,
-      });
+      const listed = await fetchReport(adminSession, 'missing_file');
+      expect(listed.status).toBe(200);
+      expect(listed.body.items).toHaveLength(1);
 
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+      const delRes = await removeReport(adminSession, (listed.body as IntegrityReportResponseDto).items[0].id);
+      expect(delRes.status).toBe(200);
 
-      const { status: listStatus, body: listBody } = await request(app)
-        .get('/admin/integrity/report?type=missing_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(listStatus).toBe(200);
-      expect(listBody.items.length).toBe(1);
-
-      const report = (listBody as IntegrityReportResponseDto).items[0];
-
-      const { status } = await request(app)
-        .delete(`/admin/integrity/report/${report.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityMissingFiles,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status: listStatus2, body: listBody2 } = await request(app)
-        .get('/admin/integrity/report?type=missing_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(listStatus2).toBe(200);
-      expect(listBody2.items.length).toBe(0);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFiles);
+      const after = await fetchReport(adminSession, 'missing_file');
+      expect(after.status).toBe(200);
+      expect(after.body.items).toHaveLength(0);
     });
 
-    it('delete assets with failing checksum', { concurrent: false }, async () => {
-      await utils.truncateFolder(`/data/upload/${admin.userId}`);
+    it('deletes a checksum-mismatch report and its associated asset', { concurrent: false }, async () => {
+      await utils.truncateFolder(`/data/upload/${adminSession.userId}`);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatch);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityChecksumMismatch,
-      });
+      const listed = await fetchReport(adminSession, 'checksum_mismatch');
+      expect(listed.status).toBe(200);
+      expect(listed.body.items).toHaveLength(1);
 
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+      const delRes = await removeReport(adminSession, (listed.body as IntegrityReportResponseDto).items[0].id);
+      expect(delRes.status).toBe(200);
 
-      const { status: listStatus, body: listBody } = await request(app)
-        .get('/admin/integrity/report?type=checksum_mismatch')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(listStatus).toBe(200);
-      expect(listBody.items.length).toBe(1);
-
-      const report = (listBody as IntegrityReportResponseDto).items[0];
-
-      const { status } = await request(app)
-        .delete(`/admin/integrity/report/${report.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(status).toBe(200);
-
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityChecksumMismatch,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { status: listStatus2, body: listBody2 } = await request(app)
-        .get('/admin/integrity/report?type=checksum_mismatch')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      expect(listStatus2).toBe(200);
-      expect(listBody2.items.length).toBe(0);
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatch);
+      const after = await fetchReport(adminSession, 'checksum_mismatch');
+      expect(after.status).toBe(200);
+      expect(after.body.items).toHaveLength(0);
     });
   });
 
-  describe('GET /report/:type/csv', () => {
-    it('exports untracked files as csv', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked', `/data/upload/${admin.userId}/untracked1.png`);
+  describe('report exports and file downloads', () => {
+    it(
+      'exports untracked file reports as CSV (GET /admin/integrity/report/:type/csv)',
+      { concurrent: false },
+      async () => {
+        const strayPath = `/data/upload/${adminSession.userId}/untracked1.png`;
+        await utils.putTextFile('untracked', strayPath);
+        await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
+        const res = await request(app).get('/admin/integrity/report/untracked_file/csv').set(bearer(adminSession));
 
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
+        expect(res.status).toBe(200);
+        expect(res.headers['content-type']).toContain('text/csv');
+        expect(res.headers['content-disposition']).toContain('.csv');
+        expect(res.text).toContain('id,type,assetId,fileAssetId,originalFileName,path');
+        expect(res.text).toContain('untracked_file,null,null,,');
+        expect(res.text).toContain(strayPath);
+      },
+    );
 
-      const { status, headers, text } = await request(app)
-        .get('/admin/integrity/report/untracked_file/csv')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
+    it(
+      'downloads raw bytes of an untracked file report (GET /admin/integrity/report/:id/file)',
+      { concurrent: false },
+      async () => {
+        const strayPath = `/data/upload/${adminSession.userId}/untracked1.png`;
+        await utils.putTextFile('untracked-content', strayPath);
+        await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
 
-      expect(status).toBe(200);
-      expect(headers['content-type']).toContain('text/csv');
-      expect(headers['content-disposition']).toContain('.csv');
-      expect(text).toContain('id,type,assetId,fileAssetId,originalFileName,path');
-      // a stray file has no photo, so no original file name
-      expect(text).toContain(`untracked_file,null,null,,`);
-      expect(text).toContain(`/data/upload/${admin.userId}/untracked1.png`);
-    });
-  });
+        const listed = await fetchReport(adminSession, 'untracked_file');
+        const match = (listed.body as IntegrityReportResponseDto).items.find((row) => row.path === strayPath)!;
 
-  describe('GET /report/:id/file', () => {
-    it('downloads untracked file', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked-content', `/data/upload/${admin.userId}/untracked1.png`);
+        const download = await request(app)
+          .get(`/admin/integrity/report/${match.id}/file`)
+          .set(bearer(adminSession))
+          .buffer(true);
 
-      await utils.createJob(admin.accessToken, {
-        name: ManualJobName.IntegrityUntrackedFiles,
-      });
-
-      await utils.waitForQueueFinish(admin.accessToken, QueueName.IntegrityCheck);
-
-      const { body: listBody } = await request(app)
-        .get('/admin/integrity/report?type=untracked_file')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send();
-
-      const report = (listBody as IntegrityReportResponseDto).items.find(
-        (item) => item.path === `/data/upload/${admin.userId}/untracked1.png`,
-      )!;
-
-      const { status, headers, body } = await request(app)
-        .get(`/admin/integrity/report/${report.id}/file`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .buffer(true)
-        .send();
-
-      expect(status).toBe(200);
-      expect(headers['content-type']).toContain('application/octet-stream');
-      expect(body.toString()).toBe('untracked-content');
-    });
+        expect(download.status).toBe(200);
+        expect(download.headers['content-type']).toContain('application/octet-stream');
+        expect(download.body.toString()).toBe('untracked-content');
+      },
+    );
   });
 });

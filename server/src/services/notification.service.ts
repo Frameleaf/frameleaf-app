@@ -1,22 +1,24 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import type { MapAlbumDto } from 'src/dtos/album.dto.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { AdminNotice, ArgOf } from 'src/repositories/event.repository.js';
-import type { EmailImageAttachment, IEmailJob, JobOf, UserMetadataItem } from 'src/types.js';
-import { JOBS_WITH_SENSITIVE_DATA } from 'src/constants.js';
-import { OnEvent, OnJob } from 'src/decorators.js';
-import { MapAlbumDto } from 'src/dtos/album.dto.js';
-import { mapAsset } from 'src/dtos/asset-response.dto.js';
-import { SystemConfigSmtpDto } from 'src/dtos/config.dto.js';
-import {
+import type { SystemConfigSmtpDto } from 'src/dtos/config.dto.js';
+import type {
   NotificationDeleteAllDto,
   NotificationDto,
   NotificationSearchDto,
   NotificationUpdateAllDto,
   NotificationUpdateDto,
-  mapNotification,
-  mapNotificationSummary,
 } from 'src/dtos/notification.dto.js';
-import { type EmailMessageKey, emailLocale, emailText } from 'src/emails/components/email-locale.js';
+import type { EmailMessageKey } from 'src/emails/components/email-locale.js';
+import type { AdminNotice, ArgOf } from 'src/repositories/event.repository.js';
+import type { EmailImageAttachment, IEmailJob, JobOf, UserMetadataItem } from 'src/types.js';
+import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
+import type { NotificationText, SystemNotificationTemplate } from 'src/utils/notification-locale.js';
+import { JOBS_WITH_SENSITIVE_DATA } from 'src/constants.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
+import { mapAsset } from 'src/dtos/asset-response.dto.js';
+import { mapNotification, mapNotificationSummary } from 'src/dtos/notification.dto.js';
+import { emailLocale, emailText } from 'src/emails/components/email-locale.js';
 import {
   AlbumKind,
   AssetFileType,
@@ -31,7 +33,7 @@ import {
 import { EmailTemplate } from 'src/repositories/email.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getFilenameExtension } from 'src/utils/file.js';
-import { type HiddenContentFilter, hasHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { hasHiddenContentFilter } from 'src/utils/hidden-content.js';
 import {
   MailAccountNotConnectedError,
   readMailConnection,
@@ -39,12 +41,7 @@ import {
   signInProviderOf,
 } from 'src/utils/mail-connection.js';
 import { isNsfwHidingEnabled } from 'src/utils/misc.js';
-import {
-  type NotificationText,
-  type SystemNotificationTemplate,
-  notificationLocaleOf,
-  renderSystemNotification,
-} from 'src/utils/notification-locale.js';
+import { notificationLocaleOf, renderSystemNotification } from 'src/utils/notification-locale.js';
 import { isEqualObject } from 'src/utils/object.js';
 import { getPreferences, localeOf } from 'src/utils/preferences.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
@@ -53,98 +50,130 @@ import { serverTimeZone } from 'src/utils/server-time-zone.js';
 const LIBRARY_SNAPSHOT_FAILED = 'library-snapshot-failed';
 
 const HOUR_MS = 60 * 60 * 1000;
+const SESSION_DELETE_NOTIFY_DELAY_MS = 500;
+const SESSION_DELETE_DISCONNECT_DELAY_MS = 1500;
+const ALBUM_THUMBNAIL_CID = 'album-thumbnail';
+
 /** FL-1972: when each automation last emailed its owner, by `<userId>:<workflowId>`. */
 const automationEmailSentAt = new Map<string, number>();
+
+const isLegacyUnboundAlbumEmail = (payload: JobOf<JobName.SendMail>): boolean =>
+  !payload.albumMailContext &&
+  (payload.subject.startsWith('You have been added to a shared album - ') ||
+    payload.subject.startsWith('New media has been added to an album - ') ||
+    Boolean(payload.imageAttachments?.some((attachment) => attachment.cid === ALBUM_THUMBNAIL_CID)));
+
+const buildAlbumNotificationCopy = (
+  albumName: string,
+  isInvite: boolean,
+  senderName?: string,
+): { template: SystemNotificationTemplate; fallback: NotificationText } => {
+  if (isInvite) {
+    return {
+      template:
+        senderName === undefined
+          ? { version: 1, key: 'album-invite-anonymous', args: { albumName } }
+          : { version: 1, key: 'album-invite', args: { senderName, albumName } },
+      fallback: {
+        title: 'Shared album invitation',
+        body:
+          senderName === undefined
+            ? `An album (${albumName}) was shared with you`
+            : `${senderName} shared an album (${albumName}) with you`,
+      },
+    };
+  }
+
+  return {
+    template:
+      senderName === undefined
+        ? { version: 1, key: 'album-update', args: { albumName } }
+        : { version: 1, key: 'album-update-by', args: { senderName, albumName } },
+    fallback: {
+      title: `New in ${albumName}`,
+      body: senderName === undefined ? 'New photos or videos were added' : `${senderName} added new photos or videos`,
+    },
+  };
+};
 
 @Injectable()
 export class NotificationService extends BaseService {
   private static albumUpdateEmailDelayMs = 300_000;
 
-  async search(auth: AuthDto, dto: NotificationSearchDto): Promise<NotificationDto[]> {
-    const items = await this.notificationRepository.search(auth.user.id, dto);
-    return items.map((item) => mapNotificationSummary(item));
+  async search(auth: AuthDto, query: NotificationSearchDto): Promise<NotificationDto[]> {
+    const records = await this.notificationRepository.search(auth.user.id, query);
+    return records.map((record) => mapNotificationSummary(record));
   }
 
-  async updateAll(auth: AuthDto, dto: NotificationUpdateAllDto) {
-    await this.requireAccess({ auth, ids: dto.ids, permission: Permission.NotificationUpdate });
-    await this.notificationRepository.updateAll(dto.ids, {
-      readAt: dto.readAt,
-    });
+  async updateAll(auth: AuthDto, payload: NotificationUpdateAllDto): Promise<void> {
+    await this.requireAccess({ auth, ids: payload.ids, permission: Permission.NotificationUpdate });
+    await this.notificationRepository.updateAll(payload.ids, { readAt: payload.readAt });
   }
 
-  async deleteAll(auth: AuthDto, dto: NotificationDeleteAllDto) {
-    await this.requireAccess({ auth, ids: dto.ids, permission: Permission.NotificationDelete });
-    await this.notificationRepository.deleteAll(dto.ids);
+  async deleteAll(auth: AuthDto, payload: NotificationDeleteAllDto): Promise<void> {
+    await this.requireAccess({ auth, ids: payload.ids, permission: Permission.NotificationDelete });
+    await this.notificationRepository.deleteAll(payload.ids);
   }
 
-  async get(auth: AuthDto, id: string) {
-    await this.requireAccess({ auth, ids: [id], permission: Permission.NotificationRead });
-    const item = await this.notificationRepository.get(id);
-    if (!item) {
+  async get(auth: AuthDto, notificationId: string) {
+    await this.requireAccess({ auth, ids: [notificationId], permission: Permission.NotificationRead });
+    const record = await this.notificationRepository.get(notificationId);
+    if (!record) {
       throw new BadRequestException('Notification not found');
     }
-    return mapNotification(item);
+    return mapNotification(record);
   }
 
-  async update(auth: AuthDto, id: string, dto: NotificationUpdateDto) {
-    await this.requireAccess({ auth, ids: [id], permission: Permission.NotificationUpdate });
-    const item = await this.notificationRepository.update(id, {
-      readAt: dto.readAt,
-    });
-    return mapNotificationSummary(item);
+  async update(auth: AuthDto, notificationId: string, payload: NotificationUpdateDto) {
+    await this.requireAccess({ auth, ids: [notificationId], permission: Permission.NotificationUpdate });
+    const updated = await this.notificationRepository.update(notificationId, { readAt: payload.readAt });
+    return mapNotificationSummary(updated);
   }
 
-  async delete(auth: AuthDto, id: string) {
-    await this.requireAccess({ auth, ids: [id], permission: Permission.NotificationDelete });
-    await this.notificationRepository.delete(id);
+  async delete(auth: AuthDto, notificationId: string): Promise<void> {
+    await this.requireAccess({ auth, ids: [notificationId], permission: Permission.NotificationDelete });
+    await this.notificationRepository.delete(notificationId);
   }
 
   @OnJob({ name: JobName.NotificationsCleanup, queue: QueueName.BackgroundTask })
-  async onNotificationsCleanup() {
+  async onNotificationsCleanup(): Promise<void> {
     await this.notificationRepository.cleanup();
   }
 
   @OnEvent({ name: 'JobError' })
-  async onJobError({ job, error }: ArgOf<'JobError'>) {
-    const admin = await this.userRepository.getAdmin();
-    if (!admin) {
+  async onJobError({ job, error }: ArgOf<'JobError'>): Promise<void> {
+    const adminAccount = await this.userRepository.getAdmin();
+    if (!adminAccount) {
       return;
     }
 
-    // FL-71: the signup notice and its mail carry a password, which never goes to the log
-    const data = JOBS_WITH_SENSITIVE_DATA.has(job.name) ? '[redacted]' : JSON.stringify(job.data);
-    this.logger.error(`Unable to run job handler (${job.name}): ${error}`, error?.stack, data);
+    // FL-71: redact payloads for jobs carrying credentials before logging.
+    const serializedData = JOBS_WITH_SENSITIVE_DATA.has(job.name) ? '[redacted]' : JSON.stringify(job.data);
+    this.logger.error(`Unable to run job handler (${job.name}): ${error}`, error?.stack, serializedData);
 
-    switch (job.name) {
-      // FL-657: retail wording; the error itself stays in the log above. A click opens Backup › On this server.
-      // The queue retries a failed snapshot once and this event comes on every attempt, so the notice
-      // replaces any earlier one, and a snapshot that then succeeds removes it (`onJobSuccess`).
-      case JobName.DatabaseBackup: {
-        await this.notificationRepository.deleteByDedupeKey(admin.id, LIBRARY_SNAPSHOT_FAILED);
-        const text = await this.localText(
-          admin.id,
-          { version: 1, key: 'library-snapshot-failed', args: {} },
-          {
-            title: 'Library data snapshot didn’t finish',
-            body: 'The snapshot of your albums, people, edits and settings didn’t finish. Open Backup › On this server to try again.',
-          },
-        );
-        const item = await this.notificationRepository.create({
-          userId: admin.id,
-          type: NotificationType.BackupFailed,
-          level: NotificationLevel.Error,
-          ...text,
-          data: { kind: LIBRARY_SNAPSHOT_FAILED, dedupeKey: LIBRARY_SNAPSHOT_FAILED },
-        });
-
-        this.websocketRepository.clientSend('on_notification', admin.id, mapNotification(item));
-        break;
-      }
-
-      default: {
-        return;
-      }
+    if (job.name !== JobName.DatabaseBackup) {
+      return;
     }
+
+    // FL-657: replace any prior snapshot-failure notice so retries never stack duplicates.
+    await this.notificationRepository.deleteByDedupeKey(adminAccount.id, LIBRARY_SNAPSHOT_FAILED);
+    const localizedCopy = await this.localText(
+      adminAccount.id,
+      { version: 1, key: 'library-snapshot-failed', args: {} },
+      {
+        title: 'Library data snapshot didn’t finish',
+        body: 'The snapshot of your albums, people, edits and settings didn’t finish. Open Backup › On this server to try again.',
+      },
+    );
+    const notice = await this.notificationRepository.create({
+      userId: adminAccount.id,
+      type: NotificationType.BackupFailed,
+      level: NotificationLevel.Error,
+      ...localizedCopy,
+      data: { kind: LIBRARY_SNAPSHOT_FAILED, dedupeKey: LIBRARY_SNAPSHOT_FAILED },
+    });
+
+    this.websocketRepository.clientSend('on_notification', adminAccount.id, mapNotification(notice));
   }
 
   /** FL-657: a library data snapshot that finished makes an earlier "didn't finish" notice stale. */
@@ -165,55 +194,59 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'ConfigUpdate' })
-  async onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
+  async onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>): Promise<void> {
     this.websocketRepository.clientBroadcast('on_config_update');
     await this.websocketRepository.awaitConfigUpdate({ oldConfig, newConfig });
   }
 
   @OnEvent({ name: 'AppRestart' })
-  async onAppRestart(state: ArgOf<'AppRestart'>) {
+  async onAppRestart(payload: ArgOf<'AppRestart'>): Promise<void> {
     await this.websocketRepository.clientBroadcastAndFlush('AppRestartV1', {
-      isMaintenanceMode: state.isMaintenanceMode,
+      isMaintenanceMode: payload.isMaintenanceMode,
     });
-
-    await this.websocketRepository.serverSendAndFlush('AppRestart', state);
+    await this.websocketRepository.serverSendAndFlush('AppRestart', payload);
   }
 
   @OnEvent({ name: 'ConfigValidate', priority: -100 })
-  async onConfigValidate({ oldConfig, newConfig }: ArgOf<'ConfigValidate'>) {
+  async onConfigValidate({ oldConfig, newConfig }: ArgOf<'ConfigValidate'>): Promise<void> {
+    const nextSmtp = newConfig.notifications.smtp;
+    if (!nextSmtp.enabled || isEqualObject(oldConfig.notifications.smtp, nextSmtp)) {
+      return;
+    }
+
     try {
-      if (
-        newConfig.notifications.smtp.enabled &&
-        !isEqualObject(oldConfig.notifications.smtp, newConfig.notifications.smtp)
-      ) {
-        // FL-379: a connected account has no mail server to check; it must be connected instead
-        const provider = signInProviderOf(newConfig.notifications.smtp.transport.type);
-        if (provider) {
-          const connection = await readMailConnection(this.mailDeps);
-          if (connection?.provider !== provider) {
-            throw new MailAccountNotConnectedError(provider);
-          }
-        } else {
-          await this.emailRepository.verifySmtp(newConfig.notifications.smtp.transport);
+      // FL-379: connected OAuth providers verify via stored connection rather than SMTP handshake.
+      const connectedProvider = signInProviderOf(nextSmtp.transport.type);
+      if (connectedProvider) {
+        const activeConnection = await readMailConnection(this.mailDeps);
+        if (activeConnection?.provider !== connectedProvider) {
+          throw new MailAccountNotConnectedError(connectedProvider);
         }
+        return;
       }
-    } catch (error: Error | any) {
+
+      await this.emailRepository.verifySmtp(nextSmtp.transport);
+    } catch (error: unknown) {
       if (error instanceof MailAccountNotConnectedError) {
         throw error;
       }
-      this.logger.error(`Failed to validate SMTP configuration: ${error}`, error?.stack);
+      const stack = error instanceof Error ? error.stack : undefined;
+      this.logger.error(`Failed to validate SMTP configuration: ${error}`, stack);
       throw new Error('Invalid SMTP configuration', { cause: error });
     }
   }
 
   @OnEvent({ name: 'AssetHide' })
-  onAssetHide({ assetId, userId }: ArgOf<'AssetHide'>) {
+  onAssetHide({ assetId, userId }: ArgOf<'AssetHide'>): void {
     this.websocketRepository.clientSend('on_asset_hidden', userId, assetId);
   }
 
   @OnEvent({ name: 'AssetShow' })
-  async onAssetShow({ assetId }: ArgOf<'AssetShow'>) {
-    await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { id: assetId, notify: true } });
+  async onAssetShow({ assetId }: ArgOf<'AssetShow'>): Promise<void> {
+    await this.jobRepository.queue({
+      name: JobName.AssetGenerateThumbnails,
+      data: { id: assetId, notify: true },
+    });
   }
 
   @OnEvent({ name: 'AssetLocalEffects' })
@@ -244,89 +277,93 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'AssetTrash' })
-  onAssetTrash({ assetId, userId }: ArgOf<'AssetTrash'>) {
+  onAssetTrash({ assetId, userId }: ArgOf<'AssetTrash'>): void {
     this.websocketRepository.clientSend('on_asset_trash', userId, [assetId]);
   }
 
   @OnEvent({ name: 'AssetDelete' })
-  onAssetDelete({ assetId, userId }: ArgOf<'AssetDelete'>) {
+  onAssetDelete({ assetId, userId }: ArgOf<'AssetDelete'>): void {
     this.websocketRepository.clientSend('on_asset_delete', userId, assetId);
   }
 
   @OnEvent({ name: 'AssetTrashAll' })
-  onAssetsTrash({ assetIds, userId }: ArgOf<'AssetTrashAll'>) {
+  onAssetsTrash({ assetIds, userId }: ArgOf<'AssetTrashAll'>): void {
     this.websocketRepository.clientSend('on_asset_trash', userId, assetIds);
   }
 
   @OnEvent({ name: 'AssetMetadataExtracted' })
-  async onAssetMetadataExtracted({ assetId, userId, source }: ArgOf<'AssetMetadataExtracted'>) {
-    // No source is a re-read that starts nothing else (FL-2215), so nothing later announces what it changed.
+  async onAssetMetadataExtracted({ assetId, userId, source }: ArgOf<'AssetMetadataExtracted'>): Promise<void> {
+    // FL-2215: only sidecar-write and direct re-reads emit asset update broadcasts here.
     if (source !== 'sidecar-write' && source !== undefined) {
       return;
     }
 
-    const [asset] = await this.assetRepository.getByIdsWithAllRelationsButStacks([assetId], userId);
-    if (asset) {
-      this.sendOwnAssetEvent(
-        await this.getOwnAssetAudience(userId, [asset]),
-        asset.libraryScope === LibraryScope.Design ? 'LibraryAssetUpdateV1' : 'on_asset_update',
-        asset.id,
-        await this.withNamedPlace(
-          await this.withLandmarks(mapAsset(asset, { auth: { user: { id: userId } } as AuthDto })),
-          userId,
-        ),
-      );
+    const [hydrated] = await this.assetRepository.getByIdsWithAllRelationsButStacks([assetId], userId);
+    if (!hydrated) {
+      return;
     }
+
+    const audience = await this.getOwnAssetAudience(userId, [hydrated]);
+    const channel = hydrated.libraryScope === LibraryScope.Design ? 'LibraryAssetUpdateV1' : 'on_asset_update';
+    const mapped = mapAsset(hydrated, { auth: { user: { id: userId } } as AuthDto });
+    const enriched = await this.withNamedPlace(await this.withLandmarks(mapped), userId);
+    this.sendOwnAssetEvent(audience, channel, hydrated.id, enriched);
   }
 
   @OnEvent({ name: 'AssetRestoreAll' })
-  onAssetsRestore({ assetIds, userId }: ArgOf<'AssetRestoreAll'>) {
+  onAssetsRestore({ assetIds, userId }: ArgOf<'AssetRestoreAll'>): void {
     this.websocketRepository.clientSend('on_asset_restore', userId, assetIds);
   }
 
   @OnEvent({ name: 'StackCreate' })
-  onStackCreate({ userId }: ArgOf<'StackCreate'>) {
-    this.websocketRepository.clientSend('on_asset_stack_update', userId);
+  onStackCreate({ userId }: ArgOf<'StackCreate'>): void {
+    this.notifyStackUpdate(userId);
   }
 
   @OnEvent({ name: 'StackUpdate' })
-  onStackUpdate({ userId }: ArgOf<'StackUpdate'>) {
-    this.websocketRepository.clientSend('on_asset_stack_update', userId);
+  onStackUpdate({ userId }: ArgOf<'StackUpdate'>): void {
+    this.notifyStackUpdate(userId);
   }
 
   @OnEvent({ name: 'StackDelete' })
-  onStackDelete({ userId }: ArgOf<'StackDelete'>) {
-    this.websocketRepository.clientSend('on_asset_stack_update', userId);
+  onStackDelete({ userId }: ArgOf<'StackDelete'>): void {
+    this.notifyStackUpdate(userId);
   }
 
   @OnEvent({ name: 'StackDeleteAll' })
-  onStacksDelete({ userId }: ArgOf<'StackDeleteAll'>) {
-    this.websocketRepository.clientSend('on_asset_stack_update', userId);
+  onStacksDelete({ userId }: ArgOf<'StackDeleteAll'>): void {
+    this.notifyStackUpdate(userId);
   }
 
   @OnEvent({ name: 'UserSignup' })
-  async onUserSignup({ notify, id }: ArgOf<'UserSignup'>) {
-    if (notify) {
-      await this.jobRepository.queue({ name: JobName.NotifyUserSignup, data: { id } });
+  async onUserSignup({ notify, id }: ArgOf<'UserSignup'>): Promise<void> {
+    if (!notify) {
+      return;
     }
+    await this.jobRepository.queue({ name: JobName.NotifyUserSignup, data: { id } });
   }
 
   @OnEvent({ name: 'UserDelete' })
-  onUserDelete({ id }: ArgOf<'UserDelete'>) {
+  onUserDelete({ id }: ArgOf<'UserDelete'>): void {
     this.websocketRepository.clientBroadcast('on_user_delete', id);
   }
 
   @OnEvent({ name: 'AlbumUpdate' })
-  async onAlbumUpdate({ id, userIds, recipientIds, senderName }: ArgOf<'AlbumUpdate'>) {
-    for (const userId of userIds) {
-      this.websocketRepository.clientSend('on_album_update', userId, id);
+  async onAlbumUpdate({ id, userIds, recipientIds, senderName }: ArgOf<'AlbumUpdate'>): Promise<void> {
+    for (const memberId of userIds) {
+      this.websocketRepository.clientSend('on_album_update', memberId, id);
     }
 
     for (const recipientId of recipientIds) {
       await this.jobRepository.removeJob(JobName.NotifyAlbumUpdate, `${id}/${recipientId}`);
       await this.jobRepository.queue({
         name: JobName.NotifyAlbumUpdate,
-        data: { id, recipientId, senderName, delay: NotificationService.albumUpdateEmailDelayMs },
+        data: {
+          id,
+          recipientId,
+          senderName,
+          delay: NotificationService.albumUpdateEmailDelayMs,
+        },
       });
     }
   }
@@ -393,8 +430,11 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'AlbumInvite' })
-  async onAlbumInvite({ id, userId, senderName }: ArgOf<'AlbumInvite'>) {
-    await this.jobRepository.queue({ name: JobName.NotifyAlbumInvite, data: { id, recipientId: userId, senderName } });
+  async onAlbumInvite({ id, userId, senderName }: ArgOf<'AlbumInvite'>): Promise<void> {
+    await this.jobRepository.queue({
+      name: JobName.NotifyAlbumInvite,
+      data: { id, recipientId: userId, senderName },
+    });
   }
 
   /**
@@ -473,20 +513,21 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'ClusterGroupRequest' })
-  async onClusterGroupRequest({ clusterGroupId, userId, senderName }: ArgOf<'ClusterGroupRequest'>) {
-    const item = await this.notificationRepository.create({
+  async onClusterGroupRequest({ clusterGroupId, userId, senderName }: ArgOf<'ClusterGroupRequest'>): Promise<void> {
+    const copy = await this.localText(
+      userId,
+      { version: 1, key: 'cluster-request', args: { senderName } },
+      { title: 'Cluster Group Request', body: `${senderName} asked you to join their cluster group` },
+    );
+    const created = await this.notificationRepository.create({
       userId,
       type: NotificationType.ClusterGroupRequest,
       level: NotificationLevel.Info,
-      ...(await this.localText(
-        userId,
-        { version: 1, key: 'cluster-request', args: { senderName } },
-        { title: 'Cluster Group Request', body: `${senderName} asked you to join their cluster group` },
-      )),
+      ...copy,
       data: JSON.stringify({ clusterGroupId }),
     });
 
-    this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
+    this.websocketRepository.clientSend('on_notification', userId, mapNotification(created));
   }
 
   /**
@@ -661,69 +702,74 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'SessionDelete' })
-  onSessionDelete({ sessionId }: ArgOf<'SessionDelete'>) {
-    // after the response is sent
-    setTimeout(() => this.websocketRepository.clientSend('on_session_delete', sessionId, sessionId), 500);
-    // a moment later, so the client hears why; its reconnect then fails, the session being gone
-    setTimeout(() => this.websocketRepository.clientDisconnect(sessionId), 1500);
+  onSessionDelete({ sessionId }: ArgOf<'SessionDelete'>): void {
+    // Allow the HTTP response to flush before notifying and disconnecting the removed session.
+    setTimeout(
+      () => this.websocketRepository.clientSend('on_session_delete', sessionId, sessionId),
+      SESSION_DELETE_NOTIFY_DELAY_MS,
+    );
+    setTimeout(() => this.websocketRepository.clientDisconnect(sessionId), SESSION_DELETE_DISCONNECT_DELAY_MS);
   }
 
-  async sendTestEmail(id: string, dto: SystemConfigSmtpDto, tempTemplate?: string) {
-    const user = await this.userRepository.get(id, { withDeleted: false });
-    if (!user) {
+  async sendTestEmail(userId: string, smtpConfig: SystemConfigSmtpDto, draftTemplate?: string) {
+    const recipient = await this.userRepository.get(userId, { withDeleted: false });
+    if (!recipient) {
       throw new Error('User not found');
     }
-    if (!user.email) {
+    if (!recipient.email) {
       throw new BadRequestException('Your account has no email address, so a test email cannot be sent to you');
     }
 
     try {
-      await this.emailRepository.verifySmtp(dto.transport);
+      await this.emailRepository.verifySmtp(smtpConfig.transport);
     } catch (error) {
       throw new BadRequestException('Failed to verify SMTP configuration', { cause: error });
     }
 
     const { server, templates } = await this.getConfig({ withCache: false });
-    const { html, text } = await this.emailRepository.renderEmail({
+    const recipientLocale = localeOf(recipient.metadata);
+    const rendered = await this.emailRepository.renderEmail({
       template: EmailTemplate.TEST_EMAIL,
       data: {
-        locale: localeOf(user.metadata),
+        locale: recipientLocale,
         baseUrl: await this.getPublicUrl(server),
-        displayName: user.name,
+        displayName: recipient.name,
         showBranding: templates.email.showBranding,
       },
-      customTemplate: tempTemplate!,
-    });
-    const { messageId } = await this.emailRepository.sendEmail({
-      to: user.email,
-      subject: emailText(localeOf(user.metadata), 'test_subject'),
-      html,
-      text,
-      from: dto.from,
-      replyTo: dto.replyTo || dto.from,
-      smtp: dto.transport,
+      customTemplate: draftTemplate!,
     });
 
-    return { messageId };
+    const delivery = await this.emailRepository.sendEmail({
+      to: recipient.email,
+      subject: emailText(recipientLocale, 'test_subject'),
+      html: rendered.html,
+      text: rendered.text,
+      from: smtpConfig.from,
+      replyTo: smtpConfig.replyTo || smtpConfig.from,
+      smtp: smtpConfig.transport,
+    });
+
+    return { messageId: delivery.messageId };
   }
 
   @OnJob({ name: JobName.NotifyUserSignup, queue: QueueName.Notification })
-  async handleUserSignup({ id }: JobOf<JobName.NotifyUserSignup>) {
-    const user = await this.userRepository.get(id, { withDeleted: false });
-    // FL-790: no welcome email for an account without email
-    if (!user || !user.email) {
+  async handleUserSignup({ id }: JobOf<JobName.NotifyUserSignup>): Promise<JobStatus> {
+    const account = await this.userRepository.get(id, { withDeleted: false });
+    // FL-790: accounts without an email address skip welcome emails.
+    if (!account?.email) {
       return JobStatus.Skipped;
     }
 
     const { server, templates } = await this.getConfig({ withCache: true });
-    const { html, text } = await this.emailRepository.renderEmail({
+    const accountLocale = localeOf(account.metadata);
+    const rendered = await this.emailRepository.renderEmail({
       template: EmailTemplate.WELCOME,
       data: {
-        locale: localeOf(user.metadata),
+        locale: accountLocale,
         baseUrl: await this.getPublicUrl(server),
-        displayName: user.name,
-        username: user.email,
-        // FL-1769: no password: a job queued by an older version is rendered without the one it holds
+        displayName: account.name,
+        username: account.email,
+        // FL-1769: never include a plaintext password in rendered welcome messages.
         showBranding: templates.email.showBranding,
       },
       customTemplate: templates.email.welcomeTemplate,
@@ -732,10 +778,10 @@ export class NotificationService extends BaseService {
     await this.jobRepository.queue({
       name: JobName.SendMail,
       data: {
-        to: user.email,
-        subject: emailText(localeOf(user.metadata), 'welcome_subject'),
-        html,
-        text,
+        to: account.email,
+        subject: emailText(accountLocale, 'welcome_subject'),
+        html: rendered.html,
+        text: rendered.text,
       },
     });
 
@@ -743,34 +789,40 @@ export class NotificationService extends BaseService {
   }
 
   @OnJob({ name: JobName.NotifyAlbumInvite, queue: QueueName.Notification })
-  async handleAlbumInvite({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumInvite>) {
-    const context = { albumId: id, recipientId, senderName, kind: 'invite' as const };
-    const current = await this.getCurrentAlbumNotification(context);
-    if (!current) {
-      return JobStatus.Skipped;
-    }
-    await this.sendAlbumLocalNotification(current.album, recipientId, NotificationType.AlbumInvite, senderName);
-    const mail = await this.prepareAlbumNotificationEmail(context);
-    if (!mail || !(await this.isAlbumEmailCurrent(mail))) {
-      return JobStatus.Skipped;
-    }
-    await this.jobRepository.queue({ name: JobName.SendMail, data: mail });
-    return JobStatus.Success;
+  async handleAlbumInvite({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumInvite>): Promise<JobStatus> {
+    return this.deliverAlbumNotification(
+      { albumId: id, recipientId, senderName, kind: 'invite' },
+      NotificationType.AlbumInvite,
+      senderName,
+    );
   }
 
   @OnJob({ name: JobName.NotifyAlbumUpdate, queue: QueueName.Notification })
-  async handleAlbumUpdate({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumUpdate>) {
-    const context = { albumId: id, recipientId, kind: 'update' as const };
-    const current = await this.getCurrentAlbumNotification(context);
-    if (!current) {
+  async handleAlbumUpdate({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumUpdate>): Promise<JobStatus> {
+    return this.deliverAlbumNotification(
+      { albumId: id, recipientId, kind: 'update' },
+      NotificationType.AlbumUpdate,
+      senderName,
+    );
+  }
+
+  private async deliverAlbumNotification(
+    context: NonNullable<IEmailJob['albumMailContext']>,
+    type: NotificationType.AlbumInvite | NotificationType.AlbumUpdate,
+    senderName?: string,
+  ): Promise<JobStatus> {
+    const resolved = await this.getCurrentAlbumNotification(context);
+    if (!resolved) {
       return JobStatus.Skipped;
     }
-    await this.sendAlbumLocalNotification(current.album, recipientId, NotificationType.AlbumUpdate, senderName);
-    const mail = await this.prepareAlbumNotificationEmail(context);
-    if (!mail || !(await this.isAlbumEmailCurrent(mail))) {
+
+    await this.sendAlbumLocalNotification(resolved.album, context.recipientId, type, senderName);
+    const emailPayload = await this.prepareAlbumNotificationEmail(context);
+    if (!emailPayload || !(await this.isAlbumEmailCurrent(emailPayload))) {
       return JobStatus.Skipped;
     }
-    await this.jobRepository.queue({ name: JobName.SendMail, data: mail });
+
+    await this.jobRepository.queue({ name: JobName.SendMail, data: emailPayload });
     return JobStatus.Success;
   }
 
@@ -806,181 +858,187 @@ export class NotificationService extends BaseService {
   ): Promise<IEmailJob | undefined> {
     const current = await this.getCurrentAlbumNotification(context);
     if (!current) {
-      return;
+      return undefined;
     }
+
     const { album, recipient } = current;
-    const invite = context.kind === 'invite';
+    const isInvite = context.kind === 'invite';
     const { emailNotifications } = getPreferences(recipient.metadata);
-    if (!emailNotifications.enabled || !(invite ? emailNotifications.albumInvite : emailNotifications.albumUpdate)) {
-      return;
+    const prefersEmail = isInvite ? emailNotifications.albumInvite : emailNotifications.albumUpdate;
+    if (!emailNotifications.enabled || !prefersEmail) {
+      return undefined;
     }
-    const attachment = current.pendingInvite
+
+    const thumbnailAttachment = current.pendingInvite
       ? undefined
       : await this.getAlbumThumbnailAttachment(album, await this.getEmailHiddenContentFilter(recipient), recipient);
-    const { server, templates } = await this.getConfig({ withCache: false });
-    const locale = localeOf(recipient.metadata);
-    const data = {
-      locale,
-      baseUrl: await this.getPublicUrl(server),
+
+    const runtimeConfig = await this.getConfig({ withCache: false });
+    const recipientLocale = localeOf(recipient.metadata);
+    const templateData = {
+      locale: recipientLocale,
+      baseUrl: await this.getPublicUrl(runtimeConfig.server),
       albumId: album.id,
       albumName: album.albumName,
       recipientName: recipient.name,
       senderName: context.senderName ?? '',
-      cid: attachment?.cid,
-      showBranding: templates.email.showBranding,
+      cid: thumbnailAttachment?.cid,
+      showBranding: runtimeConfig.templates.email.showBranding,
     };
-    const { html, text } = await this.emailRepository.renderEmail(
-      invite
+
+    const rendered = await this.emailRepository.renderEmail(
+      isInvite
         ? {
             template: EmailTemplate.ALBUM_INVITE,
-            data: { ...data, firstLine: templates.email.invitationFirstLine },
-            customTemplate: templates.email.albumInviteTemplate,
+            data: { ...templateData, firstLine: runtimeConfig.templates.email.invitationFirstLine },
+            customTemplate: runtimeConfig.templates.email.albumInviteTemplate,
           }
-        : { template: EmailTemplate.ALBUM_UPDATE, data, customTemplate: templates.email.albumUpdateTemplate },
+        : {
+            template: EmailTemplate.ALBUM_UPDATE,
+            data: templateData,
+            customTemplate: runtimeConfig.templates.email.albumUpdateTemplate,
+          },
     );
+
     return {
       albumMailContext: context,
       to: recipient.email,
-      subject: emailText(locale, invite ? 'album_invite_subject' : 'album_update_subject', {
+      subject: emailText(recipientLocale, isInvite ? 'album_invite_subject' : 'album_update_subject', {
         albumName: album.albumName,
       }),
-      html,
-      text,
-      imageAttachments: attachment ? [attachment] : undefined,
+      html: rendered.html,
+      text: rendered.text,
+      imageAttachments: thumbnailAttachment ? [thumbnailAttachment] : undefined,
     };
   }
 
-  private async isAlbumEmailCurrent(mail: IEmailJob) {
+  private async isAlbumEmailCurrent(mail: IEmailJob): Promise<boolean> {
     const context = mail.albumMailContext;
     if (!context) {
       return false;
     }
-    const current = await this.getCurrentAlbumNotification(context);
-    if (!current || mail.to !== current.recipient.email) {
+
+    const active = await this.getCurrentAlbumNotification(context);
+    if (!active || mail.to !== active.recipient.email) {
       return false;
     }
-    const { emailNotifications } = getPreferences(current.recipient.metadata);
-    if (
-      !emailNotifications.enabled ||
-      !(context.kind === 'invite' ? emailNotifications.albumInvite : emailNotifications.albumUpdate)
-    ) {
+
+    const { emailNotifications } = getPreferences(active.recipient.metadata);
+    const allowedByPrefs = context.kind === 'invite' ? emailNotifications.albumInvite : emailNotifications.albumUpdate;
+    if (!emailNotifications.enabled || !allowedByPrefs) {
       return false;
     }
-    const attachment = current.pendingInvite
+
+    const expectedAttachment = active.pendingInvite
       ? undefined
       : await this.getAlbumThumbnailAttachment(
-          current.album,
-          await this.getEmailHiddenContentFilter(current.recipient),
-          current.recipient,
+          active.album,
+          await this.getEmailHiddenContentFilter(active.recipient),
+          active.recipient,
         );
-    if (!isEqualObject(mail.imageAttachments ?? [], attachment ? [attachment] : [])) {
+    const expectedList = expectedAttachment ? [expectedAttachment] : [];
+    if (!isEqualObject(mail.imageAttachments ?? [], expectedList)) {
       return false;
     }
-    // Recheck the invitation or membership after the attachment/configuration reads.
+
+    // Reconfirm album membership or invite after attachment and config reads.
     if (!(await this.getCurrentAlbumNotification(context))) {
       return false;
     }
-    if (attachment && current.album.albumThumbnailAssetId) {
-      const visible = await this.checkAccess({
-        auth: { user: current.recipient },
+
+    if (expectedAttachment && active.album.albumThumbnailAssetId) {
+      const visibleAssets = await this.checkAccess({
+        auth: { user: active.recipient },
         permission: Permission.AssetView,
-        ids: [current.album.albumThumbnailAssetId],
+        ids: [active.album.albumThumbnailAssetId],
       });
-      return visible.has(current.album.albumThumbnailAssetId);
+      return visibleAssets.has(active.album.albumThumbnailAssetId);
     }
+
     return true;
   }
 
   @OnJob({ name: JobName.SendMail, queue: QueueName.Notification })
-  async handleSendEmail(data: JobOf<JobName.SendMail>): Promise<JobStatus> {
+  async handleSendEmail(payload: JobOf<JobName.SendMail>): Promise<JobStatus> {
     const { notifications } = await this.getConfig({ withCache: false });
     if (!notifications.smtp.enabled) {
       return JobStatus.Skipped;
     }
 
-    // Only known legacy album payloads are identifiable without the new durable binding. Unknown
-    // custom legacy mail remains the existing generic path; this does not certify its provenance.
-    if (
-      !data.albumMailContext &&
-      (data.subject.startsWith('You have been added to a shared album - ') ||
-        data.subject.startsWith('New media has been added to an album - ') ||
-        data.imageAttachments?.some(({ cid }) => cid === 'album-thumbnail'))
-    ) {
+    // Reject identifiable legacy album payloads lacking durable context bindings.
+    if (isLegacyUnboundAlbumEmail(payload)) {
       return JobStatus.Skipped;
     }
-    const mail = data.albumMailContext ? await this.prepareAlbumNotificationEmail(data.albumMailContext) : data;
-    if (!mail || (mail.albumMailContext && !(await this.isAlbumEmailCurrent(mail)))) {
+
+    const resolvedMail = payload.albumMailContext
+      ? await this.prepareAlbumNotificationEmail(payload.albumMailContext)
+      : payload;
+    if (!resolvedMail || (resolvedMail.albumMailContext && !(await this.isAlbumEmailCurrent(resolvedMail)))) {
       return JobStatus.Skipped;
     }
-    // FL-790: an account without email (it signs in with a username) is sent nothing
-    if (!mail.to) {
+
+    // FL-790: skip accounts without an email address.
+    if (!resolvedMail.to) {
       return JobStatus.Skipped;
     }
-    // Current authority was checked immediately before transport; no transaction spans SMTP I/O.
-    const { to, subject, html, text: plain } = mail;
-    const message = {
-      to,
-      subject,
-      html,
-      text: plain,
+
+    const outbound = {
+      to: resolvedMail.to,
+      subject: resolvedMail.subject,
+      html: resolvedMail.html,
+      text: resolvedMail.text,
       from: notifications.smtp.from,
       replyTo: notifications.smtp.replyTo || notifications.smtp.from,
-      imageAttachments: mail.imageAttachments,
+      imageAttachments: resolvedMail.imageAttachments,
     };
-    // FL-379: a connected Gmail or Microsoft account sends through its own service. A refused
-    // renewal marks the account as needing sign-in, tells the administrators and fails this job, so
-    // the email is never dropped without a trace.
-    const provider = signInProviderOf(notifications.smtp.transport.type);
-    const response = provider
-      ? await sendConnectedEmail(this.mailDeps, provider, message)
-      : await this.emailRepository.sendEmail({ ...message, smtp: notifications.smtp.transport });
 
-    this.logger.log(`Sent mail with id: ${response.messageId} status: ${response.response}`);
+    // FL-379: connected OAuth providers send through their API; SMTP sends via configured transport.
+    const connectedProvider = signInProviderOf(notifications.smtp.transport.type);
+    const delivery = connectedProvider
+      ? await sendConnectedEmail(this.mailDeps, connectedProvider, outbound)
+      : await this.emailRepository.sendEmail({ ...outbound, smtp: notifications.smtp.transport });
 
+    this.logger.log(`Sent mail with id: ${delivery.messageId} status: ${delivery.response}`);
     return JobStatus.Success;
   }
 
   private async getAlbumThumbnailAttachment(
-    album: {
-      albumThumbnailAssetId: string | null;
-    },
+    album: { albumThumbnailAssetId: string | null },
     hiddenContent: HiddenContentFilter,
     recipient: AuthDto['user'],
   ): Promise<EmailImageAttachment | undefined> {
-    if (!album.albumThumbnailAssetId) {
-      return;
+    const coverAssetId = album.albumThumbnailAssetId;
+    if (!coverAssetId) {
+      return undefined;
     }
 
-    const nsfwThumbnailIds = hasHiddenContentFilter(hiddenContent)
-      ? await this.assetRepository.getHiddenContentAssetIds([album.albumThumbnailAssetId], { hiddenContent })
+    const suppressedIds = hasHiddenContentFilter(hiddenContent)
+      ? await this.assetRepository.getHiddenContentAssetIds([coverAssetId], { hiddenContent })
       : new Set<string>();
-    if (nsfwThumbnailIds.has(album.albumThumbnailAssetId)) {
-      return;
+    if (suppressedIds.has(coverAssetId)) {
+      return undefined;
     }
 
-    // Background delivery never inherits a recipient's PIN elevation. The access predicates exclude
-    // Locked media and another owner's Locked-rule matches (FL-446: those reach partners only).
-    const allowed = await this.checkAccess({
+    // Background mail delivery runs without PIN elevation, excluding Locked content.
+    const viewableIds = await this.checkAccess({
       auth: { user: recipient },
       permission: Permission.AssetView,
-      ids: [album.albumThumbnailAssetId],
+      ids: [coverAssetId],
     });
-    if (!allowed.has(album.albumThumbnailAssetId)) {
-      return;
-    }
-    const albumThumbnailFiles = await this.assetJobRepository.getAlbumThumbnailFiles(
-      album.albumThumbnailAssetId,
-      AssetFileType.Thumbnail,
-    );
-
-    if (albumThumbnailFiles.length !== 1) {
-      return;
+    if (!viewableIds.has(coverAssetId)) {
+      return undefined;
     }
 
+    const thumbnailFiles = await this.assetJobRepository.getAlbumThumbnailFiles(coverAssetId, AssetFileType.Thumbnail);
+    if (thumbnailFiles.length !== 1) {
+      return undefined;
+    }
+
+    const [thumbnailFile] = thumbnailFiles;
     return {
-      filename: `album-thumbnail${getFilenameExtension(albumThumbnailFiles[0].path)}`,
-      path: albumThumbnailFiles[0].path,
-      cid: 'album-thumbnail',
+      filename: `${ALBUM_THUMBNAIL_CID}${getFilenameExtension(thumbnailFile.path)}`,
+      path: thumbnailFile.path,
+      cid: ALBUM_THUMBNAIL_CID,
     };
   }
 
@@ -1003,39 +1061,27 @@ export class NotificationService extends BaseService {
 
   private async sendAlbumLocalNotification(
     album: MapAlbumDto,
-    userId: string,
-    type: NotificationType.AlbumInvite | NotificationType.AlbumUpdate,
+    recipientId: string,
+    notificationType: NotificationType.AlbumInvite | NotificationType.AlbumUpdate,
     senderName?: string,
-  ) {
-    const isInvite = type === NotificationType.AlbumInvite;
-    const item = await this.notificationRepository.create({
-      userId,
-      type,
+  ): Promise<void> {
+    const isInvite = notificationType === NotificationType.AlbumInvite;
+    const { template, fallback } = buildAlbumNotificationCopy(album.albumName, isInvite, senderName);
+    const localized = await this.localText(recipientId, template, fallback);
+
+    const created = await this.notificationRepository.create({
+      userId: recipientId,
+      type: notificationType,
       level: isInvite ? NotificationLevel.Success : NotificationLevel.Info,
-      ...(await this.localText(
-        userId,
-        isInvite
-          ? senderName === undefined
-            ? { version: 1, key: 'album-invite-anonymous', args: { albumName: album.albumName } }
-            : { version: 1, key: 'album-invite', args: { senderName, albumName: album.albumName } }
-          : senderName === undefined
-            ? { version: 1, key: 'album-update', args: { albumName: album.albumName } }
-            : { version: 1, key: 'album-update-by', args: { senderName, albumName: album.albumName } },
-        {
-          title: isInvite ? 'Shared album invitation' : `New in ${album.albumName}`,
-          body: isInvite
-            ? senderName === undefined
-              ? `An album (${album.albumName}) was shared with you`
-              : `${senderName} shared an album (${album.albumName}) with you`
-            : senderName === undefined
-              ? 'New photos or videos were added'
-              : `${senderName} added new photos or videos`,
-        },
-      )),
+      ...localized,
       data: JSON.stringify({ albumId: album.id }),
     });
 
-    this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
+    this.websocketRepository.clientSend('on_notification', recipientId, mapNotification(created));
+  }
+
+  private notifyStackUpdate(userId: string): void {
+    this.websocketRepository.clientSend('on_asset_stack_update', userId);
   }
 
   private async localText(userId: string, template: SystemNotificationTemplate, fallback: NotificationText) {

@@ -22,11 +22,14 @@ import { UUIDParamDto } from 'src/validation.js';
 @Controller('partners')
 export class PartnerController {
   constructor(
-    private service: PartnerService,
-    private lockedNoticeService: PartnerLockedNoticeService,
+    private readonly partnerService: PartnerService,
+    private readonly lockedNoticeService: PartnerLockedNoticeService,
   ) {}
 
-  // Declared before the `:id` routes so `locked-notice` is never read as a partner id.
+  // ---------------------------------------------------------------------------
+  // Locked Items Notice (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
+
   @Get('locked-notice')
   @Authenticated({ permission: Permission.PartnerRead })
   @Endpoint({
@@ -50,6 +53,10 @@ export class PartnerController {
     return this.lockedNoticeService.dismiss(auth);
   }
 
+  // ---------------------------------------------------------------------------
+  // Partnership Collection & Scope Estimation
+  // ---------------------------------------------------------------------------
+
   @Get()
   @Authenticated({ permission: Permission.PartnerRead })
   @Endpoint({
@@ -57,8 +64,8 @@ export class PartnerController {
     description: 'Retrieve a list of partners with whom assets are shared.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getPartners(@Auth() auth: AuthDto, @Query() dto: PartnerSearchDto): Promise<PartnerResponseDto[]> {
-    return this.service.search(auth, dto);
+  getPartners(@Auth() auth: AuthDto, @Query() query: PartnerSearchDto): Promise<PartnerResponseDto[]> {
+    return this.partnerService.search(auth, query);
   }
 
   @Post()
@@ -68,35 +75,8 @@ export class PartnerController {
     description: 'Create a new partner to share assets with.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createPartner(@Auth() auth: AuthDto, @Body() dto: PartnerCreateDto): Promise<PartnerResponseDto> {
-    return this.service.create(auth, dto);
-  }
-
-  @Post(':id')
-  @Endpoint({
-    summary: 'Create a partner',
-    description: 'Create a new partner to share assets with.',
-    history: new HistoryBuilder().added('v1').deprecated('v1', { replacementId: 'createPartner' }),
-  })
-  @Authenticated({ permission: Permission.PartnerCreate })
-  createPartnerDeprecated(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PartnerResponseDto> {
-    return this.service.create(auth, { sharedWithId: id });
-  }
-
-  @Put(':id')
-  @Authenticated({ permission: Permission.PartnerUpdate })
-  @Endpoint({
-    summary: 'Update a partner',
-    description:
-      'A partnership has no settings left (FL-326): partners receive their own copies and locations are always shared. Kept for older clients; returns the partner who shares with the user.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  updatePartner(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PartnerUpdateDto,
-  ): Promise<PartnerResponseDto> {
-    return this.service.update(auth, id, dto);
+  createPartner(@Auth() auth: AuthDto, @Body() body: PartnerCreateDto): Promise<PartnerResponseDto> {
+    return this.partnerService.create(auth, body);
   }
 
   @Post('scope/estimate')
@@ -109,9 +89,29 @@ export class PartnerController {
   })
   estimatePartnerScope(
     @Auth() auth: AuthDto,
-    @Body() dto: PartnerScopeUpdateDto,
+    @Body() body: PartnerScopeUpdateDto,
   ): Promise<PartnerScopeEstimateResponseDto> {
-    return this.service.estimateScope(auth, dto);
+    return this.partnerService.estimateScope(auth, body);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Partnership Item & Scope Management
+  // ---------------------------------------------------------------------------
+
+  @Put(':id')
+  @Authenticated({ permission: Permission.PartnerUpdate })
+  @Endpoint({
+    summary: 'Update a partner',
+    description:
+      'A partnership has no settings left (FL-326): partners receive their own copies and locations are always shared. Kept for older clients; returns the partner who shares with the user.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  updatePartner(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PartnerUpdateDto,
+  ): Promise<PartnerResponseDto> {
+    return this.partnerService.update(auth, params.id, body);
   }
 
   @Get(':id/scope')
@@ -122,8 +122,8 @@ export class PartnerController {
       'What your library sends to this partner: everything, or only the albums, people, folders and dates you chose (FL-774).',
     history: new HistoryBuilder().added('v2'),
   })
-  getPartnerScope(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<PartnerScopeResponseDto> {
-    return this.service.getScope(auth, id);
+  getPartnerScope(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<PartnerScopeResponseDto> {
+    return this.partnerService.getScope(auth, params.id);
   }
 
   @Put(':id/scope')
@@ -136,10 +136,10 @@ export class PartnerController {
   })
   updatePartnerScope(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: PartnerScopeUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: PartnerScopeUpdateDto,
   ): Promise<PartnerScopeResponseDto> {
-    return this.service.updateScope(auth, id, dto);
+    return this.partnerService.updateScope(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -150,7 +150,7 @@ export class PartnerController {
     description: 'Stop sharing assets with a partner.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  removePartner(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.remove(auth, id);
+  removePartner(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.partnerService.remove(auth, params.id);
   }
 }

@@ -11,7 +11,11 @@ import { ViewService } from 'src/services/view.service.js';
 @ApiTags(ApiTag.Views)
 @Controller('view')
 export class ViewController {
-  constructor(private service: ViewService) {}
+  constructor(private readonly viewService: ViewService) {}
+
+  // ---------------------------------------------------------------------------
+  // Folder Hierarchy & Asset Listing
+  // ---------------------------------------------------------------------------
 
   @Get('folder/unique-paths')
   @Authenticated({ permission: Permission.FolderRead })
@@ -21,7 +25,7 @@ export class ViewController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getUniqueOriginalPaths(@Auth() auth: AuthDto): Promise<string[]> {
-    return this.service.getUniqueOriginalPaths(auth);
+    return this.viewService.getUniqueOriginalPaths(auth);
   }
 
   @Get('folder/summary')
@@ -33,7 +37,7 @@ export class ViewController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getFolderSummary(@Auth() auth: AuthDto): Promise<FolderSummaryResponseDto[]> {
-    return this.service.getFolderSummary(auth);
+    return this.viewService.getFolderSummary(auth);
   }
 
   @Get('folder')
@@ -48,7 +52,7 @@ export class ViewController {
       .stable('v2')
       .updated('v3.5.0', 'Added take and after, to read a folder a page at a time, in file name order'),
   })
-  getAssetsByOriginalPath(@Auth() auth: AuthDto, @Query() dto: FolderAssetsDto): Promise<AssetResponseDto[]> {
-    return this.service.getAssetsByOriginalPath(auth, dto.path, dto);
+  getAssetsByOriginalPath(@Auth() auth: AuthDto, @Query() query: FolderAssetsDto): Promise<AssetResponseDto[]> {
+    return this.viewService.getAssetsByOriginalPath(auth, query.path, query);
   }
 }

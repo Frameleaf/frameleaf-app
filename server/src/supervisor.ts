@@ -9,7 +9,7 @@ import { serverVersion } from 'src/constants.js';
 import { DatabaseLock, ExitCode, FrameleafWorker, LogLevel, SystemMetadataKey } from 'src/enum.js';
 import { superviseQueueWorker } from 'src/queue/supervisor.js';
 import { WorkerStopProofRecorder } from 'src/queue/worker-stop-proof.js';
-import { ConfigRepository, warnDeprecatedEnv } from 'src/repositories/config.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { type DB } from 'src/schema/index.js';
 import { renderBanner } from 'src/utils/banner.js';
@@ -515,16 +515,13 @@ async function main() {
     process.argv.splice(2, 1);
   }
 
-  // FL-294: `frameleaf-admin`; `immich-admin` is its deprecated alias
-  if (immichApp === 'frameleaf-admin' || immichApp === 'immich-admin') {
+  if (immichApp === 'frameleaf-admin') {
     if (process.argv[2] === 'buddy-backup') {
       const { runBuddyBackupCommand } = await import('./utils/buddy-backup-offline.js');
       return runBuddyBackupCommand(process.argv.slice(3));
     }
     process.title = 'frameleaf_admin_cli';
     process.env.FRAMELEAF_LOG_LEVEL = LogLevel.Warn;
-    // the old name would otherwise conflict with the level set here
-    delete process.env.IMMICH_LOG_LEVEL;
 
     // imported lazily, so that the supervisor process does not build the whole application
     // graph on every start.
@@ -552,8 +549,6 @@ async function main() {
 
   process.title = 'frameleaf';
   console.log(renderBanner('Frameleaf', `v${serverVersion}`));
-  // FL-294: one warning per start for deprecated IMMICH_ variables (the workers stay quiet)
-  warnDeprecatedEnv();
   const workers = new Workers();
   if (process.env.FRAMELEAF_NATIVE_OWNER === '1') {
     if (!process.connected || !process.send) {

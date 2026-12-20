@@ -1,7 +1,6 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
-import type { getChildContext, setChildContext } from '../../../../packages/ui/dist/common/context.svelte.js';
-import { ChildKey } from '../../../../packages/ui/dist/constants.js';
+import { ChildKey, type getChildContext, type setChildContext } from '@frameleaf/ui/internal';
 import ChildContextHarness from '../../test-data/frameleaf/ChildContextHarness.svelte';
 
 type ChildContextHarnessApi = ReturnType<typeof setChildContext> & ReturnType<ReturnType<typeof getChildContext>>;

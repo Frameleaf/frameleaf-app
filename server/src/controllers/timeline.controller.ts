@@ -19,7 +19,11 @@ import { TimelineService } from 'src/services/timeline.service.js';
 @ApiTags(ApiTag.Timeline)
 @Controller('timeline')
 export class TimelineController {
-  constructor(private service: TimelineService) {}
+  constructor(private readonly timelineService: TimelineService) {}
+
+  // ---------------------------------------------------------------------------
+  // Time Buckets & Flat Ordering
+  // ---------------------------------------------------------------------------
 
   @Get('buckets')
   @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
@@ -28,8 +32,8 @@ export class TimelineController {
     description: 'Retrieve a list of all minimal time buckets.',
     history: new HistoryBuilder().added('v1').internal('v1'),
   })
-  getTimeBuckets(@Auth() auth: AuthDto, @Query() dto: TimeBucketDto) {
-    return this.service.getTimeBuckets(auth, dto);
+  getTimeBuckets(@Auth() auth: AuthDto, @Query() query: TimeBucketDto) {
+    return this.timelineService.getTimeBuckets(auth, query);
   }
 
   @Get('bucket')
@@ -41,12 +45,11 @@ export class TimelineController {
     description: 'Retrieve a string of all asset ids in a given time bucket.',
     history: new HistoryBuilder().added('v1').internal('v1'),
   })
-  getTimeBucket(@Auth() auth: AuthDto, @Query() dto: TimeBucketAssetDto) {
-    return this.service.getTimeBucket(auth, dto);
+  getTimeBucket(@Auth() auth: AuthDto, @Query() query: TimeBucketAssetDto) {
+    return this.timelineService.getTimeBucket(auth, query);
   }
 
-  // FL-869: a shared album link may read the album's custom order. An order by file name or rating could
-  // reveal metadata a link that hides EXIF withholds, so the service refuses those sorts to such a link.
+  // Shared album links may read custom album order; metadata-sensitive sorts are gated in the service.
   @Get('ordered')
   @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
   @ApiOkResponse({ type: TimeBucketAssetResponseDto })
@@ -57,9 +60,13 @@ export class TimelineController {
       'One page of the assets the time buckets would show for the same filters, ordered by file name or by rating instead of by date, in the time bucket response shape.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  getTimelineOrdered(@Auth() auth: AuthDto, @Query() dto: TimelineOrderedDto) {
-    return this.service.getTimelineOrdered(auth, dto);
+  getTimelineOrdered(@Auth() auth: AuthDto, @Query() query: TimelineOrderedDto) {
+    return this.timelineService.getTimelineOrdered(auth, query);
   }
+
+  // ---------------------------------------------------------------------------
+  // Curated Highlights & Date Diagnostics
+  // ---------------------------------------------------------------------------
 
   @Get('highlights')
   @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
@@ -72,9 +79,9 @@ export class TimelineController {
   })
   getTimelineHighlights(
     @Auth() auth: AuthDto,
-    @Query() dto: TimelineHighlightsDto,
+    @Query() query: TimelineHighlightsDto,
   ): Promise<TimelineHighlightResponseDto[]> {
-    return this.service.getTimelineHighlights(auth, dto);
+    return this.timelineService.getTimelineHighlights(auth, query);
   }
 
   @Get('dates-to-check')
@@ -88,8 +95,8 @@ export class TimelineController {
   })
   getTimelineDatesToCheck(
     @Auth() auth: AuthDto,
-    @Query() dto: TimelineDatesToCheckDto,
+    @Query() query: TimelineDatesToCheckDto,
   ): Promise<TimelineDatesToCheckResponseDto> {
-    return this.service.getDatesToCheck(auth, dto);
+    return this.timelineService.getDatesToCheck(auth, query);
   }
 }

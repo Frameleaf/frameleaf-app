@@ -6,34 +6,34 @@ import type {
 } from '@frameleaf/sdk';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
-interface UserInteractions {
+export interface UserInteractions {
   recentAlbums?: AlbumResponseDto[];
   versions?: ServerVersionHistoryResponseDto[];
   aboutInfo?: ServerAboutResponseDto;
   serverInfo?: ServerStorageResponseDto;
 }
 
-const defaultUserInteraction: UserInteractions = {
+const createEmptyInteractions = (): UserInteractions => ({
   recentAlbums: undefined,
   versions: undefined,
   aboutInfo: undefined,
   serverInfo: undefined,
-};
+});
 
-export const userInteraction = $state<UserInteractions>(defaultUserInteraction);
+export const userInteraction = $state<UserInteractions>(createEmptyInteractions());
 
-const resetRecentAlbums = () => {
+const invalidateRecentAlbums = (): void => {
   userInteraction.recentAlbums = undefined;
 };
 
-const reset = () => {
-  Object.assign(userInteraction, defaultUserInteraction);
+const clearUserInteractions = (): void => {
+  Object.assign(userInteraction, createEmptyInteractions());
 };
 
 // eslint-disable-next-line unicorn/no-top-level-side-effects
 eventManager.on({
-  AlbumCreate: () => resetRecentAlbums(),
-  AlbumUpdate: () => resetRecentAlbums(),
-  AlbumDelete: () => resetRecentAlbums(),
-  AuthLogout: () => reset(),
+  AlbumCreate: invalidateRecentAlbums,
+  AlbumUpdate: invalidateRecentAlbums,
+  AlbumDelete: invalidateRecentAlbums,
+  AuthLogout: clearUserInteractions,
 });

@@ -23,7 +23,7 @@ beforeAll(async () => {
   const {
     rows: [row],
   } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${row.name}`;
   connection = connectImportDatabase(url.href, false);
 });
@@ -60,7 +60,7 @@ it('assigns a distinct nonce when the same local journal is pointed at another f
   const {
     rows: [row],
   } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(other);
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${row.name}`;
   const target = connectImportDatabase(url.href, false);
   try {

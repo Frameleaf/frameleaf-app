@@ -1,10 +1,10 @@
-import { OAuthClient, OAuthUser, generateLogoutToken } from '@frameleaf/e2e-auth-server';
+import { generateLogoutToken, OAuthClient, OAuthUser } from '@frameleaf/e2e-auth-server';
 import {
   AdminConfigOAuthDto,
-  LoginResponseDto,
   getConfigDefaults,
   getMyUser,
   getSessions,
+  LoginResponseDto,
   startOAuth,
   updateConfig,
 } from '@frameleaf/sdk';
@@ -14,626 +14,446 @@ import { app, asBearerAuth, baseUrl, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-const authServer = {
+const IDP_ENDPOINTS = {
   internal: 'http://e2e-auth-server:2286',
   external: 'http://127.0.0.1:2286',
+} as const;
+
+const WEB_LOGIN_REDIRECT = 'http://127.0.0.1:2285/auth/login';
+const MOBILE_OVERRIDE_URI = 'https://photos.frameleaf.app/oauth/mobile-redirect';
+
+const followRedirect = async (targetUrl: string, cookieJar: string[] = []) => {
+  const { headers } = await request(targetUrl).get('').set('Cookie', cookieJar);
+  return {
+    cookies: (headers['set-cookie'] as unknown as string[]) ?? [],
+    location: headers.location as string,
+  };
 };
 
-const mobileOverrideRedirectUri = 'https://photos.immich.app/oauth/mobile-redirect';
+const computePkceChallenge = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
-const redirect = async (url: string, cookies?: string[]) => {
-  const { headers } = await request(url)
-    .get('')
-    .set('Cookie', cookies || []);
-  return { cookies: (headers['set-cookie'] as unknown as string[]) || [], location: headers.location };
-};
+const randomToken = (bytes: number) => randomBytes(bytes).toString('base64url');
 
-// Function to generate a code challenge from the verifier
-const generateCodeChallenge = async (codeVerifier: string): Promise<string> => {
-  const hashed = createHash('sha256').update(codeVerifier).digest();
-  return hashed.toString('base64url');
-};
+const oauthLoginExpectation = (userEmail: string, extra: Record<string, unknown> = {}) => ({
+  accessToken: expect.any(String),
+  userId: expect.any(String),
+  userEmail,
+  ...extra,
+});
 
-const loginWithOAuth = async (sub: OAuthUser | string, redirectUri?: string) => {
-  const state = randomBytes(16).toString('base64url');
-  const codeVerifier = randomBytes(64).toString('base64url');
-  const codeChallenge = await generateCodeChallenge(codeVerifier);
+const completeIdpFlow = async (subject: OAuthUser | string, redirectUri = `${baseUrl}/auth/login`) => {
+  const state = randomToken(16);
+  const codeVerifier = randomToken(64);
+  const codeChallenge = computePkceChallenge(codeVerifier);
 
-  const { url } = await startOAuth({
-    oAuthConfigDto: { redirectUri: redirectUri ?? `${baseUrl}/auth/login`, state, codeChallenge },
+  const { url: authUrl } = await startOAuth({
+    oAuthConfigDto: { redirectUri, state, codeChallenge },
   });
 
-  // login
-  const response1 = await redirect(url.replace(authServer.internal, () => authServer.external));
-  const response2 = await request(authServer.external + response1.location)
+  const startHop = await followRedirect(authUrl.replace(IDP_ENDPOINTS.internal, () => IDP_ENDPOINTS.external));
+  const loginRes = await request(IDP_ENDPOINTS.external + startHop.location)
     .post('')
-    .set('Cookie', response1.cookies)
+    .set('Cookie', startHop.cookies)
     .type('form')
-    .send({ prompt: 'login', login: sub, password: 'password' });
+    .send({ prompt: 'login', login: subject, password: 'password' });
 
-  // approve
-  const response3 = await redirect(response2.header.location, response1.cookies);
-  const response4 = await request(authServer.external + response3.location)
+  const consentHop = await followRedirect(loginRes.header.location, startHop.cookies);
+  const approveRes = await request(IDP_ENDPOINTS.external + consentHop.location)
     .post('')
     .type('form')
-    .set('Cookie', response3.cookies)
+    .set('Cookie', consentHop.cookies)
     .send({ prompt: 'consent' });
 
-  const response5 = await redirect(response4.header.location, response3.cookies.slice(1));
-  const redirectUrl = response5.location;
+  const finishHop = await followRedirect(approveRes.header.location, consentHop.cookies.slice(1));
+  const callbackUrl = finishHop.location;
 
-  expect(redirectUrl).toEqual(expect.any(String));
-  const params = new URL(redirectUrl).searchParams;
-  // URLSearchParams.get returns null for a missing parameter, which toBeDefined would accept
-  expect(params.get('code')).toMatch(/\S/);
-  expect(params.get('state')).toBe(state);
+  expect(callbackUrl).toEqual(expect.any(String));
+  const query = new URL(callbackUrl).searchParams;
+  expect(query.get('code')).toMatch(/\S/);
+  expect(query.get('state')).toBe(state);
 
-  return { url: redirectUrl, state, codeVerifier };
+  return { url: callbackUrl, state, codeVerifier };
 };
 
-const setupOAuth = async (token: string, dto: Partial<AdminConfigOAuthDto>) => {
-  const options = { headers: asBearerAuth(token) };
-  const defaults = await getConfigDefaults(options);
-  const merged = {
-    ...defaults.oauth,
-    buttonText: 'Login with Immich',
-    issuerUrl: `${authServer.internal}/.well-known/openid-configuration`,
-    accountManagementUrl: authServer.internal,
-    allowInsecureRequests: true,
-    ...dto,
-  };
-  await updateConfig({ adminConfigDto: { ...defaults, oauth: merged } }, options);
+const configureOAuth = async (
+  accessToken: string,
+  overrides: Partial<AdminConfigOAuthDto> = {},
+  client: OAuthClient = OAuthClient.DEFAULT,
+) => {
+  const sdkOpts = { headers: asBearerAuth(accessToken) };
+  const defaults = await getConfigDefaults(sdkOpts);
+  await updateConfig(
+    {
+      adminConfigDto: {
+        ...defaults,
+        oauth: {
+          ...defaults.oauth,
+          enabled: true,
+          clientId: client,
+          clientSecret: client,
+          buttonText: 'Login with Immich',
+          issuerUrl: `${IDP_ENDPOINTS.internal}/.well-known/openid-configuration`,
+          accountManagementUrl: IDP_ENDPOINTS.internal,
+          allowInsecureRequests: true,
+          ...overrides,
+        },
+      },
+    },
+    sdkOpts,
+  );
 };
 
-describe(`/oauth`, () => {
-  let admin: LoginResponseDto;
+const postAuthorize = (redirectUri: string) => request(app).post('/oauth/authorize').send({ redirectUri });
+const postCallback = (payload: object) => request(app).post('/oauth/callback').send(payload);
+
+describe('/oauth API', () => {
+  let adminSession: LoginResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-    admin = await utils.adminSetup();
+    adminSession = await utils.adminSetup();
   });
 
-  describe('POST /oauth/authorize', () => {
-    beforeAll(async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        buttonText: 'Login with Immich',
-        storageLabelClaim: 'immich_username',
-      });
+  describe('authorization URL generation (POST /oauth/authorize)', () => {
+    beforeAll(() => configureOAuth(adminSession.accessToken, { storageLabelClaim: 'frameleaf_username' }));
+
+    it('builds the provider authorize URL without a prompt parameter by default', async () => {
+      const res = await postAuthorize(WEB_LOGIN_REDIRECT);
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ url: expect.stringContaining(`${IDP_ENDPOINTS.internal}/auth?`) });
+
+      const query = new URL(res.body.url).searchParams;
+      expect(query.get('client_id')).toBe('client-default');
+      expect(query.get('response_type')).toBe('code');
+      expect(query.get('redirect_uri')).toBe(WEB_LOGIN_REDIRECT);
+      expect(query.get('state')).toMatch(/\S/);
+      expect(query.get('prompt')).toBeNull();
     });
 
-    it('should return a redirect uri', async () => {
-      const { status, body } = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'http://127.0.0.1:2285/auth/login' });
-      expect(status).toBe(201);
-      expect(body).toEqual({ url: expect.stringContaining(`${authServer.internal}/auth?`) });
+    it('appends the configured prompt parameter when set', async () => {
+      await configureOAuth(adminSession.accessToken, { prompt: 'select_account' });
 
-      const params = new URL(body.url).searchParams;
-      expect(params.get('client_id')).toBe('client-default');
-      expect(params.get('response_type')).toBe('code');
-      expect(params.get('redirect_uri')).toBe('http://127.0.0.1:2285/auth/login');
-      expect(params.get('state')).toMatch(/\S/);
-    });
-
-    it('should not include the prompt parameter when not configured', async () => {
-      const { status, body } = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'http://127.0.0.1:2285/auth/login' });
-      expect(status).toBe(201);
-
-      const params = new URL(body.url).searchParams;
-      expect(params.get('prompt')).toBeNull();
-    });
-
-    it('should include the prompt parameter when configured', async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        prompt: 'select_account',
-      });
-
-      const { status, body } = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'http://127.0.0.1:2285/auth/login' });
-      expect(status).toBe(201);
-
-      const params = new URL(body.url).searchParams;
-      expect(params.get('prompt')).toBe('select_account');
+      const res = await postAuthorize(WEB_LOGIN_REDIRECT);
+      expect(res.status).toBe(201);
+      expect(new URL(res.body.url).searchParams.get('prompt')).toBe('select_account');
     });
   });
 
-  describe('POST /oauth/callback', () => {
-    beforeAll(async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        buttonText: 'Login with Immich',
-        storageLabelClaim: 'immich_username',
-      });
-    });
+  describe('callback exchange, claims, and security checks (POST /oauth/callback)', () => {
+    beforeAll(() => configureOAuth(adminSession.accessToken, { storageLabelClaim: 'frameleaf_username' }));
 
-    it(`should throw an error if the state is not provided`, async () => {
-      const { url } = await loginWithOAuth('oauth-auto-register');
-      const { status, body } = await request(app).post('/oauth/callback').send({ url });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('OAuth state is missing'));
-    });
+    it('validates PKCE and state parameters and rejects replayed callbacks (FL-80)', async () => {
+      const missingState = await completeIdpFlow('oauth-auto-register');
+      const noStateRes = await postCallback({ url: missingState.url });
+      expect(noStateRes.status).toBe(400);
+      expect(noStateRes.body).toEqual(errorDto.badRequest('OAuth state is missing'));
 
-    it(`should throw an error if the state mismatches`, async () => {
-      const callbackParams = await loginWithOAuth('oauth-auto-register');
-      const { state } = await loginWithOAuth('oauth-auto-register');
-      const { status, body } = await request(app)
-        .post('/oauth/callback')
-        .send({ ...callbackParams, state });
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      const firstFlow = await completeIdpFlow('oauth-auto-register');
+      const otherFlow = await completeIdpFlow('oauth-auto-register');
+      const wrongStateRes = await postCallback({ ...firstFlow, state: otherFlow.state });
+      expect(wrongStateRes.status).toBe(400);
+      expect(wrongStateRes.body).toEqual(
         errorDto.badRequest('This sign-in was started somewhere else or has expired. Sign in again.'),
+      );
+
+      const missingVerifier = await completeIdpFlow('oauth-auto-register');
+      const noVerifierRes = await postCallback({ url: missingVerifier.url, state: missingVerifier.state });
+      expect(noVerifierRes.status).toBe(400);
+      expect(noVerifierRes.body).toEqual(errorDto.badRequest('OAuth code verifier is missing'));
+
+      const mismatchA = await completeIdpFlow('oauth-auto-register');
+      const mismatchB = await completeIdpFlow('oauth-auto-register');
+      const badVerifierRes = await postCallback({ ...mismatchA, codeVerifier: mismatchB.codeVerifier });
+      expect(badVerifierRes.status).toBe(400);
+      expect(badVerifierRes.body).toEqual(
+        errorDto.badRequest('This sign-in link has expired or was already used. Sign in again.'),
+      );
+
+      const replayFlow = await completeIdpFlow('oauth-auto-register');
+      expect((await postCallback(replayFlow)).status).toBe(201);
+
+      const replayRes = await postCallback(replayFlow);
+      expect(replayRes.status).toBe(400);
+      expect(replayRes.body).toEqual(
+        errorDto.badRequest('This sign-in link has expired or was already used. Sign in again.'),
       );
     });
 
-    it(`should throw an error if the codeVerifier is not provided`, async () => {
-      const { url, state } = await loginWithOAuth('oauth-auto-register');
-      const { status, body } = await request(app).post('/oauth/callback').send({ url, state });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('OAuth code verifier is missing'));
-    });
-
-    it(`should throw an error if the codeVerifier doesn't match the challenge`, async () => {
-      const callbackParams = await loginWithOAuth('oauth-auto-register');
-      const { codeVerifier } = await loginWithOAuth('oauth-auto-register');
-      const { status, body } = await request(app)
-        .post('/oauth/callback')
-        .send({ ...callbackParams, codeVerifier });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('This sign-in link has expired or was already used. Sign in again.'));
-    });
-
-    it('should refuse a callback link that was already used (FL-80)', async () => {
-      const callbackParams = await loginWithOAuth('oauth-auto-register');
-      const first = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(first.status).toBe(201);
-
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('This sign-in link has expired or was already used. Sign in again.'));
-    });
-
-    it('should answer a sign-in the provider refused with a 400, never signing anyone in (FL-80)', async () => {
-      const state = randomBytes(16).toString('base64url');
-      const codeVerifier = randomBytes(64).toString('base64url');
-      const { url: authorizeUrl } = await startOAuth({
+    it('rejects provider error callbacks with 400 without issuing a session cookie (FL-80)', async () => {
+      const state = randomToken(16);
+      const codeVerifier = randomToken(64);
+      const { url: authUrl } = await startOAuth({
         oAuthConfigDto: {
           redirectUri: `${baseUrl}/auth/login`,
           state,
-          codeChallenge: await generateCodeChallenge(codeVerifier),
+          codeChallenge: computePkceChallenge(codeVerifier),
         },
       });
-      const discovery = await fetch(new URL('/.well-known/openid-configuration', authServer.external));
-      const { issuer } = (await discovery.json()) as { issuer: string };
-      expect(new URL(authorizeUrl).searchParams.get('state')).toBe(state);
-      const callback = new URL(`${baseUrl}/auth/login`);
-      callback.search = new URLSearchParams({
+      expect(new URL(authUrl).searchParams.get('state')).toBe(state);
+
+      const discoveryRes = await fetch(new URL('/.well-known/openid-configuration', IDP_ENDPOINTS.external));
+      const { issuer } = (await discoveryRes.json()) as { issuer: string };
+
+      const deniedUrl = new URL(`${baseUrl}/auth/login`);
+      deniedUrl.search = new URLSearchParams({
         error: 'access_denied',
         error_description: '<script>alert(1)</script>',
         state,
         iss: issuer,
       }).toString();
 
-      const { status, body, headers } = await request(app)
-        .post('/oauth/callback')
-        .send({ url: callback.href, state, codeVerifier });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('The identity provider did not approve the sign-in. Try again.'));
-      expect(headers['set-cookie'] ?? []).not.toEqual(
-        expect.arrayContaining([expect.stringContaining('immich_access_token=')]),
+      const res = await postCallback({ url: deniedUrl.href, state, codeVerifier });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('The identity provider did not approve the sign-in. Try again.'));
+      expect(res.headers['set-cookie'] ?? []).not.toEqual(
+        expect.arrayContaining([expect.stringContaining('frameleaf_access_token=')]),
       );
     });
 
-    it('should auto register the user by default', async () => {
-      const callbackParams = await loginWithOAuth('oauth-auto-register');
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        isAdmin: false,
-        name: 'OAuth User',
-        userEmail: 'oauth-auto-register@immich.app',
-        userId: expect.any(String),
-      });
-    });
+    it('auto-registers users and accepts PKCE state/verifier via cookies', async () => {
+      const directRes = await postCallback(await completeIdpFlow('oauth-auto-register'));
+      expect(directRes.status).toBe(201);
+      expect(directRes.body).toMatchObject(
+        oauthLoginExpectation('oauth-auto-register@frameleaf.test', { isAdmin: false, name: 'OAuth User' }),
+      );
 
-    it('should allow passing state and codeVerifier via cookies', async () => {
-      const { url, state, codeVerifier } = await loginWithOAuth('oauth-auto-register');
-      const { status, body } = await request(app)
+      const cookieFlow = await completeIdpFlow('oauth-auto-register');
+      const cookieRes = await request(app)
         .post('/oauth/callback')
-        .set('Cookie', [`immich_oauth_state=${state}`, `immich_oauth_code_verifier=${codeVerifier}`])
-        .send({ url });
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
+        .set('Cookie', [
+          `frameleaf_oauth_state=${cookieFlow.state}`,
+          `frameleaf_oauth_code_verifier=${cookieFlow.codeVerifier}`,
+        ])
+        .send({ url: cookieFlow.url });
+      expect(cookieRes.status).toBe(201);
+      expect(cookieRes.body).toMatchObject(oauthLoginExpectation('oauth-auto-register@frameleaf.test'));
+    });
+
+    it('rejects profiles without an email address', async () => {
+      const res = await postCallback(await completeIdpFlow(OAuthUser.NO_EMAIL));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('OAuth profile does not have an email address'));
+    });
+
+    it('applies quota, storage label, admin role, and embedded avatar claims', async () => {
+      const quotaRes = await postCallback(await completeIdpFlow(OAuthUser.WITH_QUOTA));
+      expect(quotaRes.status).toBe(201);
+      expect(quotaRes.body).toMatchObject(oauthLoginExpectation('oauth-with-quota@frameleaf.test'));
+      const quotaProfile = await getMyUser({ headers: asBearerAuth(quotaRes.body.accessToken) });
+      expect(quotaProfile.quotaSizeInBytes).toBe(25 * 1000 ** 3);
+
+      const labelRes = await postCallback(await completeIdpFlow(OAuthUser.WITH_USERNAME));
+      expect(labelRes.status).toBe(201);
+      expect(labelRes.body).toMatchObject(oauthLoginExpectation('oauth-with-username@frameleaf.test'));
+      const labelProfile = await getMyUser({ headers: asBearerAuth(labelRes.body.accessToken) });
+      expect(labelProfile.storageLabel).toBe('user-username');
+
+      const roleRes = await postCallback(await completeIdpFlow(OAuthUser.WITH_ROLE));
+      expect(roleRes.status).toBe(201);
+      expect(roleRes.body).toMatchObject(oauthLoginExpectation('oauth-with-role@frameleaf.test', { isAdmin: true }));
+      const roleProfile = await getMyUser({ headers: asBearerAuth(roleRes.body.accessToken) });
+      expect(roleProfile.isAdmin).toBe(true);
+
+      const avatarRes = await postCallback(await completeIdpFlow(OAuthUser.WITH_EMBEDDED_PROFILE_PICTURE));
+      expect(avatarRes.status).toBe(201);
+      expect(avatarRes.body).toMatchObject(
+        oauthLoginExpectation('oauth-with-embedded-profile-picture@frameleaf.test', {
+          profileImagePath: expect.any(String),
+        }),
+      );
+      const avatarProfile = await getMyUser({ headers: asBearerAuth(avatarRes.body.accessToken) });
+      expect(avatarProfile.profileImagePath.length).toBeGreaterThan(0);
+    });
+
+    it('supports RS256 signed tokens and profiles and rejects unsupported algorithms', async () => {
+      await configureOAuth(
+        adminSession.accessToken,
+        { autoRegister: true, signingAlgorithm: 'RS256' },
+        OAuthClient.RS256_TOKENS,
+      );
+      const rs256TokenRes = await postCallback(await completeIdpFlow('oauth-RS256-token'));
+      expect(rs256TokenRes.status).toBe(201);
+      expect(rs256TokenRes.body).toMatchObject(
+        oauthLoginExpectation('oauth-rs256-token@frameleaf.test', { isAdmin: false, name: 'OAuth User' }),
+      );
+
+      await configureOAuth(adminSession.accessToken, { profileSigningAlgorithm: 'RS256' }, OAuthClient.RS256_PROFILE);
+      const rs256ProfileRes = await postCallback(await completeIdpFlow('oauth-signed-profile'));
+      expect(rs256ProfileRes.status).toBe(201);
+      expect(rs256ProfileRes.body).toMatchObject({
         userId: expect.any(String),
-        userEmail: 'oauth-auto-register@immich.app',
+        userEmail: 'oauth-signed-profile@frameleaf.test',
       });
+
+      await configureOAuth(adminSession.accessToken, { signingAlgorithm: 'something-that-does-not-work' });
+      const invalidAlgRes = await postCallback(await completeIdpFlow('oauth-signed-bad'));
+      expect(invalidAlgRes.status).toBe(500);
+      expect(invalidAlgRes.body).toMatchObject({ message: 'Failed to finish oauth' });
     });
 
-    it('should handle a user without an email', async () => {
-      const callbackParams = await loginWithOAuth(OAuthUser.NO_EMAIL);
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('OAuth profile does not have an email address'));
-    });
+    describe('when autoRegister is disabled', () => {
+      beforeAll(() => configureOAuth(adminSession.accessToken, { autoRegister: false }));
 
-    it('should set the quota from a claim', async () => {
-      const callbackParams = await loginWithOAuth(OAuthUser.WITH_QUOTA);
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        userId: expect.any(String),
-        userEmail: 'oauth-with-quota@immich.app',
-      });
+      it('refuses unknown accounts and links existing accounts by email', async () => {
+        const unknownRes = await postCallback(await completeIdpFlow('oauth-no-auto-register'));
+        expect(unknownRes.status).toBe(400);
+        expect(unknownRes.body).toEqual(errorDto.badRequest('OAuth authentication failed'));
 
-      const user = await getMyUser({ headers: asBearerAuth(body.accessToken) });
-      expect(user.quotaSizeInBytes).toBe(25 * 1000 ** 3); // 25 GB (D5: decimal)
-    });
-
-    it('should set the storage label from a claim', async () => {
-      const callbackParams = await loginWithOAuth(OAuthUser.WITH_USERNAME);
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        userId: expect.any(String),
-        userEmail: 'oauth-with-username@immich.app',
-      });
-
-      const user = await getMyUser({ headers: asBearerAuth(body.accessToken) });
-      expect(user.storageLabel).toBe('user-username');
-    });
-
-    it('should set the admin status from a role claim', async () => {
-      const callbackParams = await loginWithOAuth(OAuthUser.WITH_ROLE);
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        userId: expect.any(String),
-        userEmail: 'oauth-with-role@immich.app',
-        isAdmin: true,
-      });
-
-      const user = await getMyUser({ headers: asBearerAuth(body.accessToken) });
-      expect(user.isAdmin).toBe(true);
-    });
-
-    it('should work with RS256 signed tokens', async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.RS256_TOKENS,
-        clientSecret: OAuthClient.RS256_TOKENS,
-        autoRegister: true,
-        buttonText: 'Login with Immich',
-        signingAlgorithm: 'RS256',
-      });
-      const callbackParams = await loginWithOAuth('oauth-RS256-token');
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        isAdmin: false,
-        name: 'OAuth User',
-        userEmail: 'oauth-rs256-token@immich.app',
-        userId: expect.any(String),
-      });
-    });
-
-    it('should set the profile picture from a picture claim with an embedded image', async () => {
-      const callbackParams = await loginWithOAuth(OAuthUser.WITH_EMBEDDED_PROFILE_PICTURE);
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        userId: expect.any(String),
-        userEmail: 'oauth-with-embedded-profile-picture@immich.app',
-        profileImagePath: expect.any(String),
-      });
-
-      const user = await getMyUser({ headers: asBearerAuth(body.accessToken) });
-      expect(user.profileImagePath.length).toBeGreaterThan(0);
-    });
-
-    it('should work with RS256 signed user profiles', async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.RS256_PROFILE,
-        clientSecret: OAuthClient.RS256_PROFILE,
-        buttonText: 'Login with Immich',
-        profileSigningAlgorithm: 'RS256',
-      });
-      const callbackParams = await loginWithOAuth('oauth-signed-profile');
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        userId: expect.any(String),
-        userEmail: 'oauth-signed-profile@immich.app',
-      });
-    });
-
-    it('should throw an error for an invalid token algorithm', async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        buttonText: 'Login with Immich',
-        signingAlgorithm: 'something-that-does-not-work',
-      });
-      const callbackParams = await loginWithOAuth('oauth-signed-bad');
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(500);
-      expect(body).toMatchObject({
-        message: 'Failed to finish oauth',
-      });
-    });
-
-    describe('autoRegister: false', () => {
-      beforeAll(async () => {
-        await setupOAuth(admin.accessToken, {
-          enabled: true,
-          clientId: OAuthClient.DEFAULT,
-          clientSecret: OAuthClient.DEFAULT,
-          autoRegister: false,
-          buttonText: 'Login with Immich',
-        });
-      });
-
-      it('should not auto register the user', async () => {
-        const callbackParams = await loginWithOAuth('oauth-no-auto-register');
-        const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-        expect(status).toBe(400);
-        expect(body).toEqual(errorDto.badRequest('OAuth authentication failed'));
-      });
-
-      it('should link to an existing user by email', async () => {
-        const { userId } = await utils.userSetup(admin.accessToken, {
+        const { userId } = await utils.userSetup(adminSession.accessToken, {
           name: 'OAuth User 3',
-          email: 'oauth-user3@immich.app',
+          email: 'oauth-user3@frameleaf.test',
           password: 'password',
         });
-        const callbackParams = await loginWithOAuth('oauth-user3');
-        const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-        expect(status).toBe(201);
-        expect(body).toMatchObject({
-          userId,
-          userEmail: 'oauth-user3@immich.app',
-        });
+        const linkedRes = await postCallback(await completeIdpFlow('oauth-user3'));
+        expect(linkedRes.status).toBe(201);
+        expect(linkedRes.body).toMatchObject({ userId, userEmail: 'oauth-user3@frameleaf.test' });
       });
     });
   });
 
-  describe('POST /oauth/link', () => {
-    beforeAll(async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        autoRegister: true,
-        buttonText: 'Login with Immich',
-      });
-    });
+  describe('linking OAuth identities (POST /oauth/link, FL-67)', () => {
+    beforeAll(() => configureOAuth(adminSession.accessToken, { autoRegister: true }));
 
-    // FL-67: a sign-in provider account already linked to someone else cannot be linked again, and
-    // the refused link leaves the signed-in account unlinked
-    it('should refuse to link an OAuth account that is linked to another user', async () => {
-      const owner = await request(app)
-        .post('/oauth/callback')
-        .send(await loginWithOAuth('oauth-link-taken'));
-      expect(owner.status).toBe(201);
+    it('rejects linking an OAuth subject already owned by another account', async () => {
+      const ownerRes = await postCallback(await completeIdpFlow('oauth-link-taken'));
+      expect(ownerRes.status).toBe(201);
 
-      const other = await utils.userSetup(admin.accessToken, {
+      const secondAccount = await utils.userSetup(adminSession.accessToken, {
         name: 'OAuth Link Other',
-        email: 'oauth-link-other@immich.app',
+        email: 'oauth-link-other@frameleaf.test',
         password: 'password',
       });
 
-      const { status, body } = await request(app)
+      const linkRes = await request(app)
         .post('/oauth/link')
-        .set('Authorization', `Bearer ${other.accessToken}`)
-        .send(await loginWithOAuth('oauth-link-taken'));
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('This OAuth account has already been linked to another user.'));
+        .set('Authorization', `Bearer ${secondAccount.accessToken}`)
+        .send(await completeIdpFlow('oauth-link-taken'));
+      expect(linkRes.status).toBe(400);
+      expect(linkRes.body).toEqual(errorDto.badRequest('This OAuth account has already been linked to another user.'));
 
-      const me = await getMyUser({ headers: asBearerAuth(other.accessToken) });
-      expect(me.oauthId).toBe('');
+      const profile = await getMyUser({ headers: asBearerAuth(secondAccount.accessToken) });
+      expect(profile.oauthId).toBe('');
     });
   });
 
-  describe(`POST /oauth/backchannel-logout`, () => {
-    it(`should throw an error if an invalid logout token is provided`, async () => {
-      const { status, body } = await request(app)
-        .post('/oauth/backchannel-logout')
-        .send({ logout_token: 'invalid token' });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Error backchannel logout: token validation failed'));
-    });
+  describe('backchannel logout (POST /oauth/backchannel-logout)', () => {
+    it('rejects invalid logout tokens and revokes sessions for valid tokens', async () => {
+      const invalidRes = await request(app).post('/oauth/backchannel-logout').send({ logout_token: 'invalid token' });
+      expect(invalidRes.status).toBe(400);
+      expect(invalidRes.body).toEqual(errorDto.badRequest('Error backchannel logout: token validation failed'));
 
-    it(`should logout user if a valid logout token is provided`, async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        autoRegister: true,
-        signingAlgorithm: 'RS256',
-        buttonText: 'Login with Immich',
-      });
+      await configureOAuth(adminSession.accessToken, { autoRegister: true, signingAlgorithm: 'RS256' });
 
-      const callbackParams = await loginWithOAuth('backchannel-logout-user');
-      const { status: callbackStatus, body: callbackBody } = await request(app)
-        .post('/oauth/callback')
-        .send(callbackParams);
-      expect(callbackStatus).toBe(201);
+      const loginRes = await postCallback(await completeIdpFlow('backchannel-logout-user'));
+      expect(loginRes.status).toBe(201);
+      await expect(getSessions({ headers: asBearerAuth(loginRes.body.accessToken) })).resolves.toHaveLength(1);
 
-      await expect(getSessions({ headers: asBearerAuth(callbackBody.accessToken) })).resolves.toHaveLength(1);
+      const jwt = await generateLogoutToken('http://0.0.0.0:2286', 'backchannel-logout-user');
+      const logoutRes = await request(app).post('/oauth/backchannel-logout').send({ logout_token: jwt });
+      expect(logoutRes.status).toBe(200);
+      expect(logoutRes.body).toMatchObject({});
 
-      const logoutToken = await generateLogoutToken('http://0.0.0.0:2286', 'backchannel-logout-user');
-      const { status, body } = await request(app).post('/oauth/backchannel-logout').send({ logout_token: logoutToken });
-      expect(status).toBe(200);
-      expect(body).toMatchObject({});
-
-      await expect(getSessions({ headers: asBearerAuth(callbackBody.accessToken) })).rejects.toMatchObject({
+      await expect(getSessions({ headers: asBearerAuth(loginRes.body.accessToken) })).rejects.toMatchObject({
         status: 401,
       });
     });
   });
 
-  describe('GET /oauth/frameleaf-mobile-redirect', () => {
-    it('should forward the callback to the Frameleaf app (FL-131)', async () => {
-      const { status, headers } = await request(app).get('/oauth/frameleaf-mobile-redirect?code=abc123&state=xyz789');
-      expect(status).toBe(307);
-      expect(headers.location).toBe('frameleaf-auth:///oauth-callback?code=abc123&state=xyz789');
+  describe('mobile redirects and callback coexistence (FL-131)', () => {
+    it('forwards /oauth/frameleaf-mobile-redirect to the Frameleaf app scheme', async () => {
+      const res = await request(app).get('/oauth/frameleaf-mobile-redirect?code=abc123&state=xyz789');
+      expect(res.status).toBe(307);
+      expect(res.headers.location).toBe('frameleaf-auth:///oauth-callback?code=abc123&state=xyz789');
     });
-  });
 
-  describe('mobile redirect override', () => {
-    beforeAll(async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        buttonText: 'Login with Immich',
-        storageLabelClaim: 'immich_username',
-        mobileOverrideEnabled: true,
-        mobileRedirectUri: mobileOverrideRedirectUri,
+    describe('external mobile override URI', () => {
+      beforeAll(() =>
+        configureOAuth(adminSession.accessToken, {
+          storageLabelClaim: 'frameleaf_username',
+          mobileOverrideEnabled: true,
+          mobileRedirectUri: MOBILE_OVERRIDE_URI,
+        }),
+      );
+
+      it('routes each mobile scheme to its matching override endpoint and completes login', async () => {
+        const legacyApp = await postAuthorize('app.immich:///oauth-callback');
+        expect(legacyApp.status).toBe(201);
+        expect(legacyApp.body).toEqual({ url: expect.stringContaining(`${IDP_ENDPOINTS.internal}/auth?`) });
+        const legacyParams = new URL(legacyApp.body.url).searchParams;
+        expect(legacyParams.get('client_id')).toBe('client-default');
+        expect(legacyParams.get('response_type')).toBe('code');
+        expect(legacyParams.get('redirect_uri')).toBe(MOBILE_OVERRIDE_URI);
+        expect(legacyParams.get('state')).toMatch(/\S/);
+
+        const frameleafApp = await postAuthorize('frameleaf-auth:///oauth-callback');
+        expect(frameleafApp.status).toBe(201);
+        expect(new URL(frameleafApp.body.url).searchParams.get('redirect_uri')).toBe(
+          'https://photos.frameleaf.app/oauth/frameleaf-mobile-redirect',
+        );
+
+        const mobileFlow = await completeIdpFlow('oauth-mobile-override', 'app.immich:///oauth-callback');
+        expect(mobileFlow.url).toEqual(expect.stringContaining(MOBILE_OVERRIDE_URI));
+
+        const rewrittenUrl = mobileFlow.url.replace(MOBILE_OVERRIDE_URI, 'app.immich:///oauth-callback');
+        const callbackRes = await postCallback({ ...mobileFlow, url: rewrittenUrl });
+        expect(callbackRes.status).toBe(201);
+        expect(callbackRes.body).toMatchObject(
+          oauthLoginExpectation('oauth-mobile-override@frameleaf.test', { isAdmin: false, name: 'OAuth User' }),
+        );
       });
     });
 
-    it('should return the mobile redirect uri', async () => {
-      const { status, body } = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'app.immich:///oauth-callback' });
-      expect(status).toBe(201);
-      expect(body).toEqual({ url: expect.stringContaining(`${authServer.internal}/auth?`) });
+    describe('server-hosted mobile callback endpoints', () => {
+      const serverRedirect = `${app}/oauth/mobile-redirect`;
 
-      const params = new URL(body.url).searchParams;
-      expect(params.get('client_id')).toBe('client-default');
-      expect(params.get('response_type')).toBe('code');
-      expect(params.get('redirect_uri')).toBe(mobileOverrideRedirectUri);
-      expect(params.get('state')).toMatch(/\S/);
-    });
+      beforeAll(() =>
+        configureOAuth(adminSession.accessToken, {
+          mobileOverrideEnabled: true,
+          mobileRedirectUri: serverRedirect,
+        }),
+      );
 
-    it('should send the Frameleaf app its own callback beside the mobile redirect (FL-131)', async () => {
-      const { status, body } = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'frameleaf-auth:///oauth-callback' });
-      expect(status).toBe(201);
+      it('assigns distinct redirect URIs and forwards each callback to its own app scheme', async () => {
+        const [legacyAuth, frameleafAuth] = await Promise.all([
+          postAuthorize('app.immich:///oauth-callback'),
+          postAuthorize('frameleaf-auth:///oauth-callback'),
+        ]);
+        expect(legacyAuth.status).toBe(201);
+        expect(frameleafAuth.status).toBe(201);
 
-      const params = new URL(body.url).searchParams;
-      expect(params.get('redirect_uri')).toBe('https://photos.immich.app/oauth/frameleaf-mobile-redirect');
-    });
+        const legacyTarget = new URL(legacyAuth.body.url).searchParams.get('redirect_uri');
+        const frameleafTarget = new URL(frameleafAuth.body.url).searchParams.get('redirect_uri');
+        expect(legacyTarget).toBe(serverRedirect);
+        expect(frameleafTarget).toBe(`${app}/oauth/frameleaf-mobile-redirect`);
+        expect(frameleafTarget).not.toBe(legacyTarget);
 
-    it('should auto register the user by default', async () => {
-      const callbackParams = await loginWithOAuth('oauth-mobile-override', 'app.immich:///oauth-callback');
-      expect(callbackParams.url).toEqual(expect.stringContaining(mobileOverrideRedirectUri));
+        const frameleafFwd = await request(app).get('/oauth/frameleaf-mobile-redirect?code=x&state=y');
+        expect(frameleafFwd.status).toBe(307);
+        expect(frameleafFwd.headers.location).toBe('frameleaf-auth:///oauth-callback?code=x&state=y');
 
-      // simulate redirecting back to mobile app
-      const url = callbackParams.url.replace(mobileOverrideRedirectUri, 'app.immich:///oauth-callback');
-
-      const { status, body } = await request(app)
-        .post('/oauth/callback')
-        .send({ ...callbackParams, url });
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        isAdmin: false,
-        name: 'OAuth User',
-        userEmail: 'oauth-mobile-override@immich.app',
-        userId: expect.any(String),
-      });
-    });
-  });
-
-  // FL-131: the Immich app and the Frameleaf app share one OAuth configuration whose mobile redirect
-  // override is this server's own /api/oauth/mobile-redirect; each app gets its own callback back.
-  describe('Frameleaf and Immich mobile callbacks coexist', () => {
-    const serverMobileRedirect = `${app}/oauth/mobile-redirect`;
-
-    beforeAll(async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        buttonText: 'Login with Immich',
-        mobileOverrideEnabled: true,
-        mobileRedirectUri: serverMobileRedirect,
-      });
-    });
-
-    it('should give each app its own redirect_uri in the same configuration', async () => {
-      const immich = await request(app).post('/oauth/authorize').send({ redirectUri: 'app.immich:///oauth-callback' });
-      const frameleaf = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'frameleaf-auth:///oauth-callback' });
-      expect(immich.status).toBe(201);
-      expect(frameleaf.status).toBe(201);
-
-      const immichRedirect = new URL(immich.body.url).searchParams.get('redirect_uri');
-      const frameleafRedirect = new URL(frameleaf.body.url).searchParams.get('redirect_uri');
-      expect(immichRedirect).toBe(serverMobileRedirect);
-      expect(frameleafRedirect).toBe(`${app}/oauth/frameleaf-mobile-redirect`);
-      expect(frameleafRedirect).not.toBe(immichRedirect);
-    });
-
-    it('should forward the Frameleaf callback to the Frameleaf app only', async () => {
-      const { status, headers } = await request(app).get('/oauth/frameleaf-mobile-redirect?code=x&state=y');
-      expect(status).toBe(307);
-      expect(headers.location).toBe('frameleaf-auth:///oauth-callback?code=x&state=y');
-    });
-
-    it('should forward the Immich callback to the Immich app only', async () => {
-      const { status, headers } = await request(app).get('/oauth/mobile-redirect?code=x&state=y');
-      expect(status).toBe(307);
-      expect(headers.location).toBe('app.immich:///oauth-callback?code=x&state=y');
-    });
-  });
-
-  describe('idTokenClaims', () => {
-    it('should use claims from the ID token if IDP includes them', async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-      });
-      const callbackParams = await loginWithOAuth(OAuthUser.ID_TOKEN_CLAIMS);
-      const { status, body } = await request(app).post('/oauth/callback').send(callbackParams);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        accessToken: expect.any(String),
-        name: 'ID Token User',
-        userEmail: 'oauth-id-token-claims@immich.app',
-        userId: expect.any(String),
+        const legacyFwd = await request(app).get('/oauth/mobile-redirect?code=x&state=y');
+        expect(legacyFwd.status).toBe(307);
+        expect(legacyFwd.headers.location).toBe('app.immich:///oauth-callback?code=x&state=y');
       });
     });
   });
 
-  describe('allowInsecureRequests: false', () => {
-    beforeAll(async () => {
-      await setupOAuth(admin.accessToken, {
-        enabled: true,
-        clientId: OAuthClient.DEFAULT,
-        clientSecret: OAuthClient.DEFAULT,
-        allowInsecureRequests: false,
-      });
+  describe('ID token claims and HTTPS enforcement', () => {
+    it('reads user profile claims from the ID token when present', async () => {
+      await configureOAuth(adminSession.accessToken);
+
+      const res = await postCallback(await completeIdpFlow(OAuthUser.ID_TOKEN_CLAIMS));
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject(
+        oauthLoginExpectation('oauth-id-token-claims@frameleaf.test', { name: 'ID Token User' }),
+      );
     });
 
-    it('should reject OAuth discovery over HTTP', async () => {
-      const { status } = await request(app)
-        .post('/oauth/authorize')
-        .send({ redirectUri: 'http://127.0.0.1:2285/auth/login' });
-      expect(status).toBe(500);
+    it('rejects HTTP OAuth discovery when allowInsecureRequests is false', async () => {
+      await configureOAuth(adminSession.accessToken, { allowInsecureRequests: false });
+
+      const res = await postAuthorize(WEB_LOGIN_REDIRECT);
+      expect(res.status).toBe(500);
     });
   });
 });

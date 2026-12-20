@@ -1,43 +1,37 @@
-name: CodeQL
+# Frameleaf 1.4.0 CodeQL static analysis workflow.
+# Pull requests run read-only analysis; only mainline pushes upload SARIF results.
+name: Frameleaf CodeQL
 'on':
   workflow_dispatch: null
-  pull_request:
-    branches:
-      - main
-  push:
-    branches:
-      - main
+  pull_request: { branches: [main] }
+  push: { branches: [main] }
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-permissions:
-  contents: read
-jobs:
-  analyze:
-    name: Analyze
+  {
+    group: '${{ github.workflow }}-${{ github.ref }}',
+    cancel-in-progress: true,
+  }
+permissions: { contents: read }
+jobs: # static analysis and mainline SARIF upload
+  analyze: # read-only CodeQL matrix scan
+    name: CodeQL Analyze
+    # CodeQL actions and upload endpoints are GitHub-hosted only (FL-1678).
+    if: ${{ github.server_url == 'https://github.com' && github.repository == 'Frameleaf/frameleaf-app' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        language:
-          - javascript
-          - python
-    steps:
-      - name: Checkout repository
+    timeout-minutes: 60
+    permissions: { contents: read }
+    strategy: { fail-fast: false, matrix: { language: [javascript, python] } }
+    steps: # checkout, init, autobuild, analyze, archive
+      - name: Check out candidate source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Initialize CodeQL
+        with: { persist-credentials: false }
+      - name: Configure CodeQL database
         uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d
-        with:
-          languages: ${{ matrix.language }}
-          # One trap cache per main commit (~70 MB each) filled half the 10 GB Actions cache.
+        with: # disable trap cache to conserve Actions cache quota
+          languages: '${{ matrix.language }}'
           trap-caching: false
-      - name: Autobuild
+      - name: Run CodeQL autobuild
         uses: github/codeql-action/autobuild@24c54180a607b1449ed407dd24f251e4e9147c8d
-      - name: Perform CodeQL Analysis
+      - name: Execute CodeQL scan
         uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d
         with:
           category: /language:${{matrix.language}}
@@ -50,23 +44,16 @@ jobs:
           name: codeql-${{ matrix.language }}
           path: codeql-results
           retention-days: 7
-    # CodeQL's actions and results only work on GitHub (FL-1678).
-    if: ${{ github.server_url == 'https://github.com' && github.repository == 'Frameleaf/frameleaf-app' }}
-    timeout-minutes: 60
   publish-results:
     name: Publish mainline CodeQL findings
     if:
-      ${{ github.repository == 'Frameleaf/frameleaf-app' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      }}
-    needs:
-      - analyze
+      ${{ github.repository == 'Frameleaf/frameleaf-app' && github.event_name == 'push' && github.ref ==
+      'refs/heads/main' }}
+    needs: [analyze]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    steps:
+    permissions: { contents: read, actions: read, security-events: write }
+    steps: # download artifacts and upload SARIF on main
       - name: Download this run analysis reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -75,5 +62,4 @@ jobs:
           merge-multiple: true
       - name: Upload trusted mainline SARIF
         uses: github/codeql-action/upload-sarif@24c54180a607b1449ed407dd24f251e4e9147c8d
-        with:
-          sarif_file: codeql-reports
+        with: { sarif_file: codeql-reports }

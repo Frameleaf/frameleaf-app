@@ -4,8 +4,20 @@ import z from 'zod';
 import { NotificationLevel, NotificationLevelSchema, NotificationType, NotificationTypeSchema } from 'src/enum.js';
 import { isoDatetimeToDate, stringToBool } from 'src/validation.js';
 
-// Any UUID version: the importers write v5 ids so that re-running an import doesn't repeat a notification.
+// ============================================================================
+// Shared Field Builders
+// ============================================================================
+
+// Any UUID version is accepted so deterministic v5 notification IDs remain idempotent.
 const NotificationIdSchema = z.uuid();
+
+const notificationDataField = () =>
+  z.record(z.string(), z.unknown()).optional().describe('Additional notification data');
+const readAtNullishField = (description: string) => isoDatetimeToDate.nullish().describe(description);
+
+// ============================================================================
+// Email & Template Schemas
+// ============================================================================
 
 const TestEmailResponseSchema = z
   .object({
@@ -26,6 +38,14 @@ const TemplateSchema = z
   })
   .meta({ id: 'TemplateDto' });
 
+// ============================================================================
+// Notification Request & Response Schemas
+// ============================================================================
+
+const NotificationIdParamSchema = z.object({
+  id: NotificationIdSchema,
+});
+
 const NotificationSchema = z
   .object({
     id: NotificationIdSchema.describe('Notification ID'),
@@ -34,7 +54,7 @@ const NotificationSchema = z
     type: NotificationTypeSchema,
     title: z.string().describe('Notification title'),
     description: z.string().optional().describe('Notification description'),
-    data: z.record(z.string(), z.unknown()).optional().describe('Additional notification data'),
+    data: notificationDataField(),
     readAt: isoDatetimeToDate.optional().describe('Date when notification was read'),
   })
   .meta({ id: 'NotificationDto' });
@@ -54,22 +74,22 @@ const NotificationCreateSchema = z
     type: NotificationTypeSchema.optional(),
     title: z.string().describe('Notification title'),
     description: z.string().nullish().describe('Notification description'),
-    data: z.record(z.string(), z.unknown()).optional().describe('Additional notification data'),
-    readAt: isoDatetimeToDate.nullish().describe('Date when notification was read'),
+    data: notificationDataField(),
+    readAt: readAtNullishField('Date when notification was read'),
     userId: z.uuidv4().describe('User ID to send notification to'),
   })
   .meta({ id: 'NotificationCreateDto' });
 
 const NotificationUpdateSchema = z
   .object({
-    readAt: isoDatetimeToDate.nullish().describe('Date when notification was read'),
+    readAt: readAtNullishField('Date when notification was read'),
   })
   .meta({ id: 'NotificationUpdateDto' });
 
 const NotificationUpdateAllSchema = z
   .object({
     ids: z.array(NotificationIdSchema).min(1).describe('Notification IDs to update'),
-    readAt: isoDatetimeToDate.nullish().describe('Date when notifications were read'),
+    readAt: readAtNullishField('Date when notifications were read'),
   })
   .meta({ id: 'NotificationUpdateAllDto' });
 
@@ -79,10 +99,14 @@ const NotificationDeleteAllSchema = z
   })
   .meta({ id: 'NotificationDeleteAllDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
 export class TestEmailResponseDto extends createZodDto(TestEmailResponseSchema) {}
 export class TemplateResponseDto extends createZodDto(TemplateResponseSchema) {}
 export class TemplateDto extends createZodDto(TemplateSchema) {}
-export class NotificationIdParamDto extends createZodDto(z.object({ id: NotificationIdSchema })) {}
+export class NotificationIdParamDto extends createZodDto(NotificationIdParamSchema) {}
 export class NotificationDto extends createZodDto(NotificationSchema) {}
 export class NotificationSearchDto extends createZodDto(NotificationSearchSchema) {}
 export class NotificationCreateDto extends createZodDto(NotificationCreateSchema) {}
@@ -90,7 +114,11 @@ export class NotificationUpdateDto extends createZodDto(NotificationUpdateSchema
 export class NotificationUpdateAllDto extends createZodDto(NotificationUpdateAllSchema) {}
 export class NotificationDeleteAllDto extends createZodDto(NotificationDeleteAllSchema) {}
 
-type MapNotification = {
+// ============================================================================
+// Mappers
+// ============================================================================
+
+type NotificationRecord = {
   id: string;
   createdAt: Date;
   updateId?: string;
@@ -102,26 +130,24 @@ type MapNotification = {
   readAt: Date | null;
 };
 
-export const mapNotification = (notification: MapNotification): NotificationDto => {
-  return {
-    id: notification.id,
-    createdAt: notification.createdAt,
-    level: notification.level,
-    type: notification.type,
-    title: notification.title,
-    description: notification.description ?? undefined,
-    data: notification.data ?? undefined,
-    readAt: notification.readAt ?? undefined,
-  };
-};
+export const mapNotification = (entity: NotificationRecord): NotificationDto => ({
+  id: entity.id,
+  createdAt: entity.createdAt,
+  level: entity.level,
+  type: entity.type,
+  title: entity.title,
+  description: entity.description ?? undefined,
+  data: entity.data ?? undefined,
+  readAt: entity.readAt ?? undefined,
+});
 
 /**
- * For responses clients fetch routinely. An import's lost-originals report holds up to 1,000 file
- * records (about 820 KB); only `GET /notifications/:id` returns them, and the row keeps them.
+ * Strips heavy item lists from list/summary payloads while preserving the full record for
+ * single-notification reads (`GET /notifications/:id`).
  */
-export const mapNotificationSummary = (notification: MapNotification): NotificationDto =>
-  mapNotification(
-    notification.data?.kind === 'immich-import-lost-originals'
-      ? { ...notification, data: omit(notification.data, 'items') }
-      : notification,
-  );
+export const mapNotificationSummary = (entity: NotificationRecord): NotificationDto => {
+  if (entity.data?.kind !== 'immich-import-lost-originals') {
+    return mapNotification(entity);
+  }
+  return mapNotification({ ...entity, data: omit(entity.data, 'items') });
+};

@@ -3,11 +3,11 @@
   import type { ComponentProps } from 'svelte';
   import ManagePeoplePage from './+page.svelte';
 
-  interface Props {
+  type WrapperProps = {
     data: ComponentProps<typeof ManagePeoplePage>['data'];
-  }
+  };
 
-  let { data }: Props = $props();
+  let { data }: WrapperProps = $props();
 </script>
 
 <TooltipProvider>

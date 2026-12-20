@@ -30,144 +30,11 @@ export type SharedLinkSearchOptions = HiddenContentQueryOptions & {
   userId: string;
   id?: string;
   albumId?: string;
-  /** FL-1795: at most this many links, newest first, each with the `cursorAt` a next page starts after. */
+  /** Page size limit when listing links newest first with keyset cursors. */
   take?: number;
-  /** FL-1795: only links older than this one (its `cursorAt` and id). */
+  /** Keyset cursor for links older than `(at, id)`. */
   after?: { at: string; id: string };
 };
-
-/**
- * The links `getAll` lists: a link to chosen items, or one whose album still exists and still has an
- * owner whose account is not being deleted (the same album and owner joins `getAll` reads them with).
- */
-const isListed = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
-  eb.or([
-    eb('shared_link.type', '=', SharedLinkType.Individual),
-    eb.exists(
-      withSharedLinkAlbum(eb)
-        .innerJoinLateral(withAlbumOwner, (join) => join.onTrue())
-        .clearSelect()
-        .select(sql.lit(1).as('one')),
-    ),
-  ]);
-
-type SharedLinkPrivacyOptions = HiddenContentQueryOptions;
-
-/**
- * The assets a shared link shows. Locked media never appears in a shared link (owner decision,
- * September 22, 2026), not even to the link's creator: a link is a shared context, and an asset moved
- * into the Locked folder after it was linked drops out of the link's views here.
- */
-const withSharedAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options: SharedLinkPrivacyOptions = {}) => {
-  return eb
-    .selectFrom('shared_link_asset')
-    .whereRef('shared_link.id', '=', 'shared_link_asset.sharedLinkId')
-    .innerJoin('asset', 'asset.id', 'shared_link_asset.assetId')
-    .where('asset.deletedAt', 'is', null)
-    .where(isNotLocked('asset'))
-    .$call((qb) => withHiddenContentFilter(qb, options))
-    .selectAll('asset')
-    .orderBy('asset.fileCreatedAt', 'asc');
-};
-
-/** How many items a link's cover shows. */
-const COVER_ASSETS = 4;
-
-/** An album link's items, by the rules of `withSharedAssets`: nothing deleted, Locked or hidden from this viewer. */
-const withSharedAlbumAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options: SharedLinkPrivacyOptions = {}) => {
-  return eb
-    .selectFrom('asset')
-    .where(
-      assetInAlbums(
-        sharedAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
-      ),
-    )
-    .where('asset.deletedAt', 'is', null)
-    .where(isNotLocked('asset'))
-    .$call((qb) => withHiddenContentFilter(qb, options));
-};
-
-export const withExifInfo = (eb: ExpressionBuilder<DB, 'asset'>) => {
-  return eb
-    .selectFrom('asset_exif')
-    .select(columns.exif)
-    .whereRef('asset_exif.assetId', '=', 'asset.id')
-    .as('exifInfo');
-};
-
-const withAlbumOwner = (eb: ExpressionBuilder<DB, 'album'>) => {
-  return eb
-    .selectFrom('user')
-    .select(columns.user)
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('album_user')
-          .where('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
-          .whereRef('album_user.albumId', '=', 'album.id')
-          .whereRef('album_user.userId', '=', 'user.id'),
-      ),
-    )
-    .where('user.deletedAt', 'is', null)
-    .as('owner');
-};
-
-/**
- * The link owner's display name, the only detail of the owner a link's viewers are told (FL-83,
- * prototype "Shared by …"). Selecting the name alone keeps the owner's email, id lookups and profile
- * image path out of what an anonymous visitor receives.
- */
-const withSharedLinkOwner = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
-  return jsonObjectFrom(
-    eb
-      .selectFrom('user')
-      .select('user.name')
-      .whereRef('user.id', '=', 'shared_link.userId')
-      .where('user.deletedAt', 'is', null),
-  ).as('owner');
-};
-
-/** FL-826: whether the link serves web-size downloads only; a link without an option row does not. */
-const withWebSizeOnly = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
-  eb.fn
-    .coalesce(
-      eb
-        .selectFrom('shared_link_option')
-        .select('shared_link_option.webSizeOnly')
-        .whereRef('shared_link_option.sharedLinkId', '=', 'shared_link.id'),
-      sql<boolean>`false`,
-    )
-    .as('webSizeOnly');
-
-/** Whether the album link includes all sub-albums and their media; a link without an option row does not. */
-const withIncludeSubAlbums = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
-  eb.fn
-    .coalesce(
-      eb
-        .selectFrom('shared_link_option')
-        .select('shared_link_option.includeSubAlbums')
-        .whereRef('shared_link_option.sharedLinkId', '=', 'shared_link.id'),
-      sql<boolean>`false`,
-    )
-    .as('includeSubAlbums');
-
-/** FL-887: how many items came in through the link (`shared_link_upload`, kept out of `DB`). */
-const withUploadCount = () =>
-  sql<number>`(select count(*)::int from shared_link_upload where shared_link_upload."linkId" = "shared_link"."id")`.as(
-    'uploadCount',
-  );
-
-/**
- * FL-887: the upload log, typed on its own. ponytail: kept out of `DB`, because one more table there takes the
- * server over TypeScript's union limit (TS2590).
- */
-type SharedLinkUploadDB = Pick<DB, 'asset'> & { shared_link_upload: SharedLinkUploadTable };
-
-/**
- * FL-915: the view and download totals, typed on their own. ponytail: kept out of `DB`, because one more table
- * there takes the server over TypeScript's union limit (TS2590).
- */
-type SharedLinkActivityDB = { shared_link_activity: SharedLinkActivityTable };
 
 export type SharedLinkActivity = {
   sharedLinkId: string;
@@ -177,15 +44,110 @@ export type SharedLinkActivity = {
   lastDownloadedAt: Date | null;
 };
 
-export type SharedLinkUpload = { assetId: string; uploaderName: string | null; createdAt: Date; type: AssetType };
+export type SharedLinkUpload = {
+  assetId: string;
+  uploaderName: string | null;
+  createdAt: Date;
+  type: AssetType;
+};
 
-const withSharedLinkAlbum = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
-  return eb
+type SharedLinkPrivacyOptions = HiddenContentQueryOptions;
+type SharedLinkUploadSchema = Pick<DB, 'asset'> & { shared_link_upload: SharedLinkUploadTable };
+type SharedLinkActivitySchema = { shared_link_activity: SharedLinkActivityTable };
+type SharedLinkOptionPatch = { webSizeOnly?: boolean; includeSubAlbums?: boolean };
+
+const LINK_COVER_LIMIT = 4;
+
+export const withExifInfo = (eb: ExpressionBuilder<DB, 'asset'>) =>
+  eb.selectFrom('asset_exif').select(columns.exif).whereRef('asset_exif.assetId', '=', 'asset.id').as('exifInfo');
+
+const selectAlbumOwner = (eb: ExpressionBuilder<DB, 'album'>) =>
+  eb
+    .selectFrom('user')
+    .select(columns.user)
+    .where((userEb) =>
+      userEb.exists(
+        userEb
+          .selectFrom('album_user')
+          .where('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
+          .whereRef('album_user.albumId', '=', 'album.id')
+          .whereRef('album_user.userId', '=', 'user.id'),
+      ),
+    )
+    .where('user.deletedAt', 'is', null)
+    .as('owner');
+
+const selectLinkAlbum = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
+  eb
     .selectFrom('album')
     .selectAll('album')
     .whereRef('album.id', '=', 'shared_link.albumId')
     .where('album.deletedAt', 'is', null);
-};
+
+const isLinkVisibleInListing = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
+  eb.or([
+    eb('shared_link.type', '=', SharedLinkType.Individual),
+    eb.exists(
+      selectLinkAlbum(eb)
+        .innerJoinLateral(selectAlbumOwner, (join) => join.onTrue())
+        .clearSelect()
+        .select(sql.lit(1).as('one')),
+    ),
+  ]);
+
+const selectDirectLinkAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options: SharedLinkPrivacyOptions = {}) =>
+  eb
+    .selectFrom('shared_link_asset')
+    .whereRef('shared_link.id', '=', 'shared_link_asset.sharedLinkId')
+    .innerJoin('asset', 'asset.id', 'shared_link_asset.assetId')
+    .where('asset.deletedAt', 'is', null)
+    .where(isNotLocked('asset'))
+    .$call((qb) => withHiddenContentFilter(qb, options))
+    .selectAll('asset')
+    .orderBy('asset.fileCreatedAt', 'asc');
+
+const selectAlbumLinkAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options: SharedLinkPrivacyOptions = {}) =>
+  eb
+    .selectFrom('asset')
+    .where(
+      assetInAlbums(
+        sharedAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
+      ),
+    )
+    .where('asset.deletedAt', 'is', null)
+    .where(isNotLocked('asset'))
+    .$call((qb) => withHiddenContentFilter(qb, options));
+
+const selectLinkOwnerName = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
+  jsonObjectFrom(
+    eb
+      .selectFrom('user')
+      .select('user.name')
+      .whereRef('user.id', '=', 'shared_link.userId')
+      .where('user.deletedAt', 'is', null),
+  ).as('owner');
+
+const selectOptionFlag = <K extends 'webSizeOnly' | 'includeSubAlbums'>(
+  eb: ExpressionBuilder<DB, 'shared_link'>,
+  column: K,
+) =>
+  eb.fn
+    .coalesce(
+      eb
+        .selectFrom('shared_link_option')
+        .select(`shared_link_option.${column}` as const)
+        .whereRef('shared_link_option.sharedLinkId', '=', 'shared_link.id'),
+      sql<boolean>`false`,
+    )
+    .as(column);
+
+const selectWebSizeOnly = (eb: ExpressionBuilder<DB, 'shared_link'>) => selectOptionFlag(eb, 'webSizeOnly');
+const selectIncludeSubAlbums = (eb: ExpressionBuilder<DB, 'shared_link'>) => selectOptionFlag(eb, 'includeSubAlbums');
+
+const selectUploadCount = () =>
+  sql<number>`(select count(*)::int from shared_link_upload where shared_link_upload."linkId" = "shared_link"."id")`.as(
+    'uploadCount',
+  );
 
 @Injectable()
 export class SharedLinkRepository {
@@ -198,21 +160,21 @@ export class SharedLinkRepository {
       .selectAll('shared_link')
       .select((eb) =>
         jsonArrayFrom(
-          withSharedAssets(eb, options)
+          selectDirectLinkAssets(eb, options)
             .innerJoinLateral(withExifInfo, (join) => join.onTrue())
-            .select((eb) => eb.fn.toJson('exifInfo').as('exifInfo')),
+            .select((assetEb) => assetEb.fn.toJson('exifInfo').as('exifInfo')),
         ).as('assets'),
       )
-      .select(withSharedLinkOwner)
-      .select(withWebSizeOnly)
-      .select(withIncludeSubAlbums)
-      .select(withUploadCount)
+      .select(selectLinkOwnerName)
+      .select(selectWebSizeOnly)
+      .select(selectIncludeSubAlbums)
+      .select(selectUploadCount)
       .leftJoinLateral(
         (eb) =>
-          withSharedLinkAlbum(eb)
+          selectLinkAlbum(eb)
             .leftJoinLateral(
-              (eb) =>
-                eb
+              (albumEb) =>
+                albumEb
                   .selectFrom('asset')
                   .selectAll('asset')
                   .where(
@@ -221,29 +183,27 @@ export class SharedLinkRepository {
                     ),
                   )
                   .where('asset.deletedAt', 'is', null)
-                  // an album's Locked members never show through its shared link, see withSharedAssets
                   .where(isNotLocked('asset'))
                   .$call((qb) => withHiddenContentFilter(qb, options))
                   .innerJoinLateral(withExifInfo, (join) => join.onTrue())
-                  .select((eb) => eb.fn.toJson(eb.table('exifInfo')).as('exifInfo'))
+                  .select((assetEb) => assetEb.fn.toJson(assetEb.table('exifInfo')).as('exifInfo'))
                   .orderBy('asset.fileCreatedAt', 'asc')
                   .as('assets'),
               (join) => join.onTrue(),
             )
-            .innerJoinLateral(withAlbumOwner, (join) => join.onTrue())
-            .select((eb) =>
-              eb.fn
+            .innerJoinLateral(selectAlbumOwner, (join) => join.onTrue())
+            .select((albumEb) =>
+              albumEb.fn
                 .coalesce(
-                  eb.fn
+                  albumEb.fn
                     .jsonAgg('assets')
                     .orderBy('assets.fileCreatedAt', 'asc')
                     .filterWhere('assets.id', 'is not', null),
-
                   sql`'[]'`,
                 )
                 .as('assets'),
             )
-            .select((eb) => eb.fn.toJson('owner').as('owner'))
+            .select((albumEb) => albumEb.fn.toJson('owner').as('owner'))
             .groupBy(['album.id', sql`"owner".*`])
             .as('album'),
         (join) => join.onTrue(),
@@ -256,7 +216,7 @@ export class SharedLinkRepository {
       .executeTakeFirst();
   }
 
-  /** FL-1795: how many links of each type `getAll` lists for this user, without reading any of them. */
+  /** Counts visible album and individual links for a user without hydrating link payloads. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getCounts(userId: string): Promise<{ album: number; individual: number }> {
     const rows = await this.db
@@ -264,11 +224,15 @@ export class SharedLinkRepository {
       .select('shared_link.type')
       .select(sql<number>`count(*)::int`.as('count'))
       .where('shared_link.userId', '=', userId)
-      .where(isListed)
+      .where(isLinkVisibleInListing)
       .groupBy('shared_link.type')
       .execute();
-    const countOf = (type: SharedLinkType) => rows.find((row) => row.type === type)?.count ?? 0;
-    return { album: countOf(SharedLinkType.Album), individual: countOf(SharedLinkType.Individual) };
+
+    const byType = new Map(rows.map((row) => [row.type, row.count]));
+    return {
+      album: byType.get(SharedLinkType.Album) ?? 0,
+      individual: byType.get(SharedLinkType.Individual) ?? 0,
+    };
   }
 
   @GenerateSql(
@@ -279,196 +243,120 @@ export class SharedLinkRepository {
     },
   )
   getAll({ userId, id, albumId, take, after, ...options }: SharedLinkSearchOptions) {
-    return (
-      this.db
-        .selectFrom('shared_link')
-        .selectAll('shared_link')
-        .select((eb) => jsonArrayFrom(withSharedAssets(eb, options).limit(COVER_ASSETS)).as('assets'))
-        .select(withWebSizeOnly)
-        .select(withIncludeSubAlbums)
-        .select(withUploadCount)
-        // What a card shows of the link without loading its contents: how much it shares, and an album's cover items
-        // (the cover its owner chose, then the newest).
-        .select((eb) =>
-          eb
-            .case()
-            .when('shared_link.type', '=', SharedLinkType.Album)
-            .then(withSharedAlbumAssets(eb, options).select(sql<number>`count(*)::int`.as('count')))
-            .else(
-              withSharedAssets(eb, options)
-                .clearSelect()
-                .clearOrderBy()
-                .select(sql<number>`count(*)::int`.as('count')),
-            )
-            .end()
-            .as('assetCount'),
-        )
-        .select((eb) =>
-          jsonArrayFrom(
-            withSharedAlbumAssets(eb, options)
-              .innerJoin('album as cover_album', 'cover_album.id', 'shared_link.albumId')
-              .select('asset.id')
-              .orderBy((eb) => eb('asset.id', '=', eb.ref('cover_album.albumThumbnailAssetId')), 'desc')
-              .orderBy('asset.fileCreatedAt', 'desc')
-              .limit(COVER_ASSETS),
-          ).as('coverAssets'),
-        )
-        .where('shared_link.userId', '=', userId)
-        .leftJoinLateral(
-          (eb) =>
-            withSharedLinkAlbum(eb)
-              .innerJoinLateral(withAlbumOwner, (join) => join.onTrue())
-              .select((eb) => eb.fn.toJson('owner').as('owner'))
-              .as('album'),
-          (join) => join.onTrue(),
-        )
-        .select((eb) => eb.fn.toJson('album').$castTo<ShallowDehydrateObject<Album> | null>().as('album'))
-        .where((eb) => eb.or([eb('shared_link.type', '=', SharedLinkType.Individual), eb('album.id', 'is not', null)]))
-        .$if(!!albumId, (eb) => eb.where('shared_link.albumId', '=', albumId!))
-        .$if(!!id, (eb) => eb.where('shared_link.id', '=', id!))
-        // the stored time in full: a JavaScript date drops the microseconds a next page has to start after
-        .$if(!!take, (qb) => qb.select(sql<string>`"shared_link"."createdAt"::text`.as('cursorAt')).limit(take!))
-        .$if(!!after, (qb) =>
-          qb.where(
-            sql<boolean>`("shared_link"."createdAt", "shared_link"."id") < (${after!.at}::timestamptz, ${after!.id}::uuid)`,
-          ),
-        )
-        .orderBy('shared_link.createdAt', 'desc')
-        .orderBy('shared_link.id', 'desc')
-        .execute()
-    );
+    return this.db
+      .selectFrom('shared_link')
+      .selectAll('shared_link')
+      .select((eb) => jsonArrayFrom(selectDirectLinkAssets(eb, options).limit(LINK_COVER_LIMIT)).as('assets'))
+      .select(selectWebSizeOnly)
+      .select(selectIncludeSubAlbums)
+      .select(selectUploadCount)
+      .select((eb) =>
+        eb
+          .case()
+          .when('shared_link.type', '=', SharedLinkType.Album)
+          .then(selectAlbumLinkAssets(eb, options).select(sql<number>`count(*)::int`.as('count')))
+          .else(
+            selectDirectLinkAssets(eb, options)
+              .clearSelect()
+              .clearOrderBy()
+              .select(sql<number>`count(*)::int`.as('count')),
+          )
+          .end()
+          .as('assetCount'),
+      )
+      .select((eb) =>
+        jsonArrayFrom(
+          selectAlbumLinkAssets(eb, options)
+            .innerJoin('album as cover_album', 'cover_album.id', 'shared_link.albumId')
+            .select('asset.id')
+            .orderBy((orderEb) => orderEb('asset.id', '=', orderEb.ref('cover_album.albumThumbnailAssetId')), 'desc')
+            .orderBy('asset.fileCreatedAt', 'desc')
+            .limit(LINK_COVER_LIMIT),
+        ).as('coverAssets'),
+      )
+      .where('shared_link.userId', '=', userId)
+      .leftJoinLateral(
+        (eb) =>
+          selectLinkAlbum(eb)
+            .innerJoinLateral(selectAlbumOwner, (join) => join.onTrue())
+            .select((albumEb) => albumEb.fn.toJson('owner').as('owner'))
+            .as('album'),
+        (join) => join.onTrue(),
+      )
+      .select((eb) => eb.fn.toJson('album').$castTo<ShallowDehydrateObject<Album> | null>().as('album'))
+      .where((eb) => eb.or([eb('shared_link.type', '=', SharedLinkType.Individual), eb('album.id', 'is not', null)]))
+      .$if(Boolean(albumId), (qb) => qb.where('shared_link.albumId', '=', albumId!))
+      .$if(Boolean(id), (qb) => qb.where('shared_link.id', '=', id!))
+      .$if(Boolean(take), (qb) => qb.select(sql<string>`"shared_link"."createdAt"::text`.as('cursorAt')).limit(take!))
+      .$if(Boolean(after), (qb) =>
+        qb.where(
+          sql<boolean>`("shared_link"."createdAt", "shared_link"."id") < (${after!.at}::timestamptz, ${after!.id}::uuid)`,
+        ),
+      )
+      .orderBy('shared_link.createdAt', 'desc')
+      .orderBy('shared_link.id', 'desc')
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.BUFFER] })
   getByKey(key: Buffer) {
-    return this.authBuilder().where('shared_link.key', '=', key).executeTakeFirst();
+    return this.buildAuthQuery().where('shared_link.key', '=', key).executeTakeFirst();
   }
 
   @GenerateSql({ params: [DummyValue.BUFFER] })
   getBySlug(slug: string) {
-    return this.authBuilder().where('shared_link.slug', '=', slug).executeTakeFirst();
+    return this.buildAuthQuery().where('shared_link.slug', '=', slug).executeTakeFirst();
   }
 
-  private authBuilder() {
-    return this.db
-      .selectFrom('shared_link')
-      .leftJoin('album', 'album.id', 'shared_link.albumId')
-      .where('album.deletedAt', 'is', null)
-      .where('shared_link.userId', 'in', (eb) =>
-        eb
-          .selectFrom('user')
-          .select('user.id')
-          .where('user.importClaimPending', '=', false)
-          // FL-814: the links of an account whose access ended stop working until it is extended
-          .where((eb) => eb.or([eb('user.accessEndsAt', 'is', null), eb('user.accessEndsAt', '>', sql<Date>`now()`)])),
-      )
-      .select((eb) => [
-        'shared_link.id',
-        'shared_link.userId',
-        'shared_link.albumId',
-        'shared_link.expiresAt',
-        'shared_link.showExif',
-        'shared_link.allowUpload',
-        'shared_link.allowDownload',
-        'shared_link.password',
-        'shared_link.uploadOnly',
-        'shared_link.askUploaderName',
-        'shared_link.uploadLimit',
-        withWebSizeOnly(eb),
-        withIncludeSubAlbums(eb),
-        jsonObjectFrom(
-          eb
-            .selectFrom('user')
-            .select(columns.authUser)
-            .whereRef('user.id', '=', 'shared_link.userId')
-            .where('user.deletedAt', 'is', null),
-        ).as('user'),
-      ])
-      .where((eb) => eb.or([eb('shared_link.type', '=', SharedLinkType.Individual), eb('album.id', 'is not', null)]));
-  }
-
-  async create(
-    entity: Insertable<SharedLinkTable> & { assetIds?: string[]; webSizeOnly?: boolean; includeSubAlbums?: boolean },
-  ) {
+  async create(entity: Insertable<SharedLinkTable> & SharedLinkOptionPatch & { assetIds?: string[] }) {
     const { id } = await this.db
       .insertInto('shared_link')
       .values(omit(entity, 'assetIds', 'webSizeOnly', 'includeSubAlbums'))
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    await this.setOptions(id, entity);
-
-    if (entity.assetIds && entity.assetIds.length > 0) {
-      await this.db
-        .insertInto('shared_link_asset')
-        .values(entity.assetIds!.map((assetId) => ({ assetId, sharedLinkId: id })))
-        .execute();
-    }
+    await this.upsertOptions(id, entity);
+    await this.insertLinkAssets(id, entity.assetIds);
 
     return this.getSharedLinks(id);
   }
 
   async update(
-    entity: Updateable<SharedLinkTable> & {
-      id: string;
-      assetIds?: string[];
-      webSizeOnly?: boolean;
-      includeSubAlbums?: boolean;
-    },
+    entity: Updateable<SharedLinkTable> &
+      SharedLinkOptionPatch & {
+        id: string;
+        assetIds?: string[];
+      },
   ) {
     const { id } = await this.db
       .updateTable('shared_link')
-      // callers spread a link loaded by `get`, whose relations (including the read-only `owner` name) are not columns
       .set(omit(entity, 'assets', 'album', 'owner', 'assetIds', 'webSizeOnly', 'includeSubAlbums', 'subAlbums'))
       .where('shared_link.id', '=', entity.id)
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    await this.setOptions(id, entity);
-
-    if (entity.assetIds && entity.assetIds.length > 0) {
-      await this.db
-        .insertInto('shared_link_asset')
-        .values(entity.assetIds!.map((assetId) => ({ assetId, sharedLinkId: id })))
-        .execute();
-    }
+    await this.upsertOptions(id, entity);
+    await this.insertLinkAssets(id, entity.assetIds);
 
     return this.getSharedLinks(id);
   }
 
-  /** FL-826: stores the link's Frameleaf options; an option left out keeps its stored value. */
-  private async setOptions(
-    id: string,
-    { webSizeOnly, includeSubAlbums }: { webSizeOnly?: boolean; includeSubAlbums?: boolean },
-  ) {
-    if (webSizeOnly === undefined && includeSubAlbums === undefined) {
-      return;
-    }
-    const update: Updateable<SharedLinkOptionTable> = {
-      ...(webSizeOnly !== undefined && { webSizeOnly }),
-      ...(includeSubAlbums !== undefined && { includeSubAlbums }),
-    };
-    await this.db
-      .insertInto('shared_link_option')
-      .values({
-        sharedLinkId: id,
-        ...(webSizeOnly !== undefined && { webSizeOnly }),
-        ...(includeSubAlbums !== undefined && { includeSubAlbums }),
-      })
-      .onConflict((oc) => oc.column('sharedLinkId').doUpdateSet(update))
-      .execute();
-  }
-
-  /**
-   * The sub-albums `ownerId`'s link to this album reaches with `includeSubAlbums`, each with how many visible items it
-   * and the albums below it hold, and its newest item as a cover when it has none.
-   */
+  /** Lists sub-albums reachable from an album link when `includeSubAlbums` is enabled. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
   async getSubAlbums(
     albumId: string,
     ownerId: string,
     options: SharedLinkPrivacyOptions = {},
   ): Promise<SharedLinkSubAlbum[]> {
+    const visibleSubAlbumAssetQuery = (eb: ExpressionBuilder<DB, 'album'>) =>
+      eb
+        .selectFrom('asset')
+        .where(assetInAlbums(sharedAlbumIds(sql.ref('album.id'), asUuid(ownerId))))
+        .where('asset.deletedAt', 'is', null)
+        .where(isNotLocked('asset'))
+        .where(sql<boolean>`not ${isPrintBack('asset')}`)
+        .$call((qb) => withHiddenContentFilter(qb, options));
+
     const rows = await this.db
       .selectFrom('album')
       .select([
@@ -484,25 +372,13 @@ export class SharedLinkRepository {
         'album.color',
       ])
       .select((eb) =>
-        eb
-          .selectFrom('asset')
+        visibleSubAlbumAssetQuery(eb)
           .select(sql<number>`count(*)::int`.as('count'))
-          .where(assetInAlbums(sharedAlbumIds(sql.ref('album.id'), asUuid(ownerId))))
-          .where('asset.deletedAt', 'is', null)
-          .where(isNotLocked('asset'))
-          .where(sql<boolean>`not ${isPrintBack('asset')}`)
-          .$call((qb) => withHiddenContentFilter(qb, options))
           .as('assetCount'),
       )
       .select((eb) =>
-        eb
-          .selectFrom('asset')
+        visibleSubAlbumAssetQuery(eb)
           .select('asset.id')
-          .where(assetInAlbums(sharedAlbumIds(sql.ref('album.id'), asUuid(ownerId))))
-          .where('asset.deletedAt', 'is', null)
-          .where(isNotLocked('asset'))
-          .where(sql<boolean>`not ${isPrintBack('asset')}`)
-          .$call((qb) => withHiddenContentFilter(qb, options))
           .orderBy('asset.fileCreatedAt', 'desc')
           .limit(1)
           .as('fallbackThumbnailAssetId'),
@@ -527,10 +403,7 @@ export class SharedLinkRepository {
     }));
   }
 
-  /**
-   * FL-161: replace a link's plaintext password with its hash, only while it still holds exactly that
-   * plaintext, so two first unlocks at once (or an edit meanwhile) never overwrite each other.
-   */
+  /** Atomically upgrades a legacy plaintext link password to its hashed value if unchanged. */
   async replaceLegacyPassword(id: string, legacy: string, hashed: string): Promise<boolean> {
     const result = await this.db
       .updateTable('shared_link')
@@ -541,7 +414,7 @@ export class SharedLinkRepository {
     return Number(result.numUpdatedRows) > 0;
   }
 
-  /** FL-887: how many items came in through the link, for its item limit. */
+  /** Counts items uploaded through this shared link. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async countUploads(linkId: string): Promise<number> {
     const { count } = await this.uploadDb()
@@ -552,21 +425,17 @@ export class SharedLinkRepository {
     return count;
   }
 
-  /** FL-887: records an item added through the link; an item already recorded keeps its first entry. */
+  /** Records an item uploaded via a shared link without overwriting an earlier record. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, DummyValue.STRING] })
   async recordUpload(linkId: string, assetId: string, uploaderName: string | null): Promise<void> {
     await this.uploadDb()
       .insertInto('shared_link_upload')
       .values({ linkId, assetId, uploaderName })
-      .onConflict((oc) => oc.columns(['linkId', 'assetId']).doNothing())
+      .onConflict((conflict) => conflict.columns(['linkId', 'assetId']).doNothing())
       .execute();
   }
 
-  /**
-   * FL-887: atomically enforces `uploadLimit` and records the upload under a per-link transaction
-   * advisory lock so concurrent multi-file uploads cannot exceed the link's item limit.
-   * Returns true if recorded (or already present), false if the link has reached `limit`.
-   */
+  /** Atomically checks `limit` under a per-link advisory lock and records the upload if within quota. */
   async recordUploadWithinLimit(
     linkId: string,
     assetId: string,
@@ -577,6 +446,7 @@ export class SharedLinkRepository {
       .transaction()
       .execute(async (tx) => {
         await sql`select pg_advisory_xact_lock(hashtext(${`shared_link_upload:${linkId}`}))`.execute(tx);
+
         const existing = await tx
           .selectFrom('shared_link_upload')
           .select('assetId')
@@ -586,6 +456,7 @@ export class SharedLinkRepository {
         if (existing) {
           return true;
         }
+
         const { count } = await tx
           .selectFrom('shared_link_upload')
           .select(sql<number>`count(*)::int`.as('count'))
@@ -594,19 +465,17 @@ export class SharedLinkRepository {
         if (count >= limit) {
           return false;
         }
+
         await tx
           .insertInto('shared_link_upload')
           .values({ linkId, assetId, uploaderName })
-          .onConflict((oc) => oc.columns(['linkId', 'assetId']).doNothing())
+          .onConflict((conflict) => conflict.columns(['linkId', 'assetId']).doNothing())
           .execute();
         return true;
       });
   }
 
-  /**
-   * FL-887: the link's upload log, newest first. Items in the Trash, and those a Locked rule moved into the owner's
-   * Locked folder, drop out, as they do from the album.
-   */
+  /** Lists active, non-locked assets uploaded via a shared link, newest first. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getUploads(linkId: string): Promise<SharedLinkUpload[]> {
     return this.uploadDb()
@@ -626,22 +495,14 @@ export class SharedLinkRepository {
       .execute() as Promise<SharedLinkUpload[]>;
   }
 
-  private uploadDb() {
-    return this.db as unknown as Kysely<SharedLinkUploadDB>;
-  }
-
-  private activityDb() {
-    return this.db as unknown as Kysely<SharedLinkActivityDB>;
-  }
-
-  /** FL-915: one more view of the link, now. One statement, whether or not the link was opened before. */
+  /** Increments the view counter and updates `lastViewedAt` for a shared link. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async recordView(sharedLinkId: string): Promise<void> {
     await this.activityDb()
       .insertInto('shared_link_activity')
       .values({ sharedLinkId, viewCount: 1, lastViewedAt: sql<Date>`now()` })
-      .onConflict((oc) =>
-        oc.column('sharedLinkId').doUpdateSet({
+      .onConflict((conflict) =>
+        conflict.column('sharedLinkId').doUpdateSet({
           viewCount: sql<number>`shared_link_activity."viewCount" + 1`,
           lastViewedAt: sql<Date>`now()`,
         }),
@@ -649,14 +510,14 @@ export class SharedLinkRepository {
       .execute();
   }
 
-  /** FL-915: one more download through the link, now. */
+  /** Increments the download counter and updates `lastDownloadedAt` for a shared link. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async recordDownload(sharedLinkId: string): Promise<void> {
     await this.activityDb()
       .insertInto('shared_link_activity')
       .values({ sharedLinkId, downloadCount: 1, lastDownloadedAt: sql<Date>`now()` })
-      .onConflict((oc) =>
-        oc.column('sharedLinkId').doUpdateSet({
+      .onConflict((conflict) =>
+        conflict.column('sharedLinkId').doUpdateSet({
           downloadCount: sql<number>`shared_link_activity."downloadCount" + 1`,
           lastDownloadedAt: sql<Date>`now()`,
         }),
@@ -664,7 +525,7 @@ export class SharedLinkRepository {
       .execute();
   }
 
-  /** FL-915: the totals of these links, read together; a link never opened has no row. */
+  /** Reads view and download totals for the requested shared links. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   getActivity(sharedLinkIds: string[]): Promise<SharedLinkActivity[]> {
     if (sharedLinkIds.length === 0) {
@@ -681,19 +542,93 @@ export class SharedLinkRepository {
     await this.db.deleteFrom('shared_link').where('shared_link.id', '=', id).execute();
   }
 
-  // two parameters per row: a chunk of DATABASE_PARAMETER_CHUNK_SIZE rows would exceed PostgreSQL's limit
   @ChunkedArray({ paramIndex: 1, chunkSize: Math.floor(DATABASE_PARAMETER_CHUNK_SIZE / 2) })
   async addAssets(id: string, assetIds: string[]) {
     if (assetIds.length === 0) {
       return [];
     }
 
-    return await this.db
+    return this.db
       .insertInto('shared_link_asset')
       .values(assetIds.map((assetId) => ({ assetId, sharedLinkId: id })))
-      .onConflict((oc) => oc.doNothing())
+      .onConflict((conflict) => conflict.doNothing())
       .returning(['shared_link_asset.assetId'])
       .execute();
+  }
+
+  private buildAuthQuery() {
+    return this.db
+      .selectFrom('shared_link')
+      .leftJoin('album', 'album.id', 'shared_link.albumId')
+      .where('album.deletedAt', 'is', null)
+      .where('shared_link.userId', 'in', (eb) =>
+        eb
+          .selectFrom('user')
+          .select('user.id')
+          .where('user.importClaimPending', '=', false)
+          .where((userEb) =>
+            userEb.or([userEb('user.accessEndsAt', 'is', null), userEb('user.accessEndsAt', '>', sql<Date>`now()`)]),
+          ),
+      )
+      .select((eb) => [
+        'shared_link.id',
+        'shared_link.userId',
+        'shared_link.albumId',
+        'shared_link.expiresAt',
+        'shared_link.showExif',
+        'shared_link.allowUpload',
+        'shared_link.allowDownload',
+        'shared_link.password',
+        'shared_link.uploadOnly',
+        'shared_link.askUploaderName',
+        'shared_link.uploadLimit',
+        selectWebSizeOnly(eb),
+        selectIncludeSubAlbums(eb),
+        jsonObjectFrom(
+          eb
+            .selectFrom('user')
+            .select(columns.authUser)
+            .whereRef('user.id', '=', 'shared_link.userId')
+            .where('user.deletedAt', 'is', null),
+        ).as('user'),
+      ])
+      .where((eb) => eb.or([eb('shared_link.type', '=', SharedLinkType.Individual), eb('album.id', 'is not', null)]));
+  }
+
+  private async insertLinkAssets(sharedLinkId: string, assetIds?: string[]) {
+    if (!assetIds || assetIds.length === 0) {
+      return;
+    }
+
+    await this.db
+      .insertInto('shared_link_asset')
+      .values(assetIds.map((assetId) => ({ assetId, sharedLinkId })))
+      .execute();
+  }
+
+  private async upsertOptions(sharedLinkId: string, { webSizeOnly, includeSubAlbums }: SharedLinkOptionPatch) {
+    if (webSizeOnly === undefined && includeSubAlbums === undefined) {
+      return;
+    }
+
+    const patch: Updateable<SharedLinkOptionTable> = {
+      ...(webSizeOnly !== undefined && { webSizeOnly }),
+      ...(includeSubAlbums !== undefined && { includeSubAlbums }),
+    };
+
+    await this.db
+      .insertInto('shared_link_option')
+      .values({ sharedLinkId, ...patch })
+      .onConflict((conflict) => conflict.column('sharedLinkId').doUpdateSet(patch))
+      .execute();
+  }
+
+  private uploadDb() {
+    return this.db as unknown as Kysely<SharedLinkUploadSchema>;
+  }
+
+  private activityDb() {
+    return this.db as unknown as Kysely<SharedLinkActivitySchema>;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -708,8 +643,6 @@ export class SharedLinkRepository {
           eb
             .selectFrom('asset')
             .whereRef('asset.id', '=', 'shared_link_asset.assetId')
-            // what create and update hand back follows the same rule as every other read of a link:
-            // no Locked media, including a partner's item that moved into their Locked folder
             .where(isNotLocked('asset'))
             .selectAll('asset')
             .innerJoinLateral(withExifInfo, (join) => join.onTrue())
@@ -726,8 +659,8 @@ export class SharedLinkRepository {
           >()
           .as('assets'),
       )
-      .select(withWebSizeOnly)
-      .select(withIncludeSubAlbums)
+      .select(selectWebSizeOnly)
+      .select(selectIncludeSubAlbums)
       .groupBy('shared_link.id')
       .executeTakeFirstOrThrow();
   }

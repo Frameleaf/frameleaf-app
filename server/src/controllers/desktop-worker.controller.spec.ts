@@ -72,7 +72,7 @@ it('requires worker token and signed proof; photo cookies/tokens alone cannot cl
         await request(app)
           .post('/desktop/worker/claim')
           .set('Authorization', authorization)
-          .set('Cookie', 'immich_access_token=photo-token')
+          .set('Cookie', 'frameleaf_access_token=photo-token')
           .send({ payload: '{"modelKeys":[],"waitMs":0}' })
       ).status,
     ).toBe(401);

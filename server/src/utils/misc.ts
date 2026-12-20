@@ -24,172 +24,10 @@ type ReferenceOrSchemaObject = Extract<ApiBodyOptions, { schema: unknown }>['sch
 type ReferenceObject = Extract<ReferenceOrSchemaObject, { $ref: unknown }>;
 type SchemaObject = Exclude<ReferenceOrSchemaObject, ReferenceObject>;
 
-export class FrameleafStartupError extends Error {}
-export const isStartUpError = (error: unknown): error is FrameleafStartupError =>
-  error instanceof FrameleafStartupError;
-
-/** FL-646: PostgreSQL conflicts (lock timeout, deadlock) a worker start-up can lose to another worker's start-up. */
-const RETRYABLE_STARTUP_SQLSTATES: ReadonlySet<string> = new Set(['55P03', '40P01']);
-
-/** Whether a failed start-up should be retried rather than stop the server. Looks through one `cause`. */
-export const isRetryableStartupError = (error: unknown): boolean => {
-  for (const candidate of [error, (error as { cause?: unknown } | undefined)?.cause]) {
-    const code = (candidate as { code?: unknown } | null | undefined)?.code;
-    if (typeof code === 'string' && RETRYABLE_STARTUP_SQLSTATES.has(code)) {
-      return true;
-    }
-  }
-  return false;
+type ExtendedOperation = OperationObject & {
+  [ApiCustomExtension.AdminOnly]?: boolean;
+  [ApiCustomExtension.Permission]?: string;
 };
-
-export const getKeyByValue = (object: Record<string, unknown>, value: unknown) =>
-  Object.keys(object).find((key) => object[key] === value);
-
-export const getMethodNames = (instance: any) => {
-  const ctx = Object.getPrototypeOf(instance);
-  const methods: string[] = [];
-  for (const property of Object.getOwnPropertyNames(ctx)) {
-    const descriptor = Object.getOwnPropertyDescriptor(ctx, property);
-    if (!descriptor || descriptor.get || descriptor.set) {
-      continue;
-    }
-
-    const handler = instance[property];
-    if (typeof handler !== 'function') {
-      continue;
-    }
-
-    methods.push(property);
-  }
-
-  return methods;
-};
-
-/**
- * The configured external domain, else the caller's fallback (FL-190: never another project's host).
- * FL-962: the external domain carries `FRAMELEAF_BASE_PATH`; a fallback taken from a request already does.
- */
-export const getExternalDomain = (
-  server: SystemConfig['server'],
-  defaultDomain: string | undefined,
-  basePath: string,
-): string | undefined => withBasePath(server.externalDomain, basePath) || defaultDomain || undefined;
-
-/**
- * @returns a list of strings representing the keys of the object in dot notation
- */
-export const getKeysDeep = (target: unknown, path: string[] = []): string[] => {
-  if (!target || typeof target !== 'object') {
-    return [];
-  }
-
-  const properties: string[] = [];
-  const object = target as Record<string, unknown>;
-  const stack = [{ object, keys: Object.keys(object), index: 0, prefix: path.length > 0 ? `${path.join('.')}.` : '' }];
-  const ancestors = new WeakSet<object>([object]);
-
-  while (stack.length > 0) {
-    const frame = stack.at(-1)!;
-    if (frame.index === frame.keys.length) {
-      ancestors.delete(frame.object);
-      stack.pop();
-      continue;
-    }
-
-    const key = frame.keys[frame.index++];
-    const value = frame.object[key];
-    if (value === undefined) {
-      continue;
-    }
-
-    const property = `${frame.prefix}${key}`;
-    if (isObject(value) && !isArray(value) && !isDate(value)) {
-      if (typeof value === 'function') {
-        continue;
-      }
-      if (ancestors.has(value)) {
-        throw new RangeError('Cannot list keys of a circular object');
-      }
-      ancestors.add(value);
-      const nested = value as Record<string, unknown>;
-      stack.push({ object: nested, keys: Object.keys(nested), index: 0, prefix: `${property}.` });
-      continue;
-    }
-
-    properties.push(property);
-  }
-
-  return properties;
-};
-
-export const unsetDeep = (object: unknown, key: string) => {
-  const parts = key.split('.');
-  while (parts.length > 0) {
-    unset(object, parts);
-    parts.pop();
-    if (!isEmpty(get(object, parts))) {
-      break;
-    }
-  }
-
-  return isEmpty(object) ? undefined : object;
-};
-
-export const isMachineLearningEnabled = (machineLearning: SystemConfig['machineLearning']) => machineLearning.enabled;
-export const isSmartSearchEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isMachineLearningEnabled(machineLearning) && machineLearning.clip.enabled;
-export const isOcrEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isMachineLearningEnabled(machineLearning) && machineLearning.ocr.enabled;
-/** FL-1044: "Read videos for people and chapters", off by default. */
-export const isVideoUnderstandingEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isMachineLearningEnabled(machineLearning) && machineLearning.videoUnderstanding.enabled;
-export const isImageDescriptionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isMachineLearningEnabled(machineLearning) && machineLearning.imageDescription.enabled;
-export const isNsfwDetectionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isMachineLearningEnabled(machineLearning) && machineLearning.nsfwDetection.enabled;
-/** Either analysis can mark a photo sensitive, so automations wait for its result (FL-2078). */
-export const isSensitiveAnalysisEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isNsfwDetectionEnabled(machineLearning) || isImageDescriptionEnabled(machineLearning);
-export const isNsfwHidingEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  machineLearning.nsfwDetection.hideFromLibrary;
-export const isFacialRecognitionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isMachineLearningEnabled(machineLearning) && machineLearning.facialRecognition.enabled;
-export const isDuplicateDetectionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
-  isSmartSearchEnabled(machineLearning) && machineLearning.duplicateDetection.enabled;
-export const isFaceImportEnabled = (metadata: SystemConfig['metadata']) => metadata.faces.import;
-
-export const handlePromiseError = <T>(promise: Promise<T>, logger: LoggingRepository): void => {
-  promise.catch((error: Error | any) => logger.error(`Promise error: ${error}`, error?.stack));
-};
-
-export const findOrFail = async <T>(find: () => Promise<T>, entity: string): Promise<NonNullable<T>> => {
-  const value = await find();
-  if (!value) {
-    throw new BadRequestException(`${entity} not found`);
-  }
-
-  return value;
-};
-
-export async function* batched<T>(items: AsyncIterable<T>, size = JOBS_ASSET_PAGINATION_SIZE): AsyncGenerator<T[]> {
-  if (!Number.isSafeInteger(size) || size < 1) {
-    throw new RangeError('Batch size must be a positive safe integer');
-  }
-  let batch: T[] = [];
-
-  for await (const item of items) {
-    batch.push(item);
-
-    if (batch.length === size) {
-      yield batch;
-      batch = [];
-    }
-  }
-
-  if (batch.length > 0) {
-    yield batch;
-  }
-}
 
 export interface OpenGraphTags {
   title: string;
@@ -197,196 +35,319 @@ export interface OpenGraphTags {
   imageUrl?: string;
 }
 
-function cleanModelName(modelName: string): string {
-  const token = modelName.split('/').at(-1);
-  if (!token) {
-    throw new Error(`Invalid model name: ${modelName}`);
+export class FrameleafStartupError extends Error {}
+
+const TRANSIENT_STARTUP_PG_CODES: ReadonlySet<string> = new Set(['55P03', '40P01']);
+const HF_REPO_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/;
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
+
+export const isStartUpError = (error: unknown): error is FrameleafStartupError =>
+  error instanceof FrameleafStartupError;
+
+export const isRetryableStartupError = (error: unknown): boolean => {
+  const candidates = [error, (error as { cause?: unknown } | undefined)?.cause];
+  for (const item of candidates) {
+    const code = (item as { code?: unknown } | null | undefined)?.code;
+    if (typeof code === 'string' && TRANSIENT_STARTUP_PG_CODES.has(code)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+export const getKeyByValue = (object: Record<string, unknown>, value: unknown): string | undefined =>
+  Object.keys(object).find((key) => object[key] === value);
+
+export const getMethodNames = (instance: any): string[] => {
+  const prototype = Object.getPrototypeOf(instance);
+  const names: string[] = [];
+
+  for (const prop of Object.getOwnPropertyNames(prototype)) {
+    const desc = Object.getOwnPropertyDescriptor(prototype, prop);
+    if (!desc || desc.get || desc.set) {
+      continue;
+    }
+    if (typeof instance[prop] === 'function') {
+      names.push(prop);
+    }
   }
 
-  return token.replaceAll(':', '_');
+  return names;
+};
+
+export const getExternalDomain = (
+  server: SystemConfig['server'],
+  defaultDomain: string | undefined,
+  basePath: string,
+): string | undefined => withBasePath(server.externalDomain, basePath) || defaultDomain || undefined;
+
+export const getKeysDeep = (target: unknown, pathPrefix: string[] = []): string[] => {
+  if (!target || typeof target !== 'object') {
+    return [];
+  }
+
+  const keysOut: string[] = [];
+  const root = target as Record<string, unknown>;
+  const initialPrefix = pathPrefix.length > 0 ? `${pathPrefix.join('.')}.` : '';
+  const frames = [{ record: root, keys: Object.keys(root), cursor: 0, prefix: initialPrefix }];
+  const activePath = new WeakSet<object>([root]);
+
+  while (frames.length > 0) {
+    const current = frames.at(-1)!;
+    if (current.cursor >= current.keys.length) {
+      activePath.delete(current.record);
+      frames.pop();
+      continue;
+    }
+
+    const key = current.keys[current.cursor++];
+    const val = current.record[key];
+    if (val === undefined) {
+      continue;
+    }
+
+    const fullPath = `${current.prefix}${key}`;
+    if (isObject(val) && !isArray(val) && !isDate(val)) {
+      if (typeof val === 'function') {
+        continue;
+      }
+      if (activePath.has(val)) {
+        throw new RangeError('Cannot list keys of a circular object');
+      }
+      activePath.add(val);
+      const child = val as Record<string, unknown>;
+      frames.push({ record: child, keys: Object.keys(child), cursor: 0, prefix: `${fullPath}.` });
+      continue;
+    }
+
+    keysOut.push(fullPath);
+  }
+
+  return keysOut;
+};
+
+export const unsetDeep = (object: unknown, key: string) => {
+  const segments = key.split('.');
+  while (segments.length > 0) {
+    unset(object, segments);
+    segments.pop();
+    if (!isEmpty(get(object, segments))) {
+      break;
+    }
+  }
+  return isEmpty(object) ? undefined : object;
+};
+
+export const isMachineLearningEnabled = (ml: SystemConfig['machineLearning']): boolean => ml.enabled;
+
+export const isSmartSearchEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isMachineLearningEnabled(ml) && ml.clip.enabled;
+
+export const isOcrEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isMachineLearningEnabled(ml) && ml.ocr.enabled;
+
+export const isVideoUnderstandingEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isMachineLearningEnabled(ml) && ml.videoUnderstanding.enabled;
+
+export const isImageDescriptionEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isMachineLearningEnabled(ml) && ml.imageDescription.enabled;
+
+export const isNsfwDetectionEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isMachineLearningEnabled(ml) && ml.nsfwDetection.enabled;
+
+export const isSensitiveAnalysisEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isNsfwDetectionEnabled(ml) || isImageDescriptionEnabled(ml);
+
+export const isNsfwHidingEnabled = (ml: SystemConfig['machineLearning']): boolean => ml.nsfwDetection.hideFromLibrary;
+
+export const isFacialRecognitionEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isMachineLearningEnabled(ml) && ml.facialRecognition.enabled;
+
+export const isDuplicateDetectionEnabled = (ml: SystemConfig['machineLearning']): boolean =>
+  isSmartSearchEnabled(ml) && ml.duplicateDetection.enabled;
+
+export const isFaceImportEnabled = (metadata: SystemConfig['metadata']): boolean => metadata.faces.import;
+
+export const handlePromiseError = <T>(promise: Promise<T>, logger: LoggingRepository): void => {
+  promise.catch((error: Error | any) => logger.error(`Promise error: ${error}`, error?.stack));
+};
+
+export const findOrFail = async <T>(find: () => Promise<T>, entity: string): Promise<NonNullable<T>> => {
+  const found = await find();
+  if (!found) {
+    throw new BadRequestException(`${entity} not found`);
+  }
+  return found;
+};
+
+export async function* batched<T>(items: AsyncIterable<T>, size = JOBS_ASSET_PAGINATION_SIZE): AsyncGenerator<T[]> {
+  if (!Number.isSafeInteger(size) || size < 1) {
+    throw new RangeError('Batch size must be a positive safe integer');
+  }
+
+  let chunk: T[] = [];
+  for await (const item of items) {
+    chunk.push(item);
+    if (chunk.length === size) {
+      yield chunk;
+      chunk = [];
+    }
+  }
+
+  if (chunk.length > 0) {
+    yield chunk;
+  }
 }
 
-const HUGGING_FACE_REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/;
+const normalizeModelSegment = (modelName: string): string => {
+  const segment = modelName.split('/').at(-1);
+  if (!segment) {
+    throw new Error(`Invalid model name: ${modelName}`);
+  }
+  return segment.replaceAll(':', '_');
+};
 
-/** A person's own Hugging Face search model (`org/name`): well-formed and not one of the published models. */
 export function isCustomClipModelName(modelName: string): boolean {
   return (
-    HUGGING_FACE_REPOSITORY.test(modelName) &&
+    HF_REPO_NAME_PATTERN.test(modelName) &&
     !modelName.includes('..') &&
     !modelName.includes('--') &&
-    !CLIP_MODEL_INFO[cleanModelName(modelName)]
+    !CLIP_MODEL_INFO[normalizeModelSegment(modelName)]
   );
 }
 
 export function getCLIPModelInfo(modelName: string) {
-  const modelInfo = CLIP_MODEL_INFO[cleanModelName(modelName)];
-  if (!modelInfo) {
+  const info = CLIP_MODEL_INFO[normalizeModelSegment(modelName)];
+  if (!info) {
     throw new Error(`Unknown CLIP model: ${modelName}`);
   }
-
-  return modelInfo;
+  return info;
 }
 
-function sortKeys<T>(target: T): T {
-  if (!target || typeof target !== 'object' || Array.isArray(target)) {
-    return target;
+const sortObjectKeys = <T>(value: T): T => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
   }
-
-  const keys = Object.keys(target).toSorted() as Array<keyof T>;
-  return Object.fromEntries(keys.map((key) => [key, sortKeys(target[key])])) as T;
-}
-
-export const routeToErrorMessage = (methodName: string) =>
-  'Failed to ' + methodName.replaceAll(/[A-Z]+/g, (letter) => ` ${letter.toLowerCase()}`);
-
-const isSchema = (schema: string | ReferenceObject | SchemaObject): schema is SchemaObject => {
-  return !(typeof schema === 'string' || '$ref' in schema);
+  const sortedKeys = Object.keys(value).toSorted() as Array<keyof T>;
+  return Object.fromEntries(sortedKeys.map((key) => [key, sortObjectKeys(value[key])])) as T;
 };
 
-/** Removes or rewrites JSON Schema 2020-12 keywords that OpenAPI 3.0 (this spec's version) does not allow. */
+export const routeToErrorMessage = (methodName: string): string =>
+  `Failed to ${methodName.replaceAll(/[A-Z]+/g, (segment) => ` ${segment.toLowerCase()}`)}`;
+
+const isSchemaObject = (candidate: string | ReferenceObject | SchemaObject): candidate is SchemaObject =>
+  !(typeof candidate === 'string' || '$ref' in candidate);
+
 export const removeOpenApi30IncompatibleKeys = (target: unknown): void => {
   if (!target || typeof target !== 'object') {
     return;
   }
 
   if (Array.isArray(target)) {
-    for (const item of target) {
-      removeOpenApi30IncompatibleKeys(item);
+    for (const element of target) {
+      removeOpenApi30IncompatibleKeys(element);
     }
     return;
   }
 
-  const object = target as Record<string, unknown>;
-  // Zod literals emit JSON Schema `const`; OpenAPI 3.0 expresses the same restriction as an enum.
-  // Require a schema type so a property map containing a field named `const` is left intact.
-  if (typeof object.type === 'string' && Object.hasOwn(object, 'const')) {
-    object.enum = object.nullable === true && object.const !== null ? [object.const, null] : [object.const];
-    delete object.const;
+  const node = target as Record<string, unknown>;
+  if (typeof node.type === 'string' && Object.hasOwn(node, 'const')) {
+    node.enum = node.nullable === true && node.const !== null ? [node.const, null] : [node.const];
+    delete node.const;
   }
-  delete object.propertyNames;
-  delete object.contentEncoding;
-  // A tuple (JSON Schema `prefixItems`) is not OpenAPI 3.0: generators such as openapi-generator reject it. Describe
-  // it as an array of its item schema (the first one when they differ); request validation stays the tuple's and the
-  // schema's description says its shape. No minItems/maxItems are added: the published document never had them, and
-  // adding them reads as a breaking request change to the compatibility check.
-  if (Array.isArray(object.prefixItems)) {
-    const prefixItems = object.prefixItems as unknown[];
-    if ((object.items ?? false) === false) {
-      object.items = prefixItems[0];
+  delete node.propertyNames;
+  delete node.contentEncoding;
+
+  if (Array.isArray(node.prefixItems)) {
+    if ((node.items ?? false) === false) {
+      node.items = node.prefixItems[0];
     }
-    delete object.prefixItems;
+    delete node.prefixItems;
   }
 
-  for (const value of Object.values(object)) {
-    removeOpenApi30IncompatibleKeys(value);
+  for (const child of Object.values(node)) {
+    removeOpenApi30IncompatibleKeys(child);
   }
 };
 
-const patchOpenAPI = (document: OpenAPIObject) => {
-  document.paths = sortKeys(document.paths);
-  // Allowed in OpenAPI v3.1 (JSON Schema 2020-12), but not in OpenAPI v3.0 (current spec).
+const normalizeSchemas = (schemas: Record<string, SchemaObject>): Record<string, SchemaObject> => {
+  for (const schema of Object.values(schemas)) {
+    delete (schema as Record<string, unknown>).id;
+    for (const [propKey, propSchema] of Object.entries(schema.properties ?? {})) {
+      if (!(ApiCustomExtension.Required in propSchema)) {
+        continue;
+      }
+      delete (propSchema as Record<string, unknown>)[ApiCustomExtension.Required];
+      (schema.required ??= []).push(propKey);
+    }
+  }
+
+  const sortedSchemas = sortObjectKeys(schemas);
+  const validationErrors: string[] = [];
+
+  for (const [schemaName, schema] of Object.entries(sortedSchemas)) {
+    if (!schema.properties) {
+      continue;
+    }
+
+    schema.properties = sortObjectKeys(schema.properties);
+
+    for (const [propKey, propValue] of Object.entries(schema.properties)) {
+      if (typeof propValue === 'string' || !isSchemaObject(propValue)) {
+        continue;
+      }
+
+      const inspected: SchemaObject | ReferenceObject =
+        propValue.type === 'array' && propValue.items ? propValue.items : propValue;
+
+      if (isSchemaObject(inspected) && inspected.type === 'number') {
+        if (inspected.format === 'float') {
+          validationErrors.push(`Invalid number format: ${schemaName}.${propKey}=float (use double instead). `);
+        }
+        if (!inspected.format) {
+          validationErrors.push(
+            `${schemaName}.${propKey} is a number (not an integer) and requires a format (e.g .meta({ format: 'double' })). `,
+          );
+        }
+      }
+    }
+
+    schema.required?.sort();
+
+    if (validationErrors.length > 0) {
+      throw new Error(`Schema validation failed:\n  ${validationErrors.join('\n  ')}`);
+    }
+  }
+
+  return sortedSchemas;
+};
+
+const normalizeOpenApiDocument = (document: OpenAPIObject): OpenAPIObject => {
+  document.paths = sortObjectKeys(document.paths);
   removeOpenApi30IncompatibleKeys(document);
 
   if (document.components?.schemas) {
-    const schemas = document.components.schemas as Record<string, SchemaObject>;
-
-    for (const schema of Object.values(schemas)) {
-      delete (schema as Record<string, unknown>).id;
-
-      // documents a property as required even though it is optional during body validation
-      for (const [key, value] of Object.entries(schema.properties ?? {})) {
-        if (!(ApiCustomExtension.Required in value)) {
-          continue;
-        }
-
-        delete (value as Record<string, unknown>)[ApiCustomExtension.Required];
-        (schema.required ??= []).push(key);
-      }
-    }
-
-    document.components.schemas = sortKeys(schemas);
-
-    const errors: string[] = [];
-
-    for (const [schemaName, schema] of Object.entries(schemas)) {
-      if (!schema.properties) {
-        continue;
-      }
-
-      schema.properties = sortKeys(schema.properties);
-
-      for (const [key, initialValue] of Object.entries(schema.properties)) {
-        if (typeof initialValue === 'string' || !isSchema(initialValue)) {
-          continue;
-        }
-
-        // check array types
-        let value: SchemaObject | ReferenceObject = initialValue;
-        if (value.type === 'array' && value.items) {
-          value = value.items;
-        }
-
-        if (isSchema(value) && value.type === 'number') {
-          if (value.format === 'float') {
-            errors.push(`Invalid number format: ${schemaName}.${key}=float (use double instead). `);
-          }
-
-          // verify it was meant to be a number (and not an integer)
-          if (!value.format) {
-            errors.push(
-              `${schemaName}.${key} is a number (not an integer) and requires a format (e.g .meta({ format: 'double' })). `,
-            );
-          }
-        }
-      }
-      schema.required?.sort();
-
-      if (errors.length > 0) {
-        throw new Error(`Schema validation failed:\n  ${errors.join('\n  ')}`);
-      }
-    }
+    document.components.schemas = normalizeSchemas(document.components.schemas as Record<string, SchemaObject>);
   }
 
-  for (const [key, value] of Object.entries(document.paths)) {
-    const newKey = key.replace('/api/', '/');
-    delete document.paths[key];
-    document.paths[newKey] = value;
+  for (const [rawRoute, pathItem] of Object.entries(document.paths)) {
+    const trimmedRoute = rawRoute.replace('/api/', '/');
+    delete document.paths[rawRoute];
+    document.paths[trimmedRoute] = pathItem;
   }
 
-  for (const path of Object.values(document.paths)) {
-    const operations = {
-      get: path.get,
-      put: path.put,
-      post: path.post,
-      delete: path.delete,
-      options: path.options,
-      head: path.head,
-      patch: path.patch,
-      trace: path.trace,
-    };
-
-    for (const operation of Object.values(operations) as Array<
-      OperationObject & {
-        [ApiCustomExtension.AdminOnly]?: boolean;
-        [ApiCustomExtension.Permission]?: string;
-      }
-    >) {
+  for (const pathItem of Object.values(document.paths)) {
+    for (const method of HTTP_METHODS) {
+      const operation = pathItem[method] as ExtendedOperation | undefined;
       if (!operation) {
         continue;
       }
-
       if (operation.summary === '') {
         delete operation.summary;
       }
-
       if (operation.description === '') {
         delete operation.description;
       }
-
-      if (operation.operationId) {
-        // console.log(`${routeToErrorMessage(operation.operationId).padEnd(40)} (${operation.operationId})`);
-      }
-
       if (operation.parameters) {
         operation.parameters = orderBy(operation.parameters, 'name');
       }
@@ -396,63 +357,57 @@ const patchOpenAPI = (document: OpenAPIObject) => {
   return document;
 };
 
-export const useSwagger = (app: INestApplication, { write }: { write: boolean }) => {
-  const builder = new DocumentBuilder()
-    .setTitle('Frameleaf')
-    .setDescription('Frameleaf API')
-    .setVersion(serverVersion.toString())
-    .addBearerAuth({
-      type: 'http',
-      scheme: 'bearer',
-    })
-    .addCookieAuth(AuthCookie.AccessToken)
-    .addApiKey(
-      {
-        type: 'apiKey',
-        in: 'header',
-        name: RequestHeader.ApiKey,
-      },
-      MetadataKey.ApiKeySecurity,
-    )
-    .addServer('/api');
+export const useSwagger = (app: INestApplication, { write }: { write: boolean }): void => {
+  let memoizedDocument: OpenAPIObject | undefined;
 
-  for (const [tag, description] of Object.entries(endpointTags)) {
-    builder.addTag(tag, description);
-  }
-  const config = builder.build();
+  const buildOpenApiDoc = (): OpenAPIObject => {
+    if (!memoizedDocument) {
+      const builder = new DocumentBuilder()
+        .setTitle('Frameleaf')
+        .setDescription('Frameleaf API')
+        .setVersion(serverVersion.toString())
+        .addBearerAuth({ type: 'http', scheme: 'bearer' })
+        .addCookieAuth(AuthCookie.AccessToken)
+        .addApiKey({ type: 'apiKey', in: 'header', name: RequestHeader.ApiKey }, MetadataKey.ApiKeySecurity)
+        .addServer('/api');
 
-  const options: SwaggerDocumentOptions = {
-    operationIdFactory: (controllerKey: string, methodKey: string) => methodKey,
-    extraModels,
-    ignoreGlobalPrefix: true,
+      for (const [tag, description] of Object.entries(endpointTags)) {
+        builder.addTag(tag, description);
+      }
+
+      const options: SwaggerDocumentOptions = {
+        operationIdFactory: (_controllerKey: string, methodKey: string) => methodKey,
+        extraModels,
+        ignoreGlobalPrefix: true,
+      };
+
+      const rawDoc = SwaggerModule.createDocument(app, builder.build(), options);
+      memoizedDocument = cleanupOpenApiDoc(rawDoc);
+    }
+
+    return memoizedDocument;
   };
 
-  const specification = SwaggerModule.createDocument(app, config, options);
-  const openApiDoc = cleanupOpenApiDoc(specification);
-
-  const customOptions: SwaggerCustomOptions = {
-    swaggerOptions: {
-      persistAuthorization: true,
-    },
+  const uiOptions: SwaggerCustomOptions = {
+    swaggerOptions: { persistAuthorization: true },
     jsonDocumentUrl: '/api/spec.json',
     yamlDocumentUrl: '/api/spec.yaml',
     customSiteTitle: 'Frameleaf API documentation',
   };
 
-  SwaggerModule.setup('doc', app, openApiDoc, customOptions);
-
   if (write) {
-    // Generate API Documentation only in development mode
-    const outputPath = path.resolve(process.cwd(), '../open-api/immich-openapi-specs.json');
-    writeFileSync(outputPath, JSON.stringify(patchOpenAPI(openApiDoc), null, 2), { encoding: 'utf8' });
+    const doc = buildOpenApiDoc();
+    SwaggerModule.setup('doc', app, doc, uiOptions);
+    const destination = path.resolve(process.cwd(), '../open-api/frameleaf-openapi.json');
+    writeFileSync(destination, JSON.stringify(normalizeOpenApiDocument(doc), null, 2), { encoding: 'utf8' });
+    return;
   }
+
+  SwaggerModule.setup('doc', app, buildOpenApiDoc, uiOptions);
 };
 
-// Compiles a glob to the equivalent Postgres regex (Postgres's Advanced Regular Expression
-// dialect is a superset of what picomatch emits, so the two stay in sync with `picomatch.isMatch`,
-// including which paths a lone `*` may cross vs `/`).
-export const globToPostgresRegex = (glob: string) => picomatch.makeRe(glob).source;
+export const globToPostgresRegex = (glob: string): string => picomatch.makeRe(glob).source;
 
-export function clamp(value: number, min: number, max: number) {
+export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }

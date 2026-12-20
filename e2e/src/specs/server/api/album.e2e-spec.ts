@@ -16,567 +16,381 @@ import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-const user1SharedEditorUser = 'user1SharedEditorUser';
-const user1SharedViewerUser = 'user1SharedViewerUser';
-const user1SharedLink = 'user1SharedLink';
-const user1NotShared = 'user1NotShared';
-const user2SharedUser = 'user2SharedUser';
-const user2SharedLink = 'user2SharedLink';
-const user2NotShared = 'user2NotShared';
-const user4DeletedAsset = 'user4DeletedAsset';
-const user4Empty = 'user4Empty';
+const NAMES = {
+  aliceEditor: 'alice-shared-editor',
+  aliceViewer: 'alice-shared-viewer',
+  aliceLink: 'alice-shared-link',
+  alicePrivate: 'alice-private',
+  bobShared: 'bob-shared-collab',
+  bobLink: 'bob-shared-link',
+  bobPrivate: 'bob-private',
+  danaDeletedAssets: 'dana-trashed-assets',
+  danaEmpty: 'dana-empty',
+} as const;
 
-describe('/albums', () => {
+const authHeader = (session: LoginResponseDto) => ({ Authorization: `Bearer ${session.accessToken}` });
+
+const apiGet = (path: string, session?: LoginResponseDto) => {
+  const req = request(app).get(path);
+  return session ? req.set(authHeader(session)) : req;
+};
+
+const apiPost = (path: string, session: LoginResponseDto, payload?: object) =>
+  request(app).post(path).set(authHeader(session)).send(payload);
+
+const apiPut = (path: string, session: LoginResponseDto, payload?: object) =>
+  request(app).put(path).set(authHeader(session)).send(payload);
+
+const apiPatch = (path: string, session: LoginResponseDto, payload?: object) =>
+  request(app).patch(path).set(authHeader(session)).send(payload);
+
+const apiDelete = (path: string, session: LoginResponseDto, payload?: object) =>
+  payload
+    ? request(app).delete(path).set(authHeader(session)).send(payload)
+    : request(app).delete(path).set(authHeader(session));
+
+const ownerSummaryMatcher = (albumName: string, ownerId: string, shared: boolean) =>
+  expect.objectContaining({
+    albumName,
+    shared,
+    albumUsers: expect.arrayContaining([
+      { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: ownerId }) },
+    ]),
+  });
+
+const sharedDetailFields = (ownerId: string, count = 1) => ({
+  contributorCounts: [{ userId: ownerId, assetCount: count }],
+  lastModifiedAssetTimestamp: expect.any(String),
+  startDate: expect.any(String),
+  endDate: expect.any(String),
+  shared: true,
+  albumUsers: expect.any(Array),
+});
+
+const fullSharedDetail = (base: AlbumResponseDto, ownerId: string, includeCount = false) => ({
+  ...base,
+  isSmart: false,
+  smartRuleId: null,
+  smartKind: null,
+  coverFollowsNewest: false,
+  ...sharedDetailFields(ownerId, 1),
+  ...(includeCount ? { assetCount: 1 } : {}),
+  groups: [],
+});
+
+describe('/albums API', () => {
   let admin: LoginResponseDto;
-  let user1: LoginResponseDto;
-  let user1Asset1: AssetMediaResponseDto;
-  let user1Asset2: AssetMediaResponseDto;
-  let user4Asset1: AssetMediaResponseDto;
-  let user1Albums: AlbumResponseDto[];
-  let user2: LoginResponseDto;
-  let user2Albums: AlbumResponseDto[];
-  let deletedAssetAlbum: AlbumResponseDto;
-  let user3: LoginResponseDto; // deleted
-  let user4: LoginResponseDto;
+  let alice: LoginResponseDto;
+  let bob: LoginResponseDto;
+  let removedUser: LoginResponseDto;
+  let dana: LoginResponseDto;
+
+  let aliceFavAsset: AssetMediaResponseDto;
+  let aliceExtraAsset: AssetMediaResponseDto;
+  let danaTrashedAsset: AssetMediaResponseDto;
+
+  let aliceEditorAlbum: AlbumResponseDto;
+  let aliceLinkAlbum: AlbumResponseDto;
+  let alicePrivateAlbum: AlbumResponseDto;
+  let aliceViewerAlbum: AlbumResponseDto;
+
+  let bobCollabAlbum: AlbumResponseDto;
+  let bobLinkAlbum: AlbumResponseDto;
+  let danaTrashedAlbum: AlbumResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-
     admin = await utils.adminSetup();
 
-    [user1, user2, user3, user4] = await Promise.all([
+    [alice, bob, removedUser, dana] = await Promise.all([
       utils.userSetup(admin.accessToken, createUserDto.user1),
       utils.userSetup(admin.accessToken, createUserDto.user2),
       utils.userSetup(admin.accessToken, createUserDto.user3),
       utils.userSetup(admin.accessToken, createUserDto.user4),
     ]);
 
-    [user1Asset1, user1Asset2, user4Asset1] = await Promise.all([
-      utils.createAsset(user1.accessToken, { isFavorite: true }),
-      utils.createAsset(user1.accessToken),
-      utils.createAsset(user4.accessToken),
+    [aliceFavAsset, aliceExtraAsset, danaTrashedAsset] = await Promise.all([
+      utils.createAsset(alice.accessToken, { isFavorite: true }),
+      utils.createAsset(alice.accessToken),
+      utils.createAsset(dana.accessToken),
     ]);
 
-    [user1Albums, user2Albums, deletedAssetAlbum] = await Promise.all([
+    const [aliceSet, bobSet, danaTrashed] = await Promise.all([
       Promise.all([
-        utils.createAlbum(user1.accessToken, {
-          albumName: user1SharedEditorUser,
+        utils.createAlbum(alice.accessToken, {
+          albumName: NAMES.aliceEditor,
           albumUsers: [
             { userId: admin.userId, role: AlbumUserRole.Editor },
-            { userId: user2.userId, role: AlbumUserRole.Editor },
+            { userId: bob.userId, role: AlbumUserRole.Editor },
           ],
-          assetIds: [user1Asset1.id],
+          assetIds: [aliceFavAsset.id],
         }),
-        utils.createAlbum(user1.accessToken, {
-          albumName: user1SharedLink,
-          assetIds: [user1Asset1.id],
+        utils.createAlbum(alice.accessToken, {
+          albumName: NAMES.aliceLink,
+          assetIds: [aliceFavAsset.id],
         }),
-        utils.createAlbum(user1.accessToken, {
-          albumName: user1NotShared,
-          assetIds: [user1Asset1.id, user1Asset2.id],
+        utils.createAlbum(alice.accessToken, {
+          albumName: NAMES.alicePrivate,
+          assetIds: [aliceFavAsset.id, aliceExtraAsset.id],
         }),
-        utils.createAlbum(user1.accessToken, {
-          albumName: user1SharedViewerUser,
-          albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Viewer }],
-          assetIds: [user1Asset1.id],
+        utils.createAlbum(alice.accessToken, {
+          albumName: NAMES.aliceViewer,
+          albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Viewer }],
+          assetIds: [aliceFavAsset.id],
         }),
       ]),
       Promise.all([
-        utils.createAlbum(user2.accessToken, {
-          albumName: user2SharedUser,
+        utils.createAlbum(bob.accessToken, {
+          albumName: NAMES.bobShared,
           albumUsers: [
-            { userId: user1.userId, role: AlbumUserRole.Editor },
-            { userId: user3.userId, role: AlbumUserRole.Editor },
+            { userId: alice.userId, role: AlbumUserRole.Editor },
+            { userId: removedUser.userId, role: AlbumUserRole.Editor },
           ],
         }),
-        utils.createAlbum(user2.accessToken, { albumName: user2SharedLink }),
-        utils.createAlbum(user2.accessToken, { albumName: user2NotShared }),
+        utils.createAlbum(bob.accessToken, { albumName: NAMES.bobLink }),
+        utils.createAlbum(bob.accessToken, { albumName: NAMES.bobPrivate }),
       ]),
-      utils.createAlbum(user4.accessToken, { albumName: user4DeletedAsset }),
-      utils.createAlbum(user4.accessToken, { albumName: user4Empty }),
-      utils.createAlbum(user3.accessToken, {
-        albumName: 'Deleted',
-        albumUsers: [{ userId: user1.userId, role: AlbumUserRole.Editor }],
+      utils.createAlbum(dana.accessToken, { albumName: NAMES.danaDeletedAssets }),
+      utils.createAlbum(dana.accessToken, { albumName: NAMES.danaEmpty }),
+      utils.createAlbum(removedUser.accessToken, {
+        albumName: 'RemovedOwnerAlbum',
+        albumUsers: [{ userId: alice.userId, role: AlbumUserRole.Editor }],
       }),
     ]);
+
+    [aliceEditorAlbum, aliceLinkAlbum, alicePrivateAlbum, aliceViewerAlbum] = aliceSet;
+    [bobCollabAlbum, bobLinkAlbum] = bobSet;
+    danaTrashedAlbum = danaTrashed;
 
     await Promise.all([
       addAssetsToAlbum(
-        { id: user2Albums[0].id, bulkIdsDto: { ids: [user1Asset1.id, user1Asset2.id] } },
-        { headers: asBearerAuth(user1.accessToken) },
+        { id: bobCollabAlbum.id, bulkIdsDto: { ids: [aliceFavAsset.id, aliceExtraAsset.id] } },
+        { headers: asBearerAuth(alice.accessToken) },
       ),
       addAssetsToAlbum(
-        { id: deletedAssetAlbum.id, bulkIdsDto: { ids: [user4Asset1.id] } },
-        { headers: asBearerAuth(user4.accessToken) },
+        { id: danaTrashedAlbum.id, bulkIdsDto: { ids: [danaTrashedAsset.id] } },
+        { headers: asBearerAuth(dana.accessToken) },
       ),
-      // add shared link to user1SharedLink album
-      utils.createSharedLink(user1.accessToken, {
-        type: SharedLinkType.Album,
-        albumId: user1Albums[1].id,
-      }),
-      // add shared link to user2SharedLink album
-      utils.createSharedLink(user2.accessToken, {
-        type: SharedLinkType.Album,
-        albumId: user2Albums[1].id,
-      }),
+      utils.createSharedLink(alice.accessToken, { type: SharedLinkType.Album, albumId: aliceLinkAlbum.id }),
+      utils.createSharedLink(bob.accessToken, { type: SharedLinkType.Album, albumId: bobLinkAlbum.id }),
     ]);
 
-    // eslint-disable-next-line unicorn/no-unreadable-array-destructuring
-    [user2Albums[0]] = await Promise.all([
-      getAlbumInfo({ id: user2Albums[0].id }, { headers: asBearerAuth(user2.accessToken) }),
-      deleteUserAdmin({ id: user3.userId, userAdminDeleteDto: {} }, { headers: asBearerAuth(admin.accessToken) }),
-      utils.deleteAssets(user4.accessToken, [user4Asset1.id]),
+    const [refreshedBobCollab] = await Promise.all([
+      getAlbumInfo({ id: bobCollabAlbum.id }, { headers: asBearerAuth(bob.accessToken) }),
+      deleteUserAdmin({ id: removedUser.userId, userAdminDeleteDto: {} }, { headers: asBearerAuth(admin.accessToken) }),
+      utils.deleteAssets(dana.accessToken, [danaTrashedAsset.id]),
     ]);
+    bobCollabAlbum = refreshedBobCollab;
   });
 
-  describe('GET /albums', () => {
-    it("should not show other users' favorites", async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${user1Albums[0].id}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`);
-      expect(status).toEqual(200);
-      expect(body).toEqual({
-        ...user1Albums[0],
-        isSmart: false,
-        smartRuleId: null,
-        smartKind: null,
-        coverFollowsNewest: false,
-        contributorCounts: [{ userId: user1.userId, assetCount: 1 }],
-        lastModifiedAssetTimestamp: expect.any(String),
-        startDate: expect.any(String),
-        endDate: expect.any(String),
-        shared: true,
-        albumUsers: expect.any(Array),
-        groups: [],
-      });
+  describe('listing and filtering albums (GET /albums)', () => {
+    it('omits another user favorite flag when viewing their shared album', async () => {
+      const res = await apiGet(`/albums/${aliceEditorAlbum.id}`, bob);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(fullSharedDetail(aliceEditorAlbum, alice.userId));
     });
 
-    it('should not return shared albums with a deleted owner', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isShared=true')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toHaveLength(4);
-      expect(body).toEqual(
+    it('excludes shared albums owned by a deleted account', async () => {
+      const res = await apiGet('/albums?isShared=true', alice);
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(4);
+      expect(res.body).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            albumName: user1SharedLink,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1SharedEditorUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1SharedViewerUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user2SharedUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user2.userId }) },
-            ]),
-            shared: true,
-          }),
+          ownerSummaryMatcher(NAMES.aliceLink, alice.userId, true),
+          ownerSummaryMatcher(NAMES.aliceEditor, alice.userId, true),
+          ownerSummaryMatcher(NAMES.aliceViewer, alice.userId, true),
+          ownerSummaryMatcher(NAMES.bobShared, bob.userId, true),
         ]),
       );
     });
 
-    it('should return the album collection including owned and shared', async () => {
-      const { status, body } = await request(app).get('/albums').set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(5);
-      expect(body).toEqual(
+    it('lists both owned and shared albums when unfiltered', async () => {
+      const res = await apiGet('/albums', alice);
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(5);
+      expect(res.body).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            albumName: user1SharedEditorUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1SharedViewerUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1SharedLink,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1NotShared,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: false,
-          }),
-          expect.objectContaining({
-            albumName: user2SharedUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user2.userId }) },
-            ]),
-            shared: true,
-          }),
+          ownerSummaryMatcher(NAMES.aliceEditor, alice.userId, true),
+          ownerSummaryMatcher(NAMES.aliceViewer, alice.userId, true),
+          ownerSummaryMatcher(NAMES.aliceLink, alice.userId, true),
+          ownerSummaryMatcher(NAMES.alicePrivate, alice.userId, false),
+          ownerSummaryMatcher(NAMES.bobShared, bob.userId, true),
         ]),
       );
     });
 
-    it('should return the album collection filtered by isShared', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isShared=true')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(4);
-      expect(body).toEqual(
+    it.each([
+      {
+        label: 'isShared=true returns shared albums',
+        query: '?isShared=true',
+        expectedCount: 4,
+        expectedNames: [NAMES.aliceEditor, NAMES.aliceViewer, NAMES.aliceLink, NAMES.bobShared],
+      },
+      {
+        label: 'isShared=false returns only unshared albums',
+        query: '?isShared=false',
+        expectedCount: 1,
+        expectedNames: [NAMES.alicePrivate],
+      },
+      {
+        label: 'isOwned=true returns only owned albums',
+        query: '?isOwned=true',
+        expectedCount: 4,
+        expectedNames: [NAMES.aliceEditor, NAMES.aliceViewer, NAMES.aliceLink, NAMES.alicePrivate],
+      },
+      {
+        label: 'isOwned=false returns only albums shared with the caller',
+        query: '?isOwned=false',
+        expectedCount: 1,
+        expectedNames: [NAMES.bobShared],
+      },
+      {
+        label: 'isOwned=true&isShared=true returns owned shared-out albums',
+        query: '?isOwned=true&isShared=true',
+        expectedCount: 3,
+        expectedNames: [NAMES.aliceEditor, NAMES.aliceViewer, NAMES.aliceLink],
+      },
+      {
+        label: 'isOwned=false&isShared=false returns an empty list',
+        query: '?isOwned=false&isShared=false',
+        expectedCount: 0,
+        expectedNames: [],
+      },
+    ])('filters albums: $label', async ({ query, expectedCount, expectedNames }) => {
+      const res = await apiGet(`/albums${query}`, alice);
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(expectedCount);
+      if (expectedNames.length > 0) {
+        expect(res.body).toEqual(
+          expect.arrayContaining(expectedNames.map((albumName) => expect.objectContaining({ albumName }))),
+        );
+      }
+      if (query === '?isShared=false') {
+        expect(res.body).toEqual(
+          expect.arrayContaining([ownerSummaryMatcher(NAMES.alicePrivate, alice.userId, false)]),
+        );
+      }
+      if (query === '?isOwned=false') {
+        expect(res.body).toEqual(expect.arrayContaining([ownerSummaryMatcher(NAMES.bobShared, bob.userId, true)]));
+      }
+    });
+
+    it('filters by assetId and ignores isShared when assetId is supplied', async () => {
+      const byExtra = await apiGet(`/albums?assetId=${aliceExtraAsset.id}`, alice);
+      expect(byExtra.status).toBe(200);
+      expect(byExtra.body).toHaveLength(2);
+
+      for (const flag of ['true', 'false']) {
+        const res = await apiGet(`/albums?isShared=${flag}&assetId=${aliceFavAsset.id}`, alice);
+        expect(res.status).toBe(200);
+        expect(res.body).toHaveLength(5);
+      }
+    });
+
+    it('includes empty albums and albums whose assets were all trashed', async () => {
+      const res = await apiGet('/albums', dana);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            albumName: user1SharedEditorUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1SharedViewerUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user1SharedLink,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: true,
-          }),
-          expect.objectContaining({
-            albumName: user2SharedUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user2.userId }) },
-            ]),
-            shared: true,
-          }),
-        ]),
-      );
-    });
-
-    it('should return the album collection filtered by NOT isShared', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isShared=false')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(1);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            albumName: user1NotShared,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user1.userId }) },
-            ]),
-            shared: false,
-          }),
-        ]),
-      );
-    });
-
-    it('should return only owned albums when filtered by isOwned=true', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isOwned=true')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(4);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ albumName: user1SharedEditorUser }),
-          expect.objectContaining({ albumName: user1SharedViewerUser }),
-          expect.objectContaining({ albumName: user1SharedLink }),
-          expect.objectContaining({ albumName: user1NotShared }),
-        ]),
-      );
-    });
-
-    it('should return only shared-with-me albums when filtered by isOwned=false', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isOwned=false')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(1);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            albumName: user2SharedUser,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user2.userId }) },
-            ]),
-          }),
-        ]),
-      );
-    });
-
-    it('should return owned shared-out albums when filtered by isOwned=true&ishared=true', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isOwned=true&isShared=true')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(3);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ albumName: user1SharedEditorUser }),
-          expect.objectContaining({ albumName: user1SharedViewerUser }),
-          expect.objectContaining({ albumName: user1SharedLink }),
-        ]),
-      );
-    });
-
-    it('should return empty list when filtered by isOwned=false&isShared=false', async () => {
-      const { status, body } = await request(app)
-        .get('/albums?isOwned=false&isShared=false')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(0);
-    });
-
-    it('should return the album collection filtered by assetId', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums?assetId=${user1Asset2.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(2);
-    });
-
-    it('should return the album collection filtered by assetId and ignores isShared=true', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums?isShared=true&assetId=${user1Asset1.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(5);
-    });
-
-    it('should return the album collection filtered by assetId and ignores isShared=false', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums?isShared=false&assetId=${user1Asset1.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toHaveLength(5);
-    });
-
-    it('should return empty albums and albums where all assets are deleted', async () => {
-      const { status, body } = await request(app).get('/albums').set('Authorization', `Bearer ${user4.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            albumName: user4DeletedAsset,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user4.userId }) },
-            ]),
-            shared: false,
-          }),
-          expect.objectContaining({
-            albumName: user4Empty,
-            albumUsers: expect.arrayContaining([
-              { role: AlbumUserRole.Owner, supporter: false, user: expect.objectContaining({ id: user4.userId }) },
-            ]),
-            shared: false,
-          }),
+          ownerSummaryMatcher(NAMES.danaDeletedAssets, dana.userId, false),
+          ownerSummaryMatcher(NAMES.danaEmpty, dana.userId, false),
         ]),
       );
     });
   });
 
-  describe('GET /albums/:id', () => {
-    it('should return album info for own album', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${user1Albums[0].id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        ...user1Albums[0],
-        isSmart: false,
-        smartRuleId: null,
-        smartKind: null,
-        coverFollowsNewest: false,
-        contributorCounts: [{ userId: user1.userId, assetCount: 1 }],
-        lastModifiedAssetTimestamp: expect.any(String),
-        startDate: expect.any(String),
-        endDate: expect.any(String),
-        albumUsers: expect.any(Array),
-        groups: [],
-        shared: true,
-      });
+  describe('reading album details (GET /albums/:id)', () => {
+    it('returns full metadata and asset count for an owned album', async () => {
+      const res = await apiGet(`/albums/${aliceEditorAlbum.id}`, alice);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(fullSharedDetail(aliceEditorAlbum, alice.userId, true));
     });
 
-    it('should return album info for shared album (editor)', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${user2Albums[0].id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
+    it('allows shared editors and viewers to fetch album metadata', async () => {
+      const editorView = await apiGet(`/albums/${bobCollabAlbum.id}`, alice);
+      expect(editorView.status).toBe(200);
+      expect(editorView.body).toMatchObject({ id: bobCollabAlbum.id });
 
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ id: user2Albums[0].id });
+      const viewerView = await apiGet(`/albums/${aliceViewerAlbum.id}`, bob);
+      expect(viewerView.status).toBe(200);
+      expect(viewerView.body).toMatchObject({ id: aliceViewerAlbum.id });
     });
 
-    it('should return album info for shared album (viewer)', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${user1Albums[3].id}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`);
+    it('excludes trashed assets from asset and contributor counts', async () => {
+      await utils.deleteAssets(alice.accessToken, [aliceExtraAsset.id]);
 
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ id: user1Albums[3].id });
-    });
-
-    it('should return album info', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${user1Albums[0].id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        ...user1Albums[0],
-        isSmart: false,
-        smartRuleId: null,
-        smartKind: null,
-        coverFollowsNewest: false,
-        contributorCounts: [{ userId: user1.userId, assetCount: 1 }],
-        assetCount: 1,
-        lastModifiedAssetTimestamp: expect.any(String),
-        endDate: expect.any(String),
-        startDate: expect.any(String),
-        albumUsers: expect.any(Array),
-        groups: [],
-        shared: true,
-      });
-    });
-
-    it('should not count trashed assets', async () => {
-      await utils.deleteAssets(user1.accessToken, [user1Asset2.id]);
-
-      const { status, body } = await request(app)
-        .get(`/albums/${user2Albums[0].id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          contributorCounts: [{ userId: user1.userId, assetCount: 1 }],
-          assetCount: 1,
-          lastModifiedAssetTimestamp: expect.any(String),
-          endDate: expect.any(String),
-          startDate: expect.any(String),
-          albumUsers: expect.any(Array),
-          shared: true,
-        }),
-      );
+      const res = await apiGet(`/albums/${bobCollabAlbum.id}`, alice);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ ...sharedDetailFields(alice.userId, 1), assetCount: 1 }));
     });
   });
 
-  // FL-809: the named people in an album, for its people chips.
-  describe('GET /albums/:id/people', () => {
-    let viewerAlbum: AlbumResponseDto;
-
+  // FL-809: named people inside an album for people chips.
+  describe('album people chips (GET /albums/:id/people)', () => {
     beforeAll(async () => {
-      viewerAlbum = user1Albums[3];
-      const jamie = await utils.createPerson(user1.accessToken, { name: 'Jamie' });
-      await utils.createFace({ assetId: user1Asset1.id, personGroupId: jamie.id });
+      const jamie = await utils.createPerson(alice.accessToken, { name: 'Jamie' });
+      await utils.createFace({ assetId: aliceFavAsset.id, personGroupId: jamie.id });
     });
 
-    it('lists the people the owner named', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${viewerAlbum.id}/people`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
+    it('lists people named by the owner and scopes viewer results to viewer names', async () => {
+      const ownerRes = await apiGet(`/albums/${aliceViewerAlbum.id}/people`, alice);
+      expect(ownerRes.status).toBe(200);
+      expect(ownerRes.body).toEqual([
+        { id: expect.any(String), name: 'Jamie', count: 1, updatedAt: expect.any(String) },
+      ]);
 
-      expect(status).toBe(200);
-      expect(body).toEqual([{ id: expect.any(String), name: 'Jamie', count: 1, updatedAt: expect.any(String) }]);
+      const viewerRes = await apiGet(`/albums/${aliceViewerAlbum.id}/people`, bob);
+      expect(viewerRes.status).toBe(200);
+      expect(viewerRes.body).toEqual([]);
     });
 
-    it('answers a viewer member with the names they gave, none here', async () => {
-      const { status, body } = await request(app)
-        .get(`/albums/${viewerAlbum.id}/people`)
-        .set('Authorization', `Bearer ${user2.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual([]);
+    it('rejects non-members from listing album people', async () => {
+      const res = await apiGet(`/albums/${aliceViewerAlbum.id}/people`, dana);
+      expect(res.status).toBe(400);
     });
 
-    it('refuses someone who is not a member', async () => {
-      const { status } = await request(app)
-        .get(`/albums/${viewerAlbum.id}/people`)
-        .set('Authorization', `Bearer ${user4.accessToken}`);
-
-      expect(status).toBe(400);
-    });
-
-    it('never names anyone to a shared link that hides metadata', async () => {
-      const link = await utils.createSharedLink(user1.accessToken, {
+    it('enforces shared-link showMetadata flag on album people', async () => {
+      const hiddenLink = await utils.createSharedLink(alice.accessToken, {
         type: SharedLinkType.Album,
-        albumId: viewerAlbum.id,
+        albumId: aliceViewerAlbum.id,
         showMetadata: false,
       });
+      const hiddenRes = await apiGet(`/albums/${aliceViewerAlbum.id}/people?key=${hiddenLink.key}`);
+      expect(hiddenRes.status).toBe(403);
 
-      const { status } = await request(app).get(`/albums/${viewerAlbum.id}/people?key=${link.key}`);
-
-      expect(status).toBe(403);
-    });
-
-    it('names people to a shared link that shows metadata', async () => {
-      const link = await utils.createSharedLink(user1.accessToken, {
+      const visibleLink = await utils.createSharedLink(alice.accessToken, {
         type: SharedLinkType.Album,
-        albumId: viewerAlbum.id,
+        albumId: aliceViewerAlbum.id,
         showMetadata: true,
       });
-
-      const { status, body } = await request(app).get(`/albums/${viewerAlbum.id}/people?key=${link.key}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ name: 'Jamie', count: 1 })]);
+      const visibleRes = await apiGet(`/albums/${aliceViewerAlbum.id}/people?key=${visibleLink.key}`);
+      expect(visibleRes.status).toBe(200);
+      expect(visibleRes.body).toEqual([expect.objectContaining({ name: 'Jamie', count: 1 })]);
     });
   });
 
-  describe('GET /albums/statistics', () => {
-    it('should return total count of albums the user has access to', async () => {
-      const { status, body } = await request(app)
-        .get('/albums/statistics')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual({ owned: 4, shared: 4, notShared: 1 });
+  describe('album statistics (GET /albums/statistics)', () => {
+    it('reports owned, shared, and unshared counts for the caller', async () => {
+      const res = await apiGet('/albums/statistics', alice);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ owned: 4, shared: 4, notShared: 1 });
     });
   });
 
-  describe('POST /albums', () => {
-    it('should create an album', async () => {
-      const { status, body } = await request(app)
-        .post('/albums')
-        .send({ albumName: 'New album' })
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(201);
-      expect(body).toEqual({
+  describe('creating albums (POST /albums)', () => {
+    it('creates a personal album with default attributes', async () => {
+      const res = await apiPost('/albums', alice, { albumName: 'Fresh album' });
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
         id: expect.any(String),
         createdAt: expect.any(String),
         updatedAt: expect.any(String),
-        albumName: 'New album',
+        albumName: 'Fresh album',
         description: '',
         albumThumbnailAssetId: null,
         shared: false,
-        // the supporter tag comes with GET /albums and GET /albums/{id} only
-        albumUsers: [{ role: AlbumUserRole.Owner, user: expect.objectContaining({ id: user1.userId }) }],
+        // Supporter metadata is only populated on GET /albums and GET /albums/:id.
+        albumUsers: [{ role: AlbumUserRole.Owner, user: expect.objectContaining({ id: alice.userId }) }],
         hasSharedLink: false,
         holdsScans: false,
         assetCount: 0,
@@ -593,497 +407,366 @@ describe('/albums', () => {
       });
     });
 
-    it('should deduplicate owner from albumUsers on create', async () => {
-      const { status, body } = await request(app)
-        .post('/albums')
-        .send({ albumName: 'New album', albumUsers: [{ role: AlbumUserRole.Editor, userId: user1.userId }] })
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(status).toBe(201);
-      expect(body.albumUsers).toHaveLength(1);
-      expect(body.albumUsers[0]).toMatchObject({ role: AlbumUserRole.Owner, user: { id: user1.userId } });
+    it('deduplicates the owner when passed in albumUsers', async () => {
+      const res = await apiPost('/albums', alice, {
+        albumName: 'Dedup owner album',
+        albumUsers: [{ role: AlbumUserRole.Editor, userId: alice.userId }],
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.albumUsers).toHaveLength(1);
+      expect(res.body.albumUsers[0]).toMatchObject({ role: AlbumUserRole.Owner, user: { id: alice.userId } });
     });
   });
 
-  describe('PUT /albums/:id/assets', () => {
-    it('should be able to add own asset to own album', async () => {
-      const asset = await utils.createAsset(user1.accessToken);
-      const { status, body } = await request(app)
-        .put(`/albums/${user1Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ ids: [asset.id] });
+  describe('adding assets (PUT /albums/:id/assets)', () => {
+    it('allows adding own assets to owned and shared-editor albums', async () => {
+      const [firstAsset, secondAsset] = await Promise.all([
+        utils.createAsset(alice.accessToken),
+        utils.createAsset(alice.accessToken),
+      ]);
 
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ id: asset.id, success: true })]);
+      const ownRes = await apiPut(`/albums/${aliceEditorAlbum.id}/assets`, alice, { ids: [firstAsset.id] });
+      expect(ownRes.status).toBe(200);
+      expect(ownRes.body).toEqual([expect.objectContaining({ id: firstAsset.id, success: true })]);
+
+      const sharedRes = await apiPut(`/albums/${bobCollabAlbum.id}/assets`, alice, { ids: [secondAsset.id] });
+      expect(sharedRes.status).toBe(200);
+      expect(sharedRes.body).toEqual([expect.objectContaining({ id: secondAsset.id, success: true })]);
     });
 
-    it('should be able to add own asset to shared album', async () => {
-      const asset = await utils.createAsset(user1.accessToken);
-      const { status, body } = await request(app)
-        .put(`/albums/${user2Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ ids: [asset.id] });
-
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ id: asset.id, success: true })]);
+    it('forbids viewers from adding assets', async () => {
+      const bobAsset = await utils.createAsset(bob.accessToken);
+      const res = await apiPut(`/albums/${aliceViewerAlbum.id}/assets`, bob, { ids: [bobAsset.id] });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('Not found or no albumAsset.create access'));
     });
 
-    it('should not be able to add assets to album as a viewer', async () => {
-      const asset = await utils.createAsset(user2.accessToken);
-      const { status, body } = await request(app)
-        .put(`/albums/${user1Albums[3].id}/assets`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ ids: [asset.id] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Not found or no albumAsset.create access'));
-    });
-
-    it('should add duplicate assets only once', async () => {
-      const asset = await utils.createAsset(user1.accessToken);
-      const { status, body } = await request(app)
-        .put(`/albums/${user1Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ ids: [asset.id, asset.id] });
-
-      expect(status).toBe(200);
-      expect(body).toEqual([
+    it('reports duplicate entries when the same asset id is sent twice', async () => {
+      const asset = await utils.createAsset(alice.accessToken);
+      const res = await apiPut(`/albums/${aliceEditorAlbum.id}/assets`, alice, { ids: [asset.id, asset.id] });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
         expect.objectContaining({ id: asset.id, success: true }),
         expect.objectContaining({ id: asset.id, success: false, error: 'duplicate' }),
       ]);
     });
   });
 
-  describe('PATCH /albums/:id', () => {
-    it('should update an album', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'New album',
+  describe('updating albums and hierarchy (PATCH /albums/:id)', () => {
+    it('updates album name and description', async () => {
+      const target = await utils.createAlbum(alice.accessToken, { albumName: 'Draft' });
+      const res = await apiPatch(`/albums/${target.id}`, alice, {
+        albumName: 'Renamed album',
+        description: 'Updated notes',
       });
-      const { status, body } = await request(app)
-        .patch(`/albums/${album.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({
-          albumName: 'New album name',
-          description: 'An album description',
-        });
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        ...album,
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        ...target,
         updatedAt: expect.any(String),
-        albumName: 'New album name',
-        description: 'An album description',
+        albumName: 'Renamed album',
+        description: 'Updated notes',
         coverFollowsNewest: false,
       });
     });
 
-    describe('hierarchy', () => {
-      it('creates a child album under an existing collection', async () => {
-        const parent = await utils.createAlbum(user1.accessToken, { albumName: 'Trips', kind: AlbumKind.Collection });
-
-        const { status, body } = await request(app)
-          .post('/albums')
-          .set('Authorization', `Bearer ${user1.accessToken}`)
-          .send({ albumName: 'Disneyland 2024', parentId: parent.id });
-
-        expect(status).toBe(201);
-        expect(body).toEqual(
-          expect.objectContaining({ albumName: 'Disneyland 2024', kind: AlbumKind.Album, parentId: parent.id }),
-        );
-      });
-
-      it('nests an album inside a plain album (FL-622)', async () => {
-        const parent = await utils.createAlbum(user1.accessToken, { albumName: 'Trips' });
-
-        const { status, body } = await request(app)
-          .post('/albums')
-          .set('Authorization', `Bearer ${user1.accessToken}`)
-          .send({ albumName: 'Disneyland 2024', parentId: parent.id });
-
-        expect(status).toBe(201);
-        expect(body).toMatchObject({ albumName: 'Disneyland 2024', parentId: parent.id });
-      });
-
-      it('reports the descendant count of a collection', async () => {
-        const collection = await utils.createAlbum(user1.accessToken, {
+    describe('collections and nesting hierarchy', () => {
+      it('nests albums under collections and under plain albums (FL-622)', async () => {
+        const collection = await utils.createAlbum(alice.accessToken, {
           albumName: 'Trips',
           kind: AlbumKind.Collection,
         });
-        await utils.createAlbum(user1.accessToken, { albumName: 'Trips B', parentId: collection.id });
-        await utils.createAlbum(user1.accessToken, { albumName: 'Trips C', parentId: collection.id });
+        const underCollection = await apiPost('/albums', alice, {
+          albumName: 'Disneyland 2024',
+          parentId: collection.id,
+        });
+        expect(underCollection.status).toBe(201);
+        expect(underCollection.body).toEqual(
+          expect.objectContaining({ albumName: 'Disneyland 2024', kind: AlbumKind.Album, parentId: collection.id }),
+        );
 
-        const { status, body } = await request(app)
-          .get(`/albums/${collection.id}/descendant-count`)
-          .set('Authorization', `Bearer ${user1.accessToken}`);
-
-        expect(status).toBe(200);
-        expect(body).toEqual({ count: 2 });
+        const plainParent = await utils.createAlbum(alice.accessToken, { albumName: 'Roadtrips' });
+        const underPlain = await apiPost('/albums', alice, {
+          albumName: 'Route 66',
+          parentId: plainParent.id,
+        });
+        expect(underPlain.status).toBe(201);
+        expect(underPlain.body).toMatchObject({ albumName: 'Route 66', parentId: plainParent.id });
       });
 
-      it('reparents an album to the root via PATCH parentId=null', async () => {
-        const parent = await utils.createAlbum(user1.accessToken, { albumName: 'Parent', kind: AlbumKind.Collection });
-        const child = await utils.createAlbum(user1.accessToken, { albumName: 'Child', parentId: parent.id });
+      it('counts descendants of a collection', async () => {
+        const parent = await utils.createAlbum(alice.accessToken, {
+          albumName: 'CountRoot',
+          kind: AlbumKind.Collection,
+        });
+        await utils.createAlbum(alice.accessToken, { albumName: 'Leaf 1', parentId: parent.id });
+        await utils.createAlbum(alice.accessToken, { albumName: 'Leaf 2', parentId: parent.id });
 
-        const { status, body } = await request(app)
-          .patch(`/albums/${child.id}`)
-          .set('Authorization', `Bearer ${user1.accessToken}`)
-          .send({ parentId: null });
-
-        expect(status).toBe(200);
-        expect(body.parentId).toBeNull();
+        const res = await apiGet(`/albums/${parent.id}/descendant-count`, alice);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ count: 2 });
       });
 
-      it('nests a collection inside another collection (FL-622)', async () => {
-        const a = await utils.createAlbum(user1.accessToken, { albumName: 'CollectionA', kind: AlbumKind.Collection });
-        const b = await utils.createAlbum(user1.accessToken, { albumName: 'CollectionB', kind: AlbumKind.Collection });
+      it('reparents albums to root and nests collections inside collections (FL-622)', async () => {
+        const outer = await utils.createAlbum(alice.accessToken, { albumName: 'Outer', kind: AlbumKind.Collection });
+        const child = await utils.createAlbum(alice.accessToken, { albumName: 'Child', parentId: outer.id });
 
-        const { status, body } = await request(app)
-          .patch(`/albums/${a.id}`)
-          .set('Authorization', `Bearer ${user1.accessToken}`)
-          .send({ parentId: b.id });
+        const detached = await apiPatch(`/albums/${child.id}`, alice, { parentId: null });
+        expect(detached.status).toBe(200);
+        expect(detached.body.parentId).toBeNull();
 
-        expect(status).toBe(200);
-        expect(body).toMatchObject({ id: a.id, parentId: b.id });
+        const inner = await utils.createAlbum(alice.accessToken, { albumName: 'Inner', kind: AlbumKind.Collection });
+        const nested = await apiPatch(`/albums/${inner.id}`, alice, { parentId: outer.id });
+        expect(nested.status).toBe(200);
+        expect(nested.body).toMatchObject({ id: inner.id, parentId: outer.id });
       });
 
-      it('rejects an album becoming its own parent', async () => {
-        const a = await utils.createAlbum(user1.accessToken, { albumName: 'SelfParent' });
+      it('rejects self-parenting and parenting under another user collection', async () => {
+        const own = await utils.createAlbum(alice.accessToken, { albumName: 'OwnNode' });
+        const bobCollection = await utils.createAlbum(bob.accessToken, {
+          albumName: 'BobShelf',
+          kind: AlbumKind.Collection,
+        });
 
-        const { status } = await request(app)
-          .patch(`/albums/${a.id}`)
-          .set('Authorization', `Bearer ${user1.accessToken}`)
-          .send({ parentId: a.id });
+        const selfRes = await apiPatch(`/albums/${own.id}`, alice, { parentId: own.id });
+        expect(selfRes.status).toBe(400);
 
-        expect(status).toBe(400);
+        const foreignRes = await apiPatch(`/albums/${own.id}`, alice, { parentId: bobCollection.id });
+        expect(foreignRes.status).toBe(400);
       });
 
-      it('rejects nesting under a collection owned by another user', async () => {
-        const mine = await utils.createAlbum(user1.accessToken, { albumName: 'Mine' });
-        const theirs = await utils.createAlbum(user2.accessToken, { albumName: 'Theirs', kind: AlbumKind.Collection });
+      it('keeps child albums at root when their parent collection is deleted', async () => {
+        const parent = await utils.createAlbum(alice.accessToken, {
+          albumName: 'DropShelf',
+          kind: AlbumKind.Collection,
+        });
+        const firstChild = await utils.createAlbum(alice.accessToken, { albumName: 'StayA', parentId: parent.id });
+        const secondChild = await utils.createAlbum(alice.accessToken, { albumName: 'StayB', parentId: parent.id });
 
-        const { status } = await request(app)
-          .patch(`/albums/${mine.id}`)
-          .set('Authorization', `Bearer ${user1.accessToken}`)
-          .send({ parentId: theirs.id });
+        const delRes = await apiDelete(`/albums/${parent.id}`, alice);
+        expect(delRes.status).toBe(204);
 
-        expect(status).toBe(400);
-      });
+        const missingRes = await apiGet(`/albums/${parent.id}`, alice);
+        expect(missingRes.status).toBe(400);
 
-      it('leaves albums standing when their collection is deleted', async () => {
-        const a = await utils.createAlbum(user1.accessToken, { albumName: 'CascadeA', kind: AlbumKind.Collection });
-        const b = await utils.createAlbum(user1.accessToken, { albumName: 'CascadeB', parentId: a.id });
-        const c = await utils.createAlbum(user1.accessToken, { albumName: 'CascadeC', parentId: a.id });
-
-        const del = await request(app).delete(`/albums/${a.id}`).set('Authorization', `Bearer ${user1.accessToken}`);
-        expect(del.status).toBe(204);
-
-        const gone = await request(app).get(`/albums/${a.id}`).set('Authorization', `Bearer ${user1.accessToken}`);
-        expect(gone.status).toBe(400);
-
-        for (const id of [b.id, c.id]) {
-          const { status, body } = await request(app)
-            .get(`/albums/${id}`)
-            .set('Authorization', `Bearer ${user1.accessToken}`);
-          expect(status).toBe(200);
-          expect(body.parentId).toBeNull();
+        for (const childId of [firstChild.id, secondChild.id]) {
+          const check = await apiGet(`/albums/${childId}`, alice);
+          expect(check.status).toBe(200);
+          expect(check.body.parentId).toBeNull();
         }
       });
 
-      it('shows a member an album shared from a private collection on its own, without the collection (FL-52)', async () => {
-        const privateCollection = await utils.createAlbum(user1.accessToken, {
-          albumName: 'PrivateShelfSecret',
+      it('exposes an album shared from a private collection at member root without leaking the collection (FL-52)', async () => {
+        const privateShelf = await utils.createAlbum(alice.accessToken, {
+          albumName: 'HiddenShelfName',
           kind: AlbumKind.Collection,
         });
-        const shared = await utils.createAlbum(user1.accessToken, {
-          albumName: 'SharedFromPrivateShelf',
-          parentId: privateCollection.id,
-          albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Viewer }],
+        const sharedChild = await utils.createAlbum(alice.accessToken, {
+          albumName: 'SharedOutLeaf',
+          parentId: privateShelf.id,
+          albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Viewer }],
         });
 
-        const { status, body: tree } = await request(app)
-          .get('/albums/tree')
-          .set('Authorization', `Bearer ${user2.accessToken}`);
-        expect(status).toBe(200);
+        const memberTree = await apiGet('/albums/tree', bob);
+        expect(memberTree.status).toBe(200);
 
-        // The shared album stands on its own at the member's top level…
-        const standalone = tree.albums.find(({ id }: { id: string }) => id === shared.id);
-        expect(standalone).toBeDefined();
-        expect(standalone.parentId).toBeNull();
+        const rootEntry = memberTree.body.albums.find(({ id }: { id: string }) => id === sharedChild.id);
+        expect(rootEntry).toBeDefined();
+        expect(rootEntry.parentId).toBeNull();
         expect(
-          tree.collections.some(({ albums }: { albums: { id: string }[] }) =>
-            albums.some(({ id }) => id === shared.id),
+          memberTree.body.collections.some(({ albums }: { albums: { id: string }[] }) =>
+            albums.some(({ id }) => id === sharedChild.id),
           ),
         ).toBe(false);
-        // …and nothing about the owner's private collection reaches them.
-        const serialized = JSON.stringify(tree);
-        expect(serialized).not.toContain(privateCollection.id);
-        expect(serialized).not.toContain('PrivateShelfSecret');
 
-        // The owner still sees it inside the collection.
-        const { body: ownerTree } = await request(app)
-          .get('/albums/tree')
-          .set('Authorization', `Bearer ${user1.accessToken}`);
-        const shelf = ownerTree.collections.find(
-          ({ collection }: { collection: { id: string } }) => collection.id === privateCollection.id,
+        const rawJson = JSON.stringify(memberTree.body);
+        expect(rawJson).not.toContain(privateShelf.id);
+        expect(rawJson).not.toContain('HiddenShelfName');
+
+        const ownerTree = await apiGet('/albums/tree', alice);
+        const ownerNode = ownerTree.body.collections.find(
+          ({ collection }: { collection: { id: string } }) => collection.id === privateShelf.id,
         );
-        expect(shelf.albums.map(({ id }: { id: string }) => id)).toContain(shared.id);
+        expect(ownerNode.albums.map(({ id }: { id: string }) => id)).toContain(sharedChild.id);
       });
 
-      it('saves a personal custom order and refuses one from a stale tree (FL-52)', async () => {
-        const shelf = await utils.createAlbum(user1.accessToken, {
-          albumName: 'OrderShelf',
+      it('persists custom collection ordering and rejects stale ordering payloads (FL-52)', async () => {
+        const shelf = await utils.createAlbum(alice.accessToken, {
+          albumName: 'OrderedShelf',
           kind: AlbumKind.Collection,
         });
-        const a = await utils.createAlbum(user1.accessToken, { albumName: 'OrderA', parentId: shelf.id });
-        const b = await utils.createAlbum(user1.accessToken, { albumName: 'OrderB', parentId: shelf.id });
-        const auth = `Bearer ${user1.accessToken}`;
+        const itemA = await utils.createAlbum(alice.accessToken, { albumName: 'ItemA', parentId: shelf.id });
+        const itemB = await utils.createAlbum(alice.accessToken, { albumName: 'ItemB', parentId: shelf.id });
 
-        const saved = await request(app)
-          .put('/albums/order')
-          .set('Authorization', auth)
-          .send({ parentId: shelf.id, albumIds: [b.id, a.id] });
-        expect(saved.status).toBe(204);
+        const orderRes = await apiPut('/albums/order', alice, { parentId: shelf.id, albumIds: [itemB.id, itemA.id] });
+        expect(orderRes.status).toBe(204);
 
-        const { body: tree } = await request(app).get('/albums/tree').set('Authorization', auth);
-        const node = tree.collections.find(
+        const treeRes = await apiGet('/albums/tree', alice);
+        const shelfNode = treeRes.body.collections.find(
           ({ collection }: { collection: { id: string } }) => collection.id === shelf.id,
         );
-        expect(node.albums.map(({ id }: { id: string }) => id)).toEqual([b.id, a.id]);
+        expect(shelfNode.albums.map(({ id }: { id: string }) => id)).toEqual([itemB.id, itemA.id]);
 
-        // `a` leaves the collection; an order still listing it inside is refused.
-        await request(app).put(`/albums/${a.id}/collection`).set('Authorization', auth).send({ collectionId: null });
-        const stale = await request(app)
-          .put('/albums/order')
-          .set('Authorization', auth)
-          .send({ parentId: shelf.id, albumIds: [a.id, b.id] });
-        expect(stale.status).toBe(409);
+        await apiPut(`/albums/${itemA.id}/collection`, alice, { collectionId: null });
+        const staleOrder = await apiPut('/albums/order', alice, { parentId: shelf.id, albumIds: [itemA.id, itemB.id] });
+        expect(staleOrder.status).toBe(409);
       });
 
-      it('refuses a move of an album that was moved since the client saw it (FL-52)', async () => {
-        const one = await utils.createAlbum(user1.accessToken, { albumName: 'StaleOne', kind: AlbumKind.Collection });
-        const two = await utils.createAlbum(user1.accessToken, { albumName: 'StaleTwo', kind: AlbumKind.Collection });
-        const album = await utils.createAlbum(user1.accessToken, { albumName: 'StaleAlbum' });
-        const auth = `Bearer ${user1.accessToken}`;
+      it('detects concurrent moves via expectedParentId conflict check (FL-52)', async () => {
+        const destOne = await utils.createAlbum(alice.accessToken, {
+          albumName: 'DestOne',
+          kind: AlbumKind.Collection,
+        });
+        const destTwo = await utils.createAlbum(alice.accessToken, {
+          albumName: 'DestTwo',
+          kind: AlbumKind.Collection,
+        });
+        const target = await utils.createAlbum(alice.accessToken, { albumName: 'MovableAlbum' });
 
-        const first = await request(app)
-          .put(`/albums/${album.id}/collection`)
-          .set('Authorization', auth)
-          .send({ collectionId: one.id, expectedParentId: null });
-        expect(first.status).toBe(200);
+        const firstMove = await apiPut(`/albums/${target.id}/collection`, alice, {
+          collectionId: destOne.id,
+          expectedParentId: null,
+        });
+        expect(firstMove.status).toBe(200);
 
-        const second = await request(app)
-          .put(`/albums/${album.id}/collection`)
-          .set('Authorization', auth)
-          .send({ collectionId: two.id, expectedParentId: null });
-        expect(second.status).toBe(409);
+        const conflictMove = await apiPut(`/albums/${target.id}/collection`, alice, {
+          collectionId: destTwo.id,
+          expectedParentId: null,
+        });
+        expect(conflictMove.status).toBe(409);
 
-        const { body } = await request(app).get(`/albums/${album.id}`).set('Authorization', auth);
-        expect(body.parentId).toBe(one.id);
+        const reloaded = await apiGet(`/albums/${target.id}`, alice);
+        expect(reloaded.body.parentId).toBe(destOne.id);
       });
     });
 
-    it('refuses an editor who tries to move the album (FL-83 AL-9)', async () => {
-      const collection = await utils.createAlbum(user2.accessToken, {
+    it('forbids editors from moving an album between collections (FL-83 AL-9)', async () => {
+      const bobShelf = await utils.createAlbum(bob.accessToken, {
         albumName: 'EditorShelf',
         kind: AlbumKind.Collection,
       });
-      const message =
+      const expectedMsg =
         'Only the album owner can move it. Editors can change what is in the album, but not where it is kept.';
 
-      const moved = await request(app)
-        .put(`/albums/${user1Albums[0].id}/collection`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ collectionId: collection.id });
-      expect(moved.status).toBe(403);
-      expect(moved.body).toEqual(expect.objectContaining({ message }));
+      const moveRes = await apiPut(`/albums/${aliceEditorAlbum.id}/collection`, bob, { collectionId: bobShelf.id });
+      expect(moveRes.status).toBe(403);
+      expect(moveRes.body).toEqual(expect.objectContaining({ message: expectedMsg }));
 
-      const patched = await request(app)
-        .patch(`/albums/${user1Albums[0].id}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ parentId: collection.id });
-      expect(patched.status).toBe(403);
-      expect(patched.body).toEqual(expect.objectContaining({ message }));
+      const patchRes = await apiPatch(`/albums/${aliceEditorAlbum.id}`, bob, { parentId: bobShelf.id });
+      expect(patchRes.status).toBe(403);
+      expect(patchRes.body).toEqual(expect.objectContaining({ message: expectedMsg }));
 
-      const { body } = await request(app)
-        .get(`/albums/${user1Albums[0].id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(body.parentId).toBeNull();
+      const current = await apiGet(`/albums/${aliceEditorAlbum.id}`, alice);
+      expect(current.body.parentId).toBeNull();
     });
 
-    it('should not be able to update as a viewer', async () => {
-      const { status, body } = await request(app)
-        .patch(`/albums/${user1Albums[3].id}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ albumName: 'New album name' });
+    it('blocks viewer updates and permits editor updates', async () => {
+      const viewerRes = await apiPatch(`/albums/${aliceViewerAlbum.id}`, bob, { albumName: 'Blocked rename' });
+      expect(viewerRes.status).toBe(400);
+      expect(viewerRes.body).toEqual(errorDto.badRequest('Not found or no album.update access'));
 
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Not found or no album.update access'));
-    });
-
-    it('should be able to update as an editor', async () => {
-      const { status, body } = await request(app)
-        .patch(`/albums/${user1Albums[0].id}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ albumName: 'New album name' });
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          id: user1Albums[0].id,
-          albumName: 'New album name',
-        }),
-      );
+      const editorRes = await apiPatch(`/albums/${aliceEditorAlbum.id}`, bob, { albumName: 'Editor rename' });
+      expect(editorRes.status).toBe(200);
+      expect(editorRes.body).toEqual(expect.objectContaining({ id: aliceEditorAlbum.id, albumName: 'Editor rename' }));
     });
   });
 
-  describe('DELETE /albums/:id/assets', () => {
-    it('should be able to remove foreign asset from owned album', async () => {
-      const { status, body } = await request(app)
-        .delete(`/albums/${user2Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ ids: [user1Asset1.id] });
+  describe('removing assets (DELETE /albums/:id/assets)', () => {
+    it('enforces ownership and editor rules when removing assets', async () => {
+      const ownerRemovesForeign = await apiDelete(`/albums/${bobCollabAlbum.id}/assets`, bob, {
+        ids: [aliceFavAsset.id],
+      });
+      expect(ownerRemovesForeign.status).toBe(200);
+      expect(ownerRemovesForeign.body).toEqual([expect.objectContaining({ id: aliceFavAsset.id, success: true })]);
 
-      expect(status).toBe(200);
-      expect(body).toEqual([
-        expect.objectContaining({
-          id: user1Asset1.id,
-          success: true,
-        }),
+      const editorRemovesForeign = await apiDelete(`/albums/${aliceEditorAlbum.id}/assets`, bob, {
+        ids: [aliceFavAsset.id],
+      });
+      expect(editorRemovesForeign.status).toBe(200);
+      expect(editorRemovesForeign.body).toEqual([
+        expect.objectContaining({ id: aliceFavAsset.id, success: false, error: 'no_permission' }),
       ]);
+
+      const ownerRemovesOwn = await apiDelete(`/albums/${aliceEditorAlbum.id}/assets`, alice, {
+        ids: [aliceFavAsset.id],
+      });
+      expect(ownerRemovesOwn.status).toBe(200);
+      expect(ownerRemovesOwn.body).toEqual([expect.objectContaining({ id: aliceFavAsset.id, success: true })]);
+
+      const editorRemovesOwn = await apiDelete(`/albums/${bobCollabAlbum.id}/assets`, alice, {
+        ids: [aliceExtraAsset.id],
+      });
+      expect(editorRemovesOwn.status).toBe(200);
+      expect(editorRemovesOwn.body).toEqual([expect.objectContaining({ id: aliceExtraAsset.id, success: true })]);
     });
 
-    it('should not be able to remove foreign asset from foreign album', async () => {
-      const { status, body } = await request(app)
-        .delete(`/albums/${user1Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ ids: [user1Asset1.id] });
+    it('forbids viewers from removing assets and deduplicates repeated ids', async () => {
+      const viewerRes = await apiDelete(`/albums/${aliceViewerAlbum.id}/assets`, bob, { ids: [aliceFavAsset.id] });
+      expect(viewerRes.status).toBe(400);
+      expect(viewerRes.body).toEqual(errorDto.badRequest('Not found or no albumAsset.delete access'));
 
-      expect(status).toBe(200);
-      expect(body).toEqual([
-        expect.objectContaining({
-          id: user1Asset1.id,
-          success: false,
-          error: 'no_permission',
-        }),
-      ]);
-    });
-
-    it('should be able to remove own asset from own album', async () => {
-      const { status, body } = await request(app)
-        .delete(`/albums/${user1Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ ids: [user1Asset1.id] });
-
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ id: user1Asset1.id, success: true })]);
-    });
-
-    it('should be able to remove own asset from shared album', async () => {
-      const { status, body } = await request(app)
-        .delete(`/albums/${user2Albums[0].id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ ids: [user1Asset2.id] });
-
-      expect(status).toBe(200);
-      expect(body).toEqual([expect.objectContaining({ id: user1Asset2.id, success: true })]);
-    });
-
-    it('should not be able to remove assets from album as a viewer', async () => {
-      const { status, body } = await request(app)
-        .delete(`/albums/${user1Albums[3].id}/assets`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ ids: [user1Asset1.id] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Not found or no albumAsset.delete access'));
-    });
-
-    it('should remove duplicate assets only once', async () => {
-      const { status, body } = await request(app)
-        .delete(`/albums/${user1Albums[1].id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ ids: [user1Asset1.id, user1Asset1.id] });
-
-      expect(status).toBe(200);
-      expect(body).toEqual([
-        expect.objectContaining({ id: user1Asset1.id, success: true }),
-        expect.objectContaining({ id: user1Asset1.id, success: false, error: 'not_found' }),
+      const dupRes = await apiDelete(`/albums/${aliceLinkAlbum.id}/assets`, alice, {
+        ids: [aliceFavAsset.id, aliceFavAsset.id],
+      });
+      expect(dupRes.status).toBe(200);
+      expect(dupRes.body).toEqual([
+        expect.objectContaining({ id: aliceFavAsset.id, success: true }),
+        expect.objectContaining({ id: aliceFavAsset.id, success: false, error: 'not_found' }),
       ]);
     });
   });
 
-  describe('PUT :id/users', () => {
-    let album: AlbumResponseDto;
+  describe('managing album members (PUT /albums/:id/users)', () => {
+    let targetAlbum: AlbumResponseDto;
 
     beforeEach(async () => {
-      album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-      });
+      targetAlbum = await utils.createAlbum(alice.accessToken, { albumName: 'MemberMgmtAlbum' });
     });
 
-    it('should be able to add user to own album', async () => {
-      const { status, body } = await request(app)
-        .put(`/albums/${album.id}/users`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Editor }] });
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
+    it('adds a new member to an owned album', async () => {
+      const res = await apiPut(`/albums/${targetAlbum.id}/users`, alice, {
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Editor }],
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(
         expect.objectContaining({
           albumUsers: expect.arrayContaining([
-            expect.objectContaining({
-              user: expect.objectContaining({ id: user2.userId }),
-            }),
+            expect.objectContaining({ user: expect.objectContaining({ id: bob.userId }) }),
           ]),
         }),
       );
     });
 
-    it('should not be able to share album with owner', async () => {
-      const { status, body } = await request(app)
-        .put(`/albums/${album.id}/users`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ albumUsers: [{ userId: user1.userId, role: AlbumUserRole.Editor }] });
+    it('ignores attempts to re-add the owner or an existing member', async () => {
+      const selfAdd = await apiPut(`/albums/${targetAlbum.id}/users`, alice, {
+        albumUsers: [{ userId: alice.userId, role: AlbumUserRole.Editor }],
+      });
+      expect(selfAdd.status).toBe(200);
+      expect(selfAdd.body.albumUsers).toHaveLength(1);
 
-      expect(status).toBe(200);
-      expect(body.albumUsers.length).toEqual(1);
-    });
-
-    it('should not be able to add existing user to shared album', async () => {
-      await request(app)
-        .put(`/albums/${album.id}/users`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Editor }] });
-
-      const { status, body } = await request(app)
-        .put(`/albums/${album.id}/users`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Editor }] });
-
-      expect(status).toBe(200);
-      expect(body.albumUsers.length).toEqual(2);
+      await apiPut(`/albums/${targetAlbum.id}/users`, alice, {
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Editor }],
+      });
+      const dupAdd = await apiPut(`/albums/${targetAlbum.id}/users`, alice, {
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Editor }],
+      });
+      expect(dupAdd.status).toBe(200);
+      expect(dupAdd.body.albumUsers).toHaveLength(2);
     });
   });
 
-  describe('PUT :id/user/:userId', () => {
-    it('should allow the album owner to change the role of a shared user', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-        albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Viewer }],
+  describe('member role changes and sharing permissions (PUT /albums/:id/user/:userId)', () => {
+    it('lets the owner promote a viewer to editor', async () => {
+      const album = await utils.createAlbum(alice.accessToken, {
+        albumName: 'RolePromoteAlbum',
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Viewer }],
       });
+      expect(album.albumUsers[1].role).toBe(AlbumUserRole.Viewer);
 
-      expect(album.albumUsers[1].role).toEqual(AlbumUserRole.Viewer);
+      const updateRes = await apiPut(`/albums/${album.id}/user/${bob.userId}`, alice, { role: AlbumUserRole.Editor });
+      expect(updateRes.status).toBe(204);
 
-      const { status } = await request(app)
-        .put(`/albums/${album.id}/user/${user2.userId}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ role: AlbumUserRole.Editor });
-
-      expect(status).toBe(204);
-
-      // Get album to verify the role change
-      const { body } = await request(app)
-        .get(`/albums/${album.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-      expect(body).toEqual(
+      const fetched = await apiGet(`/albums/${album.id}`, alice);
+      expect(fetched.body).toEqual(
         expect.objectContaining({
           albumUsers: [
             expect.objectContaining({ role: AlbumUserRole.Owner }),
@@ -1093,160 +776,123 @@ describe('/albums', () => {
       );
     });
 
-    it('should not allow a shared user to change the role of another shared user', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-        albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Viewer }],
+    it('rejects role changes attempted by viewers or editors (FL-1767)', async () => {
+      const viewerAlbum = await utils.createAlbum(alice.accessToken, {
+        albumName: 'ViewerRoleCheck',
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Viewer }],
       });
+      const viewerAttempt = await apiPut(`/albums/${viewerAlbum.id}/user/${bob.userId}`, bob, {
+        role: AlbumUserRole.Editor,
+      });
+      expect(viewerAttempt.status).toBe(400);
+      expect(viewerAttempt.body).toEqual(errorDto.badRequest('Not found or no album.share access'));
 
-      expect(album.albumUsers[1].role).toEqual(AlbumUserRole.Viewer);
-
-      const { status, body } = await request(app)
-        .put(`/albums/${album.id}/user/${user2.userId}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ role: AlbumUserRole.Editor });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Not found or no album.share access'));
+      const editorAlbum = await utils.createAlbum(alice.accessToken, {
+        albumName: 'EditorRoleCheck',
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Editor }],
+      });
+      expect(editorAlbum.albumUsers[1].role).toBe(AlbumUserRole.Editor);
+      const editorAttempt = await apiPut(`/albums/${editorAlbum.id}/user/${alice.userId}`, bob, {
+        role: AlbumUserRole.Editor,
+      });
+      expect(editorAttempt.status).toBe(400);
+      expect(editorAttempt.body).toEqual(errorDto.badRequest('Not found or no album.share access'));
     });
 
-    it('should not allow an editor to change the role of an owner', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-        albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Editor }],
-      });
-
-      expect(album.albumUsers[1].role).toEqual(AlbumUserRole.Editor);
-
-      const { status, body } = await request(app)
-        .put(`/albums/${album.id}/user/${user1.userId}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ role: AlbumUserRole.Editor });
-
-      // FL-1767: members and roles are the owner's alone, so an editor is refused before anything else
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Not found or no album.share access'));
-    });
-
-    it('should not allow an editor to invite people, remove members or make links (FL-1767)', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
+    it('restricts invites, removals, and shared links to owners while allowing editors to leave (FL-1767)', async () => {
+      const album = await utils.createAlbum(alice.accessToken, {
+        albumName: 'EditorBoundaryAlbum',
         albumUsers: [
-          { userId: user2.userId, role: AlbumUserRole.Editor },
-          { userId: user4.userId, role: AlbumUserRole.Viewer },
+          { userId: bob.userId, role: AlbumUserRole.Editor },
+          { userId: dana.userId, role: AlbumUserRole.Viewer },
         ],
       });
-      const editor = { Authorization: `Bearer ${user2.accessToken}` };
 
-      const invite = await request(app)
-        .put(`/albums/${album.id}/users`)
-        .set(editor)
-        .send({ albumUsers: [{ userId: admin.userId, role: AlbumUserRole.Viewer }] });
+      const invite = await apiPut(`/albums/${album.id}/users`, bob, {
+        albumUsers: [{ userId: admin.userId, role: AlbumUserRole.Viewer }],
+      });
       expect(invite.status).toBe(400);
 
-      const remove = await request(app).delete(`/albums/${album.id}/user/${user4.userId}`).set(editor);
-      expect(remove.status).toBe(400);
+      const kick = await apiDelete(`/albums/${album.id}/user/${dana.userId}`, bob);
+      expect(kick.status).toBe(400);
 
-      const link = await request(app)
-        .post('/shared-links')
-        .set(editor)
-        .send({ type: SharedLinkType.Album, albumId: album.id });
+      const link = await apiPost('/shared-links', bob, { type: SharedLinkType.Album, albumId: album.id });
       expect(link.status).toBe(400);
 
-      // leaving stays open to everyone
-      const leave = await request(app).delete(`/albums/${album.id}/user/me`).set(editor);
+      const leave = await apiDelete(`/albums/${album.id}/user/me`, bob);
       expect(leave.status).toBe(204);
     });
   });
 
-  describe('POST /albums/:id/transfer', () => {
-    it('should not allow a viewer to transfer the album', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-        albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Viewer }],
+  describe('ownership transfer (POST /albums/:id/transfer)', () => {
+    it('blocks viewers and editors from transferring ownership', async () => {
+      const viewerAlbum = await utils.createAlbum(alice.accessToken, {
+        albumName: 'TransferViewer',
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Viewer }],
       });
+      const viewerRes = await apiPost(`/albums/${viewerAlbum.id}/transfer`, bob, { userId: bob.userId });
+      expect(viewerRes.status).toBe(403);
+      expect(viewerRes.body).toEqual(errorDto.forbidden('Only the album owner can hand it to someone else'));
 
-      const { status, body } = await request(app)
-        .post(`/albums/${album.id}/transfer`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ userId: user2.userId });
-
-      expect(status).toBe(403);
-      expect(body).toEqual(errorDto.forbidden('Only the album owner can hand it to someone else'));
+      const editorAlbum = await utils.createAlbum(alice.accessToken, {
+        albumName: 'TransferEditor',
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Editor }],
+      });
+      const editorRes = await apiPost(`/albums/${editorAlbum.id}/transfer`, bob, { userId: bob.userId });
+      expect(editorRes.status).toBe(403);
     });
 
-    it('should not allow an editor to transfer the album', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-        albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Editor }],
+    it('transfers ownership from the owner to an existing member', async () => {
+      const album = await utils.createAlbum(alice.accessToken, {
+        albumName: 'TransferSuccess',
+        albumUsers: [{ userId: bob.userId, role: AlbumUserRole.Viewer }],
       });
 
-      const { status } = await request(app)
-        .post(`/albums/${album.id}/transfer`)
-        .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ userId: user2.userId });
+      const res = await apiPost(`/albums/${album.id}/transfer`, alice, { userId: bob.userId });
+      expect(res.status).toBe(204);
 
-      expect(status).toBe(403);
-    });
-
-    it('should let the owner hand the album to a member, who becomes the owner', async () => {
-      const album = await utils.createAlbum(user1.accessToken, {
-        albumName: 'testAlbum',
-        albumUsers: [{ userId: user2.userId, role: AlbumUserRole.Viewer }],
-      });
-
-      const { status } = await request(app)
-        .post(`/albums/${album.id}/transfer`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ userId: user2.userId });
-      expect(status).toBe(204);
-
-      const { body } = await request(app)
-        .get(`/albums/${album.id}`)
-        .set('Authorization', `Bearer ${user2.accessToken}`);
-      expect(body.albumUsers).toEqual(
+      const updated = await apiGet(`/albums/${album.id}`, bob);
+      expect(updated.body.albumUsers).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ role: AlbumUserRole.Owner, user: expect.objectContaining({ id: user2.userId }) }),
-          expect.objectContaining({ role: AlbumUserRole.Editor, user: expect.objectContaining({ id: user1.userId }) }),
+          expect.objectContaining({ role: AlbumUserRole.Owner, user: expect.objectContaining({ id: bob.userId }) }),
+          expect.objectContaining({ role: AlbumUserRole.Editor, user: expect.objectContaining({ id: alice.userId }) }),
         ]),
       );
     });
   });
 
-  describe('POST /albums/:id/assets/move', () => {
-    it('should move an asset to another album without deleting it', async () => {
-      const asset = await utils.createAsset(user1.accessToken);
-      const [source, target] = await Promise.all([
-        utils.createAlbum(user1.accessToken, { albumName: 'source', assetIds: [asset.id] }),
-        utils.createAlbum(user1.accessToken, { albumName: 'target' }),
+  describe('moving assets between albums (POST /albums/:id/assets/move)', () => {
+    it('moves an asset across albums while keeping the asset untrashed', async () => {
+      const asset = await utils.createAsset(alice.accessToken);
+      const [origin, destination] = await Promise.all([
+        utils.createAlbum(alice.accessToken, { albumName: 'MoveOrigin', assetIds: [asset.id] }),
+        utils.createAlbum(alice.accessToken, { albumName: 'MoveDest' }),
       ]);
 
-      const { status, body } = await request(app)
-        .post(`/albums/${source.id}/assets/move`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ targetAlbumId: target.id, assetIds: [asset.id] });
+      const moveRes = await apiPost(`/albums/${origin.id}/assets/move`, alice, {
+        targetAlbumId: destination.id,
+        assetIds: [asset.id],
+      });
+      expect(moveRes.status).toBe(200);
+      expect(moveRes.body).toEqual([{ id: asset.id, success: true }]);
 
-      expect(status).toBe(200);
-      expect(body).toEqual([{ id: asset.id, success: true }]);
-      const [sourceInfo, targetInfo, assetInfo] = await Promise.all([
-        getAlbumInfo({ id: source.id }, { headers: asBearerAuth(user1.accessToken) }),
-        getAlbumInfo({ id: target.id }, { headers: asBearerAuth(user1.accessToken) }),
-        request(app).get(`/assets/${asset.id}`).set('Authorization', `Bearer ${user1.accessToken}`),
+      const [originAfter, destAfter, assetRes] = await Promise.all([
+        getAlbumInfo({ id: origin.id }, { headers: asBearerAuth(alice.accessToken) }),
+        getAlbumInfo({ id: destination.id }, { headers: asBearerAuth(alice.accessToken) }),
+        apiGet(`/assets/${asset.id}`, alice),
       ]);
-      expect(sourceInfo.assetCount).toBe(0);
-      expect(targetInfo.assetCount).toBe(1);
-      expect(assetInfo.body.isTrashed).toBe(false);
+      expect(originAfter.assetCount).toBe(0);
+      expect(destAfter.assetCount).toBe(1);
+      expect(assetRes.body.isTrashed).toBe(false);
     });
 
-    it('should refuse moving into the same album', async () => {
-      const album = await utils.createAlbum(user1.accessToken, { albumName: 'same' });
-
-      const { status } = await request(app)
-        .post(`/albums/${album.id}/assets/move`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ targetAlbumId: album.id, assetIds: [user1Asset1.id] });
-
-      expect(status).toBe(400);
+    it('rejects moving assets into the same album', async () => {
+      const solo = await utils.createAlbum(alice.accessToken, { albumName: 'SameDest' });
+      const res = await apiPost(`/albums/${solo.id}/assets/move`, alice, {
+        targetAlbumId: solo.id,
+        assetIds: [aliceFavAsset.id],
+      });
+      expect(res.status).toBe(400);
     });
   });
 });

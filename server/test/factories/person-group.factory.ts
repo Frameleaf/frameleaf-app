@@ -1,28 +1,36 @@
-import { Selectable } from 'kysely';
-import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
-import { PersonGroupLike } from 'test/factories/types.js';
+import type { Selectable } from 'kysely';
+import type { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
+import type { PersonGroupLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createPersonGroupRow(overrides: PersonGroupLike): Selectable<PersonGroupTable> {
+  return {
+    id: newUuid(),
+    clusterGroupId: newUuid(),
+    createId: newUuidV7(),
+    createdAt: newDate(),
+    updateId: newUuidV7(),
+    updatedAt: newDate(),
+    ...overrides,
+  };
+}
+
 export class PersonGroupFactory {
-  private constructor(private readonly value: Selectable<PersonGroupTable>) {}
+  readonly #row: Selectable<PersonGroupTable>;
 
-  static create(dto: PersonGroupLike = {}) {
-    return PersonGroupFactory.from(dto).build();
+  private constructor(row: Selectable<PersonGroupTable>) {
+    this.#row = row;
   }
 
-  static from(dto: PersonGroupLike = {}) {
-    return new PersonGroupFactory({
-      id: newUuid(),
-      clusterGroupId: newUuid(),
-      createdAt: newDate(),
-      createId: newUuidV7(),
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      ...dto,
-    });
+  static from(overrides: PersonGroupLike = {}): PersonGroupFactory {
+    return new PersonGroupFactory(createPersonGroupRow(overrides));
   }
 
-  build() {
-    return { ...this.value };
+  static create(overrides: PersonGroupLike = {}) {
+    return PersonGroupFactory.from(overrides).build();
+  }
+
+  build(): Selectable<PersonGroupTable> {
+    return { ...this.#row };
   }
 }

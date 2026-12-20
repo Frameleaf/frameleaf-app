@@ -1,29 +1,29 @@
-import { Column, CreateDateColumn, ForeignKeyColumn, PrimaryGeneratedColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import { WorkflowResult } from 'src/enum.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 
-@Table('workflow_log')
+/** Frameleaf 1.4.0 execution log entries recorded for workflow runs and step outcomes. */
+@sql.Table({ name: 'workflow_log' })
 export class WorkflowLogTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @ForeignKeyColumn(() => WorkflowTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE', index: true })
+  @sql.ForeignKeyColumn(() => WorkflowTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: true })
   workflowId!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   result!: WorkflowResult;
 
-  @ForeignKeyColumn(() => WorkflowStepTable, { onDelete: 'SET NULL', onUpdate: 'CASCADE', nullable: true })
+  @sql.ForeignKeyColumn(() => WorkflowStepTable, { nullable: true, onDelete: 'SET NULL', onUpdate: 'CASCADE' })
   workflowStepId!: string | null;
 
-  @Column({ type: 'uuid', nullable: true })
+  @sql.Column({ type: 'uuid', nullable: true })
   triggerDataId!: string | null;
 
-  @Column({ type: 'uuid' })
+  @sql.Column({ type: 'uuid' })
   runId!: string;
 }

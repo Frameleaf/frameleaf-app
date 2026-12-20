@@ -1,68 +1,63 @@
-# Remote Access
+# Accessing Frameleaf Remotely
 
-This page gives a few pointers on how to access your Frameleaf server from outside your home network.
+Choose from Frameleaf's built-in remote access or self-managed networking approaches to reach your server safely outside your home LAN.
 
-## Frameleaf remote access
+## Managed remote access with Frameleaf Cloud
 
-Link the server to a Frameleaf account, then open **Settings → Frameleaf Cloud → Remote access**.
+Link your server to a Frameleaf account, then open **Settings → Frameleaf Cloud → Remote access**:
 
-- **Server licence, no plan.** The server gets its own Frameleaf direct address and certificate. A browser reaches it directly when your router lets it in (automatic port mapping, or **I forward the port myself**). Frameleaf Cloud does not give this address, your Public server URL or the relay to a Buddy Backup partner without a plan, so a partner reaches the server only on the same home network.
-- **Frameleaf Cloud plan.** Adds the Frameleaf relay, which works even when your router or internet provider blocks incoming connections, plus a custom hostname on a domain you own and the monthly relay allowance. The Frameleaf apps use the relay away from home.
-- **Your own address.** An address you set up yourself (your own domain behind a reverse proxy, a VPN or Tailscale, described below) works anywhere without a licence or a plan. Enter it as the **Public server URL** so shared links and sign-in callbacks use it.
+- **Server licence (without a Cloud plan)** — provisions a Frameleaf direct address and TLS certificate so browsers reach your server directly whenever your router allows inbound traffic (via automatic port mapping or **I forward the port myself**). Without a plan, Frameleaf Cloud does not advertise this address, your Public server URL, or the relay to Buddy Backup partners, limiting partner sync to the local LAN.
+- **Frameleaf Cloud plan** — enables Frameleaf's relay for networks behind carrier-grade NAT or strict ISP firewalls, adds support for a custom hostname on your own domain, includes a monthly relay allowance, and enables away-from-home connections for the native mobile apps.
+- **Self-managed address** — your own domain behind a reverse proxy, a VPN, or Tailscale works without any licence or Cloud plan. Enter it under **Public server URL** so shared links and OAuth sign-in callbacks point to the right address.
 
-The native apps can also back up over a bounded direct WebRTC data channel when it reaches the home server; see [Direct mobile backup](../features/direct-mobile-backup.md).
+Native mobile apps also support direct peer-to-peer WebRTC backups whenever your network allows direct traversal; see [Direct mobile backup](../features/direct-mobile-backup.md).
 
-:::danger
-Never forward port 2283 directly to the internet without additional configuration. This will expose the web interface via http to the internet, making you susceptible to [man in the middle](https://en.wikipedia.org/wiki/Man-in-the-middle_attack) attacks.
+:::danger[Never expose raw HTTP port 2283 to the public internet]
+Port-forwarding `2283` directly exposes unencrypted HTTP traffic and credentials to [man-in-the-middle interception](https://en.wikipedia.org/wiki/Man-in-the-middle_attack). Always terminate TLS or tunnel connections over a VPN.
 :::
 
-## Option 1: VPN to home network
+## Self-hosted option 1: personal VPN (WireGuard or OpenVPN)
 
-You may use a VPN service to open an encrypted connection to your Frameleaf server. OpenVPN and Wireguard are two popular VPN solutions. Here is a guide on setting up VPN access to your server - [Pihole documentation](https://docs.pi-hole.net/guides/vpn/wireguard/overview/)
+A home VPN creates an encrypted tunnel directly into your local network without exposing Frameleaf's HTTP port publicly. For a WireGuard walkthrough, see the [Pi-hole WireGuard guide](https://docs.pi-hole.net/guides/vpn/wireguard/overview/).
 
-### Pros
+**Advantages**
 
-- Simple to set up and very secure.
-- Single point of potential failure, i.e., the VPN software itself. Even if there is a zero-day vulnerability on Frameleaf, you will not be at risk.
-- Both Wireguard and OpenVPN are independently security-audited, so the risk of serious zero-day exploits are minimal.
+- Minimal attack surface: Frameleaf itself stays unreachable from the public internet.
+- WireGuard and OpenVPN are mature, independently audited protocols.
 
-### Cons
+**Trade-offs**
 
-- If you don't have a static IP address, you would need to set up a [Dynamic DNS](https://www.cloudflare.com/learning/dns/glossary/dynamic-dns/). [DuckDNS](https://www.duckdns.org/) is a free DDNS provider.
-- VPN software needs to be installed and active on both server-side and client-side.
-- Requires you to open a port on your router to your server.
+- Requires [Dynamic DNS](https://www.cloudflare.com/learning/dns/glossary/dynamic-dns/) (such as [DuckDNS](https://www.duckdns.org/)) if your ISP assigns dynamic IPs.
+- Requires forwarding the VPN port on your router and running a VPN client on every remote device.
 
-## Option 2: Tailscale
+## Self-hosted option 2: Tailscale
 
-If you are unable to open a port on your router for Wireguard or OpenVPN to your server, [Tailscale](https://tailscale.com/) is a good option. Tailscale mediates a peer-to-peer wireguard tunnel between your server and remote device, even if one or both of them are behind a [NAT firewall](https://en.wikipedia.org/wiki/Network_address_translation).
+When you cannot forward ports on your router (or sit behind [NAT](https://en.wikipedia.org/wiki/Network_address_translation)), [Tailscale](https://tailscale.com/) establishes encrypted peer-to-peer WireGuard tunnels automatically.
 
-### Pros
+**Advantages**
 
-- Minimal configuration needed on server and client sides.
-- You are protected against zero-day vulnerabilities on Frameleaf.
+- Works without router port forwarding and keeps Frameleaf off the public internet.
+- Minimal setup on both server and client devices.
 
-### Cons
+**Trade-offs**
 
-- The Tailscale client usually needs to run as root on your devices and it increases the attack surface slightly compared to a minimal Wireguard server. e.g., an [RCE vulnerability](https://github.com/tailscale/tailscale/security/advisories/GHSA-vqp6-rc3h-83cp) was discovered in the Windows Tailscale client in November 2022.
-- Tailscale is a paid service. However, there is a generous [free tier](https://tailscale.com/pricing/) suitable for personal use.
-- Tailscale needs to be installed and running on both server-side and client-side.
+- Requires running the Tailscale daemon on every server and client device, adding client-side privileged software (for example, the past Windows client [security advisory](https://github.com/tailscale/tailscale/security/advisories/GHSA-vqp6-rc3h-83cp)).
+- Commercial service with a personal [free tier](https://tailscale.com/pricing/).
 
-## Option 3: Reverse Proxy
+## Self-hosted option 3: HTTPS reverse proxy
 
-A reverse proxy is a service that sits between web servers and clients. A reverse proxy can either be hosted on the server itself or remotely. Clients can connect to the reverse proxy via https, and the proxy relays data to Frameleaf. This setup makes most sense if you have your own domain and want to access your Frameleaf server just like any other website, from outside your LAN. You can also use a DDNS provider like DuckDNS or no-ip if you don't have a domain. This configuration allows the Frameleaf iPhone and Android apps to connect to your server without a VPN or tailscale app on the client side.
+Running a reverse proxy—either locally on your server or through an edge provider—lets browsers and mobile apps connect over HTTPS using your own domain (or a DDNS hostname) without a VPN client.
 
-If you're hosting your own reverse proxy, [Nginx](https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/) is a great option. An example configuration for Nginx is provided [here](/administration/reverse-proxy.md).
+- For self-hosted TLS termination, [Nginx](https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/) is widely used (see Frameleaf's [reverse proxy examples](/administration/reverse-proxy.md)).
+- Obtain free, trusted TLS certificates via [Let's Encrypt](https://letsencrypt.org/); [self-signed certificates](https://en.wikipedia.org/wiki/Self-signed_certificate) encrypt traffic but trigger browser trust warnings.
+- Edge proxies such as [Cloudflare](https://www.cloudflare.com/learning/cdn/glossary/reverse-proxy/) mask your origin IP address and help absorb [DDoS traffic](https://www.cloudflare.com/learning/ddos/what-is-a-ddos-attack/).
 
-You'll also need your own certificate to authenticate https connections. If you're making Frameleaf publicly accessible, [Let's Encrypt](https://letsencrypt.org/) can provide a free certificate for your domain and is the recommended option. Alternatively, a [self-signed certificate](https://en.wikipedia.org/wiki/Self-signed_certificate) allows you to encrypt your connection to Frameleaf, but it raises a security warning on the client's browser.
+**Advantages**
 
-A remote reverse proxy like [Cloudflare](https://www.cloudflare.com/learning/cdn/glossary/reverse-proxy/) increases security by hiding the server IP address, which makes targeted attacks like [DDoS](https://www.cloudflare.com/learning/ddos/what-is-a-ddos-attack/) harder.
+- No extra VPN software required on client devices.
+- Supports front-door identity gates such as [Cloudflare Access](https://www.cloudflare.com/zero-trust/products/access/) for browser-only remote access.
 
-### Pros
+**Trade-offs**
 
-- No additional software needs to be installed client-side
-- If you only need access to the web interface remotely, it is possible to set up access controls that shield you from zero-day vulnerabilities on Frameleaf. [Cloudflare Access](https://www.cloudflare.com/zero-trust/products/access/) has a generous free tier.
-
-### Cons
-
-- Complex configuration
-- Depending on your configuration, both the Frameleaf web interface and API may be exposed to the internet. Frameleaf is under very active development and the existence of severe security vulnerabilities cannot be ruled out.
+- More moving parts (DNS, certificates, proxy headers, and WebSocket forwarding).
+- Exposes the web UI and API directly to the internet unless fronted by an access gate.

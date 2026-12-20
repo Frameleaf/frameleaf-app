@@ -144,10 +144,10 @@ test.describe('Map', () => {
     await tools.getByRole('button', { name: 'Show list' }).click();
     const list = page.getByRole('complementary', { name: 'Items in view' });
     await list.getByRole('button', { name: /^thompson-springs\.jpg/ }).click();
-    await expect(page.locator('#immich-asset-viewer')).toBeVisible();
+    await expect(page.locator('#frameleaf-asset-viewer')).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(page.locator('#immich-asset-viewer')).toHaveCount(0);
+    await expect(page.locator('#frameleaf-asset-viewer')).toHaveCount(0);
     await expect(page).toHaveURL(/\/map/);
     await expect(page.getByText('1 item in view')).toBeVisible();
     await expect(list.getByRole('button', { name: /^thompson-springs\.jpg/ })).toBeVisible();
@@ -248,7 +248,7 @@ test.describe('Map', () => {
 
     await row.focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('#immich-asset-viewer')).toBeVisible();
+    await expect(page.locator('#frameleaf-asset-viewer')).toBeVisible();
   });
 
   test('the geolocation utility removes a location after review (FL-51)', async ({ context, page }) => {

@@ -13,7 +13,7 @@ import { newMediumService } from 'test/medium.factory.js';
 it.each(['pre-campaign', 'already-campaign', 'partial-campaign'])(
   'upgrades %s history and preserves active contact backfill',
   async (history) => {
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     const name = `frameleaf_campaign_${randomUUID().replaceAll('-', '')}`;
     const admin = postgres(new URL('/postgres', url).href, { max: 1 });
     let db: Kysely<any> | undefined;

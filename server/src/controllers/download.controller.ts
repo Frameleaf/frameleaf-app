@@ -14,7 +14,11 @@ import { sessionTokenOf } from 'src/utils/shared-link-activity.js';
 @ApiTags(ApiTag.Download)
 @Controller('download')
 export class DownloadController {
-  constructor(private service: DownloadService) {}
+  constructor(private readonly downloadService: DownloadService) {}
+
+  // =========================================================================
+  // Download Planning & Archive Streaming
+  // =========================================================================
 
   @Post('info')
   @Authenticated({ permission: Permission.AssetDownload, sharedLink: true })
@@ -24,8 +28,8 @@ export class DownloadController {
       'Retrieve information about how to request a download for the specified assets or album. The response includes groups of assets that can be downloaded together.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getDownloadInfo(@Auth() auth: AuthDto, @Body() dto: DownloadInfoDto): Promise<DownloadResponseDto> {
-    return this.service.getDownloadInfo(auth, dto);
+  getDownloadInfo(@Auth() auth: AuthDto, @Body() payload: DownloadInfoDto): Promise<DownloadResponseDto> {
+    return this.downloadService.getDownloadInfo(auth, payload);
   }
 
   @Post('archive')
@@ -41,26 +45,27 @@ export class DownloadController {
   })
   async downloadArchive(
     @Auth() auth: AuthDto,
-    @Body() dto: DownloadArchiveDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @GetLoginDetails() details: LoginDetails,
+    @Body() payload: DownloadArchiveDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+    @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<StreamableFile> {
-    const archive = await this.service.downloadArchive(auth, dto, {
-      address: details.securityClientIp || details.clientIp || undefined,
-      sessionToken: sessionTokenOf(req),
+    const archive = await this.downloadService.downloadArchive(auth, payload, {
+      address: loginDetails.securityClientIp || loginDetails.clientIp || undefined,
+      sessionToken: sessionTokenOf(request),
     });
-    // FL-54: a client that goes away must not leave the archive, and any copy it is writing, waiting forever
-    const abandon = () => {
+
+    const cancelOnDisconnect = () => {
       if (!archive.stream.readableEnded) {
         archive.stream.destroy();
       }
     };
-    res.once('close', abandon);
-    // a client that dropped while the archive was being prepared has already closed: stop at once
-    if (res.destroyed || res.writableEnded) {
-      abandon();
+
+    response.once('close', cancelOnDisconnect);
+    if (response.destroyed || response.writableEnded) {
+      cancelOnDisconnect();
     }
+
     return asStreamableFile(archive);
   }
 }

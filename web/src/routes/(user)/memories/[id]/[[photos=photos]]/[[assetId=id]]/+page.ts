@@ -4,55 +4,60 @@ import { memoryManager } from '$lib/managers/memory-manager.svelte';
 import { Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
-import type { PageLoad } from './$types';
+import type { PageLoad as MemoryPlayerLoad } from './$types';
 
-export const load = (async ({ url, params }) => {
-  await authenticate(url);
-  const $t = await getFormatter();
+function pickInitialAssetId(
+  assets: { id: string }[],
+  routeAssetId: string | undefined,
+  queryAssetId: string | null,
+): string | undefined {
+  if (routeAssetId && assets.some((entry) => entry.id === routeAssetId)) {
+    return routeAssetId;
+  }
+  if (queryAssetId && assets.some((entry) => entry.id === queryAssetId)) {
+    return queryAssetId;
+  }
+  return assets[0]?.id;
+}
 
-  if (!UUID_REGEX.test(params.id)) {
+export const load: MemoryPlayerLoad = async (event) => {
+  await authenticate(event.url);
+  const translate = await getFormatter();
+
+  const memoryId = event.params.id;
+  if (!UUID_REGEX.test(memoryId)) {
     redirect(307, Route.memories());
   }
 
   await memoryManager.loading;
 
-  const memory = await memoryManager.loadMemory(params.id);
-  if (!memory) {
+  const activeMemory = await memoryManager.loadMemory(memoryId);
+  if (!activeMemory) {
     redirect(307, memoryManager.memoriesHref);
   }
 
-  if (params.assetId) {
-    const targetMemory = memoryManager.getMemoryWithAsset(params.assetId, memory.id);
-    if (targetMemory && targetMemory.id !== memory.id) {
-      redirect(307, Route.viewMemoryAsset({ id: targetMemory.id, assetId: params.assetId }));
+  const routeAssetId = event.params.assetId;
+  if (routeAssetId) {
+    const owningMemory = memoryManager.getMemoryWithAsset(routeAssetId, activeMemory.id);
+    if (owningMemory && owningMemory.id !== activeMemory.id) {
+      redirect(307, Route.viewMemoryAsset({ id: owningMemory.id, assetId: routeAssetId }));
     }
   }
 
-  const queryAssetId = url.searchParams.get(QueryParameter.ASSET_ID);
-  let assetId = memory.assets[0]?.id;
-  for (const asset of memory.assets) {
-    if (params.assetId && asset.id === params.assetId) {
-      assetId = asset.id;
-      break;
-    }
-    if (queryAssetId && asset.id === queryAssetId) {
-      assetId = asset.id;
-    }
-  }
+  const queryAssetId = event.url.searchParams.get(QueryParameter.ASSET_ID);
+  const selectedAssetId = pickInitialAssetId(activeMemory.assets, routeAssetId, queryAssetId);
 
-  if (!assetId) {
+  if (!selectedAssetId) {
     redirect(307, memoryManager.memoriesHref);
   }
 
-  if (queryAssetId !== assetId) {
-    const target = new URL(url);
-    target.searchParams.set(QueryParameter.ASSET_ID, assetId);
-    redirect(307, target.pathname + target.search);
+  if (queryAssetId !== selectedAssetId) {
+    const canonicalUrl = new URL(event.url);
+    canonicalUrl.searchParams.set(QueryParameter.ASSET_ID, selectedAssetId);
+    redirect(307, `${canonicalUrl.pathname}${canonicalUrl.search}`);
   }
 
   return {
-    meta: {
-      title: $t('memory'),
-    },
+    meta: { title: translate('memory') },
   };
-}) satisfies PageLoad;
+};

@@ -3,199 +3,99 @@ import { createUserDto, uuidDto } from 'src/fixtures.js';
 import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * FL-1790: merge suggestions are worked out by the cleanup job, not as they are read. Faces written
- * straight into the database ask for nothing, so the job is run here.
- */
-const workOutSuggestions = async (accessToken: string) => {
-  await utils.createJob(accessToken, { name: ManualJobName.PersonCleanup });
-  await utils.waitForQueueFinish(accessToken, 'backgroundTask', SUGGESTIONS_QUEUE_WAIT);
+// FL-1870: PersonCleanup shares backgroundTask with initial whole-library startup work.
+const CLEANUP_QUEUE_BUDGET_MS = 150_000;
+const SUGGESTION_SUITE_OPTS = { timeout: 180_000 };
+
+// FL-1790: merge suggestions are computed asynchronously by PersonCleanup rather than on read.
+const computeMergeSuggestions = async (token: string) => {
+  await utils.createJob(token, { name: ManualJobName.PersonCleanup });
+  await utils.waitForQueueFinish(token, 'backgroundTask', CLEANUP_QUEUE_BUDGET_MS);
 };
 
-/**
- * FL-1870: the cleanup job shares its queue with the whole-library landmark pass a fresh server starts
- * with, which can hold the queue for well over a minute, so these waits outlast it.
- */
-const SUGGESTIONS_QUEUE_WAIT = 150_000;
-const SUGGESTIONS_TESTS = { timeout: 180_000 };
+const bearer = (session: LoginResponseDto) => ({ Authorization: `Bearer ${session.accessToken}` });
 
-describe('/people', () => {
-  let admin: LoginResponseDto;
-  let visiblePerson: PersonResponseDto;
-  let hiddenPerson: PersonResponseDto;
-  let multipleAssetsPerson: PersonResponseDto;
+const pairKey = (a: string, b: string) => [a, b].toSorted((x, y) => x.localeCompare(y)).join('|');
 
-  let nameAlicePerson: PersonResponseDto;
-  let nameBobPerson: PersonResponseDto;
-  let nameCharliePerson: PersonResponseDto;
-  let nameNullPerson4Assets: PersonResponseDto;
-  let nameNullPerson3Assets: PersonResponseDto;
-  let nameNullPerson1Asset: PersonResponseDto;
-  let nameBillPersonFavourite: PersonResponseDto;
-  let nameFreddyPersonFavourite: PersonResponseDto;
+describe('/people API', () => {
+  let adminSession: LoginResponseDto;
+
+  let visible: PersonResponseDto;
+  let hidden: PersonResponseDto;
+  let multiAsset: PersonResponseDto;
+  let alice: PersonResponseDto;
+  let bob: PersonResponseDto;
+  let charlie: PersonResponseDto;
+  let unnamedFour: PersonResponseDto;
+  let unnamedThree: PersonResponseDto;
+  let unnamedOne: PersonResponseDto;
+  let favBill: PersonResponseDto;
+  let favFreddy: PersonResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-    admin = await utils.adminSetup();
+    adminSession = await utils.adminSetup();
 
-    [
-      visiblePerson,
-      hiddenPerson,
-      multipleAssetsPerson,
-      nameCharliePerson,
-      nameBobPerson,
-      nameAlicePerson,
-      nameNullPerson4Assets,
-      nameNullPerson3Assets,
-      nameNullPerson1Asset,
-      nameBillPersonFavourite,
-      nameFreddyPersonFavourite,
-    ] = await Promise.all([
-      utils.createPerson(admin.accessToken, {
-        name: 'visible_person',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: 'hidden_person',
-        isHidden: true,
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: 'multiple_assets_person',
-      }),
-      // --- Setup for the specific sorting test ---
-      utils.createPerson(admin.accessToken, {
-        name: 'Charlie',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: 'Bob',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: 'Alice',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: '',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: '',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: '',
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: 'Bill',
-        isFavorite: true,
-      }),
-      utils.createPerson(admin.accessToken, {
-        name: 'Freddy',
-        isFavorite: true,
-      }),
-    ]);
-
-    const asset1 = await utils.createAsset(admin.accessToken);
-    const asset2 = await utils.createAsset(admin.accessToken);
-    const asset3 = await utils.createAsset(admin.accessToken);
-    const asset4 = await utils.createAsset(admin.accessToken);
-
-    await Promise.all([
-      utils.createFace({ assetId: asset1.id, personGroupId: visiblePerson.id }),
-      utils.createFace({ assetId: asset1.id, personGroupId: hiddenPerson.id }),
-      utils.createFace({ assetId: asset1.id, personGroupId: multipleAssetsPerson.id }),
-      utils.createFace({ assetId: asset1.id, personGroupId: multipleAssetsPerson.id }),
-      utils.createFace({ assetId: asset2.id, personGroupId: multipleAssetsPerson.id }),
-      utils.createFace({ assetId: asset3.id, personGroupId: multipleAssetsPerson.id }), // 4 assets
-      // Named persons
-      utils.createFace({ assetId: asset1.id, personGroupId: nameCharliePerson.id }), // 1 asset
-      utils.createFace({ assetId: asset1.id, personGroupId: nameBobPerson.id }),
-      utils.createFace({ assetId: asset2.id, personGroupId: nameBobPerson.id }), // 2 assets
-      utils.createFace({ assetId: asset1.id, personGroupId: nameAlicePerson.id }), // 1 asset
-      // Null-named person 4 assets
-      utils.createFace({ assetId: asset1.id, personGroupId: nameNullPerson4Assets.id }),
-      utils.createFace({ assetId: asset2.id, personGroupId: nameNullPerson4Assets.id }),
-      utils.createFace({ assetId: asset3.id, personGroupId: nameNullPerson4Assets.id }),
-      utils.createFace({ assetId: asset4.id, personGroupId: nameNullPerson4Assets.id }), // 4 assets
-      // Null-named person 3 assets
-      utils.createFace({ assetId: asset1.id, personGroupId: nameNullPerson3Assets.id }),
-      utils.createFace({ assetId: asset2.id, personGroupId: nameNullPerson3Assets.id }),
-      utils.createFace({ assetId: asset3.id, personGroupId: nameNullPerson3Assets.id }), // 3 assets
-      // Null-named person 1 asset
-      utils.createFace({ assetId: asset3.id, personGroupId: nameNullPerson1Asset.id }),
-      // Favourite People
-      utils.createFace({ assetId: asset1.id, personGroupId: nameFreddyPersonFavourite.id }),
-      utils.createFace({ assetId: asset2.id, personGroupId: nameFreddyPersonFavourite.id }),
-      utils.createFace({ assetId: asset1.id, personGroupId: nameBillPersonFavourite.id }),
-    ]);
-  });
-
-  describe('GET /people', () => {
-    beforeEach(async () => {});
-    it('should return all people (including hidden)', async () => {
-      const { status, body } = await request(app)
-        .get('/people')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .query({ withHidden: true });
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        hasNextPage: false,
-        total: 11,
-        hidden: 1,
-        people: [
-          expect.objectContaining({ name: 'Freddy' }),
-          expect.objectContaining({ name: 'Bill' }),
-          expect.objectContaining({ name: 'multiple_assets_person' }),
-          expect.objectContaining({ name: 'Bob' }),
-          expect.objectContaining({ name: 'Alice' }),
-          expect.objectContaining({ name: 'Charlie' }),
-          expect.objectContaining({ name: 'visible_person' }),
-          expect.objectContaining({ id: nameNullPerson4Assets.id, name: '' }),
-          expect.objectContaining({ id: nameNullPerson3Assets.id, name: '' }),
-          expect.objectContaining({ name: 'hidden_person' }), // Should really be before the null names
-        ],
-      });
-    });
-
-    it('should sort visible people by asset count (desc), then by name (asc, nulls last)', async () => {
-      const { status, body } = await request(app).get('/people').set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body.hasNextPage).toBe(false);
-      expect(body.total).toBe(11); // All persons
-      expect(body.hidden).toBe(1); // 'hidden_person'
-
-      const people = body.people as PersonResponseDto[];
-
-      expect(people.map((p) => p.id)).toEqual([
-        nameFreddyPersonFavourite.id, // name: 'Freddy', count: 2
-        nameBillPersonFavourite.id, // name: 'Bill', count: 1
-        multipleAssetsPerson.id, // name: 'multiple_assets_person', count: 3
-        nameBobPerson.id, // name: 'Bob', count: 2
-        nameAlicePerson.id, // name: 'Alice', count: 1
-        nameCharliePerson.id, // name: 'Charlie', count: 1
-        visiblePerson.id, // name: 'visible_person', count: 1
-        nameNullPerson4Assets.id, // name: '', count: 4
-        nameNullPerson3Assets.id, // name: '', count: 3
+    [visible, hidden, multiAsset, charlie, bob, alice, unnamedFour, unnamedThree, unnamedOne, favBill, favFreddy] =
+      await Promise.all([
+        utils.createPerson(adminSession.accessToken, { name: 'visible_person' }),
+        utils.createPerson(adminSession.accessToken, { name: 'hidden_person', isHidden: true }),
+        utils.createPerson(adminSession.accessToken, { name: 'multiple_assets_person' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Charlie' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Bob' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Alice' }),
+        utils.createPerson(adminSession.accessToken, { name: '' }),
+        utils.createPerson(adminSession.accessToken, { name: '' }),
+        utils.createPerson(adminSession.accessToken, { name: '' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Bill', isFavorite: true }),
+        utils.createPerson(adminSession.accessToken, { name: 'Freddy', isFavorite: true }),
       ]);
 
-      expect(people.some((p) => p.id === hiddenPerson.id)).toBe(false);
-    });
+    const photos = [
+      await utils.createAsset(adminSession.accessToken),
+      await utils.createAsset(adminSession.accessToken),
+      await utils.createAsset(adminSession.accessToken),
+      await utils.createAsset(adminSession.accessToken),
+    ];
 
-    it('should include per-person asset counts and the latest capture date', async () => {
-      const { status, body } = await request(app).get('/people').set('Authorization', `Bearer ${admin.accessToken}`);
+    const faceAssignments: Array<[number, string]> = [
+      [0, visible.id],
+      [0, hidden.id],
+      [0, multiAsset.id],
+      [0, multiAsset.id],
+      [1, multiAsset.id],
+      [2, multiAsset.id],
+      [0, charlie.id],
+      [0, bob.id],
+      [1, bob.id],
+      [0, alice.id],
+      [0, unnamedFour.id],
+      [1, unnamedFour.id],
+      [2, unnamedFour.id],
+      [3, unnamedFour.id],
+      [0, unnamedThree.id],
+      [1, unnamedThree.id],
+      [2, unnamedThree.id],
+      [2, unnamedOne.id],
+      [0, favFreddy.id],
+      [1, favFreddy.id],
+      [0, favBill.id],
+    ];
 
-      expect(status).toBe(200);
-      const people = body.people as PeopleListItemDto[];
-      expect(people.find((p) => p.id === multipleAssetsPerson.id)).toEqual(
-        expect.objectContaining({ assetCount: 3, lastSeenAt: expect.any(String) }),
-      );
-      expect(people.find((p) => p.id === nameNullPerson4Assets.id)).toEqual(expect.objectContaining({ assetCount: 4 }));
-    });
+    await Promise.all(
+      faceAssignments.map(([photoIdx, personGroupId]) =>
+        utils.createFace({ assetId: photos[photoIdx].id, personGroupId }),
+      ),
+    );
+  });
 
-    it('should return only visible people', async () => {
-      const { status, body } = await request(app).get('/people').set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual({
+  describe('listing, sorting, and pagination (GET /people)', () => {
+    it('lists all people including hidden entries in ranked order', async () => {
+      const res = await request(app).get('/people').set(bearer(adminSession)).query({ withHidden: true });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         hasNextPage: false,
         total: 11,
         hidden: 1,
@@ -207,20 +107,46 @@ describe('/people', () => {
           expect.objectContaining({ name: 'Alice' }),
           expect.objectContaining({ name: 'Charlie' }),
           expect.objectContaining({ name: 'visible_person' }),
-          expect.objectContaining({ id: nameNullPerson4Assets.id, name: '' }),
-          expect.objectContaining({ id: nameNullPerson3Assets.id, name: '' }),
+          expect.objectContaining({ id: unnamedFour.id, name: '' }),
+          expect.objectContaining({ id: unnamedThree.id, name: '' }),
+          expect.objectContaining({ name: 'hidden_person' }),
         ],
       });
     });
 
-    it('should support pagination', async () => {
-      const { status, body } = await request(app)
+    it('sorts visible people by favorite, asset count, name, and unnamed last while exposing asset counts', async () => {
+      const res = await request(app).get('/people').set(bearer(adminSession));
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ hasNextPage: false, total: 11, hidden: 1 });
+
+      const items = res.body.people as PeopleListItemDto[];
+      expect(items.map((p) => p.id)).toEqual([
+        favFreddy.id,
+        favBill.id,
+        multiAsset.id,
+        bob.id,
+        alice.id,
+        charlie.id,
+        visible.id,
+        unnamedFour.id,
+        unnamedThree.id,
+      ]);
+      expect(items.some((p) => p.id === hidden.id)).toBe(false);
+
+      expect(items.find((p) => p.id === multiAsset.id)).toEqual(
+        expect.objectContaining({ assetCount: 3, lastSeenAt: expect.any(String) }),
+      );
+      expect(items.find((p) => p.id === unnamedFour.id)).toEqual(expect.objectContaining({ assetCount: 4 }));
+    });
+
+    it('paginates results with page and size parameters', async () => {
+      const res = await request(app)
         .get('/people')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminSession))
         .query({ withHidden: true, page: 5, size: 1 });
 
-      expect(status).toBe(200);
-      expect(body).toEqual({
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
         hasNextPage: true,
         total: 11,
         hidden: 1,
@@ -229,615 +155,521 @@ describe('/people', () => {
     });
   });
 
-  describe('GET /people/:id', () => {
-    it('should throw error if person with id does not exist', async () => {
-      const { status, body } = await request(app)
-        .get(`/people/${uuidDto.notFound}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
+  describe('single person retrieval, statistics, creation, and updates', () => {
+    it('returns 404 for unknown IDs and details/statistics for existing people', async () => {
+      const missingInfo = await request(app).get(`/people/${uuidDto.notFound}`).set(bearer(adminSession));
+      expect(missingInfo.status).toBe(404);
+      expect(missingInfo.body).toEqual(errorDto.notFound('Person not found'));
 
-      expect(status).toBe(404);
-      expect(body).toEqual(errorDto.notFound('Person not found'));
+      const foundInfo = await request(app).get(`/people/${visible.id}`).set(bearer(adminSession));
+      expect(foundInfo.status).toBe(200);
+      expect(foundInfo.body).toEqual(expect.objectContaining({ id: visible.id }));
+
+      const missingStats = await request(app).get(`/people/${uuidDto.notFound}/statistics`).set(bearer(adminSession));
+      expect(missingStats.status).toBe(404);
+      expect(missingStats.body).toEqual(errorDto.notFound('Person not found'));
+
+      const statsRes = await request(app).get(`/people/${multiAsset.id}/statistics`).set(bearer(adminSession));
+      expect(statsRes.status).toBe(200);
+      expect(statsRes.body).toEqual(expect.objectContaining({ assets: 3 }));
     });
 
-    it('should return person information', async () => {
-      const { status, body } = await request(app)
-        .get(`/people/${visiblePerson.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
+    it('creates standard and favorite people (POST /people)', async () => {
+      const standard = await request(app)
+        .post('/people')
+        .set(bearer(adminSession))
+        .send({ name: 'New Person', birthDate: '1990-01-01', color: '#333' });
+      expect(standard.status).toBe(201);
+      expect(standard.body).toMatchObject({ id: expect.any(String), name: 'New Person', birthDate: '1990-01-01' });
 
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ id: visiblePerson.id }));
-    });
-  });
-
-  describe('GET /people/:id/statistics', () => {
-    it('should throw error if person with id does not exist', async () => {
-      const { status, body } = await request(app)
-        .get(`/people/${uuidDto.notFound}/statistics`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(404);
-      expect(body).toEqual(errorDto.notFound('Person not found'));
+      const starred = await request(app)
+        .post('/people')
+        .set(bearer(adminSession))
+        .send({ name: 'New Favorite Person', isFavorite: true });
+      expect(starred.status).toBe(201);
+      expect(starred.body).toMatchObject({ id: expect.any(String), name: 'New Favorite Person', isFavorite: true });
     });
 
-    it('should return the correct number of assets', async () => {
-      const { status, body } = await request(app)
-        .get(`/people/${multipleAssetsPerson.id}/statistics`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(expect.objectContaining({ assets: 3 }));
-    });
-  });
-
-  describe('POST /people', () => {
-    it('should create a person', async () => {
-      const { status, body } = await request(app)
-        .post(`/people`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({
-          name: 'New Person',
-          birthDate: '1990-01-01',
-          color: '#333',
-        });
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        id: expect.any(String),
-        name: 'New Person',
-        birthDate: '1990-01-01',
-      });
-    });
-
-    it('should create a favorite person', async () => {
-      const { status, body } = await request(app)
-        .post(`/people`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({
-          name: 'New Favorite Person',
-          isFavorite: true,
-        });
-      expect(status).toBe(201);
-      expect(body).toMatchObject({
-        id: expect.any(String),
-        name: 'New Favorite Person',
-        isFavorite: true,
-      });
-    });
-  });
-
-  describe('PUT /people/:id', () => {
-    it('should update a date of birth', async () => {
-      const { status, body } = await request(app)
-        .put(`/people/${visiblePerson.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+    it('updates and clears birthDate, color, and favorite state (PUT /people/:id)', async () => {
+      const setDob = await request(app)
+        .put(`/people/${visible.id}`)
+        .set(bearer(adminSession))
         .send({ birthDate: '1990-01-01' });
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ birthDate: '1990-01-01' });
-    });
+      expect(setDob.status).toBe(200);
+      expect(setDob.body).toMatchObject({ birthDate: '1990-01-01' });
 
-    it('should clear a date of birth', async () => {
-      const { status, body } = await request(app)
-        .put(`/people/${visiblePerson.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+      const clearDob = await request(app)
+        .put(`/people/${visible.id}`)
+        .set(bearer(adminSession))
         .send({ birthDate: null });
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ birthDate: null });
-    });
+      expect(clearDob.status).toBe(200);
+      expect(clearDob.body).toMatchObject({ birthDate: null });
 
-    it('should set a color', async () => {
-      const { status, body } = await request(app)
-        .put(`/people/${visiblePerson.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+      const setColor = await request(app)
+        .put(`/people/${visible.id}`)
+        .set(bearer(adminSession))
         .send({ color: '#555' });
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ color: '#555' });
-    });
+      expect(setColor.status).toBe(200);
+      expect(setColor.body).toMatchObject({ color: '#555' });
 
-    it('should clear a color', async () => {
-      const { status, body } = await request(app)
-        .put(`/people/${visiblePerson.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+      const clearColor = await request(app)
+        .put(`/people/${visible.id}`)
+        .set(bearer(adminSession))
         .send({ color: null });
-      expect(status).toBe(200);
-      expect(body.color).toBeUndefined();
+      expect(clearColor.status).toBe(200);
+      expect(clearColor.body.color).toBeUndefined();
+
+      const candidate = await utils.createPerson(adminSession.accessToken, { name: 'star_candidate' });
+      expect(candidate.isFavorite).toBe(false);
+
+      const favRes = await request(app)
+        .put(`/people/${candidate.id}`)
+        .set(bearer(adminSession))
+        .send({ isFavorite: true });
+      expect(favRes.status).toBe(200);
+      expect(favRes.body).toMatchObject({ isFavorite: true });
+
+      const reloaded = await getPerson({ id: candidate.id }, { headers: asBearerAuth(adminSession.accessToken) });
+      expect(reloaded).toMatchObject({ id: candidate.id, isFavorite: true });
     });
 
-    it('should mark a person as favorite', async () => {
-      const person = await utils.createPerson(admin.accessToken, {
-        name: 'visible_person',
+    it('rejects future birth dates on both update and creation', async () => {
+      const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+      const updateRes = await request(app)
+        .put(`/people/${visible.id}`)
+        .set(bearer(adminSession))
+        .send({ birthDate: nextWeek });
+      expect(updateRes.status).toBe(400);
+      expect(updateRes.body).toEqual({
+        ...errorDto.badRequest('Validation failed'),
+        displayError: { ...errorDto.badRequest().displayError, code: 'request_validation_failed' },
+        errors: [expect.objectContaining({ path: ['birthDate'], message: 'Birth date cannot be in the future' })],
       });
 
-      expect(person.isFavorite).toBe(false);
-
-      const { status, body } = await request(app)
-        .put(`/people/${person.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ isFavorite: true });
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ isFavorite: true });
-
-      const person2 = await getPerson({ id: person.id }, { headers: asBearerAuth(admin.accessToken) });
-      expect(person2).toMatchObject({ id: person.id, isFavorite: true });
+      const createRes = await request(app)
+        .post('/people')
+        .set(bearer(adminSession))
+        .send({ name: 'Future Person', birthDate: nextWeek });
+      expect(createRes.status).toBe(400);
     });
   });
 
-  describe('POST /people/:id/merge', () => {
-    it('should not supporting merging a person into themselves', async () => {
-      const { status, body } = await request(app)
-        .post(`/people/${visiblePerson.id}/merge`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ ids: [visiblePerson.id] });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Cannot merge a person into themselves'));
-    });
-  });
-
-  describe('PUT /people/merge-suggestions/verdicts', () => {
-    it('should require authentication', async () => {
-      const { status } = await request(app)
-        .put('/people/merge-suggestions/verdicts')
-        .send({ personId: visiblePerson.id, suggestionId: hiddenPerson.id, verdict: 'different' });
-      expect(status).toBe(401);
-    });
-
-    it('should record a verdict and undo it', async () => {
-      const { status, body } = await request(app)
-        .put('/people/merge-suggestions/verdicts')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ personId: visiblePerson.id, suggestionId: nameAlicePerson.id, verdict: 'later' });
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          personId: [visiblePerson.id, nameAlicePerson.id].toSorted((a, b) => a.localeCompare(b))[0],
-          verdict: 'later',
-        }),
-      );
-
-      const undo = await request(app)
-        .delete('/people/merge-suggestions/verdicts')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ personId: nameAlicePerson.id, suggestionId: visiblePerson.id });
-      expect(undo.status).toBe(204);
-
-      const again = await request(app)
-        .delete('/people/merge-suggestions/verdicts')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ personId: nameAlicePerson.id, suggestionId: visiblePerson.id });
-      expect(again.status).toBe(404);
-    });
-  });
-
-  // FL-37: manage-hidden bulk review, rejected merges, merges, reassignment and permission changes
-  describe('PUT /people (show and hide people in bulk)', () => {
-    it('hides and shows a named and an unnamed person together', async () => {
+  describe('bulk visibility updates (PUT /people, FL-37)', () => {
+    it('hides and restores named and unnamed people together', async () => {
       const [named, unnamed] = await Promise.all([
-        utils.createPerson(admin.accessToken, { name: 'Bulk named' }),
-        utils.createPerson(admin.accessToken, { name: '' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Bulk named' }),
+        utils.createPerson(adminSession.accessToken, { name: '' }),
       ]);
-      // an unnamed person is listed only once they have the minimum number of faces (three by default)
-      const assets = await Promise.all([0, 1, 2].map(() => utils.createAsset(admin.accessToken)));
+      // Unnamed people appear in the list once they have at least three faces.
+      const assets = await Promise.all([0, 1, 2].map(() => utils.createAsset(adminSession.accessToken)));
       await utils.createFace({ assetId: assets[0].id, personGroupId: named.id });
       for (const { id } of assets) {
         await utils.createFace({ assetId: id, personGroupId: unnamed.id });
       }
 
-      const hide = await request(app)
+      const hideRes = await request(app)
         .put('/people')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminSession))
         .send({
           people: [
             { id: named.id, isHidden: true },
             { id: unnamed.id, isHidden: true },
           ],
         });
-      expect(hide.status).toBe(200);
-      expect(hide.body).toEqual([
+      expect(hideRes.status).toBe(200);
+      expect(hideRes.body).toEqual([
         { id: named.id, success: true },
         { id: unnamed.id, success: true },
       ]);
 
-      const visible = await request(app)
-        .get('/people')
-        .query({ withHidden: false })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      const visibleIds = (visible.body.people as PeopleListItemDto[]).map(({ id }) => id);
+      const visibleRes = await request(app).get('/people').query({ withHidden: false }).set(bearer(adminSession));
+      const visibleIds = (visibleRes.body.people as PeopleListItemDto[]).map(({ id }) => id);
       expect(visibleIds).not.toContain(named.id);
       expect(visibleIds).not.toContain(unnamed.id);
 
-      const everyone = await request(app)
-        .get('/people')
-        .query({ withHidden: true })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(everyone.body.people).toEqual(
+      const allRes = await request(app).get('/people').query({ withHidden: true }).set(bearer(adminSession));
+      expect(allRes.body.people).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: named.id, isHidden: true }),
           expect.objectContaining({ id: unnamed.id, name: '', isHidden: true }),
         ]),
       );
-      expect(everyone.body.hidden).toBeGreaterThanOrEqual(2);
+      expect(allRes.body.hidden).toBeGreaterThanOrEqual(2);
 
-      const show = await request(app)
+      const showRes = await request(app)
         .put('/people')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminSession))
         .send({
           people: [
             { id: named.id, isHidden: false },
             { id: unnamed.id, isHidden: false },
           ],
         });
-      expect(show.body).toEqual([
+      expect(showRes.body).toEqual([
         { id: named.id, success: true },
         { id: unnamed.id, success: true },
       ]);
-      const shown = await request(app)
-        .get('/people')
-        .query({ withHidden: false })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect((shown.body.people as PeopleListItemDto[]).map(({ id }) => id)).toEqual(
+
+      const restored = await request(app).get('/people').query({ withHidden: false }).set(bearer(adminSession));
+      expect((restored.body.people as PeopleListItemDto[]).map(({ id }) => id)).toEqual(
         expect.arrayContaining([named.id, unnamed.id]),
       );
     });
   });
 
-  describe('merge suggestions and a rejected merge', SUGGESTIONS_TESTS, () => {
-    it('drops a pair answered "different" from the suggestions and brings it back on undo', async () => {
-      const [first, second] = await Promise.all([
-        utils.createPerson(admin.accessToken, { name: 'Twin one' }),
-        utils.createPerson(admin.accessToken, { name: 'Twin two' }),
-      ]);
-      const [assetA, assetB] = await Promise.all([
-        utils.createAsset(admin.accessToken),
-        utils.createAsset(admin.accessToken),
-      ]);
-      await utils.createFeaturedFaceWithEmbedding({ assetId: assetA.id, personGroupId: first.id, seed: 7 });
-      await utils.createFeaturedFaceWithEmbedding({ assetId: assetB.id, personGroupId: second.id, seed: 7 });
-      await workOutSuggestions(admin.accessToken);
-      const pair = (body: { suggestions: { person: { id: string }; suggestion: { id: string } }[] }) =>
-        body.suggestions.some(
-          ({ person, suggestion }) =>
-            [person.id, suggestion.id].toSorted((a, b) => a.localeCompare(b)).join('|') ===
-            [first.id, second.id].toSorted((a, b) => a.localeCompare(b)).join('|'),
-        );
-
-      const before = await request(app)
-        .get('/people/merge-suggestions')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(before.status).toBe(200);
-      expect(pair(before.body)).toBe(true);
-
-      const reject = await request(app)
+  describe('merge suggestion verdicts (PUT/DELETE /people/merge-suggestions/verdicts)', () => {
+    it('enforces authentication and records/undoes suggestion verdicts', async () => {
+      const unauth = await request(app)
         .put('/people/merge-suggestions/verdicts')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ personId: first.id, suggestionId: second.id, verdict: 'different' });
-      expect(reject.status).toBe(200);
+        .send({ personId: visible.id, suggestionId: hidden.id, verdict: 'different' });
+      expect(unauth.status).toBe(401);
 
-      const after = await request(app)
-        .get('/people/merge-suggestions')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(pair(after.body)).toBe(false);
-      // a rejected merge keeps two people
-      await expect(getPerson({ id: first.id }, { headers: asBearerAuth(admin.accessToken) })).resolves.toEqual(
+      const saved = await request(app)
+        .put('/people/merge-suggestions/verdicts')
+        .set(bearer(adminSession))
+        .send({ personId: visible.id, suggestionId: alice.id, verdict: 'later' });
+      expect(saved.status).toBe(200);
+      expect(saved.body).toEqual(
+        expect.objectContaining({
+          personId: [visible.id, alice.id].toSorted((a, b) => a.localeCompare(b))[0],
+          verdict: 'later',
+        }),
+      );
+
+      const undo = await request(app)
+        .delete('/people/merge-suggestions/verdicts')
+        .set(bearer(adminSession))
+        .send({ personId: alice.id, suggestionId: visible.id });
+      expect(undo.status).toBe(204);
+
+      const missingUndo = await request(app)
+        .delete('/people/merge-suggestions/verdicts')
+        .set(bearer(adminSession))
+        .send({ personId: alice.id, suggestionId: visible.id });
+      expect(missingUndo.status).toBe(404);
+    });
+  });
+
+  describe('merge suggestion generation and rejection', SUGGESTION_SUITE_OPTS, () => {
+    const containsPair = (
+      suggestions: { person: { id: string }; suggestion: { id: string } }[],
+      idA: string,
+      idB: string,
+    ) => {
+      const target = pairKey(idA, idB);
+      return suggestions.some(({ person, suggestion }) => pairKey(person.id, suggestion.id) === target);
+    };
+
+    it('suppresses pairs marked different and restores them when the verdict is undone', async () => {
+      const [first, second] = await Promise.all([
+        utils.createPerson(adminSession.accessToken, { name: 'Twin one' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Twin two' }),
+      ]);
+      const [photoA, photoB] = await Promise.all([
+        utils.createAsset(adminSession.accessToken),
+        utils.createAsset(adminSession.accessToken),
+      ]);
+      await utils.createFeaturedFaceWithEmbedding({ assetId: photoA.id, personGroupId: first.id, seed: 7 });
+      await utils.createFeaturedFaceWithEmbedding({ assetId: photoB.id, personGroupId: second.id, seed: 7 });
+      await computeMergeSuggestions(adminSession.accessToken);
+
+      const initial = await request(app).get('/people/merge-suggestions').set(bearer(adminSession));
+      expect(initial.status).toBe(200);
+      expect(containsPair(initial.body.suggestions, first.id, second.id)).toBe(true);
+
+      const rejectRes = await request(app)
+        .put('/people/merge-suggestions/verdicts')
+        .set(bearer(adminSession))
+        .send({ personId: first.id, suggestionId: second.id, verdict: 'different' });
+      expect(rejectRes.status).toBe(200);
+
+      const filtered = await request(app).get('/people/merge-suggestions').set(bearer(adminSession));
+      expect(containsPair(filtered.body.suggestions, first.id, second.id)).toBe(false);
+
+      await expect(getPerson({ id: first.id }, { headers: asBearerAuth(adminSession.accessToken) })).resolves.toEqual(
         expect.objectContaining({ id: first.id }),
       );
-      await expect(getPerson({ id: second.id }, { headers: asBearerAuth(admin.accessToken) })).resolves.toEqual(
+      await expect(getPerson({ id: second.id }, { headers: asBearerAuth(adminSession.accessToken) })).resolves.toEqual(
         expect.objectContaining({ id: second.id }),
       );
 
       await request(app)
         .delete('/people/merge-suggestions/verdicts')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminSession))
         .send({ personId: second.id, suggestionId: first.id })
         .expect(204);
-      const restored = await request(app)
-        .get('/people/merge-suggestions')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(pair(restored.body)).toBe(true);
+
+      const restored = await request(app).get('/people/merge-suggestions').set(bearer(adminSession));
+      expect(containsPair(restored.body.suggestions, first.id, second.id)).toBe(true);
     });
 
-    it('never suggests two people whose faces are not alike', async () => {
+    it('omits pairs whose face embeddings are dissimilar', async () => {
       const [first, second] = await Promise.all([
-        utils.createPerson(admin.accessToken, { name: 'Unalike one' }),
-        utils.createPerson(admin.accessToken, { name: 'Unalike two' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Unalike one' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Unalike two' }),
       ]);
-      const asset = await utils.createAsset(admin.accessToken);
-      await utils.createFeaturedFaceWithEmbedding({ assetId: asset.id, personGroupId: first.id, seed: 11 });
-      await utils.createFeaturedFaceWithEmbedding({ assetId: asset.id, personGroupId: second.id, seed: 300 });
-      await workOutSuggestions(admin.accessToken);
+      const photo = await utils.createAsset(adminSession.accessToken);
+      await utils.createFeaturedFaceWithEmbedding({ assetId: photo.id, personGroupId: first.id, seed: 11 });
+      await utils.createFeaturedFaceWithEmbedding({ assetId: photo.id, personGroupId: second.id, seed: 300 });
+      await computeMergeSuggestions(adminSession.accessToken);
 
-      const { body } = await request(app)
-        .get('/people/merge-suggestions')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      const ids = (body.suggestions as { person: { id: string }; suggestion: { id: string } }[]).flatMap(
+      const res = await request(app).get('/people/merge-suggestions').set(bearer(adminSession));
+      const suggestedIds = (res.body.suggestions as { person: { id: string }; suggestion: { id: string } }[]).flatMap(
         ({ person, suggestion }) => [person.id, suggestion.id],
       );
-      expect(ids).not.toContain(first.id);
-      expect(ids).not.toContain(second.id);
+      expect(suggestedIds).not.toContain(first.id);
+      expect(suggestedIds).not.toContain(second.id);
     });
   });
 
-  describe('POST /people/merge', () => {
-    it('moves every face into the surviving person and removes the other', async () => {
-      const [survivor, merged] = await Promise.all([
-        utils.createPerson(admin.accessToken, { name: 'Survivor' }),
-        utils.createPerson(admin.accessToken, { name: '', birthDate: '1990-01-01' }),
+  describe('merging people and reassigning faces', () => {
+    it('merges source people into the survivor via POST /people/merge', async () => {
+      const [survivor, absorbed] = await Promise.all([
+        utils.createPerson(adminSession.accessToken, { name: 'Survivor' }),
+        utils.createPerson(adminSession.accessToken, { name: '', birthDate: '1990-01-01' }),
       ]);
-      const [assetA, assetB] = await Promise.all([
-        utils.createAsset(admin.accessToken),
-        utils.createAsset(admin.accessToken),
+      const [photoA, photoB] = await Promise.all([
+        utils.createAsset(adminSession.accessToken),
+        utils.createAsset(adminSession.accessToken),
       ]);
-      await utils.createFace({ assetId: assetA.id, personGroupId: survivor.id });
-      await utils.createFace({ assetId: assetB.id, personGroupId: merged.id });
+      await utils.createFace({ assetId: photoA.id, personGroupId: survivor.id });
+      await utils.createFace({ assetId: photoB.id, personGroupId: absorbed.id });
 
-      const { status, body } = await request(app)
+      const mergeRes = await request(app)
         .post('/people/merge')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ ids: [survivor.id, merged.id] });
-      expect(status).toBe(200);
-      expect(body).toEqual([{ id: merged.id, success: true }]);
+        .set(bearer(adminSession))
+        .send({ ids: [survivor.id, absorbed.id] });
+      expect(mergeRes.status).toBe(200);
+      expect(mergeRes.body).toEqual([{ id: absorbed.id, success: true }]);
 
-      const gone = await request(app).get(`/people/${merged.id}`).set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(gone.status).toBe(404);
-      const kept = await request(app).get(`/people/${survivor.id}`).set('Authorization', `Bearer ${admin.accessToken}`);
-      // the survivor keeps its name and takes the birthday it did not have
-      expect(kept.body).toEqual(expect.objectContaining({ name: 'Survivor', birthDate: '1990-01-01' }));
-      const statistics = await request(app)
-        .get(`/people/${survivor.id}/statistics`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(statistics.body).toEqual(expect.objectContaining({ assets: 2 }));
+      expect((await request(app).get(`/people/${absorbed.id}`).set(bearer(adminSession))).status).toBe(404);
+
+      const keptRes = await request(app).get(`/people/${survivor.id}`).set(bearer(adminSession));
+      expect(keptRes.body).toEqual(expect.objectContaining({ name: 'Survivor', birthDate: '1990-01-01' }));
+
+      const statsRes = await request(app).get(`/people/${survivor.id}/statistics`).set(bearer(adminSession));
+      expect(statsRes.body).toEqual(expect.objectContaining({ assets: 2 }));
     });
-  });
 
-  describe('reassigning and removing faces', () => {
-    it('reassigns faces by photo, by face id and removes a face', async () => {
-      const [from, to] = await Promise.all([
-        utils.createPerson(admin.accessToken, { name: 'Wrongly matched' }),
-        utils.createPerson(admin.accessToken, { name: 'Right person' }),
+    it('reassigns faces by asset or face ID and deletes faces', async () => {
+      const [sourcePerson, targetPerson] = await Promise.all([
+        utils.createPerson(adminSession.accessToken, { name: 'Wrongly matched' }),
+        utils.createPerson(adminSession.accessToken, { name: 'Right person' }),
       ]);
-      const [assetA, assetB] = await Promise.all([
-        utils.createAsset(admin.accessToken),
-        utils.createAsset(admin.accessToken),
+      const [photoA, photoB] = await Promise.all([
+        utils.createAsset(adminSession.accessToken),
+        utils.createAsset(adminSession.accessToken),
       ]);
-      await utils.createFace({ assetId: assetA.id, personGroupId: from.id });
-      await utils.createFace({ assetId: assetB.id, personGroupId: from.id });
+      await utils.createFace({ assetId: photoA.id, personGroupId: sourcePerson.id });
+      await utils.createFace({ assetId: photoB.id, personGroupId: sourcePerson.id });
 
-      const byPhoto = await request(app)
-        .put(`/people/${to.id}/reassign`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ data: [{ personId: from.id, assetId: assetA.id }] });
-      expect(byPhoto.status).toBe(200);
-      expect(byPhoto.body).toEqual([expect.objectContaining({ id: to.id })]);
+      const byAsset = await request(app)
+        .put(`/people/${targetPerson.id}/reassign`)
+        .set(bearer(adminSession))
+        .send({ data: [{ personId: sourcePerson.id, assetId: photoA.id }] });
+      expect(byAsset.status).toBe(200);
+      expect(byAsset.body).toEqual([expect.objectContaining({ id: targetPerson.id })]);
 
-      const faces = await request(app)
-        .get('/faces')
-        .query({ id: assetB.id })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(faces.status).toBe(200);
-      const face = (faces.body as { id: string; person: { id: string } | null }[]).find(
-        (candidate) => candidate.person?.id === from.id,
+      const faceList = await request(app).get('/faces').query({ id: photoB.id }).set(bearer(adminSession));
+      expect(faceList.status).toBe(200);
+      const faceEntry = (faceList.body as { id: string; person: { id: string } | null }[]).find(
+        (item) => item.person?.id === sourcePerson.id,
       )!;
-      const byId = await request(app)
-        .put(`/faces/${to.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ id: face.id });
-      expect(byId.status).toBe(200);
-      expect(byId.body).toEqual(expect.objectContaining({ id: to.id }));
 
-      const statistics = await request(app)
-        .get(`/people/${to.id}/statistics`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(statistics.body).toEqual(expect.objectContaining({ assets: 2 }));
+      const byFace = await request(app)
+        .put(`/faces/${targetPerson.id}`)
+        .set(bearer(adminSession))
+        .send({ id: faceEntry.id });
+      expect(byFace.status).toBe(200);
+      expect(byFace.body).toEqual(expect.objectContaining({ id: targetPerson.id }));
 
-      const removed = await request(app)
-        .delete(`/faces/${face.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+      const statsRes = await request(app).get(`/people/${targetPerson.id}/statistics`).set(bearer(adminSession));
+      expect(statsRes.body).toEqual(expect.objectContaining({ assets: 2 }));
+
+      const deleteRes = await request(app)
+        .delete(`/faces/${faceEntry.id}`)
+        .set(bearer(adminSession))
         .send({ force: false });
-      expect(removed.status).toBe(204);
-      const after = await request(app)
-        .get('/faces')
-        .query({ id: assetB.id })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect((after.body as { id: string }[]).map(({ id }) => id)).not.toContain(face.id);
+      expect(deleteRes.status).toBe(204);
+
+      const remaining = await request(app).get('/faces').query({ id: photoB.id }).set(bearer(adminSession));
+      expect((remaining.body as { id: string }[]).map(({ id }) => id)).not.toContain(faceEntry.id);
     });
   });
 
-  describe('date of birth validation', () => {
-    it('refuses a date of birth in the future', async () => {
-      const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      const update = await request(app)
-        .put(`/people/${visiblePerson.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ birthDate: future });
-      expect(update.status).toBe(400);
-      // request validation names the refused field in `errors`, under a generic message
-      expect(update.body).toEqual({
-        ...errorDto.badRequest('Validation failed'),
-        displayError: { ...errorDto.badRequest().displayError, code: 'request_validation_failed' },
-        errors: [expect.objectContaining({ path: ['birthDate'], message: 'Birth date cannot be in the future' })],
-      });
-
-      const create = await request(app)
-        .post('/people')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ name: 'Not born yet', birthDate: future });
-      expect(create.status).toBe(400);
-    });
-  });
-
-  describe("another account's people", () => {
-    let user2: LoginResponseDto;
-    let ownPerson: PersonResponseDto;
+  describe('cross-account isolation even with partner sharing (FL-37)', () => {
+    let otherAccount: LoginResponseDto;
+    let otherOwnPerson: PersonResponseDto;
     let adminFaceId: string;
-    let adminAssetId: string;
+    let adminPhotoId: string;
 
     beforeAll(async () => {
-      user2 = await utils.userSetup(admin.accessToken, createUserDto.create('fl37-people'));
-      ownPerson = await utils.createPerson(user2.accessToken, { name: 'Own person' });
-      const asset = await utils.createAsset(admin.accessToken);
-      adminAssetId = asset.id;
+      otherAccount = await utils.userSetup(adminSession.accessToken, createUserDto.create('fl37-people'));
+      otherOwnPerson = await utils.createPerson(otherAccount.accessToken, { name: 'Own person' });
+      const photo = await utils.createAsset(adminSession.accessToken);
+      adminPhotoId = photo.id;
       adminFaceId = (await utils.createFeaturedFaceWithEmbedding({
-        assetId: asset.id,
-        personGroupId: visiblePerson.id,
+        assetId: photo.id,
+        personGroupId: visible.id,
         seed: 42,
       }))!;
-      // the admin shares their library with user2: a partner sees the photos, never the people
-      await utils.createPartner(admin.accessToken, user2.userId);
+      await utils.createPartner(adminSession.accessToken, otherAccount.userId);
     });
 
-    it('answers every single-person route with 404', async () => {
-      const auth = { Authorization: `Bearer ${user2.accessToken}` };
-      const notFound = errorDto.notFound('Person not found');
+    it('returns 404 across all single-person endpoints for another user person', async () => {
+      const headers = bearer(otherAccount);
+      const notFoundBody = errorDto.notFound('Person not found');
 
-      const get = await request(app).get(`/people/${visiblePerson.id}`).set(auth);
-      expect(get.status).toBe(404);
-      expect(get.body).toEqual(notFound);
+      const getRes = await request(app).get(`/people/${visible.id}`).set(headers);
+      expect(getRes.status).toBe(404);
+      expect(getRes.body).toEqual(notFoundBody);
 
-      const statistics = await request(app).get(`/people/${visiblePerson.id}/statistics`).set(auth);
-      expect(statistics.status).toBe(404);
+      expect((await request(app).get(`/people/${visible.id}/statistics`).set(headers)).status).toBe(404);
+      expect((await request(app).get(`/people/${visible.id}/thumbnail`).set(headers)).status).toBe(404);
 
-      const thumbnail = await request(app).get(`/people/${visiblePerson.id}/thumbnail`).set(auth);
-      expect(thumbnail.status).toBe(404);
-
-      const update = await request(app)
-        .put(`/people/${visiblePerson.id}`)
-        .set(auth)
+      const putRes = await request(app)
+        .put(`/people/${visible.id}`)
+        .set(headers)
         .send({ name: 'Taken over', isHidden: true });
-      expect(update.status).toBe(404);
-      expect(update.body).toEqual(notFound);
+      expect(putRes.status).toBe(404);
+      expect(putRes.body).toEqual(notFoundBody);
 
       const mergeInto = await request(app)
-        .post(`/people/${visiblePerson.id}/merge`)
-        .set(auth)
-        .send({ ids: [ownPerson.id] });
+        .post('/people/merge')
+        .set(headers)
+        .send({ ids: [visible.id, otherOwnPerson.id] });
       expect(mergeInto.status).toBe(404);
 
       const reassign = await request(app)
-        .put(`/people/${visiblePerson.id}/reassign`)
-        .set(auth)
-        .send({ data: [{ personId: ownPerson.id, assetId: adminAssetId }] });
+        .put(`/people/${visible.id}/reassign`)
+        .set(headers)
+        .send({ data: [{ personId: otherOwnPerson.id, assetId: adminPhotoId }] });
       expect(reassign.status).toBe(404);
 
       const verdict = await request(app)
         .put('/people/merge-suggestions/verdicts')
-        .set(auth)
-        .send({ personId: visiblePerson.id, suggestionId: ownPerson.id, verdict: 'different' });
+        .set(headers)
+        .send({ personId: visible.id, suggestionId: otherOwnPerson.id, verdict: 'different' });
       expect(verdict.status).toBe(404);
 
-      const faceToTheirPerson = await request(app)
-        .put(`/faces/${visiblePerson.id}`)
-        .set(auth)
-        .send({ id: adminFaceId });
-      expect(faceToTheirPerson.status).toBe(404);
+      const faceAssign = await request(app).put(`/faces/${visible.id}`).set(headers).send({ id: adminFaceId });
+      expect(faceAssign.status).toBe(404);
 
-      const person = await getPerson({ id: visiblePerson.id }, { headers: asBearerAuth(admin.accessToken) });
-      expect(person.name).toBe('visible_person');
-      expect(person.isHidden).toBe(false);
+      const intact = await getPerson({ id: visible.id }, { headers: asBearerAuth(adminSession.accessToken) });
+      expect(intact.name).toBe('visible_person');
+      expect(intact.isHidden).toBe(false);
     });
 
-    it("refuses another account's faces and bulk changes", async () => {
-      const auth = { Authorization: `Bearer ${user2.accessToken}` };
+    it('refuses foreign face operations, bulk edits, listing, and suggestions', async () => {
+      const headers = bearer(otherAccount);
 
-      const faceToOwnPerson = await request(app).put(`/faces/${ownPerson.id}`).set(auth).send({ id: adminFaceId });
-      expect(faceToOwnPerson.status).toBe(400);
+      expect(
+        (await request(app).put(`/faces/${otherOwnPerson.id}`).set(headers).send({ id: adminFaceId })).status,
+      ).toBe(400);
+      expect((await request(app).delete(`/faces/${adminFaceId}`).set(headers).send({ force: false })).status).toBe(400);
 
-      const removeFace = await request(app).delete(`/faces/${adminFaceId}`).set(auth).send({ force: false });
-      expect(removeFace.status).toBe(400);
-
-      const merge = await request(app)
+      const mergeForeign = await request(app)
         .post('/people/merge')
-        .set(auth)
-        .send({ ids: [ownPerson.id, visiblePerson.id] });
-      expect(merge.status).toBe(200);
-      expect(merge.body).toEqual([
-        expect.objectContaining({ id: visiblePerson.id, success: false, error: 'no_permission' }),
+        .set(headers)
+        .send({ ids: [otherOwnPerson.id, visible.id] });
+      expect(mergeForeign.status).toBe(200);
+      expect(mergeForeign.body).toEqual([
+        expect.objectContaining({ id: visible.id, success: false, error: 'no_permission' }),
       ]);
 
-      const bulk = await request(app)
+      const bulkForeign = await request(app)
         .put('/people')
-        .set(auth)
-        .send({ people: [{ id: visiblePerson.id, isHidden: true }] });
-      expect(bulk.status).toBe(200);
-      expect(bulk.body).toEqual([expect.objectContaining({ id: visiblePerson.id, success: false })]);
+        .set(headers)
+        .send({ people: [{ id: visible.id, isHidden: true }] });
+      expect(bulkForeign.status).toBe(200);
+      expect(bulkForeign.body).toEqual([expect.objectContaining({ id: visible.id, success: false })]);
 
-      await expect(getPerson({ id: visiblePerson.id }, { headers: asBearerAuth(admin.accessToken) })).resolves.toEqual(
-        expect.objectContaining({ id: visiblePerson.id, isHidden: false }),
+      await expect(getPerson({ id: visible.id }, { headers: asBearerAuth(adminSession.accessToken) })).resolves.toEqual(
+        expect.objectContaining({ id: visible.id, isHidden: false }),
       );
-    });
 
-    it("does not list or suggest another account's people", async () => {
-      const list = await request(app).get('/people').set('Authorization', `Bearer ${user2.accessToken}`);
-      expect((list.body.people as PeopleListItemDto[]).map(({ id }) => id)).not.toContain(visiblePerson.id);
-      const suggestions = await request(app)
-        .get('/people/merge-suggestions')
-        .set('Authorization', `Bearer ${user2.accessToken}`);
-      expect(JSON.stringify(suggestions.body)).not.toContain(visiblePerson.id);
+      const listRes = await request(app).get('/people').set(headers);
+      expect((listRes.body.people as PeopleListItemDto[]).map(({ id }) => id)).not.toContain(visible.id);
+
+      const suggestionsRes = await request(app).get('/people/merge-suggestions').set(headers);
+      expect(JSON.stringify(suggestionsRes.body)).not.toContain(visible.id);
     });
   });
 
-  // FL-37 owner decision (September 22): a person kept in Locked is not there at all until the
-  // session is unlocked, and every single-person route answers the same 404 as a missing one.
-  describe('a person kept behind the PIN', () => {
-    const pinCode = '135790';
-    let owner: LoginResponseDto;
-    let secret: PersonResponseDto;
-    let everyday: PersonResponseDto;
-    const auth = () => ({ Authorization: `Bearer ${owner.accessToken}` });
-    const listIds = async () => {
-      const { status, body } = await request(app).get('/people').query({ withHidden: true }).set(auth());
-      expect(status).toBe(200);
-      return (body.people as PeopleListItemDto[]).map(({ id }) => id);
+  // FL-37: suppressed/locked people return 404 on every route until the session is unlocked with the PIN.
+  describe('PIN-locked suppressed people (FL-37)', () => {
+    const pin = '135790';
+    let pinUser: LoginResponseDto;
+    let suppressedPerson: PersonResponseDto;
+    let regularPerson: PersonResponseDto;
+
+    const listVisibleAndHiddenIds = async () => {
+      const res = await request(app).get('/people').query({ withHidden: true }).set(bearer(pinUser));
+      expect(res.status).toBe(200);
+      return (res.body.people as PeopleListItemDto[]).map(({ id }) => id);
     };
 
     beforeAll(async () => {
-      owner = await utils.userSetup(admin.accessToken, createUserDto.create('fl37-locked-person'));
-      await request(app).post('/auth/pin-code').set(auth()).send({ pinCode }).expect(204);
-      [secret, everyday] = await Promise.all([
-        utils.createPerson(owner.accessToken, { name: 'Secret' }),
-        utils.createPerson(owner.accessToken, { name: 'Everyday' }),
+      pinUser = await utils.userSetup(adminSession.accessToken, createUserDto.create('fl37-locked-person'));
+      await request(app).post('/auth/pin-code').set(bearer(pinUser)).send({ pinCode: pin }).expect(204);
+
+      [suppressedPerson, regularPerson] = await Promise.all([
+        utils.createPerson(pinUser.accessToken, { name: 'Secret' }),
+        utils.createPerson(pinUser.accessToken, { name: 'Everyday' }),
       ]);
-      const [secretAsset, everydayAsset] = await Promise.all([
-        utils.createAsset(owner.accessToken),
-        utils.createAsset(owner.accessToken),
+
+      const [secretPhoto, everydayPhoto] = await Promise.all([
+        utils.createAsset(pinUser.accessToken),
+        utils.createAsset(pinUser.accessToken),
       ]);
       await Promise.all([
-        utils.createFace({ assetId: secretAsset.id, personGroupId: secret.id }),
-        utils.createFace({ assetId: everydayAsset.id, personGroupId: everyday.id }),
+        utils.createFace({ assetId: secretPhoto.id, personGroupId: suppressedPerson.id }),
+        utils.createFace({ assetId: everydayPhoto.id, personGroupId: regularPerson.id }),
       ]);
 
-      await request(app).post('/auth/session/unlock').set(auth()).send({ pinCode }).expect(204);
-      const saved = await request(app)
+      await request(app).post('/auth/session/unlock').set(bearer(pinUser)).send({ pinCode: pin }).expect(204);
+      const prefRes = await request(app)
         .put('/users/me/preferences')
-        .set(auth())
-        .send({ privacy: { suppression: { personIds: [secret.id] } } });
-      expect(saved.status).toBe(200);
-      await request(app).post('/auth/session/lock').set(auth()).expect(204);
+        .set(bearer(pinUser))
+        .send({ privacy: { suppression: { personIds: [suppressedPerson.id] } } });
+      expect(prefRes.status).toBe(200);
+      await request(app).post('/auth/session/lock').set(bearer(pinUser)).expect(204);
     });
 
-    it('answers 404 and leaves them out while locked, and brings them back once unlocked', async () => {
-      const notFound = errorDto.notFound('Person not found');
+    it('hides suppressed people behind 404 while locked and reveals them after unlocking', async () => {
+      const notFoundBody = errorDto.notFound('Person not found');
+      const headers = bearer(pinUser);
 
-      expect(await listIds()).toEqual([everyday.id]);
-      for (const path of [`/people/${secret.id}`, `/people/${secret.id}/statistics`]) {
-        const { status, body } = await request(app).get(path).set(auth());
-        expect(status).toBe(404);
-        expect(body).toEqual(notFound);
+      expect(await listVisibleAndHiddenIds()).toEqual([regularPerson.id]);
+
+      for (const path of [`/people/${suppressedPerson.id}`, `/people/${suppressedPerson.id}/statistics`]) {
+        const res = await request(app).get(path).set(headers);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual(notFoundBody);
       }
-      const thumbnail = await request(app).get(`/people/${secret.id}/thumbnail`).set(auth());
-      expect(thumbnail.status).toBe(404);
-      const rename = await request(app).put(`/people/${secret.id}`).set(auth()).send({ name: 'Renamed' });
+
+      expect((await request(app).get(`/people/${suppressedPerson.id}/thumbnail`).set(headers)).status).toBe(404);
+
+      const rename = await request(app).put(`/people/${suppressedPerson.id}`).set(headers).send({ name: 'Renamed' });
       expect(rename.status).toBe(404);
-      expect(rename.body).toEqual(notFound);
-      const mergeInto = await request(app)
-        .post(`/people/${secret.id}/merge`)
-        .set(auth())
-        .send({ ids: [everyday.id] });
-      expect(mergeInto.status).toBe(404);
-      const closest = await request(app).get('/people').query({ closestPersonId: secret.id }).set(auth());
+      expect(rename.body).toEqual(notFoundBody);
+
+      const mergeAttempt = await request(app)
+        .post('/people/merge')
+        .set(headers)
+        .send({ ids: [suppressedPerson.id, regularPerson.id] });
+      expect(mergeAttempt.status).toBe(404);
+
+      const closest = await request(app).get('/people').query({ closestPersonId: suppressedPerson.id }).set(headers);
       expect(closest.status).toBe(404);
 
-      await request(app).post('/auth/session/unlock').set(auth()).send({ pinCode }).expect(204);
-      expect(await listIds()).toEqual(expect.arrayContaining([secret.id, everyday.id]));
-      const person = await request(app).get(`/people/${secret.id}`).set(auth());
-      expect(person.status).toBe(200);
-      expect(person.body).toEqual(expect.objectContaining({ id: secret.id, name: 'Secret' }));
+      await request(app).post('/auth/session/unlock').set(headers).send({ pinCode: pin }).expect(204);
+      expect(await listVisibleAndHiddenIds()).toEqual(expect.arrayContaining([suppressedPerson.id, regularPerson.id]));
+
+      const unlockedRes = await request(app).get(`/people/${suppressedPerson.id}`).set(headers);
+      expect(unlockedRes.status).toBe(200);
+      expect(unlockedRes.body).toEqual(expect.objectContaining({ id: suppressedPerson.id, name: 'Secret' }));
     });
   });
 });

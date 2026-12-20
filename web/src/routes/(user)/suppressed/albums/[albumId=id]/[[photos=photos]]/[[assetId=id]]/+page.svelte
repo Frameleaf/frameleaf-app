@@ -73,7 +73,7 @@
     onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
   >
     <section class="pt-8 md:pt-24">
-      <h1 class="line-clamp-2 max-w-5xl text-4xl font-semibold text-immich-fg dark:text-immich-dark-fg">
+      <h1 class="line-clamp-2 max-w-5xl text-4xl font-semibold text-dark">
         {album.albumName}
       </h1>
       {#if album.assetCount > 0}

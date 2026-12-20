@@ -54,13 +54,13 @@ export class PostgresImportFixture {
   private roleCreated = false;
 
   constructor(readonly version = '3.2.4') {
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = '/postgres';
     this.admin = postgres(url.href, { max: 1, onnotice: () => {} });
   }
 
   url(name: string, sourceRole = false): string {
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = `/${name}`;
     if (sourceRole) {
       url.username = this.role;

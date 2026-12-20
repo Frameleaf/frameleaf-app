@@ -1,43 +1,38 @@
-name: Docs build
+# Frameleaf 1.4.0 documentation formatting and build verification workflow.
+name: Frameleaf Docs Build
 'on':
   workflow_dispatch: null
-  pull_request:
-    branches:
-      - main
-  push:
-    branches:
-      - main
+  pull_request: { branches: [main] }
+  push: { branches: [main] }
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-permissions:
-  contents: read
-jobs:
-  build:
-    name: Docs Build
-    permissions:
-      contents: read
+  {
+    group: '${{ github.workflow }}-${{ github.ref }}',
+    cancel-in-progress: true,
+  }
+permissions: { contents: read }
+jobs: # docs formatting and static site build
+  build: # protected Docs Build check
+    name: 'Docs Build'
+    permissions: { contents: read }
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' }}
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: ./docs
-    steps:
-      - name: Checkout code
+    timeout-minutes: 60
+    defaults: { run: { working-directory: ./docs } }
+    steps: # install, format check, static build, failure autofix patch
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Run install
+        with: { persist-credentials: false }
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - name: Install docs dependencies
         run: pnpm install --frozen-lockfile
-      - name: Check formatting
-        run: pnpm format
-      - name: Run build
-        run: pnpm build
+      - name: Verify docs formatting
+        run: pnpm run format
+      - name: Build documentation site
+        run: pnpm build # build Docusaurus site
       - name: Capture automatic documentation formatting fixes
         if: failure()
         run: |
@@ -50,4 +45,3 @@ jobs:
           name: docs-format-autofix
           path: ${{ runner.temp }}/docs-format.patch
           retention-days: 7
-    timeout-minutes: 60

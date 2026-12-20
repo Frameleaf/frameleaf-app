@@ -1,53 +1,48 @@
 <script lang="ts">
-  /**
-   * Frameleaf Folders (FL-46): storage folders as a visual browser. See
-   * `$lib/components/frameleaf/folders/FolderBrowser.svelte`, built on `foldersStore`
-   * (`GET /view/folder/summary`, `GET /view/folder`). The page is always reachable by its address,
-   * whatever the rail shows: the rail honours the account's Folders preferences, the page and the
-   * server's access checks do not.
-   */
   import FolderBrowser from '$lib/components/frameleaf/folders/FolderBrowser.svelte';
-  import Theme from '$lib/components/frameleaf/Theme.svelte';
+  import SurfaceTheme from '$lib/components/frameleaf/Theme.svelte';
+  import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
-  import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
-  import type { PageData } from './$types';
+  import { Theme as UiTheme, themeManager } from '@frameleaf/ui';
+  import type { PageData as FoldersPageData } from './$types';
 
-  interface Props {
-    data: PageData;
-  }
+  const { data }: { data: FoldersPageData } = $props();
 
-  let { data }: Props = $props();
+  const surfaceTheme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
 
-  // Whose uploads a folder holds: this account's, and those of the people sharing a library with it.
-  const accounts = $derived({
-    [authManager.user.id]: authManager.user.name,
-    ...Object.fromEntries(data.partners.map(({ id, name }) => [id, name])),
+  const accountLabels = $derived.by(() => {
+    const labels: Record<string, string> = {
+      [authManager.user.id]: authManager.user.name,
+    };
+    for (const partner of data.partners) {
+      labels[partner.id] = partner.name;
+    }
+    return labels;
   });
 </script>
 
-<UserPageLayout scrollbar={true}>
-  <Theme theme={themeManager.value === AppTheme.Dark ? 'dark' : 'light'}>
-    <!-- The page surface reaches the foot of the window however few folders there are, as on Albums. -->
-    <div class="fl-page-fill">
+<PageShell scrollbar>
+  <SurfaceTheme theme={surfaceTheme}>
+    <div class="folders-surface">
       <FolderBrowser
         tree={data.tree}
         path={data.path}
         assets={data.assets}
         assetsFailed={data.assetsFailed}
         assetsDeferred={data.assetsDeferred}
-        {accounts}
+        accounts={accountLabels}
       />
     </div>
-  </Theme>
-</UserPageLayout>
+  </SurfaceTheme>
+</PageShell>
 
 <style>
-  .fl-page-fill {
+  .folders-surface {
     min-height: calc(100dvh - var(--fl-topbar-height) - 1rem);
   }
+
   @media (max-width: 767px) {
-    .fl-page-fill {
+    .folders-surface {
       min-height: calc(100dvh - var(--fl-topbar-height-phone) - 0.5rem - max(0.5rem, var(--fl-tabbar-space, 0px)));
     }
   }

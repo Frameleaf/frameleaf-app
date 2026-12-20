@@ -1,157 +1,114 @@
 import { tick } from 'svelte';
 import { getTabbable } from '$lib/utils/focus-util';
 
-interface Options {
-  /**
-   * Set whether the trap is active or not.
-   */
+interface FocusTrapOptions {
+  /** Whether keyboard focus should currently be constrained within the container. */
   active?: boolean;
 }
 
-export function focusTrap(container: HTMLElement, options?: Options) {
-  const triggerElement = document.activeElement;
-  let active = options?.active ?? true;
-  let destroyed = false;
-  let focusGeneration = 0;
+type SentinelRole = 'start' | 'backup' | 'end';
 
-  // Create sentinel nodes
-  const startSentinel = document.createElement('div');
-  startSentinel.dataset.focusTrap = 'start';
+const isSentinelNode = (element: HTMLElement | SVGElement): boolean =>
+  element instanceof HTMLElement && Object.hasOwn(element.dataset, 'focusTrap');
 
-  const backupSentinel = document.createElement('div');
-  backupSentinel.setAttribute('tabindex', '-1');
-  backupSentinel.dataset.focusTrap = 'backup';
+const createSentinel = (role: SentinelRole): HTMLDivElement => {
+  const element = document.createElement('div');
+  element.dataset.focusTrap = role;
+  if (role === 'backup') {
+    element.setAttribute('tabindex', '-1');
+  } else {
+    element.style.outline = 'none';
+  }
+  return element;
+};
 
-  const endSentinel = document.createElement('div');
-  endSentinel.dataset.focusTrap = 'end';
+/**
+ * Constrains Tab focus within `container` using boundary sentinels and restores
+ * focus to the previously active element when destroyed.
+ */
+export function focusTrap(container: HTMLElement, initialOptions?: FocusTrapOptions) {
+  const returnTarget = document.activeElement;
+  let active = initialOptions?.active ?? true;
+  let disposed = false;
+  let activationToken = 0;
 
-  /**
-   * The start and end sentinels catch focus on its way out of an active trap and hand it back in at
-   * once, so nobody rests on one and they draw no focus ring. While the trap is inactive they are
-   * neither tab stops nor exposed to assistive technology: left tabbable, they were two invisible
-   * stops in whatever the trap wraps (the library rail on desktop). An active sentinel is not
-   * hidden from assistive technology, because a tabbable node must not be `aria-hidden`.
-   */
-  const setCatching = (active: boolean) => {
-    for (const sentinel of [startSentinel, endSentinel]) {
-      sentinel.setAttribute('tabindex', active ? '0' : '-1');
-      sentinel.setAttribute('aria-hidden', String(!active));
+  const startGuard = createSentinel('start');
+  const fallbackGuard = createSentinel('backup');
+  const endGuard = createSentinel('end');
+  const boundaryGuards = [startGuard, endGuard] as const;
+
+  const syncBoundaryGuards = (enabled: boolean) => {
+    for (const guard of boundaryGuards) {
+      guard.setAttribute('tabindex', enabled ? '0' : '-1');
+      guard.setAttribute('aria-hidden', String(!enabled));
     }
   };
-  startSentinel.style.outline = 'none';
-  endSentinel.style.outline = 'none';
-  setCatching(active);
 
-  // Insert sentinel nodes into the container
-  container.insertBefore(startSentinel, container.firstChild);
-  container.insertBefore(backupSentinel, startSentinel.nextSibling);
-  container.append(endSentinel);
+  syncBoundaryGuards(active);
 
-  const setInitialFocus = async () => {
-    const generation = ++focusGeneration;
-    // Use tick() to ensure focus trap works correctly inside <Portal />
+  container.prepend(startGuard, fallbackGuard);
+  container.append(endGuard);
+
+  const listInnerTabbables = () => getTabbable(container, false).filter((element) => !isSentinelNode(element));
+
+  const focusBoundary = (edge: 'first' | 'last', fallbackToGuard: boolean) => {
+    if (!active) {
+      return;
+    }
+    const candidates = listInnerTabbables();
+    const target = edge === 'first' ? candidates.at(0) : candidates.at(-1);
+    if (target) {
+      target.focus();
+    } else if (fallbackToGuard) {
+      fallbackGuard.focus();
+    }
+  };
+
+  const scheduleInitialFocus = async () => {
+    const token = ++activationToken;
+    // Wait a tick so containers mounted inside a <Portal> are settled in the DOM.
     await tick();
-    if (destroyed || !active || generation !== focusGeneration) {
+    if (disposed || !active || token !== activationToken) {
       return;
     }
 
-    // Get focusable elements, excluding our sentinel nodes
-    const allTabbable = getTabbable(container, false);
-    const focusableElement = allTabbable.find((el) => !Object.hasOwn(el.dataset, 'focusTrap'));
-
-    if (focusableElement) {
-      focusableElement.focus();
+    const firstTarget = listInnerTabbables().at(0);
+    if (firstTarget) {
+      firstTarget.focus();
     } else {
-      backupSentinel.setAttribute('tabindex', '-1');
-      // No focusable elements found, use backup sentinel as fallback
-      backupSentinel.focus();
+      fallbackGuard.setAttribute('tabindex', '-1');
+      fallbackGuard.focus();
     }
   };
+
+  const listeners = new AbortController();
+  const { signal } = listeners;
+
+  startGuard.addEventListener('focus', () => focusBoundary('last', true), { signal });
+  fallbackGuard.addEventListener('focus', () => focusBoundary('first', false), { signal });
+  endGuard.addEventListener('focus', () => focusBoundary('first', true), { signal });
 
   if (active) {
-    void setInitialFocus();
+    void scheduleInitialFocus();
   }
 
-  const getFocusableElements = () => {
-    // Get all tabbable elements except our sentinel nodes
-    const allTabbable = getTabbable(container);
-    const focusableElements = allTabbable.filter((el) => !Object.hasOwn(el.dataset, 'focusTrap'));
-
-    return [
-      focusableElements.at(0), //
-      focusableElements.at(-1),
-    ];
-  };
-
-  // Add focus event listeners to sentinel nodes
-  const handleStartFocus = () => {
-    if (!active) {
-      return;
-    }
-
-    const [, lastElement] = getFocusableElements();
-    // If no elements, stay on backup sentinel
-    if (lastElement) {
-      lastElement.focus();
-    } else {
-      backupSentinel.focus();
-    }
-  };
-
-  const handleBackupFocus = () => {
-    // Backup sentinel keeps focus when there are no other focusable elements
-    if (!active) {
-      return;
-    }
-
-    const [firstElement] = getFocusableElements();
-    // Only move focus if there are actual focusable elements
-    if (firstElement) {
-      firstElement.focus();
-    }
-    // Otherwise, focus stays on backup sentinel
-  };
-
-  const handleEndFocus = () => {
-    if (!active) {
-      return;
-    }
-
-    const [firstElement] = getFocusableElements();
-    // If no elements, move to backup sentinel
-    if (firstElement) {
-      firstElement.focus();
-    } else {
-      backupSentinel.focus();
-    }
-  };
-
-  startSentinel.addEventListener('focus', handleStartFocus);
-  backupSentinel.addEventListener('focus', handleBackupFocus);
-  endSentinel.addEventListener('focus', handleEndFocus);
-
   return {
-    update(newOptions?: Options) {
-      active = newOptions?.active ?? true;
-      setCatching(active);
+    update(nextOptions?: FocusTrapOptions) {
+      active = nextOptions?.active ?? true;
+      syncBoundaryGuards(active);
       if (active) {
-        void setInitialFocus();
+        void scheduleInitialFocus();
       }
     },
     destroy() {
-      destroyed = true;
-      // Remove event listeners
-      startSentinel.removeEventListener('focus', handleStartFocus);
-      backupSentinel.removeEventListener('focus', handleBackupFocus);
-      endSentinel.removeEventListener('focus', handleEndFocus);
+      disposed = true;
+      listeners.abort();
+      startGuard.remove();
+      fallbackGuard.remove();
+      endGuard.remove();
 
-      // Remove sentinel nodes from DOM
-      startSentinel.remove();
-      backupSentinel.remove();
-      endSentinel.remove();
-
-      if (triggerElement instanceof HTMLElement) {
-        triggerElement.focus();
+      if (returnTarget instanceof HTMLElement) {
+        returnTarget.focus();
       }
     },
   };

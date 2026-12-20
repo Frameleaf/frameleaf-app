@@ -9,222 +9,266 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
+function createAssetHarness(db: Kysely<DB> = sharedDb) {
   const { ctx } = newMediumService(BaseService, {
-    database: db || defaultDatabase,
+    database: db,
     real: [],
     mock: [LoggingRepository],
   });
-  return { ctx, sut: ctx.get(AssetRepository) };
-};
+  return { ctx, repo: ctx.get(AssetRepository) };
+}
+
+function buildAudioFixture(assetId: string, variant: number) {
+  return {
+    assetId,
+    bitrate: 100_000 + variant,
+    index: variant,
+    profile: variant,
+    codecName: `codec-${variant}`,
+    // FL-102: channel metadata persisted alongside codec info.
+    channels: 2 * variant,
+    channelLayout: variant === 1 ? 'stereo' : '5.1',
+    sampleRate: 48_000 * variant,
+  };
+}
+
+function buildVideoFixture(assetId: string, variant: number) {
+  return {
+    assetId,
+    bitrate: 200_000 + variant,
+    frameCount: 300 + variant,
+    timeBase: 600 + variant,
+    index: variant,
+    profile: variant,
+    level: variant,
+    colorPrimaries: variant,
+    colorTransfer: variant,
+    colorMatrix: variant,
+    dvProfile: variant,
+    dvLevel: variant,
+    dvBlSignalCompatibilityId: variant,
+    codecName: `vcodec-${variant}`,
+    formatName: `format-${variant}`,
+    formatLongName: `format long ${variant}`,
+    pixelFormat: `pixfmt-${variant}`,
+    sourceTimecode: null,
+  };
+}
+
+function buildKeyframeFixture(assetId: string, variant: number) {
+  return {
+    assetId,
+    pts: [variant],
+    accDuration: [variant],
+    ownDuration: [variant],
+    totalDuration: 1000 + variant,
+    packetCount: 10 + variant,
+    outputFrames: 20 + variant,
+  };
+}
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
-});
-
-// Metadata extraction is repeatable: probing improves, files get repaired,
-// and a re-run has to be able to correct what an earlier run stored.
-const audioRow = (assetId: string, n: number) => ({
-  assetId,
-  bitrate: 100_000 + n,
-  index: n,
-  profile: n,
-  codecName: `codec-${n}`,
-  // FL-102: channel-aware audio is persisted alongside the codec facts.
-  channels: 2 * n,
-  channelLayout: n === 1 ? 'stereo' : '5.1',
-  sampleRate: 48_000 * n,
-});
-
-const videoRow = (assetId: string, n: number) => ({
-  assetId,
-  bitrate: 200_000 + n,
-  frameCount: 300 + n,
-  timeBase: 600 + n,
-  index: n,
-  profile: n,
-  level: n,
-  colorPrimaries: n,
-  colorTransfer: n,
-  colorMatrix: n,
-  dvProfile: n,
-  dvLevel: n,
-  dvBlSignalCompatibilityId: n,
-  codecName: `vcodec-${n}`,
-  formatName: `format-${n}`,
-  formatLongName: `format long ${n}`,
-  pixelFormat: `pixfmt-${n}`,
-  sourceTimecode: null,
-});
-
-const keyframeRow = (assetId: string, n: number) => ({
-  assetId,
-  pts: [n],
-  accDuration: [n],
-  ownDuration: [n],
-  totalDuration: 1000 + n,
-  packetCount: 10 + n,
-  outputFrames: 20 + n,
+  sharedDb = await getKyselyDB();
 });
 
 describe(AssetRepository.name, () => {
-  it('updates non-key fields while metadata extraction holds a foreign-key reference', async () => {
-    const { ctx } = setup();
+  it('updates non-key columns concurrently while another transaction holds FOR KEY SHARE', async () => {
+    const { ctx } = createAssetHarness();
     const { user } = await ctx.newUser();
     const { asset } = await ctx.newAsset({ ownerId: user.id });
     await ctx.newExif({ assetId: asset.id, description: 'retained description' });
 
-    await defaultDatabase.transaction().execute(async (metadata) => {
-      // A foreign-key check holds KEY SHARE until metadata commits; editing must not upgrade the asset key lock.
-      await sql`select id from asset where id = ${asset.id}::uuid for key share`.execute(metadata);
-      await defaultDatabase.transaction().execute(async (editing) => {
-        await sql`set local lock_timeout = '250ms'`.execute(editing);
-        const updated = await new AssetRepository(editing).update({ id: asset.id, isFavorite: true });
+    await sharedDb.transaction().execute(async (fkTx) => {
+      await sql`select id from asset where id = ${asset.id}::uuid for key share`.execute(fkTx);
+
+      await sharedDb.transaction().execute(async (editTx) => {
+        await sql`set local lock_timeout = '250ms'`.execute(editTx);
+        const updated = await new AssetRepository(editTx).update({ id: asset.id, isFavorite: true });
         expect(updated).toEqual(expect.objectContaining({ id: asset.id, isFavorite: true }));
         expect(updated?.exifInfo).toEqual(expect.objectContaining({ description: 'retained description' }));
       });
     });
   });
 
-  it('calendar day lookup skips impossible leap dates while retaining valid anniversaries', async () => {
-    const { ctx, sut } = setup();
-    const { user } = await ctx.newUser();
-    const ids = new Map<string, string>();
-    for (const day of ['2019-02-28', '2020-02-28', '2020-02-29', '2020-03-01']) {
-      const { asset } = await ctx.newAsset({ ownerId: user.id, localDateTime: new Date(`${day}T12:00:00Z`) });
-      await ctx.database.insertInto('asset_job_status').values({ assetId: asset.id }).execute();
-      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: `${asset.id}.jpg` });
-      ids.set(day, asset.id);
-    }
-    const ordinary = await sut.getByDayOfYear([user.id], { year: 2024, month: 2, day: 28 });
-    expect(ordinary.map(({ year }) => year)).toEqual([2020, 2019]);
-    const leap = await sut.getByDayOfYear([user.id], { year: 2024, month: 2, day: 29 });
-    expect(leap).toHaveLength(1);
-    expect(leap[0]).toMatchObject({ year: 2020, assets: [expect.objectContaining({ id: ids.get('2020-02-29') })] });
-  });
+  describe('getByDayOfYear', () => {
+    it('returns matching anniversaries while ignoring non-existent leap days', async () => {
+      const { ctx, repo } = createAssetHarness();
+      const { user } = await ctx.newUser();
+      const byDay = new Map<string, string>();
 
-  it('calendar day lookup leaves out camera reset days unless a person set the date (FL-1410)', async () => {
-    const { ctx, sut } = setup();
-    const { user } = await ctx.newUser();
-    const add = async (day: string, locked = false) => {
-      const at = new Date(`${day}T12:00:00Z`);
-      const { asset } = await ctx.newAsset({ ownerId: user.id, localDateTime: at, fileCreatedAt: at });
-      await ctx.database.insertInto('asset_job_status').values({ assetId: asset.id }).execute();
-      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: `${asset.id}.jpg` });
-      await ctx.newExif({
-        assetId: asset.id,
-        make: 'Canon',
-        ...(locked && { lockedProperties: ['dateTimeOriginal'] as never }),
+      for (const isoDay of ['2019-02-28', '2020-02-28', '2020-02-29', '2020-03-01']) {
+        const { asset } = await ctx.newAsset({ ownerId: user.id, localDateTime: new Date(`${isoDay}T12:00:00Z`) });
+        await ctx.database.insertInto('asset_job_status').values({ assetId: asset.id }).execute();
+        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: `${asset.id}.jpg` });
+        byDay.set(isoDay, asset.id);
+      }
+
+      const feb28 = await repo.getByDayOfYear([user.id], { year: 2024, month: 2, day: 28 });
+      expect(feb28.map(({ year }) => year)).toEqual([2020, 2019]);
+
+      const feb29 = await repo.getByDayOfYear([user.id], { year: 2024, month: 2, day: 29 });
+      expect(feb29).toHaveLength(1);
+      expect(feb29[0]).toMatchObject({
+        year: 2020,
+        assets: [expect.objectContaining({ id: byDay.get('2020-02-29') })],
       });
-      return asset.id;
-    };
-    await add('2000-01-01');
-    const chosen = await add('2000-01-01', true);
-    const real = await add('2010-01-01');
-    const days = await sut.getByDayOfYear([user.id], { year: 2026, month: 1, day: 1 });
-    expect(days.map(({ year }) => year)).toEqual([2010, 2000]);
-    expect(days[0].assets).toEqual([expect.objectContaining({ id: real })]);
-    expect(days[1].assets).toEqual([expect.objectContaining({ id: chosen })]);
+    });
+
+    it('excludes camera clock reset dates unless dateTimeOriginal is locked (FL-1410)', async () => {
+      const { ctx, repo } = createAssetHarness();
+      const { user } = await ctx.newUser();
+
+      const seedPhoto = async (isoDay: string, locked = false) => {
+        const timestamp = new Date(`${isoDay}T12:00:00Z`);
+        const { asset } = await ctx.newAsset({ ownerId: user.id, localDateTime: timestamp, fileCreatedAt: timestamp });
+        await ctx.database.insertInto('asset_job_status').values({ assetId: asset.id }).execute();
+        await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: `${asset.id}.jpg` });
+        await ctx.newExif({
+          assetId: asset.id,
+          make: 'Canon',
+          ...(locked && { lockedProperties: ['dateTimeOriginal'] as never }),
+        });
+        return asset.id;
+      };
+
+      await seedPhoto('2000-01-01', false);
+      const lockedResetDateId = await seedPhoto('2000-01-01', true);
+      const normalDateId = await seedPhoto('2010-01-01', false);
+
+      const results = await repo.getByDayOfYear([user.id], { year: 2026, month: 1, day: 1 });
+      expect(results.map(({ year }) => year)).toEqual([2010, 2000]);
+      expect(results[0].assets).toEqual([expect.objectContaining({ id: normalDateId })]);
+      expect(results[1].assets).toEqual([expect.objectContaining({ id: lockedResetDateId })]);
+    });
   });
 
-  it('NSFW lookup retains its Set contract across parameter chunks', async () => {
-    const { ctx, sut } = setup();
+  it('returns matching NSFW asset IDs as a Set across multi-chunk parameter lists', async () => {
+    const { ctx, repo } = createAssetHarness();
     const { user } = await ctx.newUser();
-    const { asset: first } = await ctx.newAsset({ ownerId: user.id, is_nsfw: true });
-    const { asset: last } = await ctx.newAsset({ ownerId: user.id, is_nsfw: true });
-    const { asset: visible } = await ctx.newAsset({ ownerId: user.id });
-    expect(await sut.getNsfwAssetIds([])).toEqual(new Set());
-    expect(await sut.getNsfwAssetIds([first.id, visible.id])).toEqual(new Set([first.id]));
-    const ids = [first.id, ...Array.from({ length: 65_499 }, () => visible.id), last.id, visible.id];
-    expect(await sut.getNsfwAssetIds(ids)).toEqual(new Set([first.id, last.id]));
+    const { asset: firstNsfw } = await ctx.newAsset({ ownerId: user.id, is_nsfw: true });
+    const { asset: lastNsfw } = await ctx.newAsset({ ownerId: user.id, is_nsfw: true });
+    const { asset: safeAsset } = await ctx.newAsset({ ownerId: user.id });
+
+    expect(await repo.getNsfwAssetIds([])).toEqual(new Set());
+    expect(await repo.getNsfwAssetIds([firstNsfw.id, safeAsset.id])).toEqual(new Set([firstNsfw.id]));
+
+    const oversizedIds = [
+      firstNsfw.id,
+      ...Array.from({ length: 65_499 }, () => safeAsset.id),
+      lastNsfw.id,
+      safeAsset.id,
+    ];
+    expect(await repo.getNsfwAssetIds(oversizedIds)).toEqual(new Set([firstNsfw.id, lastNsfw.id]));
   });
 
   it.each(['/archive/photos', String.raw`/archive/100%_done\album`])(
-    'uses literal import-folder boundaries and preserves exclusion/page guards for %s',
-    async (root) => {
-      const { ctx, sut } = setup();
+    'enforces literal folder prefix boundaries and exclusion globs for import root %s',
+    async (importRoot) => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
+
       const library = await ctx.database
         .insertInto('library')
         .values({
           name: 'Literal folder fixture',
           ownerId: user.id,
-          importPaths: [root],
+          importPaths: [importRoot],
           exclusionPatterns: [],
         })
         .returning('id')
         .executeTakeFirstOrThrow();
-      const add = (originalPath: string, extra = {}) =>
+
+      const seedExternal = (originalPath: string, overrides = {}) =>
         ctx.newAsset({
           ownerId: user.id,
           libraryId: library.id,
           isExternal: true,
           originalPath,
-          ...extra,
+          ...overrides,
         });
-      const { asset: inside } = await add(`${root}/inside.jpg`);
-      const { asset: nested } = await add(`${root}/nested/inside.jpg`);
-      const { asset: sibling } = await add(`${root}-old/other.jpg`);
-      const { asset: excluded } = await add(`${root}/blocked.jpg`);
-      const { asset: offline } = await add(`${root}-old/offline.jpg`, { isOffline: true });
-      const { asset: internal } = await add(`${root}-old/internal.jpg`, { isExternal: false });
-      const ids = [inside, nested, sibling, excluded, offline, internal].map(({ id }) => id);
-      for (const folder of [root, `${root}/`]) {
-        expect((await sut.getExcludedExternalAssetIds(library.id, ids, [folder], ['**/blocked.jpg'])).sort()).toEqual(
-          [sibling.id, excluded.id].sort(),
-        );
-      }
-      expect((await sut.getExcludedExternalAssetIds(library.id, ids, ['/'], [])).sort()).toEqual([]);
-      expect((await sut.getExcludedExternalAssetIds(library.id, ids, [], [])).sort()).toEqual(
-        [inside.id, nested.id, sibling.id, excluded.id].sort(),
+
+      const { asset: directChild } = await seedExternal(`${importRoot}/inside.jpg`);
+      const { asset: nestedChild } = await seedExternal(`${importRoot}/nested/inside.jpg`);
+      const { asset: siblingPrefix } = await seedExternal(`${importRoot}-old/other.jpg`);
+      const { asset: excludedByGlob } = await seedExternal(`${importRoot}/blocked.jpg`);
+      const { asset: offlineAsset } = await seedExternal(`${importRoot}-old/offline.jpg`, { isOffline: true });
+      const { asset: internalAsset } = await seedExternal(`${importRoot}-old/internal.jpg`, { isExternal: false });
+
+      const allIds = [directChild, nestedChild, siblingPrefix, excludedByGlob, offlineAsset, internalAsset].map(
+        ({ id }) => id,
       );
-      expect(await sut.getExcludedExternalAssetIds(library.id, [inside.id], [root], ['**/blocked.jpg'])).toEqual([]);
+
+      for (const normalizedRoot of [importRoot, `${importRoot}/`]) {
+        const excluded = await repo.getExcludedExternalAssetIds(
+          library.id,
+          allIds,
+          [normalizedRoot],
+          ['**/blocked.jpg'],
+        );
+        expect(excluded.sort()).toEqual([siblingPrefix.id, excludedByGlob.id].sort());
+      }
+
+      expect((await repo.getExcludedExternalAssetIds(library.id, allIds, ['/'], [])).sort()).toEqual([]);
+      expect((await repo.getExcludedExternalAssetIds(library.id, allIds, [], [])).sort()).toEqual(
+        [directChild.id, nestedChild.id, siblingPrefix.id, excludedByGlob.id].sort(),
+      );
+      expect(
+        await repo.getExcludedExternalAssetIds(library.id, [directChild.id], [importRoot], ['**/blocked.jpg']),
+      ).toEqual([]);
     },
   );
 
   describe('getTimeBucket', () => {
-    it('hides partner copies with withPartners false, except those in a partner album', async () => {
-      const { ctx, sut } = setup();
+    it('excludes standalone partner copies when withPartners is false while keeping partner-album copies', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { user: partner } = await ctx.newUser();
       const auth = factory.auth({ user: { id: user.id } });
-      const at = { fileCreatedAt: new Date('2026-04-02T12:00:00Z'), localDateTime: new Date('2026-04-02T12:00:00Z') };
-      const [{ asset: own }, { asset: copy }, { asset: albumCopy }] = await Promise.all([
-        ctx.newAsset({ ownerId: user.id, ...at }),
-        ctx.newAsset({ ownerId: user.id, ...at }),
-        ctx.newAsset({ ownerId: user.id, ...at }),
+      const capturedAt = {
+        fileCreatedAt: new Date('2026-04-02T12:00:00Z'),
+        localDateTime: new Date('2026-04-02T12:00:00Z'),
+      };
+
+      const [{ asset: ownAsset }, { asset: loosePartnerCopy }, { asset: albumPartnerCopy }] = await Promise.all([
+        ctx.newAsset({ ownerId: user.id, ...capturedAt }),
+        ctx.newAsset({ ownerId: user.id, ...capturedAt }),
+        ctx.newAsset({ ownerId: user.id, ...capturedAt }),
       ]);
-      await Promise.all([own, copy, albumCopy].map(({ id }) => ctx.newExif({ assetId: id, timeZone: 'UTC' })));
-      const { album } = await ctx.newAlbum({ ownerId: user.id }, [albumCopy.id]);
-      const db = ctx.database;
-      for (const id of [copy.id, albumCopy.id]) {
+
+      await Promise.all(
+        [ownAsset, loosePartnerCopy, albumPartnerCopy].map(({ id }) => ctx.newExif({ assetId: id, timeZone: 'UTC' })),
+      );
+      const { album } = await ctx.newAlbum({ ownerId: user.id }, [albumPartnerCopy.id]);
+
+      for (const copyId of [loosePartnerCopy.id, albumPartnerCopy.id]) {
         await sql`INSERT INTO public.asset_origin ("assetId", "ownerId", "rootOwnerId", "partnerSharedById")
-          VALUES (${id}, ${user.id}, ${partner.id}, ${partner.id})`.execute(db);
+          VALUES (${copyId}, ${user.id}, ${partner.id}, ${partner.id})`.execute(ctx.database);
       }
       await sql`INSERT INTO public.album_origin ("albumId", "ownerId", "rootOwnerId", "partnerSharedById")
-        VALUES (${album.id}, ${user.id}, ${partner.id}, ${partner.id})`.execute(db);
+        VALUES (${album.id}, ${user.id}, ${partner.id}, ${partner.id})`.execute(ctx.database);
 
-      const ids = async (withPartners?: boolean) => {
-        const bucket = await sut.getTimeBucket(
+      const queryBucketIds = async (withPartners?: boolean) => {
+        const bucket = await repo.getTimeBucket(
           '2026-04-01',
           { userIds: [user.id], visibility: AssetVisibility.Timeline, withPartners },
           auth,
         );
         return (JSON.parse(bucket.assets).id as string[]).toSorted();
       };
-      expect(await ids()).toEqual([own.id, copy.id, albumCopy.id].toSorted());
-      expect(await ids(false)).toEqual([own.id, albumCopy.id].toSorted());
+
+      expect(await queryBucketIds()).toEqual([ownAsset.id, loosePartnerCopy.id, albumPartnerCopy.id].toSorted());
+      expect(await queryBucketIds(false)).toEqual([ownAsset.id, albumPartnerCopy.id].toSorted());
     });
 
-    it('should order assets by local day first and fileCreatedAt within each day', async () => {
-      const { ctx, sut } = setup();
+    it('sorts bucket items by local calendar day first and fileCreatedAt within each day', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const auth = factory.auth({ user: { id: user.id } });
 
-      const [{ asset: previousLocalDayAsset }, { asset: nextLocalDayEarlierAsset }, { asset: nextLocalDayLaterAsset }] =
-        await Promise.all([
+      const [{ asset: priorLocalDay }, { asset: nextLocalDayFirst }, { asset: nextLocalDaySecond }] = await Promise.all(
+        [
           ctx.newAsset({
             ownerId: user.id,
             fileCreatedAt: new Date('2026-03-09T00:30:00.000Z'),
@@ -240,307 +284,202 @@ describe(AssetRepository.name, () => {
             fileCreatedAt: new Date('2026-03-08T23:45:00.000Z'),
             localDateTime: new Date('2026-03-09T01:45:00.000Z'),
           }),
-        ]);
+        ],
+      );
 
       await Promise.all([
-        ctx.newExif({ assetId: previousLocalDayAsset.id, timeZone: 'UTC-2' }),
-        ctx.newExif({ assetId: nextLocalDayEarlierAsset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: nextLocalDayLaterAsset.id, timeZone: 'UTC+2' }),
+        ctx.newExif({ assetId: priorLocalDay.id, timeZone: 'UTC-2' }),
+        ctx.newExif({ assetId: nextLocalDayFirst.id, timeZone: 'UTC+2' }),
+        ctx.newExif({ assetId: nextLocalDaySecond.id, timeZone: 'UTC+2' }),
       ]);
 
-      const descendingBucket = await sut.getTimeBucket(
+      const descBucket = await repo.getTimeBucket(
         '2026-03-01',
         { order: AssetOrder.Desc, userIds: [user.id], visibility: AssetVisibility.Timeline },
         auth,
       );
-      expect(JSON.parse(descendingBucket.assets)).toEqual(
-        expect.objectContaining({
-          id: [nextLocalDayLaterAsset.id, nextLocalDayEarlierAsset.id, previousLocalDayAsset.id],
-        }),
+      expect(JSON.parse(descBucket.assets)).toEqual(
+        expect.objectContaining({ id: [nextLocalDaySecond.id, nextLocalDayFirst.id, priorLocalDay.id] }),
       );
 
-      const ascendingBucket = await sut.getTimeBucket(
+      const ascBucket = await repo.getTimeBucket(
         '2026-03-01',
         { order: AssetOrder.Asc, userIds: [user.id], visibility: AssetVisibility.Timeline },
         auth,
       );
-      expect(JSON.parse(ascendingBucket.assets)).toEqual(
-        expect.objectContaining({
-          id: [previousLocalDayAsset.id, nextLocalDayEarlierAsset.id, nextLocalDayLaterAsset.id],
-        }),
+      expect(JSON.parse(ascBucket.assets)).toEqual(
+        expect.objectContaining({ id: [priorLocalDay.id, nextLocalDayFirst.id, nextLocalDaySecond.id] }),
       );
     });
 
-    it('should order assets by originalFileName when fileCreatedAt is the same (takenAt)', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it.each([
+      { orderBy: AssetOrderBy.TakenAt, includeCreatedAt: false, label: 'takenAt' },
+      { orderBy: AssetOrderBy.CreatedAt, includeCreatedAt: true, label: 'createdAt' },
+    ])(
+      'breaks timestamp ties using originalFileName when ordering by $label',
+      async ({ orderBy, includeCreatedAt }) => {
+        const { ctx, repo } = createAssetHarness();
+        const { user } = await ctx.newUser();
+        const auth = factory.auth({ user: { id: user.id } });
 
-      // create all the fake photos
-      const [
-        { asset: time1DSC0001Asset },
-        { asset: time1DSC0002Asset },
-        { asset: time2DSC0003Asset },
-        { asset: time2DSC0004Asset },
-      ] = await Promise.all([
-        // both at 12:30AM
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T00:30:00.000Z'),
-          localDateTime: new Date('2026-03-09T00:30:00.000Z'),
-          originalFileName: 'DSC0001.jpg',
-        }),
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T00:30:00.000Z'),
-          localDateTime: new Date('2026-03-09T00:30:00.000Z'),
-          originalFileName: 'DSC0002.jpg',
-        }),
-        // both at 1:45AM
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T01:45:00.000Z'),
-          localDateTime: new Date('2026-03-09T01:45:00.000Z'),
-          originalFileName: 'DSC0003.jpg',
-        }),
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T01:45:00.000Z'),
-          localDateTime: new Date('2026-03-09T01:45:00.000Z'),
-          originalFileName: 'DSC0004.jpg',
-        }),
-      ]);
+        const specs = [
+          { ts: '2026-03-09T00:30:00.000Z', name: 'DSC0001.jpg' },
+          { ts: '2026-03-09T00:30:00.000Z', name: 'DSC0002.jpg' },
+          { ts: '2026-03-09T01:45:00.000Z', name: 'DSC0003.jpg' },
+          { ts: '2026-03-09T01:45:00.000Z', name: 'DSC0004.jpg' },
+        ];
 
-      // even though im not gonna do anything with these it's required!
-      await Promise.all([
-        ctx.newExif({ assetId: time1DSC0001Asset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: time1DSC0002Asset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: time2DSC0003Asset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: time2DSC0004Asset.id, timeZone: 'UTC+2' }),
-      ]);
+        const created = await Promise.all(
+          specs.map(({ ts, name }) => {
+            const date = new Date(ts);
+            return ctx.newAsset({
+              ownerId: user.id,
+              fileCreatedAt: date,
+              localDateTime: date,
+              ...(includeCreatedAt && { createdAt: date }),
+              originalFileName: name,
+            });
+          }),
+        );
+        const [a1, a2, a3, a4] = created.map(({ asset }) => asset);
 
-      // check the values given by the bucket when descending
-      const descendingBucket = await sut.getTimeBucket(
-        '2026-03-01',
-        {
-          order: AssetOrder.Desc,
-          userIds: [user.id],
-          visibility: AssetVisibility.Timeline,
-          orderBy: AssetOrderBy.TakenAt,
-        },
-        auth,
-      );
-      // make sure they're ordered correctly
-      expect(JSON.parse(descendingBucket.assets)).toEqual(
-        expect.objectContaining({
-          id: [time2DSC0004Asset.id, time2DSC0003Asset.id, time1DSC0002Asset.id, time1DSC0001Asset.id],
-        }),
-      );
+        await Promise.all([a1, a2, a3, a4].map(({ id }) => ctx.newExif({ assetId: id, timeZone: 'UTC+2' })));
 
-      // now do the same when ascending
-      const ascendingBucket = await sut.getTimeBucket(
-        '2026-03-01',
-        {
-          order: AssetOrder.Asc,
-          userIds: [user.id],
-          visibility: AssetVisibility.Timeline,
-          orderBy: AssetOrderBy.TakenAt,
-        },
-        auth,
-      );
-      expect(JSON.parse(ascendingBucket.assets)).toEqual(
-        expect.objectContaining({
-          id: [time1DSC0001Asset.id, time1DSC0002Asset.id, time2DSC0003Asset.id, time2DSC0004Asset.id],
-        }),
-      );
-    });
+        const descBucket = await repo.getTimeBucket(
+          '2026-03-01',
+          { order: AssetOrder.Desc, userIds: [user.id], visibility: AssetVisibility.Timeline, orderBy },
+          auth,
+        );
+        expect(JSON.parse(descBucket.assets)).toEqual(expect.objectContaining({ id: [a4.id, a3.id, a2.id, a1.id] }));
 
-    it('should order assets by originalFileName when fileCreatedAt is the same (createdAt)', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-
-      // create all the fake photos
-      const [
-        { asset: time1DSC0001Asset },
-        { asset: time1DSC0002Asset },
-        { asset: time2DSC0003Asset },
-        { asset: time2DSC0004Asset },
-      ] = await Promise.all([
-        // createdAt = uploadedAt, fileCreatedAt = file metadata
-        // both at 12:30AM
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T00:30:00.000Z'),
-          localDateTime: new Date('2026-03-09T00:30:00.000Z'),
-          createdAt: new Date('2026-03-09T00:30:00.000Z'),
-          originalFileName: 'DSC0001.jpg',
-        }),
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T00:30:00.000Z'),
-          localDateTime: new Date('2026-03-09T00:30:00.000Z'),
-          createdAt: new Date('2026-03-09T00:30:00.000Z'),
-          originalFileName: 'DSC0002.jpg',
-        }),
-        // both at 1:45AM
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T01:45:00.000Z'),
-          localDateTime: new Date('2026-03-09T01:45:00.000Z'),
-          createdAt: new Date('2026-03-09T01:45:00.000Z'),
-          originalFileName: 'DSC0003.jpg',
-        }),
-        ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date('2026-03-09T01:45:00.000Z'),
-          localDateTime: new Date('2026-03-09T01:45:00.000Z'),
-          createdAt: new Date('2026-03-09T01:45:00.000Z'),
-          originalFileName: 'DSC0004.jpg',
-        }),
-      ]);
-
-      // even though im not gonna do anything with these it's required!
-      await Promise.all([
-        ctx.newExif({ assetId: time1DSC0001Asset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: time1DSC0002Asset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: time2DSC0003Asset.id, timeZone: 'UTC+2' }),
-        ctx.newExif({ assetId: time2DSC0004Asset.id, timeZone: 'UTC+2' }),
-      ]);
-
-      // check the values given by the bucket when descending
-      const descendingBucket = await sut.getTimeBucket(
-        '2026-03-01',
-        {
-          order: AssetOrder.Desc,
-          userIds: [user.id],
-          visibility: AssetVisibility.Timeline,
-          orderBy: AssetOrderBy.CreatedAt,
-        },
-        auth,
-      );
-      // make sure they're ordered correctly
-      expect(JSON.parse(descendingBucket.assets)).toEqual(
-        expect.objectContaining({
-          id: [time2DSC0004Asset.id, time2DSC0003Asset.id, time1DSC0002Asset.id, time1DSC0001Asset.id],
-        }),
-      );
-
-      // now do the same when ascending
-      const ascendingBucket = await sut.getTimeBucket(
-        '2026-03-01',
-        {
-          order: AssetOrder.Asc,
-          userIds: [user.id],
-          visibility: AssetVisibility.Timeline,
-          orderBy: AssetOrderBy.CreatedAt,
-        },
-        auth,
-      );
-      expect(JSON.parse(ascendingBucket.assets)).toEqual(
-        expect.objectContaining({
-          id: [time1DSC0001Asset.id, time1DSC0002Asset.id, time2DSC0003Asset.id, time2DSC0004Asset.id],
-        }),
-      );
-    });
+        const ascBucket = await repo.getTimeBucket(
+          '2026-03-01',
+          { order: AssetOrder.Asc, userIds: [user.id], visibility: AssetVisibility.Timeline, orderBy },
+          auth,
+        );
+        expect(JSON.parse(ascBucket.assets)).toEqual(expect.objectContaining({ id: [a1.id, a2.id, a3.id, a4.id] }));
+      },
+    );
   });
 
   describe('upsertExif', () => {
-    it('updates image encoding on existing EXIF while unrelated metadata edits preserve it', async () => {
-      const { ctx, sut } = setup();
+    it('updates imageEncoding while preserving it across unrelated EXIF overrides', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const sdr = { dynamicRange: 'sdr' as const, gainMap: 'none', reconstructionAvailable: false };
-      const hdr = { dynamicRange: 'hdr' as const, gainMap: 'ultra-hdr', reconstructionAvailable: true };
-      for (const imageEncoding of [sdr, hdr]) {
-        await sut.upsertExif({ exif: { assetId: asset.id, imageEncoding }, lockedPropertiesBehavior: 'skip' });
-        const row = await ctx.database
+
+      const sdrEncoding = { dynamicRange: 'sdr' as const, gainMap: 'none', reconstructionAvailable: false };
+      const hdrEncoding = { dynamicRange: 'hdr' as const, gainMap: 'ultra-hdr', reconstructionAvailable: true };
+
+      for (const imageEncoding of [sdrEncoding, hdrEncoding]) {
+        await repo.upsertExif({ exif: { assetId: asset.id, imageEncoding }, lockedPropertiesBehavior: 'skip' });
+        const stored = await ctx.database
           .selectFrom('asset_exif')
           .select('imageEncoding')
           .where('assetId', '=', asset.id)
           .executeTakeFirstOrThrow();
-        expect(row.imageEncoding).toEqual(imageEncoding);
+        expect(stored.imageEncoding).toEqual(imageEncoding);
       }
-      await sut.upsertExif({
+
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'Edited caption' },
         lockedPropertiesBehavior: 'override',
       });
-      const row = await ctx.database
+
+      const finalRow = await ctx.database
         .selectFrom('asset_exif')
         .select(['imageEncoding', 'description'])
         .where('assetId', '=', asset.id)
         .executeTakeFirstOrThrow();
-      expect(row).toEqual({ imageEncoding: hdr, description: 'Edited caption' });
+      expect(finalRow).toEqual({ imageEncoding: hdrEncoding, description: 'Edited caption' });
     });
+
     it.each(['make', 'model', null] as const)(
-      'atomically writes evidence with EXIF and respects camera lock %s',
-      async (lock) => {
-        const { ctx, sut } = setup();
+      'writes camera evidence atomically with optimistic revision checks and lock=%s',
+      async (lockedField) => {
+        const { ctx, repo } = createAssetHarness();
         const { user } = await ctx.newUser();
         const { asset } = await ctx.newAsset({ ownerId: user.id });
-        const evidence = {
+
+        const initialEvidence = {
           version: 1 as const,
           recorded: { make: 'A', model: 'one', source: 'original' as const },
           alternatives: [],
           suggestion: null,
         };
-        await sut.upsertExif({
+
+        await repo.upsertExif({
           exif: { assetId: asset.id, make: 'A', model: 'one' },
-          cameraEvidence: evidence,
+          cameraEvidence: initialEvidence,
           expectedUpdateId: null,
           lockedPropertiesBehavior: 'skip',
         });
-        const previous = await ctx.database
-          .selectFrom('asset_exif')
-          .select('updateId')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow();
-        if (lock) {
-          // Seed persisted camera locks directly: the public edit API exposes a narrower union.
+
+        const readUpdateId = async () =>
+          (
+            await ctx.database
+              .selectFrom('asset_exif')
+              .select('updateId')
+              .where('assetId', '=', asset.id)
+              .executeTakeFirstOrThrow()
+          ).updateId;
+
+        const firstRevision = await readUpdateId();
+
+        if (lockedField) {
           await ctx.database
             .updateTable('asset_exif')
-            .set({ make: null, model: null, lockedProperties: sql`array[${lock}]::varchar[]` })
+            .set({ make: null, model: null, lockedProperties: sql`array[${lockedField}]::varchar[]` })
             .where('assetId', '=', asset.id)
             .execute();
         }
-        const current = await ctx.database
-          .selectFrom('asset_exif')
-          .select('updateId')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow();
-        const newer = { ...evidence, recorded: { ...evidence.recorded, model: 'two' } };
-        await sut.upsertExif({
+
+        const currentRevision = await readUpdateId();
+        const updatedEvidence = {
+          ...initialEvidence,
+          recorded: { ...initialEvidence.recorded, model: 'two' },
+        };
+
+        await repo.upsertExif({
           exif: { assetId: asset.id, make: 'A', model: 'two' },
-          cameraEvidence: newer,
-          expectedUpdateId: current.updateId,
+          cameraEvidence: updatedEvidence,
+          expectedUpdateId: currentRevision,
           lockedPropertiesBehavior: 'skip',
         });
-        expect((await sut.getMetadata(asset.id))[0].value).toEqual(lock ? evidence : newer);
-        if (lock) {
-          expect(
-            await ctx.database
-              .selectFrom('asset_exif')
-              .select(lock)
-              .where('assetId', '=', asset.id)
-              .executeTakeFirstOrThrow(),
-          ).toEqual({ [lock]: null });
+
+        const expectedEvidence = lockedField ? initialEvidence : updatedEvidence;
+        expect((await repo.getMetadata(asset.id))[0].value).toEqual(expectedEvidence);
+
+        if (lockedField) {
+          const lockedRow = await ctx.database
+            .selectFrom('asset_exif')
+            .select(lockedField)
+            .where('assetId', '=', asset.id)
+            .executeTakeFirstOrThrow();
+          expect(lockedRow).toEqual({ [lockedField]: null });
         }
-        // The original revision is stale after either the edit or the successful extraction.
-        await sut.upsertExif({
+
+        // Writing with the superseded revision must be ignored.
+        await repo.upsertExif({
           exif: { assetId: asset.id, model: 'stale' },
-          cameraEvidence: { ...newer, recorded: { ...newer.recorded, model: 'stale' } },
-          expectedUpdateId: previous.updateId,
+          cameraEvidence: { ...updatedEvidence, recorded: { ...updatedEvidence.recorded, model: 'stale' } },
+          expectedUpdateId: firstRevision,
           lockedPropertiesBehavior: 'skip',
         });
-        expect((await sut.getMetadata(asset.id))[0].value).toEqual(lock ? evidence : newer);
+        expect((await repo.getMetadata(asset.id))[0].value).toEqual(expectedEvidence);
       },
     );
 
-    it('preserves media CTE writes when publishing camera evidence', async () => {
-      const { ctx, sut } = setup();
+    it('persists audio, video, and keyframe CTE rows alongside camera evidence and enforces FK cascade', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await sut.upsertExif({
+
+      const expectedAudio = buildAudioFixture(asset.id, 1);
+      const expectedVideo = buildVideoFixture(asset.id, 1);
+      const expectedKeyframes = buildKeyframeFixture(asset.id, 1);
+
+      await repo.upsertExif({
         exif: { assetId: asset.id, model: 'recorded' },
         cameraEvidence: {
           version: 1,
@@ -548,154 +487,139 @@ describe(AssetRepository.name, () => {
           alternatives: [],
           suggestion: null,
         },
-        audio: audioRow(asset.id, 1),
-        video: videoRow(asset.id, 1),
-        keyframes: keyframeRow(asset.id, 1),
+        audio: expectedAudio,
+        video: expectedVideo,
+        keyframes: expectedKeyframes,
         lockedPropertiesBehavior: 'skip',
         expectedUpdateId: null,
       });
-      expect(
-        await ctx.database
-          .selectFrom('asset_audio')
-          .selectAll()
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).toEqual(audioRow(asset.id, 1));
-      expect(
-        await ctx.database
-          .selectFrom('asset_video')
-          .selectAll()
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).toEqual(videoRow(asset.id, 1));
-      expect(
-        await ctx.database
-          .selectFrom('asset_keyframe')
-          .selectAll()
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).toEqual(keyframeRow(asset.id, 1));
 
-      // These paths run against the fresh baseline plus ORDER-listed migrations. All three
-      // metadata tables must retain their ownership foreign keys and cascade with the asset.
+      await expect(
+        ctx.database.selectFrom('asset_audio').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
+      ).resolves.toEqual(expectedAudio);
+      await expect(
+        ctx.database.selectFrom('asset_video').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
+      ).resolves.toEqual(expectedVideo);
+      await expect(
+        ctx.database.selectFrom('asset_keyframe').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
+      ).resolves.toEqual(expectedKeyframes);
+
       await ctx.database.deleteFrom('asset').where('id', '=', asset.id).execute();
       for (const table of ['asset_audio', 'asset_video', 'asset_keyframe'] as const) {
-        expect(await ctx.database.selectFrom(table).selectAll().where('assetId', '=', asset.id).execute()).toEqual([]);
+        await expect(
+          ctx.database.selectFrom(table).selectAll().where('assetId', '=', asset.id).execute(),
+        ).resolves.toEqual([]);
       }
-      await expect(ctx.database.insertInto('asset_audio').values(audioRow(asset.id, 1)).execute()).rejects.toThrow();
-      await expect(ctx.database.insertInto('asset_video').values(videoRow(asset.id, 1)).execute()).rejects.toThrow();
-      await expect(
-        ctx.database.insertInto('asset_keyframe').values(keyframeRow(asset.id, 1)).execute(),
-      ).rejects.toThrow();
+
+      await expect(ctx.database.insertInto('asset_audio').values(expectedAudio).execute()).rejects.toThrow();
+      await expect(ctx.database.insertInto('asset_video').values(expectedVideo).execute()).rejects.toThrow();
+      await expect(ctx.database.insertInto('asset_keyframe').values(expectedKeyframes).execute()).rejects.toThrow();
     });
 
-    it('rejects stale evidence when an EXIF row was inserted after the empty snapshot', async () => {
-      const { ctx, sut } = setup();
+    it('ignores stale camera evidence when an EXIF row appeared after an empty snapshot', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({ assetId: asset.id, model: 'owner edit' });
-      await sut.upsertExif({
+
+      await repo.upsertExif({
         exif: { assetId: asset.id, model: 'stale' },
         cameraEvidence: { version: 1, recorded: null, alternatives: [], suggestion: null },
         expectedUpdateId: null,
         lockedPropertiesBehavior: 'skip',
       });
-      expect(await sut.getMetadata(asset.id)).toEqual([]);
-      expect(
-        await ctx.database
-          .selectFrom('asset_exif')
-          .select('model')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).toEqual({ model: 'owner edit' });
+
+      expect(await repo.getMetadata(asset.id)).toEqual([]);
+      await expect(
+        ctx.database.selectFrom('asset_exif').select('model').where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ model: 'owner edit' });
     });
 
-    it('should replace stored audio metadata on a second extraction', async () => {
-      const { ctx, sut } = setup();
+    it('overwrites existing audio metadata on re-extraction', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'first' },
-        audio: audioRow(asset.id, 2),
+        audio: buildAudioFixture(asset.id, 2),
         lockedPropertiesBehavior: 'skip',
       });
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'second' },
-        audio: audioRow(asset.id, 1),
+        audio: buildAudioFixture(asset.id, 1),
         lockedPropertiesBehavior: 'skip',
       });
 
       await expect(
         ctx.database.selectFrom('asset_audio').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual(audioRow(asset.id, 1));
+      ).resolves.toEqual(buildAudioFixture(asset.id, 1));
     });
 
-    it('should replace stored video metadata on a second extraction', async () => {
-      const { ctx, sut } = setup();
+    it('overwrites existing video metadata on re-extraction', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'first' },
-        video: videoRow(asset.id, 2),
+        video: buildVideoFixture(asset.id, 2),
         lockedPropertiesBehavior: 'skip',
       });
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'second' },
-        video: videoRow(asset.id, 1),
+        video: buildVideoFixture(asset.id, 1),
         lockedPropertiesBehavior: 'skip',
       });
 
       await expect(
         ctx.database.selectFrom('asset_video').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual(videoRow(asset.id, 1));
+      ).resolves.toEqual(buildVideoFixture(asset.id, 1));
     });
 
-    it('should replace stored keyframe metadata on a second extraction', async () => {
-      const { ctx, sut } = setup();
+    it('overwrites existing keyframe metadata on re-extraction', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'first' },
-        keyframes: keyframeRow(asset.id, 2),
+        keyframes: buildKeyframeFixture(asset.id, 2),
         lockedPropertiesBehavior: 'skip',
       });
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'second' },
-        keyframes: keyframeRow(asset.id, 1),
+        keyframes: buildKeyframeFixture(asset.id, 1),
         lockedPropertiesBehavior: 'skip',
       });
 
       await expect(
         ctx.database.selectFrom('asset_keyframe').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual(keyframeRow(asset.id, 1));
+      ).resolves.toEqual(buildKeyframeFixture(asset.id, 1));
     });
 
-    // A probe that could not read a stream sends no object at all, and that must
-    // not be read as "delete what is already known".
-    it('should leave stored media metadata alone when an extraction omits it', async () => {
-      const { ctx, sut } = setup();
+    it('retains previously stored audio metadata when a later extraction omits audio', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
 
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'first' },
-        audio: audioRow(asset.id, 2),
+        audio: buildAudioFixture(asset.id, 2),
         lockedPropertiesBehavior: 'skip',
       });
-      await sut.upsertExif({
+      await repo.upsertExif({
         exif: { assetId: asset.id, description: 'second' },
         lockedPropertiesBehavior: 'skip',
       });
 
       await expect(
         ctx.database.selectFrom('asset_audio').selectAll().where('assetId', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual(audioRow(asset.id, 2));
+      ).resolves.toEqual(buildAudioFixture(asset.id, 2));
     });
-    it('should append to locked columns', async () => {
-      const { ctx, sut } = setup();
+
+    it('appends newly locked property names to existing lockedProperties', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({
@@ -704,30 +628,25 @@ describe(AssetRepository.name, () => {
         lockedProperties: ['dateTimeOriginal'],
       });
 
-      await expect(
+      const readLocked = () =>
         ctx.database
           .selectFrom('asset_exif')
           .select('lockedProperties')
           .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['dateTimeOriginal'] });
+          .executeTakeFirstOrThrow();
 
-      await sut.upsertExif({
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['dateTimeOriginal'] });
+
+      await repo.upsertExif({
         exif: { assetId: asset.id, lockedProperties: ['description'] },
         lockedPropertiesBehavior: 'append',
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('asset_exif')
-          .select('lockedProperties')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['description', 'dateTimeOriginal'] });
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['description', 'dateTimeOriginal'] });
     });
 
-    it('should deduplicate locked columns', async () => {
-      const { ctx, sut } = setup();
+    it('deduplicates property names when appending already-locked columns', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({
@@ -736,32 +655,27 @@ describe(AssetRepository.name, () => {
         lockedProperties: ['dateTimeOriginal', 'description'],
       });
 
-      await expect(
+      const readLocked = () =>
         ctx.database
           .selectFrom('asset_exif')
           .select('lockedProperties')
           .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['dateTimeOriginal', 'description'] });
+          .executeTakeFirstOrThrow();
 
-      await sut.upsertExif({
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['dateTimeOriginal', 'description'] });
+
+      await repo.upsertExif({
         exif: { assetId: asset.id, lockedProperties: ['description'] },
         lockedPropertiesBehavior: 'append',
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('asset_exif')
-          .select('lockedProperties')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['description', 'dateTimeOriginal'] });
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['description', 'dateTimeOriginal'] });
     });
   });
 
   describe('unlockProperties', () => {
-    it('should unlock one property', async () => {
-      const { ctx, sut } = setup();
+    it('removes a single property from lockedProperties', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({
@@ -770,27 +684,20 @@ describe(AssetRepository.name, () => {
         lockedProperties: ['dateTimeOriginal', 'description'],
       });
 
-      await expect(
+      const readLocked = () =>
         ctx.database
           .selectFrom('asset_exif')
           .select('lockedProperties')
           .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['dateTimeOriginal', 'description'] });
+          .executeTakeFirstOrThrow();
 
-      await sut.unlockProperties(asset.id, ['dateTimeOriginal']);
-
-      await expect(
-        ctx.database
-          .selectFrom('asset_exif')
-          .select('lockedProperties')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['description'] });
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['dateTimeOriginal', 'description'] });
+      await repo.unlockProperties(asset.id, ['dateTimeOriginal']);
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['description'] });
     });
 
-    it('should unlock all properties', async () => {
-      const { ctx, sut } = setup();
+    it('sets lockedProperties to null when every locked column is removed', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       await ctx.newExif({
@@ -799,136 +706,131 @@ describe(AssetRepository.name, () => {
         lockedProperties: ['dateTimeOriginal', 'description'],
       });
 
-      await expect(
+      const readLocked = () =>
         ctx.database
           .selectFrom('asset_exif')
           .select('lockedProperties')
           .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: ['dateTimeOriginal', 'description'] });
+          .executeTakeFirstOrThrow();
 
-      await sut.unlockProperties(asset.id, ['description', 'dateTimeOriginal']);
-
-      await expect(
-        ctx.database
-          .selectFrom('asset_exif')
-          .select('lockedProperties')
-          .where('assetId', '=', asset.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ lockedProperties: null });
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: ['dateTimeOriginal', 'description'] });
+      await repo.unlockProperties(asset.id, ['description', 'dateTimeOriginal']);
+      await expect(readLocked()).resolves.toEqual({ lockedProperties: null });
     });
   });
 
   describe('createAll', () => {
-    it('should return an empty array when given an empty input', async () => {
-      const { sut } = setup();
-      await expect(sut.createAll([])).resolves.toStrictEqual([]);
+    it('returns an empty array for empty batch input', async () => {
+      const { repo } = createAssetHarness();
+      await expect(repo.createAll([])).resolves.toStrictEqual([]);
     });
   });
 
-  describe('motion parts of Locked live photos (FL-34)', () => {
-    it('should keep a Locked still’s motion part from partners and ordinary sessions', async () => {
-      const { ctx } = setup();
-      const access = ctx.get(AccessRepository);
+  describe('locked asset access boundaries (FL-34)', () => {
+    it('hides locked live-photo motion videos from partners and non-elevated owner sessions (FL-326)', async () => {
+      const { ctx } = createAssetHarness();
+      const accessRepo = ctx.get(AccessRepository);
       const { user: owner } = await ctx.newUser();
       const { user: partner } = await ctx.newUser();
       await ctx.newPartner({ sharedById: owner.id, sharedWithId: partner.id });
-      const { asset: motion } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Hidden });
-      const { asset: plainMotion } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Hidden });
-      await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked, livePhotoVideoId: motion.id });
-      await ctx.newAsset({ ownerId: owner.id, livePhotoVideoId: plainMotion.id });
-      const ids = new Set([motion.id, plainMotion.id]);
 
-      // FL-326: a partner reaches none of the sharer's rows; they hold their own copies
-      await expect(access.asset.checkOwnerAccess(partner.id, ids, false)).resolves.toEqual(new Set());
-      await expect(access.asset.checkOwnerAccess(owner.id, ids, false)).resolves.toEqual(new Set([plainMotion.id]));
-      await expect(access.asset.checkOwnerAccess(owner.id, ids, true)).resolves.toEqual(ids);
-    });
-  });
+      const { asset: lockedMotion } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Hidden });
+      const { asset: normalMotion } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Hidden });
+      await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked, livePhotoVideoId: lockedMotion.id });
+      await ctx.newAsset({ ownerId: owner.id, livePhotoVideoId: normalMotion.id });
 
-  describe('duplicate lookups by checksum', () => {
-    it("should name the owner's Locked media only for their elevated session (FL-34)", async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: locked } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
-
-      await expect(sut.getByChecksums(user.id, [locked.checksum])).resolves.toEqual([]);
-      await expect(sut.getUploadAssetIdByChecksum(user.id, locked.checksum)).resolves.toBeUndefined();
-
-      await expect(sut.getByChecksums(user.id, [locked.checksum], { lockedOwnerId: user.id })).resolves.toEqual([
-        expect.objectContaining({ id: locked.id }),
-      ]);
-      await expect(sut.getUploadAssetIdByChecksum(user.id, locked.checksum, { lockedOwnerId: user.id })).resolves.toBe(
-        locked.id,
+      const motionIds = new Set([lockedMotion.id, normalMotion.id]);
+      await expect(accessRepo.asset.checkOwnerAccess(partner.id, motionIds, false)).resolves.toEqual(new Set());
+      await expect(accessRepo.asset.checkOwnerAccess(owner.id, motionIds, false)).resolves.toEqual(
+        new Set([normalMotion.id]),
       );
+      await expect(accessRepo.asset.checkOwnerAccess(owner.id, motionIds, true)).resolves.toEqual(motionIds);
     });
-  });
 
-  describe('getCalendarHeatmap', () => {
-    it("should count Locked media only for its owner's elevated session (FL-34)", async () => {
-      const { ctx, sut } = setup();
+    it('includes locked assets in checksum duplicate lookups only for elevated owner sessions', async () => {
+      const { ctx, repo } = createAssetHarness();
+      const { user } = await ctx.newUser();
+      const { asset: lockedAsset } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+
+      await expect(repo.getByChecksums(user.id, [lockedAsset.checksum])).resolves.toEqual([]);
+      await expect(repo.getUploadAssetIdByChecksum(user.id, lockedAsset.checksum)).resolves.toBeUndefined();
+
+      await expect(repo.getByChecksums(user.id, [lockedAsset.checksum], { lockedOwnerId: user.id })).resolves.toEqual([
+        expect.objectContaining({ id: lockedAsset.id }),
+      ]);
+      await expect(
+        repo.getUploadAssetIdByChecksum(user.id, lockedAsset.checksum, { lockedOwnerId: user.id }),
+      ).resolves.toBe(lockedAsset.id);
+    });
+
+    it('counts locked assets in getCalendarHeatmap only when lockedOwnerId matches the owner', async () => {
+      const { ctx, repo } = createAssetHarness();
       const { user } = await ctx.newUser();
       const now = new Date();
+
       await ctx.newAsset({ ownerId: user.id, createdAt: now });
       await ctx.newAsset({ ownerId: user.id, createdAt: now, visibility: AssetVisibility.Archive });
       await ctx.newAsset({ ownerId: user.id, createdAt: now, visibility: AssetVisibility.Locked });
 
-      const range = {
+      const window = {
         from: new Date(now.getTime() - 86_400_000),
         to: new Date(now.getTime() + 86_400_000),
         type: CalendarHeatmapType.Upload,
       };
-      const total = async (lockedOwnerId?: string) => {
-        const days = await sut.getCalendarHeatmap(user.id, { ...range, lockedOwnerId });
-        return days.reduce((sum, day) => sum + Number(day.count), 0);
+      const countFor = async (lockedOwnerId?: string) => {
+        const buckets = await repo.getCalendarHeatmap(user.id, { ...window, lockedOwnerId });
+        return buckets.reduce((acc, entry) => acc + Number(entry.count), 0);
       };
 
-      await expect(total()).resolves.toBe(2);
-      await expect(total(factory.uuid())).resolves.toBe(2);
-      await expect(total(user.id)).resolves.toBe(3);
+      await expect(countFor()).resolves.toBe(2);
+      await expect(countFor(factory.uuid())).resolves.toBe(2);
+      await expect(countFor(user.id)).resolves.toBe(3);
     });
   });
-});
 
-describe('HDR Develop deletion', () => {
-  it('queues the complete rendition set atomically and retains it if release fails', async () => {
-    const { ctx, sut } = setup();
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    const paths = [
-      '/hdr-delete/master.jpg',
-      '/hdr-delete/preview.jpg',
-      '/hdr-delete/master-hdr.jpg',
-      '/hdr-delete/preview-hdr.jpg',
-    ];
-    await sql`INSERT INTO public.asset_develop_revision ("assetId", "ownerId", revision, recipe,
-      "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath", "hdrRenditionChecksum")
-      VALUES (${asset.id}::uuid, ${user.id}::uuid, 1, ${{ version: 3 }}::jsonb,
-        ${paths[0]}, ${paths[1]}, ${paths[2]}, ${paths[3]}, ${Buffer.alloc(32, 1)})`.execute(defaultDatabase);
-    const files = ({ originalPath, derivedPaths }: { originalPath: string; derivedPaths: string[] }) => [
-      originalPath,
-      ...derivedPaths,
-    ];
-    await expect(
-      sut.remove({ id: asset.id }, { files, queue: () => Promise.reject(new Error('queue unavailable')) }),
-    ).rejects.toThrow('queue unavailable');
-    expect(
-      (
-        await sql`SELECT 1 FROM public.asset_develop_revision WHERE "assetId"=${asset.id}::uuid`.execute(
-          defaultDatabase,
-        )
-      ).rows,
-    ).toHaveLength(1);
-    expect(await sut.getById(asset.id)).toBeDefined();
-    const queue = vi.fn().mockResolvedValue(undefined);
-    await sut.remove({ id: asset.id }, { files, queue });
-    expect(queue).toHaveBeenCalledWith(expect.arrayContaining(paths));
-    expect(
-      (
-        await sql`SELECT 1 FROM public.asset_develop_revision WHERE "assetId"=${asset.id}::uuid`.execute(
-          defaultDatabase,
-        )
-      ).rows,
-    ).toHaveLength(0);
+  describe('HDR Develop revision deletion', () => {
+    it('rolls back removal when queuing derived deletion paths fails, then removes all renditions on retry', async () => {
+      const { ctx, repo } = createAssetHarness();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+
+      const renditionPaths = [
+        '/hdr-delete/master.jpg',
+        '/hdr-delete/preview.jpg',
+        '/hdr-delete/master-hdr.jpg',
+        '/hdr-delete/preview-hdr.jpg',
+      ];
+
+      await sql`INSERT INTO public.asset_develop_revision ("assetId", "ownerId", revision, recipe,
+        "masterPath", "previewPath", "hdrMasterPath", "hdrPreviewPath", "hdrRenditionChecksum")
+        VALUES (${asset.id}::uuid, ${user.id}::uuid, 1, ${{ version: 3 }}::jsonb,
+          ${renditionPaths[0]}, ${renditionPaths[1]}, ${renditionPaths[2]}, ${renditionPaths[3]}, ${Buffer.alloc(32, 1)})`.execute(
+        sharedDb,
+      );
+
+      const collectFiles = ({ originalPath, derivedPaths }: { originalPath: string; derivedPaths: string[] }) => [
+        originalPath,
+        ...derivedPaths,
+      ];
+      const countRevisions = async () =>
+        (await sql`SELECT 1 FROM public.asset_develop_revision WHERE "assetId" = ${asset.id}::uuid`.execute(sharedDb))
+          .rows.length;
+
+      await expect(
+        repo.remove(
+          { id: asset.id },
+          { files: collectFiles, queue: () => Promise.reject(new Error('queue unavailable')) },
+        ),
+      ).rejects.toThrow('queue unavailable');
+
+      expect(await countRevisions()).toBe(1);
+      expect(await repo.getById(asset.id)).toBeDefined();
+
+      const enqueueDelete = vi.fn().mockResolvedValue(undefined);
+      await repo.remove({ id: asset.id }, { files: collectFiles, queue: enqueueDelete });
+
+      expect(enqueueDelete).toHaveBeenCalledWith(expect.arrayContaining(renditionPaths));
+      expect(await countRevisions()).toBe(0);
+    });
   });
 });

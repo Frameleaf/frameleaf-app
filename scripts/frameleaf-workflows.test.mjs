@@ -973,7 +973,7 @@ test("Buddy artifacts retain sanitized state, evidence and the two app logs, nev
 
 test("API generation refuses artifacts recreated outside Git tracking", () => {
   const artifacts = [
-    "open-api/immich-openapi-specs.json",
+    "open-api/frameleaf-openapi.json",
     "packages/sdk/src/fetch-client.ts",
   ];
   for (const [file, job, generation] of [
@@ -1159,7 +1159,7 @@ test("OpenAPI compares immutable same-repository base commits, not the moving ta
   );
   assert.equal(
     derivation.run.trim().replace(/\s+/g, " "),
-    "node scripts/prepare-openapi-comparison-base.mjs .frameleaf-api-base/open-api/immich-openapi-specs.json .frameleaf-api-base/open-api/immich-openapi-comparison-base.json",
+    "node scripts/prepare-openapi-comparison-base.mjs .frameleaf-api-base/open-api/frameleaf-openapi.json .frameleaf-api-base/open-api/immich-openapi-comparison-base.json",
   );
   assert.ok(steps.indexOf(baseline) < steps.indexOf(derivation));
   assert.ok(steps.indexOf(derivation) < steps.indexOf(comparison));
@@ -1175,7 +1175,7 @@ test("OpenAPI compares immutable same-repository base commits, not the moving ta
   );
   assert.equal(
     comparison.run.replace(/\\\n/g, " ").trim().replace(/\s+/g, " "),
-    'docker run --rm --network none -e OASDIFF_INTERNAL=1 -v "$GITHUB_WORKSPACE:/workspace:ro" -w /workspace "$OASDIFF_IMAGE" breaking --format json --fail-on ERR /workspace/.frameleaf-api-base/open-api/immich-openapi-comparison-base.json /workspace/open-api/immich-openapi-specs.json',
+    'docker run --rm --network none -e OASDIFF_INTERNAL=1 -v "$GITHUB_WORKSPACE:/workspace:ro" -w /workspace "$OASDIFF_IMAGE" breaking --format json --fail-on ERR /workspace/.frameleaf-api-base/open-api/immich-openapi-comparison-base.json /workspace/open-api/frameleaf-openapi.json',
   );
   for (const file of [
     "frameleaf-openapi-policy.test.mjs",

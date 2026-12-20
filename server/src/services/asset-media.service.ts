@@ -103,9 +103,12 @@ import { MAX_XMP_BYTES, validateXmp } from 'src/utils/xmp-sidecar.js';
 /** How long a finished document PDF may take to download before the response is ended. */
 const DOCUMENT_REVIEW_HOLD = 5 * 60 * 1000;
 
-export interface AssetMediaRedirectResponse {
+const NIL_ASSET_UUID = '00000000-0000-0000-0000-000000000000';
+const SIDECAR_EXTENSION = '.xmp';
+
+export type AssetMediaRedirectResponse = {
   targetSize: AssetMediaSize | 'original';
-}
+};
 
 /** FL-980: the thumbnail is being made; the request gets a 202 and a placeholder, and asks again later. */
 export class ThumbnailPendingResponse {
@@ -148,36 +151,33 @@ type PreparedUploadOriginal = {
 export class AssetMediaService extends BaseService {
   async getUploadAssetIdByChecksum(auth: AuthDto, checksum?: string): Promise<AssetMediaResponseDto | undefined> {
     requireUploadAccess(auth);
-    // A link visitor may upload, but may not probe the owner's private library before sending a file.
     if (auth.sharedLink || !checksum) {
-      return;
+      return undefined;
     }
 
-    // Upstream Immich clients send SHA-1: match the stored SHA-256 it was recorded for, as bulkUploadCheck does
-    const submitted = fromChecksum(checksum);
-    const [alias] = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, [submitted]);
-    const digest = alias?.checksum ?? submitted;
-    const duplicateOptions = this.getDuplicateCheckOptions(auth);
-    const assetId = duplicateOptions
-      ? await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, digest, duplicateOptions)
-      : await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, digest);
-    if (!assetId) {
-      // A hidden match: the upload would only come back as this same hidden duplicate, so spare the bytes
-      return (await this.withheldDuplicates(auth, [digest])).size > 0
-        ? { id: '00000000-0000-0000-0000-000000000000', status: AssetMediaStatus.DUPLICATE }
-        : undefined;
-    }
-    // Its original is gone, or (FL-556) the account lets uploads bring photos back from the Trash:
-    // let the file come, the upload restores the photo.
-    const checksums = [digest];
-    if (
-      (await this.lostOriginalMatches(auth, checksums)).length > 0 ||
-      (await this.trashedMatches(auth, checksums)).length > 0
-    ) {
-      return;
+    const submittedDigest = fromChecksum(checksum);
+    const [translated] = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, [submittedDigest]);
+    const effectiveDigest = translated?.checksum ?? submittedDigest;
+
+    const filterOptions = this.getDuplicateCheckOptions(auth);
+    const matchedAssetId = filterOptions
+      ? await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, effectiveDigest, filterOptions)
+      : await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, effectiveDigest);
+
+    if (!matchedAssetId) {
+      const hiddenMatches = await this.withheldDuplicates(auth, [effectiveDigest]);
+      return hiddenMatches.size > 0 ? { id: NIL_ASSET_UUID, status: AssetMediaStatus.DUPLICATE } : undefined;
     }
 
-    return { id: assetId, status: AssetMediaStatus.DUPLICATE };
+    const digestList = [effectiveDigest];
+    const needsRestore =
+      (await this.lostOriginalMatches(auth, digestList)).length > 0 ||
+      (await this.trashedMatches(auth, digestList)).length > 0;
+    if (needsRestore) {
+      return undefined;
+    }
+
+    return { id: matchedAssetId, status: AssetMediaStatus.DUPLICATE };
   }
 
   /**
@@ -528,81 +528,57 @@ export class AssetMediaService extends BaseService {
     return restored;
   }
 
-  canUploadFile({ auth, fieldName, file, body }: UploadRequest): true {
-    requireUploadAccess(auth);
+  canUploadFile(request: UploadRequest): true {
+    const validatedAuth = requireUploadAccess(request.auth);
+    const candidateName = request.body.filename || request.file.originalName;
 
-    const filename = body.filename || file.originalName;
-
-    switch (fieldName) {
-      case UploadFieldName.ASSET_DATA: {
-        // FL-538: refused before any bytes are kept, on every path that uploads a photo or video
-        requireUploadsNotPaused(requireUploadAccess(auth));
-        if (mimeTypes.isAsset(filename)) {
-          return true;
-        }
-        // Boards preserves native fonts and downloadable originals. Scope must precede the file in multipart.
-        if (
-          body.libraryScope === LibraryScope.Design &&
-          (mimeTypes.isFont(filename) || (!auth?.sharedLink && body.publication === undefined))
-        ) {
-          return true;
-        }
-        break;
+    if (request.fieldName === UploadFieldName.ASSET_DATA) {
+      requireUploadsNotPaused(validatedAuth);
+      const isDesignUpload =
+        request.body.libraryScope === LibraryScope.Design &&
+        (mimeTypes.isFont(candidateName) || (!request.auth?.sharedLink && request.body.publication === undefined));
+      if (mimeTypes.isAsset(candidateName) || isDesignUpload) {
+        return true;
       }
-
-      case UploadFieldName.SIDECAR_DATA: {
-        // FL-2057: `filename` names the photo; the sidecar part is judged by its own name
-        if (mimeTypes.isSidecar(file.originalName)) {
-          return true;
-        }
-        break;
+    } else if (request.fieldName === UploadFieldName.SIDECAR_DATA) {
+      if (mimeTypes.isSidecar(request.file.originalName)) {
+        return true;
       }
-
-      case UploadFieldName.PROFILE_DATA: {
-        if (mimeTypes.isProfile(filename)) {
-          return true;
-        }
-        break;
-      }
+    } else if (request.fieldName === UploadFieldName.PROFILE_DATA && mimeTypes.isProfile(candidateName)) {
+      return true;
     }
 
-    const refused = fieldName === UploadFieldName.SIDECAR_DATA ? file.originalName : filename;
-    this.logger.error(`Unsupported file type ${refused}`);
-    throw new BadRequestException(`Unsupported file type ${refused}`);
+    const rejectedName = request.fieldName === UploadFieldName.SIDECAR_DATA ? request.file.originalName : candidateName;
+    this.logger.error(`Unsupported file type ${rejectedName}`);
+    throw new BadRequestException(`Unsupported file type ${rejectedName}`);
   }
 
-  getUploadFilename({ auth, fieldName, file, body }: UploadRequest): string {
-    requireUploadAccess(auth);
-
-    const extension = getFilenameExtension(body.filename || file.originalName);
-    const lookup = {
-      [UploadFieldName.ASSET_DATA]: mimeTypes.uploadExtension(body.filename || file.originalName),
-      [UploadFieldName.SIDECAR_DATA]: '.xmp',
-      [UploadFieldName.PROFILE_DATA]: extension,
+  getUploadFilename(request: UploadRequest): string {
+    requireUploadAccess(request.auth);
+    const sourceName = request.body.filename || request.file.originalName;
+    const extensionByField: Record<UploadFieldName, string> = {
+      [UploadFieldName.ASSET_DATA]: mimeTypes.uploadExtension(sourceName),
+      [UploadFieldName.SIDECAR_DATA]: SIDECAR_EXTENSION,
+      [UploadFieldName.PROFILE_DATA]: getFilenameExtension(sourceName),
     };
-
-    return sanitize(`${file.uuid}${lookup[fieldName]}`);
+    return sanitize(`${request.file.uuid}${extensionByField[request.fieldName]}`);
   }
 
-  getUploadFolder({ auth, fieldName, file }: UploadRequest): string {
-    auth = requireUploadAccess(auth);
+  getUploadFolder(request: UploadRequest): string {
+    const validatedAuth = requireUploadAccess(request.auth);
+    const targetDirectory =
+      request.fieldName === UploadFieldName.PROFILE_DATA
+        ? StorageCore.getFolderLocation(StorageFolder.Profile, validatedAuth.user.id)
+        : StorageCore.getNestedFolder(StorageFolder.Upload, validatedAuth.user.id, request.file.uuid);
 
-    let folder = StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, file.uuid);
-    if (fieldName === UploadFieldName.PROFILE_DATA) {
-      folder = StorageCore.getFolderLocation(StorageFolder.Profile, auth.user.id);
-    }
-
-    this.storageRepository.mkdirSync(folder);
-
-    return folder;
+    this.storageRepository.mkdirSync(targetDirectory);
+    return targetDirectory;
   }
 
-  async onUploadError(request: AuthRequest, file: Express.Multer.File) {
-    const uploadFilename = this.getUploadFilename(asUploadRequest(request, file));
-    const uploadFolder = this.getUploadFolder(asUploadRequest(request, file));
-    const uploadPath = `${uploadFolder}/${uploadFilename}`;
-
-    await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [uploadPath] } });
+  async onUploadError(request: AuthRequest, file: Express.Multer.File): Promise<void> {
+    const uploadRequest = asUploadRequest(request, file);
+    const failedPath = `${this.getUploadFolder(uploadRequest)}/${this.getUploadFilename(uploadRequest)}`;
+    await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [failedPath] } });
   }
 
   /**
@@ -846,11 +822,11 @@ export class AssetMediaService extends BaseService {
     } = {},
   ) {
     if (options.quotaCharged && !options.ingestion) {
-      // a resumable upload links to a shared file only under its durable ingestion claim
       throw new BadRequestException('Durable ingestion claim is required');
     }
     await options.checkIngestion?.();
-    // a shared link's visitor may not write the owner's metadata (their reviews and results included)
+
+    const modifiedTimestamp = new Date(dto.fileModifiedAt);
     if (!options.quotaCharged && !auth.sharedLink && dto.metadata?.length) {
       await this.assetRepository.upsertMetadata(asset.id, dto.metadata);
     }
@@ -861,11 +837,13 @@ export class AssetMediaService extends BaseService {
         path: sidecarFile.originalPath,
         type: AssetFileType.Sidecar,
       });
-      await this.storageRepository.utimes(sidecarFile.originalPath, new Date(), new Date(dto.fileModifiedAt));
+      await this.storageRepository.utimes(sidecarFile.originalPath, new Date(), modifiedTimestamp);
     }
+
     if (!options.preparedFile && !options.preparedOriginal) {
-      await this.storageRepository.utimes(file.originalPath, new Date(), new Date(dto.fileModifiedAt));
+      await this.storageRepository.utimes(file.originalPath, new Date(), modifiedTimestamp);
     }
+
     if (!options.quotaCharged && !options.preparedOriginal) {
       await this.assetRepository.upsertExif({
         exif: { assetId: asset.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
@@ -873,23 +851,21 @@ export class AssetMediaService extends BaseService {
       });
     }
 
-    // universal storage: one file per content, server-wide. Content another library already holds is
-    // linked to that file and the upload released; new content becomes its own primary file. FL-412: only
-    // a stored file proven to hold the same bytes replaces the upload's own copy.
-    const expected = { checksum: file.checksum, sizeInBytes: file.size };
-    const stored = options.preparedOriginal
+    const expectedFile = { checksum: file.checksum, sizeInBytes: file.size };
+    const linkedOriginal = options.preparedOriginal
       ? options.preparedOriginal.stored
-      : await this.physicalFileRepository.linkUploadedOriginal(asset.id, expected, {
+      : await this.physicalFileRepository.linkUploadedOriginal(asset.id, expectedFile, {
           ...this.uploadOriginalChecks(asset.id, file),
           untrash: (from, to) => moveFileWithin(this.storageRepository, from, to),
           ...(options.quotaCharged && { ingestion: options.ingestion }),
         });
-    if (stored?.linked) {
+
+    if (linkedOriginal?.linked) {
       await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [file.originalPath] } });
-      asset.originalPath = stored.physicalFile.path;
+      asset.originalPath = linkedOriginal.physicalFile.path;
     }
-    if (stored) {
-      asset.physicalOriginalFileId = stored.physicalFile.id;
+    if (linkedOriginal) {
+      asset.physicalOriginalFileId = linkedOriginal.physicalFile.id;
     }
 
     if (!options.quotaCharged && file.legacyChecksum) {
@@ -904,12 +880,12 @@ export class AssetMediaService extends BaseService {
     }
 
     await options.checkIngestion?.();
-    // FL-1459: the upload joins its device's run; a live photo's hidden motion part comes in without counting
+    const originMeta = options.origin ?? (await this.uploadOrigin(auth));
     await this.jobRepository.queueUpload(
       { name: JobName.AssetExtractMetadata, data: { id: asset.id, source: 'upload' } },
       {
         ownerId: asset.ownerId,
-        ...(options.origin ?? (await this.uploadOrigin(auth))),
+        ...originMeta,
         count: asset.visibility === AssetVisibility.Hidden ? 0 : 1,
       },
     );
@@ -930,137 +906,159 @@ export class AssetMediaService extends BaseService {
     publication?: AssetUploadPublication,
     origin?: { origin: RunOrigin; label: string | null },
   ): Promise<AssetMediaResponseDto> {
-    let asset: Asset | undefined;
+    let createdAsset: Asset | undefined;
     try {
       if (publication && (sidecarFile || dto.livePhotoVideoId)) {
         throw new BadRequestException('Guarded publication requires an independent original without a sidecar');
       }
       if (sidecarFile) {
-        if (sidecarFile.size > MAX_XMP_BYTES) throw new BadRequestException('An XMP sidecar is limited to 1 MiB');
+        if (sidecarFile.size > MAX_XMP_BYTES) {
+          throw new BadRequestException('An XMP sidecar is limited to 1 MiB');
+        }
         validateXmp(await readFile(sidecarFile.originalPath));
       }
+
       const prepared = await this.prepareUploadAsset(auth, dto, file);
       if (publication) {
-        const id = this.cryptoRepository.randomUUID();
-        const expected = { checksum: file.checksum, sizeInBytes: file.size };
-        const checks = this.uploadOriginalChecks(id, file);
-        await this.storageRepository.utimes(file.originalPath, new Date(), new Date(dto.fileModifiedAt));
-        const proof = await this.physicalFileRepository.proveStoredCopy(id, expected, checks.verify);
-        let original: PreparedUploadOriginal | undefined;
-        // The caller takes its final privacy decision after long file work, together with creation
-        // and its receipt. Do not repair a newly appeared existing asset outside that boundary;
-        // the checksum constraint below makes it a match without adopting any uploaded bytes.
-        asset = await publication(async (tx, locked) => {
-          const created = await this.assetRepository.create(
-            { ...prepared.asset, id },
-            prepared.lock ?? (locked ? { reason: AssetLockReason.Marked, lockedBy: auth.user.id } : undefined),
-            tx,
-          );
-          await this.assetRepository.upsertExif(
-            {
-              exif: { assetId: created.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
-              lockedPropertiesBehavior: 'override',
-            },
-            tx,
-          );
-          // Adopt the proof without another hash. If it is stale, keep the verified upload; moving
-          // an unused file across filesystems would put long I/O inside the publication transaction.
-          original = {
-            stored: await this.physicalFileRepository.linkUploadedOriginal(created.id, expected, checks, {
-              transaction: tx,
-              proof,
-            }),
-          };
-          return created;
-        });
-        if (!original || asset.id !== id) throw new InternalServerErrorException('Upload was not published');
-        await this.finishUploadAsset(auth, dto, file, asset, undefined, { preparedOriginal: original, origin });
-        return { id: asset.id, status: AssetMediaStatus.CREATED };
+        createdAsset = await this.publishGuardedUpload(auth, dto, file, prepared, publication, origin);
+        return { id: createdAsset.id, status: AssetMediaStatus.CREATED };
       }
-      const checksums = [file.checksum, ...(file.legacyChecksum ? [file.legacyChecksum] : [])];
-      await this.requireMayLockDuplicates(auth, dto, checksums);
+
+      const candidateChecksums = [file.checksum, ...(file.legacyChecksum ? [file.legacyChecksum] : [])];
+      await this.requireMayLockDuplicates(auth, dto, candidateChecksums);
+
       const restored = await this.restoreLostOriginal(auth, dto, file);
       if (restored) {
-        // The photo kept its own file (it only left the Trash): the upload is not needed.
-        const unused = [...(restored.fileUsed ? [] : [file.originalPath]), sidecarFile?.originalPath].filter(Boolean);
-        if (unused.length > 0) {
-          await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: unused } });
+        const discardPaths = [...(restored.fileUsed ? [] : [file.originalPath]), sidecarFile?.originalPath].filter(
+          (item): item is string => Boolean(item),
+        );
+        if (discardPaths.length > 0) {
+          await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: discardPaths } });
         }
         await this.lockExistingCopy(auth, dto, restored.id);
-        // ponytail: reported as created (the file was taken), so every client keeps working unchanged.
-        // A photo this session may not see answers exactly like a hidden duplicate: no id, no hint.
         return restored.visible
           ? { id: restored.id, status: AssetMediaStatus.CREATED }
-          : { id: '00000000-0000-0000-0000-000000000000', status: AssetMediaStatus.DUPLICATE };
+          : { id: NIL_ASSET_UUID, status: AssetMediaStatus.DUPLICATE };
       }
-      // A copy stored under its SHA-1 is no duplicate to the constraint below, so it is locked here.
-      if (file.legacyChecksum) await this.lockUploadedDuplicates(auth, dto, [file.legacyChecksum]);
+
+      if (file.legacyChecksum) {
+        await this.lockUploadedDuplicates(auth, dto, [file.legacyChecksum]);
+      }
+
       if (prepared.asset.livePhotoVideoId) {
         const published = await this.assetRepository.createLivePhotoUpload(prepared.asset, prepared.lock);
-        asset = published.asset;
-        if (published.lockedIds.length > 0) await this.afterAssetsLocked(published.lockedIds);
-        if (published.hiddenId)
+        createdAsset = published.asset;
+        if (published.lockedIds.length > 0) {
+          await this.afterAssetsLocked(published.lockedIds);
+        }
+        if (published.hiddenId) {
           await this.eventRepository.emit('AssetHide', { assetId: published.hiddenId, userId: auth.user.id });
+        }
       } else {
-        asset = auth.sharedLink
+        createdAsset = auth.sharedLink
           ? await this.assetRepository.create(prepared.asset, prepared.lock, undefined, 'shared-link')
           : await this.assetRepository.create(prepared.asset, prepared.lock);
       }
-      await this.finishUploadAsset(auth, dto, file, asset, sidecarFile, { origin });
 
-      return { id: asset.id, status: AssetMediaStatus.CREATED };
+      await this.finishUploadAsset(auth, dto, file, createdAsset, sidecarFile, { origin });
+      return { id: createdAsset.id, status: AssetMediaStatus.CREATED };
     } catch (error: any) {
-      const isDuplicate = isAssetChecksumConstraint(error);
-      // The row goes first: FileDelete keeps any path a row still names, so queued before it, the file would stay.
-      if (asset && !isDuplicate) {
-        await this.assetRepository.remove({ id: asset.id });
-        // FL-813: the owner did not delete this one; the next try must not be refused as if they had
-        await this.allowFailedUpload(auth, file).catch((allowError: unknown) =>
-          this.logger.warn(`A failed upload could not be kept off the skip list: ${String(allowError)}`),
-        );
-      }
+      return this.handleUploadFailure(auth, dto, file, sidecarFile, createdAsset, error);
+    }
+  }
 
-      // clean up files
-      await this.jobRepository.queue({
-        name: JobName.FileDelete,
-        data: { files: [file.originalPath, sidecarFile?.originalPath] },
+  private async publishGuardedUpload(
+    auth: AuthDto,
+    dto: AssetMediaCreateDto,
+    file: UploadFile,
+    prepared: Awaited<ReturnType<AssetMediaService['prepareUploadAsset']>>,
+    publication: AssetUploadPublication,
+    origin?: { origin: RunOrigin; label: string | null },
+  ): Promise<Asset> {
+    const assetId = this.cryptoRepository.randomUUID();
+    const expected = { checksum: file.checksum, sizeInBytes: file.size };
+    const checks = this.uploadOriginalChecks(assetId, file);
+    await this.storageRepository.utimes(file.originalPath, new Date(), new Date(dto.fileModifiedAt));
+    const proof = await this.physicalFileRepository.proveStoredCopy(assetId, expected, checks.verify);
+    let preparedOriginal: PreparedUploadOriginal | undefined;
+
+    const published = await publication(async (tx, locked) => {
+      const created = await this.assetRepository.create(
+        { ...prepared.asset, id: assetId },
+        prepared.lock ?? (locked ? { reason: AssetLockReason.Marked, lockedBy: auth.user.id } : undefined),
+        tx,
+      );
+      await this.assetRepository.upsertExif(
+        {
+          exif: { assetId: created.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
+          lockedPropertiesBehavior: 'override',
+        },
+        tx,
+      );
+      preparedOriginal = {
+        stored: await this.physicalFileRepository.linkUploadedOriginal(created.id, expected, checks, {
+          transaction: tx,
+          proof,
+        }),
+      };
+      return created;
+    });
+
+    if (!preparedOriginal || published.id !== assetId) {
+      throw new InternalServerErrorException('Upload was not published');
+    }
+
+    await this.finishUploadAsset(auth, dto, file, published, undefined, { preparedOriginal, origin });
+    return published;
+  }
+
+  private async handleUploadFailure(
+    auth: AuthDto,
+    dto: AssetMediaCreateDto,
+    file: UploadFile,
+    sidecarFile: UploadFile | undefined,
+    createdAsset: Asset | undefined,
+    error: any,
+  ): Promise<AssetMediaResponseDto> {
+    const isChecksumConflict = isAssetChecksumConstraint(error);
+    if (createdAsset && !isChecksumConflict) {
+      await this.assetRepository.remove({ id: createdAsset.id });
+      await this.allowFailedUpload(auth, file).catch((allowError: unknown) => {
+        this.logger.warn(`A failed upload could not be kept off the skip list: ${String(allowError)}`);
       });
+    }
 
-      // handle duplicates with a success response
-      if (isDuplicate) {
-        const duplicateOptions = this.getDuplicateCheckOptions(auth);
-        const duplicateId = duplicateOptions
-          ? await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum, duplicateOptions)
-          : await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum);
-        // before the answer, so a file sent into Locked is never reported in the library and left in view
-        await this.lockUploadedDuplicates(auth, dto, [file.checksum]);
-        if (!duplicateId) {
-          // the existing asset is hidden from this session: NSFW privacy mode, or Locked media the session
-          // has not unlocked (a shared-link session never has)
-          if (auth.hideNsfwAssets || (await this.isWithheldLockedDuplicate(auth, file.checksum))) {
-            this.logger.debug('Duplicate asset upload rejected while the existing asset is hidden');
-            // Return a nil UUID rather than an empty string so clients that
-            // strictly type the asset id (e.g. immich-go's AssetResponse.ID)
-            // don't crash. The real duplicate id is still withheld, preserving
-            // the NSFW privacy guarantee.
-            return { status: AssetMediaStatus.DUPLICATE, id: '00000000-0000-0000-0000-000000000000' };
-          }
+    await this.jobRepository.queue({
+      name: JobName.FileDelete,
+      data: { files: [file.originalPath, sidecarFile?.originalPath] },
+    });
 
-          this.logger.error(`Error locating duplicate for checksum constraint`);
-          throw new InternalServerErrorException();
-        }
-
-        if (auth.sharedLink) {
-          await this.addToSharedLink(auth.sharedLink, duplicateId, dto.uploaderName);
-        }
-
-        this.logger.debug(`Duplicate asset upload rejected: existing asset ${duplicateId}`);
-        return { status: AssetMediaStatus.DUPLICATE, id: duplicateId };
-      }
-
+    if (!isChecksumConflict) {
       this.logger.error(`Error uploading file ${error}`, error?.stack);
       throw error;
     }
+
+    const filterOptions = this.getDuplicateCheckOptions(auth);
+    const existingId = filterOptions
+      ? await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum, filterOptions)
+      : await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, file.checksum);
+    await this.lockUploadedDuplicates(auth, dto, [file.checksum]);
+
+    if (!existingId) {
+      if (auth.hideNsfwAssets || (await this.isWithheldLockedDuplicate(auth, file.checksum))) {
+        this.logger.debug('Duplicate asset upload rejected while the existing asset is hidden');
+        return { status: AssetMediaStatus.DUPLICATE, id: NIL_ASSET_UUID };
+      }
+      this.logger.error('Error locating duplicate for checksum constraint');
+      throw new InternalServerErrorException();
+    }
+
+    if (auth.sharedLink) {
+      await this.addToSharedLink(auth.sharedLink, existingId, dto.uploaderName);
+    }
+
+    this.logger.debug(`Duplicate asset upload rejected: existing asset ${existingId}`);
+    return { status: AssetMediaStatus.DUPLICATE, id: existingId };
   }
 
   /**
@@ -1169,7 +1167,7 @@ export class AssetMediaService extends BaseService {
     }
   }
 
-  /** What `x-immich-checksum` names: the digest sent, and the SHA-256 recorded for it when it is a SHA-1. */
+  /** What `x-frameleaf-checksum` names: the digest sent, and the SHA-256 recorded for it when it is a SHA-1. */
   private async uploadChecksums(auth: AuthDto, header: string): Promise<Buffer[]> {
     const submitted = fromChecksum(header);
     const translations = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, [submitted]);
@@ -1336,133 +1334,152 @@ export class AssetMediaService extends BaseService {
     signal?.throwIfAborted();
     await this.requireAccess({ auth, permission: Permission.AssetDownload, ids: [id] });
 
+    const useEdited = auth.sharedLink ? true : (dto.edited ?? false);
     if (auth.sharedLink) {
       dto.edited = true;
     }
 
-    const { ownerId, originalPath, originalFileName, editedPath } = await this.assetRepository.getForOriginal(
-      id,
-      dto.edited ?? false,
-    );
+    const originalMeta = await this.assetRepository.getForOriginal(id, useEdited);
+    const { ownerId, originalPath, originalFileName, editedPath } = originalMeta;
 
-    // FL-826: a photo as a JPEG or web-size JPEG; a link limited to web size always gets web for photos
-    const requested = (DOWNLOAD_FORMATS as readonly string[]).includes(dto.format ?? '')
+    const requestedDownloadFormat = (DOWNLOAD_FORMATS as readonly string[]).includes(dto.format ?? '')
       ? (dto.format as DownloadFormat)
       : undefined;
-    const downloadFormat = downloadFormatFor(auth, requested);
-    if (downloadFormat !== 'original') {
-      const converted = await this.downloadConverted(
+    const effectiveFormat = downloadFormatFor(auth, requestedDownloadFormat);
+    if (effectiveFormat !== 'original') {
+      const convertedResponse = await this.downloadConverted(
         auth,
         { id, ownerId, originalPath: originalPath!, originalFileName, editedPath },
-        dto.edited ?? false,
-        downloadFormat,
+        useEdited,
+        effectiveFormat,
         signal,
       );
-      if (converted) {
-        return converted;
+      if (convertedResponse) {
+        return convertedResponse;
       }
     }
 
-    const format = requested
+    const specialFormat = requestedDownloadFormat
       ? undefined
       : (dto.format as Exclude<AssetDownloadOriginalDto['format'], DownloadFormat> | undefined);
-    if (format === 'document-pdf') {
+    if (specialFormat === 'document-pdf') {
       return this.reviewDocument(auth, id, ownerId, originalPath!, originalFileName, signal);
     }
 
-    // Downloaded as shown (owner, 2026-10-16): the owner's viewer shows their current develop version.
-    // Everyone else is given the saved version whatever they ask for: the original stays the owner's (FL-2099).
-    const asShown = dto.edited || !!auth.sharedLink || auth.user.id !== ownerId;
-    const developedPath = asShown && !format ? await this.getShownDevelopMaster(auth, id, ownerId) : undefined;
-    const filePath = developedPath ?? editedPath ?? originalPath!;
-    if (format) {
-      const source = await this.assetRepository.getById(id);
-      if (!source || source.type !== AssetType.Image || source.originalPath !== filePath)
-        throw new BadRequestException('Still exports require an unedited photo; export a saved edit from its version');
-      const policy = getOriginalLocationPolicies({ auth, assets: [source], purpose: 'download' });
-      if (policy(source) !== OriginalLocationPolicy.Serve)
-        throw new ForbiddenException('Downloads are turned off while metadata is hidden');
-      if (format === 'hdr-heic' && !(await this.mediaRepository.getHdrCodecCapabilities())?.heicPqEncoder)
-        throw new BadRequestException({
-          code: 'hdr_heic_export_unavailable',
-          message: 'HDR HEIC export is unavailable',
-        });
-      const checksum = Buffer.from(source.checksum);
-      // FL-721 (spec §8): a sealed source's full-size export is written inside the locked tmpfs folder
-      const folder = await makeWorkDir('photo-export', await isLockedPath(filePath));
-      const heic = format === 'hdr-heic';
-      const output = path.join(folder, heic ? 'still_hdr.heic' : 'still.jpg');
-      const release = () =>
-        void rm(folder, { recursive: true, force: true }).catch(() => {
-          this.logger.warn('Unable to remove a temporary still export');
-        });
-      try {
-        // FL-721: a sealed original is exported from a plain copy, for a viewer allowed its key
-        await withPlainCopy(
-          filePath,
-          async (input) =>
-            this.mediaRepository.exportPhotoStill(
-              input,
-              output,
-              format,
-              // An external-library photo's checksum covers its path; the worker compares the bytes it reads.
-              source.checksumAlgorithm === ChecksumAlgorithm.sha1Path
-                ? await this.contentChecksumForExport(input, signal)
-                : checksum,
-              signal,
-            ),
-          { viewerId: lockedViewerOf(auth) },
-        );
-        signal?.throwIfAborted();
-        await this.requireAccess({ auth, permission: Permission.AssetDownload, ids: [id] });
-        const current = await this.assetRepository.getById(id);
-        if (
-          !current ||
-          current.deletedAt ||
-          current.ownerId !== source.ownerId ||
-          current.originalPath !== filePath ||
-          !current.checksum.equals(checksum)
-        )
-          throw new ConflictException('This photo changed during export; try again');
-        return new FileDownloadResponse({
-          path: output,
-          release,
-          contentType: heic ? 'image/heic' : 'image/jpeg',
-          fileName: `${getFileNameWithoutExtension(originalFileName)}${format === 'sdr-jpeg' ? '' : '-HDR'}.${heic ? 'heic' : 'jpg'}`,
-          cacheControl: CacheControl.PrivateWithoutCache,
-        });
-      } catch (error) {
-        // Pool cancellation joins the child before its private files are removed.
-        await rm(folder, { recursive: true, force: true });
-        if (error instanceof Error && error.message.includes('IMAGE_SOURCE_CHANGED'))
-          throw new ConflictException('This photo changed during export; try again');
-        if (error instanceof SharpResourceLimitError)
-          throw new BadRequestException({
-            code: 'photo_export_resource_limit',
-            message: 'This photo exceeds the export processing limit',
-          });
-        if (error instanceof Error && error.message.includes('HDR_RECONSTRUCTION_UNAVAILABLE'))
-          throw new BadRequestException({
-            code: 'hdr_reconstruction_unavailable',
-            message: 'HDR reconstruction is unavailable for this photo; choose SDR JPEG',
-          });
-        throw error;
-      }
+    const preferShownVersion = useEdited || Boolean(auth.sharedLink) || auth.user.id !== ownerId;
+    const developedMasterPath =
+      preferShownVersion && !specialFormat ? await this.getShownDevelopMaster(auth, id, ownerId) : undefined;
+    const resolvedPath = developedMasterPath ?? editedPath ?? originalPath!;
+
+    if (specialFormat) {
+      return this.exportStillFormat(auth, id, originalFileName, resolvedPath, specialFormat, signal);
     }
 
-    const boardOriginal = !developedPath && !editedPath && mimeTypes.isBoardOriginal(originalFileName);
+    const isBoardOriginal = !developedMasterPath && !editedPath && mimeTypes.isBoardOriginal(originalFileName);
+    const downloadFileName = isBoardOriginal
+      ? originalFileName
+      : `${getFileNameWithoutExtension(originalFileName)}${getFilenameExtension(resolvedPath)}`;
+    const contentType = isBoardOriginal
+      ? (mimeTypes.boardAudioType(originalFileName) ?? 'application/octet-stream')
+      : mimeTypes.lookup(resolvedPath);
+
     return this.withOriginalLocationPolicy(auth, { id, ownerId }, 'download', {
-      path: filePath,
-      fileName: boardOriginal
-        ? originalFileName
-        : getFileNameWithoutExtension(originalFileName) + getFilenameExtension(filePath),
-      contentType: boardOriginal
-        ? (mimeTypes.boardAudioType(originalFileName) ?? 'application/octet-stream')
-        : mimeTypes.lookup(filePath),
-      ...(boardOriginal && { attachment: true }),
-      // The current version can change under the same URL; a cached copy could be the one before.
-      cacheControl: developedPath ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
+      path: resolvedPath,
+      fileName: downloadFileName,
+      contentType,
+      ...(isBoardOriginal && { attachment: true }),
+      cacheControl: developedMasterPath ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
     });
+  }
+
+  private async exportStillFormat(
+    auth: AuthDto,
+    id: string,
+    originalFileName: string,
+    filePath: string,
+    format: Exclude<AssetDownloadOriginalDto['format'], DownloadFormat | 'document-pdf' | undefined>,
+    signal?: AbortSignal,
+  ): Promise<FileDownloadResponse> {
+    const source = await this.assetRepository.getById(id);
+    if (!source || source.type !== AssetType.Image || source.originalPath !== filePath) {
+      throw new BadRequestException('Still exports require an unedited photo; export a saved edit from its version');
+    }
+
+    const locationPolicy = getOriginalLocationPolicies({ auth, assets: [source], purpose: 'download' });
+    if (locationPolicy(source) !== OriginalLocationPolicy.Serve) {
+      throw new ForbiddenException('Downloads are turned off while metadata is hidden');
+    }
+
+    if (format === 'hdr-heic' && !(await this.mediaRepository.getHdrCodecCapabilities())?.heicPqEncoder) {
+      throw new BadRequestException({
+        code: 'hdr_heic_export_unavailable',
+        message: 'HDR HEIC export is unavailable',
+      });
+    }
+
+    const sourceChecksum = Buffer.from(source.checksum);
+    const workDirectory = await makeWorkDir('photo-export', await isLockedPath(filePath));
+    const isHeic = format === 'hdr-heic';
+    const outputPath = path.join(workDirectory, isHeic ? 'still_hdr.heic' : 'still.jpg');
+    const cleanup = () => {
+      void rm(workDirectory, { recursive: true, force: true }).catch(() => {
+        this.logger.warn('Unable to remove a temporary still export');
+      });
+    };
+
+    try {
+      await withPlainCopy(
+        filePath,
+        async (plainInput) => {
+          const expectedDigest =
+            source.checksumAlgorithm === ChecksumAlgorithm.sha1Path
+              ? await this.contentChecksumForExport(plainInput, signal)
+              : sourceChecksum;
+          return this.mediaRepository.exportPhotoStill(plainInput, outputPath, format, expectedDigest, signal);
+        },
+        { viewerId: lockedViewerOf(auth) },
+      );
+
+      signal?.throwIfAborted();
+      await this.requireAccess({ auth, permission: Permission.AssetDownload, ids: [id] });
+      const latest = await this.assetRepository.getById(id);
+      const changedDuringExport =
+        !latest ||
+        latest.deletedAt ||
+        latest.ownerId !== source.ownerId ||
+        latest.originalPath !== filePath ||
+        !latest.checksum.equals(sourceChecksum);
+      if (changedDuringExport) {
+        throw new ConflictException('This photo changed during export; try again');
+      }
+
+      const suffix = format === 'sdr-jpeg' ? '' : '-HDR';
+      return new FileDownloadResponse({
+        path: outputPath,
+        release: cleanup,
+        contentType: isHeic ? 'image/heic' : 'image/jpeg',
+        fileName: `${getFileNameWithoutExtension(originalFileName)}${suffix}.${isHeic ? 'heic' : 'jpg'}`,
+        cacheControl: CacheControl.PrivateWithoutCache,
+      });
+    } catch (error) {
+      await rm(workDirectory, { recursive: true, force: true });
+      if (error instanceof Error && error.message.includes('IMAGE_SOURCE_CHANGED')) {
+        throw new ConflictException('This photo changed during export; try again');
+      }
+      if (error instanceof SharpResourceLimitError) {
+        throw new BadRequestException({
+          code: 'photo_export_resource_limit',
+          message: 'This photo exceeds the export processing limit',
+        });
+      }
+      if (error instanceof Error && error.message.includes('HDR_RECONSTRUCTION_UNAVAILABLE')) {
+        throw new BadRequestException({
+          code: 'hdr_reconstruction_unavailable',
+          message: 'HDR reconstruction is unavailable for this photo; choose SDR JPEG',
+        });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -1656,173 +1673,187 @@ export class AssetMediaService extends BaseService {
 
     if (auth.sharedLink) {
       dto.edited = true;
-      // FL-826: a link limited to web size shows the preview where the full-size copy is asked for
       if (auth.sharedLink.webSizeOnly && dto.size === AssetMediaSize.FULLSIZE) {
         return { targetSize: AssetMediaSize.PREVIEW };
       }
     }
 
-    const size = (dto.size ?? AssetMediaSize.THUMBNAIL) as unknown as AssetFileType;
-    const { ownerId, originalPath, originalFileName, imageEncoding, isEdited, thumbhash, ...file } =
-      await this.assetRepository.getForThumbnail(id, size, dto.edited ?? false);
-    let path = file.path;
+    const requestedType = (dto.size ?? AssetMediaSize.THUMBNAIL) as unknown as AssetFileType;
+    const thumbnailInfo = await this.assetRepository.getForThumbnail(id, requestedType, dto.edited ?? false);
+    const { ownerId, originalPath, originalFileName, imageEncoding, isEdited, thumbhash } = thumbnailInfo;
+    let resolvedPath = thumbnailInfo.path;
 
-    // Develop revisions keep their own files; legacy asset_file edits do not point at them.
-    // FL-2099: the owner sees their working version, everyone else its saved one. The face-source request remains on
-    // legacy pixels, and getFaceSource refuses drawing while a develop revision is current.
     const isOwner = !auth.sharedLink && auth.user.id === ownerId;
-    if (!isOwner && !dto.edited && !dto.faceSource && size === AssetFileType.Thumbnail) {
-      path = (await this.assetRepository.getForThumbnail(id, size, true)).path ?? path;
+    if (!isOwner && !dto.edited && !dto.faceSource && requestedType === AssetFileType.Thumbnail) {
+      resolvedPath = (await this.assetRepository.getForThumbnail(id, requestedType, true)).path ?? resolvedPath;
     }
-    if (
-      (dto.edited === true || !isOwner) &&
-      !dto.faceSource &&
-      (size === AssetFileType.Preview || size === AssetFileType.FullSize)
-    ) {
-      const current = isOwner
-        ? await this.assetRepository.getCurrentDevelop(id)
-        : (await this.assetRepository.getSavedDevelops([id]))[0];
-      if (current && current.ownerId === ownerId) {
-        if (!hasPublishedDevelopRendition(current)) {
-          throw new NotFoundException('Current developed preview is unavailable');
-        }
-        const fullSizeAllowed = size !== AssetFileType.FullSize || (await this.fullSizeAllowed(via));
-        const hdrPath =
-          size === AssetFileType.FullSize && fullSizeAllowed ? current.hdrMasterPath : current.hdrPreviewPath;
-        if (dto.dynamicRange === 'hdr' && !hdrPath)
-          throw new NotFoundException('Current developed HDR rendition is unavailable');
-        const developedPath =
-          dto.dynamicRange && dto.dynamicRange !== 'sdr' && hdrPath
-            ? hdrPath
-            : size === AssetFileType.FullSize && fullSizeAllowed
-              ? current.masterPath
-              : current.previewPath;
-        if (!developedPath) {
-          throw new NotFoundException('Current developed preview is unavailable');
-        }
-        return new FileDownloadResponse({
-          fileName: `${auth.sharedLink && !auth.sharedLink.showExif ? id : getFileNameWithoutExtension(originalFileName)}_develop_${size}${getFilenameExtension(developedPath)}`,
-          path: developedPath,
-          contentType: mimeTypes.lookup(developedPath),
-          cacheControl: CacheControl.PrivateWithoutCache,
-          viewerId: lockedViewerOf(auth),
-        });
+
+    const baseFileName =
+      auth.sharedLink && !auth.sharedLink.showExif ? id : getFileNameWithoutExtension(originalFileName);
+    const isFocusedStill = requestedType === AssetFileType.Preview || requestedType === AssetFileType.FullSize;
+
+    if ((dto.edited === true || !isOwner) && !dto.faceSource && isFocusedStill) {
+      const developResponse = await this.tryServeDevelopedStill(
+        auth,
+        id,
+        ownerId,
+        baseFileName,
+        requestedType,
+        dto,
+        via,
+        isOwner,
+      );
+      if (developResponse) {
+        return developResponse;
       }
     }
 
-    const hdrSize = size === AssetFileType.Preview || size === AssetFileType.FullSize;
-    if (dto.dynamicRange === 'hdr' && (!hdrSize || dto.faceSource)) {
+    if (dto.dynamicRange === 'hdr' && (!isFocusedStill || dto.faceSource)) {
       throw new BadRequestException('HDR is available for focused previews and full-size stills only');
     }
-    if (hdrSize && !dto.faceSource && (dto.dynamicRange === 'auto' || dto.dynamicRange === 'hdr')) {
-      if (size === AssetFileType.FullSize && !(await this.fullSizeAllowed(via))) {
+
+    if (isFocusedStill && !dto.faceSource && (dto.dynamicRange === 'auto' || dto.dynamicRange === 'hdr')) {
+      if (requestedType === AssetFileType.FullSize && !(await this.fullSizeAllowed(via))) {
         return { targetSize: AssetMediaSize.PREVIEW };
       }
-      const type = size === AssetFileType.FullSize ? AssetFileType.HdrFullSize : AssetFileType.HdrPreview;
-      const hdr = await this.assetRepository.getForThumbnail(id, type, dto.edited ?? false);
-      if (hdr.path && hdr.renditionIdentity && /^[a-f0-9]{64}$/.test(hdr.renditionIdentity)) {
-        // The worker re-encodes pixels without source EXIF/XMP and validates required HDR metadata.
-        // These are sanitized derivatives, as are ordinary previews; original-file stripping is not needed.
-        const base = auth.sharedLink && !auth.sharedLink.showExif ? id : getFileNameWithoutExtension(originalFileName);
+
+      const hdrType = requestedType === AssetFileType.FullSize ? AssetFileType.HdrFullSize : AssetFileType.HdrPreview;
+      const hdrRecord = await this.assetRepository.getForThumbnail(id, hdrType, dto.edited ?? false);
+      if (hdrRecord.path && hdrRecord.renditionIdentity && /^[a-f0-9]{64}$/.test(hdrRecord.renditionIdentity)) {
         return new FileDownloadResponse({
-          path: hdr.path,
-          fileName: `${base}_${type}.jpg`,
+          path: hdrRecord.path,
+          fileName: `${baseFileName}_${hdrType}.jpg`,
           contentType: 'image/jpeg',
           cacheControl: CacheControl.PrivateWithoutCache,
           viewerId: lockedViewerOf(auth),
         });
       }
-      if (dto.dynamicRange === 'hdr') throw new NotFoundException('HDR rendition is unavailable for this still');
+      if (dto.dynamicRange === 'hdr') {
+        throw new NotFoundException('HDR rendition is unavailable for this still');
+      }
     }
 
-    if (
-      size === AssetFileType.FullSize &&
+    const canRedirectToOriginal =
+      requestedType === AssetFileType.FullSize &&
       mimeTypes.isWebSupportedImage(originalPath) &&
-      // Missing edit evidence must not permit a redirect to unedited pixels.
       // eslint-disable-next-line unicorn/no-unnecessary-boolean-comparison
       (!dto.edited || (dto.dynamicRange && dto.dynamicRange !== 'hdr' && isEdited === false && !dto.faceSource)) &&
-      // Never inspected is not known to be SDR, so it is never served as the upstream original.
-      (imageEncoding ? imageEncoding.dynamicRange === 'sdr' : false)
-    ) {
-      // FL-161: through the relay the original is refused unless an administrator allowed it, so the
-      // viewer gets the preview instead of a redirect it cannot follow
+      imageEncoding?.dynamicRange === 'sdr';
+
+    if (canRedirectToOriginal) {
       if (!(await this.fullSizeAllowed(via))) {
         return { targetSize: AssetMediaSize.PREVIEW };
       }
       if (dto.edited) {
-        // Focused viewers ask for current pixels; an unedited SDR source is already full resolution.
-        // Follow the original route's permissions and EXIF policy before redirecting.
-        const downloads = await this.checkAccess({ auth, permission: Permission.AssetDownload, ids: [id] });
-        if (!downloads.has(id) || (auth.sharedLink && !auth.sharedLink.showExif)) {
+        const permitted = await this.checkAccess({ auth, permission: Permission.AssetDownload, ids: [id] });
+        if (!permitted.has(id) || (auth.sharedLink && !auth.sharedLink.showExif)) {
           return { targetSize: AssetMediaSize.PREVIEW };
         }
       }
-      // use original file for web supported images
       return { targetSize: 'original' };
     }
 
-    if (dto.size === AssetMediaSize.FULLSIZE && !path) {
-      // downgrade to preview if fullsize is not available.
-      // e.g. disabled or not yet (re)generated
+    if (dto.size === AssetMediaSize.FULLSIZE && !resolvedPath) {
       return { targetSize: AssetMediaSize.PREVIEW };
     }
 
-    if (!path && (size === AssetFileType.Thumbnail || size === AssetFileType.Preview)) {
-      // FL-980: a photo of an on-demand library gets this size when someone first looks at it
-      const made = await this.makeThumbnailOnDemand(id, size);
-      if (made instanceof ThumbnailPendingResponse) {
-        return made;
+    if (!resolvedPath && (requestedType === AssetFileType.Thumbnail || requestedType === AssetFileType.Preview)) {
+      const rendered = await this.makeThumbnailOnDemand(id, requestedType);
+      if (rendered instanceof ThumbnailPendingResponse) {
+        return rendered;
       }
-      path = made ?? null;
-      // FL-2120: what a visitor just added through a link is still being prepared, and they have no event to wait for
-      if (!path && auth.sharedLink && !thumbhash && (await this.isJustAdded(id))) {
+      resolvedPath = rendered ?? null;
+      if (!resolvedPath && auth.sharedLink && !thumbhash && (await this.isJustAdded(id))) {
         return new ThumbnailPendingResponse();
       }
     }
 
-    if (!path) {
+    if (!resolvedPath) {
       throw new NotFoundException('Asset media not found');
     }
 
-    // FL-2080: the HDR copy this viewer asked for comes a little after the photo, at this same address
-    const standsInForHdr =
-      hdrSize &&
+    const awaitingHdr =
+      isFocusedStill &&
       dto.dynamicRange === 'auto' &&
       imageEncoding?.dynamicRange === 'hdr' &&
       imageEncoding.reconstructionAvailable;
-    const fileNameBase =
-      auth.sharedLink && !auth.sharedLink.showExif ? id : getFileNameWithoutExtension(originalFileName);
-    const fileName = `${fileNameBase}_${size}${getFilenameExtension(path)}`;
-    const response = new FileDownloadResponse({
-      fileName,
-      path,
-      contentType: mimeTypes.lookup(path),
-      // ponytail: thumbnails only. Previews change with the owner's playback choice while the thumbhash stays (FL-115).
-      cacheControl:
-        size === AssetFileType.Thumbnail && thumbhash && dto.c === hexOrBufferToBase64(thumbhash)
-          ? CacheControl.PrivateImmutable
-          : standsInForHdr
-            ? CacheControl.PrivateWithoutCache
-            : CacheControl.PrivateWithCache,
+
+    const isImmutableThumb =
+      requestedType === AssetFileType.Thumbnail && Boolean(thumbhash) && dto.c === hexOrBufferToBase64(thumbhash!);
+    const cacheControl = isImmutableThumb
+      ? CacheControl.PrivateImmutable
+      : awaitingHdr
+        ? CacheControl.PrivateWithoutCache
+        : CacheControl.PrivateWithCache;
+
+    const download = new FileDownloadResponse({
+      fileName: `${baseFileName}_${requestedType}${getFilenameExtension(resolvedPath)}`,
+      path: resolvedPath,
+      contentType: mimeTypes.lookup(resolvedPath),
+      cacheControl,
       viewerId: lockedViewerOf(auth),
     });
 
-    // FL-54: a fullsize preview extracted from a RAW before generation-time stripping still carries the
-    // camera's GPS. Rather than a one-time regeneration job, those files are cleaned lazily: a viewer who
-    // may not see the owner's location gets a verified location-free copy (a clean file is served as is).
-    // Thumbnails and previews are re-encoded without metadata, so only fullsize needs the check.
-    if (size === AssetFileType.FullSize) {
-      return this.withOriginalLocationPolicy(auth, { id, ownerId }, 'playback', response);
+    if (requestedType === AssetFileType.FullSize) {
+      return this.withOriginalLocationPolicy(auth, { id, ownerId }, 'playback', download);
     }
 
-    return response;
+    return download;
+  }
+
+  private async tryServeDevelopedStill(
+    auth: AuthDto,
+    id: string,
+    ownerId: string,
+    baseFileName: string,
+    requestedType: AssetFileType.Preview | AssetFileType.FullSize,
+    dto: AssetMediaOptionsDto,
+    via: FrameleafVia | null,
+    isOwner: boolean,
+  ): Promise<FileDownloadResponse | undefined> {
+    const revision = isOwner
+      ? await this.assetRepository.getCurrentDevelop(id)
+      : (await this.assetRepository.getSavedDevelops([id]))[0];
+    if (!revision || revision.ownerId !== ownerId) {
+      return undefined;
+    }
+
+    if (!hasPublishedDevelopRendition(revision)) {
+      throw new NotFoundException('Current developed preview is unavailable');
+    }
+
+    const allowFullSize = requestedType !== AssetFileType.FullSize || (await this.fullSizeAllowed(via));
+    const useFullMaster = requestedType === AssetFileType.FullSize && allowFullSize;
+    const hdrCandidate = useFullMaster ? revision.hdrMasterPath : revision.hdrPreviewPath;
+    if (dto.dynamicRange === 'hdr' && !hdrCandidate) {
+      throw new NotFoundException('Current developed HDR rendition is unavailable');
+    }
+
+    const selectedPath =
+      dto.dynamicRange && dto.dynamicRange !== 'sdr' && hdrCandidate
+        ? hdrCandidate
+        : useFullMaster
+          ? revision.masterPath
+          : revision.previewPath;
+    if (!selectedPath) {
+      throw new NotFoundException('Current developed preview is unavailable');
+    }
+
+    return new FileDownloadResponse({
+      fileName: `${baseFileName}_develop_${requestedType}${getFilenameExtension(selectedPath)}`,
+      path: selectedPath,
+      contentType: mimeTypes.lookup(selectedPath),
+      cacheControl: CacheControl.PrivateWithoutCache,
+      viewerId: lockedViewerOf(auth),
+    });
   }
 
   async downloadVideoEditVersion(auth: AuthDto, id: string, versionId: string): Promise<FileDownloadResponse> {
     await this.requireAccess({ auth, permission: Permission.AssetDownload, ids: [id] });
     const version = await this.assetEditRepository.getVideoVersion(id, versionId);
-    if (!version || version.ownerId !== auth.user.id || version.status !== 'ready' || !version.masterPath)
+    if (!version || version.ownerId !== auth.user.id || version.status !== 'ready' || !version.masterPath) {
       throw new NotFoundException('Video version is unavailable');
+    }
     return new FileDownloadResponse({
       path: version.masterPath,
       fileName: `${id}-${version.id}.mp4`,
@@ -1835,20 +1866,20 @@ export class AssetMediaService extends BaseService {
   async playbackVideo(auth: AuthDto, id: string, edited = true): Promise<FileDownloadResponse> {
     await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
 
-    const asset = await this.assetRepository.getForVideo(id);
-
-    if (!asset) {
+    const videoRecord = await this.assetRepository.getForVideo(id);
+    if (!videoRecord) {
       throw new NotFoundException('Asset not found or asset is not a video');
     }
 
-    // The unedited source is the owner's working copy in the quick editor (FL-113). Anyone else,
-    // including a shared link or a partner, is always given what the owner published.
-    const unedited = !edited && auth.user?.id === asset.ownerId && !auth.sharedLink;
-    const filepath = (unedited ? null : asset.editedVideoPath) || asset.encodedVideoPath || asset.originalPath;
+    const requestRawWorkingCopy = !edited && auth.user?.id === videoRecord.ownerId && !auth.sharedLink;
+    const targetPath =
+      (requestRawWorkingCopy ? null : videoRecord.editedVideoPath) ||
+      videoRecord.encodedVideoPath ||
+      videoRecord.originalPath;
 
-    return this.withOriginalLocationPolicy(auth, { id, ownerId: asset.ownerId }, 'playback', {
-      path: filepath,
-      contentType: mimeTypes.lookup(filepath),
+    return this.withOriginalLocationPolicy(auth, { id, ownerId: videoRecord.ownerId }, 'playback', {
+      path: targetPath,
+      contentType: mimeTypes.lookup(targetPath),
       cacheControl: CacheControl.PrivateWithCache,
     });
   }
@@ -1877,65 +1908,59 @@ export class AssetMediaService extends BaseService {
   }
 
   async bulkUploadCheck(auth: AuthDto, dto: AssetBulkUploadCheckDto): Promise<AssetBulkUploadCheckResponseDto> {
-    const checksums: Buffer[] = dto.assets.map((asset) => fromChecksum(asset.checksum));
-    // Frameleaf's apps send SHA-256, matched as stored. Upstream Immich clients
-    // hash with SHA-1, so resolve those digests through the SHA-1 recorded at
-    // upload or by the checksum check. Translating to the stored digest
-    // (rather than matching separately) keeps the duplicate lookup on the
-    // single filtered query, hidden-content rules included.
-    const translations = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, checksums);
-    const lookups = [...checksums, ...translations.map(({ checksum }) => checksum)];
-    const duplicateOptions = this.getDuplicateCheckOptions(auth);
-    const results = duplicateOptions
-      ? await this.assetRepository.getByChecksums(auth.user.id, lookups, duplicateOptions)
-      : await this.assetRepository.getByChecksums(auth.user.id, lookups);
-    const checksumMap: Record<string, { id: string; isTrashed: boolean }> = {};
+    const requestedDigests = dto.assets.map((entry) => fromChecksum(entry.checksum));
+    const aliasRecords = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, requestedDigests);
+    const lookupDigests = [...requestedDigests, ...aliasRecords.map((entry) => entry.checksum)];
 
-    // Media health: a match whose original is gone is accepted, so the upload can restore it. So is a
-    // photo in the Trash while the account lets uploads bring them back (FL-556).
-    const trashOpen = isTrashReuploadOpen(getPreferences(await this.userRepository.getMetadata(auth.user.id)));
-    const managed = results.filter(({ deletedAt, libraryId, isExternal }) => !deletedAt && !libraryId && !isExternal);
-    // FL-1472: a damaged original whose finding asks for a re-upload has no good file either
-    const files = await this.originalFiles(managed);
-    const good = new Map(managed.map(({ id }, index) => [id, files[index] === 'good'] as const));
-    const present = results.map(({ id, deletedAt, status, libraryId, isExternal }) => {
-      if (libraryId || isExternal) {
-        return true;
-      }
-      if (deletedAt) {
-        return !(trashOpen && status === AssetStatus.Trashed);
-      }
-      return good.get(id) ?? true;
-    });
-    for (const [index, { id, deletedAt, checksum }] of results.entries()) {
-      if (present[index]) {
-        checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };
+    const filterOptions = this.getDuplicateCheckOptions(auth);
+    const matchedAssets = filterOptions
+      ? await this.assetRepository.getByChecksums(auth.user.id, lookupDigests, filterOptions)
+      : await this.assetRepository.getByChecksums(auth.user.id, lookupDigests);
+
+    const allowTrashReupload = isTrashReuploadOpen(getPreferences(await this.userRepository.getMetadata(auth.user.id)));
+    const managedActive = matchedAssets.filter((item) => !item.deletedAt && !item.libraryId && !item.isExternal);
+    const fileStatuses = await this.originalFiles(managedActive);
+    const healthyMap = new Map(managedActive.map((item, index) => [item.id, fileStatuses[index] === 'good'] as const));
+
+    const duplicateByHex = new Map<string, { id: string; isTrashed: boolean }>();
+    for (const item of matchedAssets) {
+      const stillPresent =
+        Boolean(item.libraryId || item.isExternal) ||
+        (item.deletedAt
+          ? !(allowTrashReupload && item.status === AssetStatus.Trashed)
+          : (healthyMap.get(item.id) ?? true));
+      if (stillPresent) {
+        duplicateByHex.set(item.checksum.toString('hex'), { id: item.id, isTrashed: Boolean(item.deletedAt) });
       }
     }
 
-    const withheld = await this.withheldDuplicates(
-      auth,
-      lookups.filter((checksum) => results.every((match) => !match.checksum.equals(checksum))),
+    const unmatchedDigests = lookupDigests.filter((digest) =>
+      matchedAssets.every((match) => !match.checksum.equals(digest)),
     );
-    // FL-813: what the account deleted and asked not to have uploaded again would be refused
-    const deleted = new Set((await this.deletedByOwner(auth, lookups)).map((checksum) => checksum.toString('hex')));
+    const withheldSet = await this.withheldDuplicates(auth, unmatchedDigests);
+    const ownerDeletedSet = new Set(
+      (await this.deletedByOwner(auth, lookupDigests)).map((digest) => digest.toString('hex')),
+    );
 
-    for (const { sha1, checksum } of translations) {
-      const match = checksumMap[checksum.toString('hex')];
-      if (match) {
-        checksumMap[sha1.toString('hex')] = match;
+    for (const { sha1, checksum } of aliasRecords) {
+      const targetHex = checksum.toString('hex');
+      const aliasHex = sha1.toString('hex');
+      const matched = duplicateByHex.get(targetHex);
+      if (matched) {
+        duplicateByHex.set(aliasHex, matched);
       }
-      if (deleted.has(checksum.toString('hex'))) {
-        deleted.add(sha1.toString('hex'));
+      if (ownerDeletedSet.has(targetHex)) {
+        ownerDeletedSet.add(aliasHex);
       }
-      if (withheld.has(checksum.toString('hex'))) {
-        withheld.add(sha1.toString('hex'));
+      if (withheldSet.has(targetHex)) {
+        withheldSet.add(aliasHex);
       }
     }
 
     return {
       results: dto.assets.map(({ id }, index) => {
-        const duplicate = checksumMap[checksums[index].toString('hex')];
+        const hexDigest = requestedDigests[index].toString('hex');
+        const duplicate = duplicateByHex.get(hexDigest);
         if (duplicate) {
           return {
             id,
@@ -1945,34 +1970,27 @@ export class AssetMediaService extends BaseService {
             isTrashed: duplicate.isTrashed,
           };
         }
-        if (withheld.has(checksums[index].toString('hex'))) {
-          // no id and no Trash flag: the match stays unnamed, as the upload itself would answer
+        if (withheldSet.has(hexDigest)) {
           return { id, action: AssetUploadAction.REJECT, reason: AssetRejectReason.DUPLICATE };
         }
-        if (deleted.has(checksums[index].toString('hex'))) {
-          // a new field, not a new reason: apps decode `reason` strictly
+        if (ownerDeletedSet.has(hexDigest)) {
           return { id, action: AssetUploadAction.REJECT, deletedByOwner: true };
         }
-
-        return {
-          id,
-          action: AssetUploadAction.ACCEPT,
-        };
+        return { id, action: AssetUploadAction.ACCEPT };
       }),
     };
   }
 
-  private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string) {
-    // FL-887: every item added through a link goes in its log, with the visitor's name when the link asks for one
-    const uploader = (sharedLink.askUploaderName && uploaderName?.trim()) || null;
+  private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string): Promise<void> {
+    const normalizedUploader = (sharedLink.askUploaderName && uploaderName?.trim()) || null;
     if (sharedLink.uploadLimit !== null && sharedLink.uploadLimit !== undefined) {
-      const recorded = await this.sharedLinkRepository.recordUploadWithinLimit(
+      const accepted = await this.sharedLinkRepository.recordUploadWithinLimit(
         sharedLink.id,
         assetId,
-        uploader,
+        normalizedUploader,
         sharedLink.uploadLimit,
       );
-      if (!recorded) {
+      if (!accepted) {
         throw new ForbiddenException({
           message: SHARED_LINK_FULL_MESSAGE,
           error: 'Forbidden',
@@ -1981,7 +1999,7 @@ export class AssetMediaService extends BaseService {
         });
       }
     } else {
-      await this.sharedLinkRepository.recordUpload(sharedLink.id, assetId, uploader);
+      await this.sharedLinkRepository.recordUpload(sharedLink.id, assetId, normalizedUploader);
     }
 
     if (!sharedLink.albumId) {
@@ -1989,18 +2007,18 @@ export class AssetMediaService extends BaseService {
       return;
     }
 
-    const album = await this.albumRepository.getById(sharedLink.albumId, { withAssets: false });
-    if (!album) {
+    const targetAlbum = await this.albumRepository.getById(sharedLink.albumId, { withAssets: false });
+    if (!targetAlbum) {
       return;
     }
 
-    await this.albumRepository.addAssetIds(album.id, [assetId]);
-    await this.albumRepository.updateThumbnails([album.id]);
-    const userIds = album.albumUsers.map(({ user }) => user.id);
+    await this.albumRepository.addAssetIds(targetAlbum.id, [assetId]);
+    await this.albumRepository.updateThumbnails([targetAlbum.id]);
+    const memberIds = targetAlbum.albumUsers.map((entry) => entry.user.id);
     await this.eventRepository.emit('AlbumUpdate', {
-      id: album.id,
-      userIds,
-      recipientIds: userIds,
+      id: targetAlbum.id,
+      userIds: memberIds,
+      recipientIds: memberIds,
     });
   }
 
@@ -2070,8 +2088,9 @@ export class AssetMediaService extends BaseService {
     }
   }
 
-  private requireQuota(auth: AuthDto, size: number) {
-    if (auth.user.quotaSizeInBytes !== null && auth.user.quotaSizeInBytes < auth.user.quotaUsageInBytes + size) {
+  private requireQuota(auth: AuthDto, incomingBytes: number): void {
+    const quotaLimit = auth.user.quotaSizeInBytes;
+    if (quotaLimit !== null && auth.user.quotaUsageInBytes + incomingBytes > quotaLimit) {
       throw new BadRequestException('Quota has been exceeded!');
     }
   }

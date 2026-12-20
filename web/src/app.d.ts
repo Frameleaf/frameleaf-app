@@ -3,8 +3,6 @@ import type en from '$i18n/en.json';
 
 /// <reference types="@sveltejs/kit" />
 
-// See https://kit.svelte.dev/docs/types#app
-// for information about these interfaces
 declare namespace App {
   interface PageData {
     meta: {
@@ -23,7 +21,7 @@ declare namespace App {
 }
 
 interface Element {
-  // Make optional, because it's unavailable on iPhones.
+  // Optional because Safari on iOS omits Element.prototype.requestFullscreen.
   requestFullscreen?(options?: FullscreenOptions): Promise<void>;
 }
 

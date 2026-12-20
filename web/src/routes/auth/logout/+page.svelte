@@ -1,28 +1,32 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
   import { consumeLogoutPreference } from '$lib/frameleaf/auth-session-preference';
-  import { goto } from '$app/navigation';
-  import { page } from '$app/state';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { t } from 'svelte-i18n';
 
-  consumeLogoutPreference();
-  // FL-1771: when the server could not end the session, the person is still signed in; leave the
-  // "Signing out" page rather than wait on it or pretend the sign-out happened
-  const requested = Route.continue(page.url.searchParams.get('continue'), '');
-  const destination = requested ? Route.setupContinue(requested, page.url.href) : undefined;
-  void authManager.logout({ continue: destination }).then((signedOut) => {
-    if (signedOut) {
+  const runSignOut = async () => {
+    consumeLogoutPreference();
+
+    const requestedTarget = Route.continue(page.url.searchParams.get('continue'), '');
+    const nextDestination = requestedTarget ? Route.setupContinue(requestedTarget, page.url.href) : undefined;
+    const ended = await authManager.logout({ continue: nextDestination });
+
+    if (ended) {
       return;
     }
+
     if (history.length > 1) {
       history.back();
     } else {
-      void goto(Route.photos(), { replaceState: true });
+      await goto(Route.photos(), { replaceState: true });
     }
-  });
+  };
+
+  void runSignOut();
 </script>
 
 <AuthShell withHeader={false}>

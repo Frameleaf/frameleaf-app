@@ -1,36 +1,44 @@
-import { Selectable } from 'kysely';
-import { PersonTable } from 'src/schema/tables/person.table.js';
-import { PersonLike } from 'test/factories/types.js';
+import type { Selectable } from 'kysely';
+import type { PersonTable } from 'src/schema/tables/person.table.js';
+import type { PersonLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createPersonRow(overrides: PersonLike): Selectable<PersonTable> {
+  return {
+    personGroupId: newUuid(),
+    ownerId: newUuid(),
+    linkedUserId: null,
+    faceAssetId: null,
+    name: 'person',
+    birthDate: null,
+    color: null,
+    thumbnailPath: '/data/thumbs/person-thumbnail.jpg',
+    isFavorite: false,
+    isFeaturedFaceManual: false,
+    isHidden: false,
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class PersonFactory {
-  private constructor(private readonly value: Selectable<PersonTable>) {}
+  readonly #row: Selectable<PersonTable>;
 
-  static create(dto: PersonLike = {}) {
-    return PersonFactory.from(dto).build();
+  private constructor(row: Selectable<PersonTable>) {
+    this.#row = row;
   }
 
-  static from(dto: PersonLike = {}) {
-    return new PersonFactory({
-      birthDate: null,
-      color: null,
-      createdAt: newDate(),
-      faceAssetId: null,
-      personGroupId: newUuid(),
-      isFavorite: false,
-      isFeaturedFaceManual: false,
-      isHidden: false,
-      linkedUserId: null,
-      name: 'person',
-      ownerId: newUuid(),
-      thumbnailPath: '/data/thumbs/person-thumbnail.jpg',
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      ...dto,
-    });
+  static from(overrides: PersonLike = {}): PersonFactory {
+    return new PersonFactory(createPersonRow(overrides));
   }
 
-  build() {
-    return { ...this.value };
+  static create(overrides: PersonLike = {}) {
+    return PersonFactory.from(overrides).build();
+  }
+
+  build(): Selectable<PersonTable> {
+    return { ...this.#row };
   }
 }

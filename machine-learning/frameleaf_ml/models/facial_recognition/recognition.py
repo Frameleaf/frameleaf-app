@@ -1,3 +1,7 @@
+"""ArcFace face recognition model with dynamic batch-axis derivation and optional eye scoring."""
+
+from __future__ import annotations
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -25,8 +29,10 @@ from frameleaf_ml.schemas import (
 from frameleaf_ml.sessions import runtime_cache_dir
 from frameleaf_ml.sessions.ort import OrtSession
 
-from ._ops import align_face
+from ._ops import ALIGNED_SIZE, align_face
 from .landmarks import FaceLandmarker, eye_scores, grey_image
+
+_UNBATCHED_PROVIDERS = frozenset({"MIGraphXExecutionProvider", "OpenVINOExecutionProvider"})
 
 
 class FaceRecognizer(InferenceModel):
@@ -35,14 +41,13 @@ class FaceRecognizer(InferenceModel):
 
     def __init__(self, model_name: str, **model_kwargs: Any) -> None:
         super().__init__(model_name, **model_kwargs)
-        max_batch_size = settings.max_batch_size and settings.max_batch_size.facial_recognition
-        self.batch_size = max_batch_size if max_batch_size else self._batch_size_default
+        configured = settings.max_batch_size.facial_recognition if settings.max_batch_size else None
+        self.batch_size = configured if configured else self._batch_size_default
         self.landmarker: FaceLandmarker | None = None
         self._landmarker_lock = Lock()
 
     def download(self) -> None:
         if settings.model_downloads and self._changed_since_download():
-            # FL-1775: older releases saved the batch-axis copy over model.onnx; fetch the original again.
             log.warning(f"Face model '{self.model_name}' changed since it was downloaded; downloading it again")
             try:
                 self._download()
@@ -52,19 +57,19 @@ class FaceRecognizer(InferenceModel):
 
     def _changed_since_download(self) -> bool:
         relative = self.model_path.relative_to(self.cache_dir).as_posix()
-        metadata = self.cache_dir / ".cache" / "huggingface" / "download" / f"{relative}.metadata"
+        meta_path = self.cache_dir / ".cache" / "huggingface" / "download" / f"{relative}.metadata"
         try:
-            timestamp = float(metadata.read_text().splitlines()[2])
-            # Same 1s tolerance huggingface_hub uses before it re-hashes a local file.
-            return self.model_path.stat().st_mtime - 1 > timestamp
+            recorded_mtime = float(meta_path.read_text().splitlines()[2])
+            return self.model_path.stat().st_mtime - 1 > recorded_mtime
         except (OSError, IndexError, ValueError):
             return False
 
     def _load(self) -> ModelSession:
         session = self._make_session(self.model_path)
-        if (not self.batch_size or self.batch_size > 1) and str(session.get_inputs()[0].shape[0]) != "batch":
-            derived = self._add_batch_axis(self.model_path)
-            session = self._make_session(derived)
+        wants_batching = not self.batch_size or self.batch_size > 1
+        if wants_batching and str(session.get_inputs()[0].shape[0]) != "batch":
+            derived_path = self._add_batch_axis(self.model_path)
+            session = self._make_session(derived_path)
             if isinstance(session, OrtSession):
                 session.source_model_path = self.model_path
         return session
@@ -86,18 +91,26 @@ class FaceRecognizer(InferenceModel):
     ) -> FacialRecognitionOutput:
         if faces["boxes"].shape[0] == 0:
             return []
+
         image = np.asarray(decode_pil(inputs), dtype=np.uint8)
         landmarks = faces["landmarks"]
-        batch_size = self.batch_size or len(landmarks)
-        batches = []
-        for i in range(0, len(landmarks), batch_size):
-            crops = np.stack([align_face(image, kps).transpose(2, 0, 1) for kps in landmarks[i : i + batch_size]])
-            batches.append(self._predict_batch(normalize(crops, mean=127.5, std=127.5)))
-        embeddings = batches[0] if len(batches) == 1 else np.concatenate(batches, axis=0)
-        output = self.postprocess(faces, embeddings)
+        total = len(landmarks)
+        step = self.batch_size or total
+
+        chunks: list[NDArray[np.float32]] = []
+        for start in range(0, total, step):
+            slice_kps = landmarks[start : start + step]
+            # Preallocate the NCHW batch tensor to avoid an extra stack copy per batch.
+            batch_crops = np.empty((len(slice_kps), 3, ALIGNED_SIZE, ALIGNED_SIZE), dtype=np.float32)
+            for idx, kps in enumerate(slice_kps):
+                batch_crops[idx] = align_face(image, kps).transpose(2, 0, 1)
+            chunks.append(self._predict_batch(normalize(batch_crops, mean=127.5, std=127.5)))
+
+        embeddings = chunks[0] if len(chunks) == 1 else np.concatenate(chunks, axis=0)
+        results = self.postprocess(faces, embeddings)
         if eyeScores:
-            self._add_eye_scores(image, faces, output, landmarker=landmarker)
-        return output
+            self._add_eye_scores(image, faces, results, landmarker=landmarker)
+        return results
 
     def _add_eye_scores(
         self,
@@ -106,21 +119,19 @@ class FaceRecognizer(InferenceModel):
         output: FacialRecognitionOutput,
         landmarker: FaceLandmarker | None = None,
     ) -> None:
-        """FL-843: `eyesOpen` and `eyeSharpness` on each face, only when the request asks (`eyeScores`)."""
-        active_landmarker = landmarker or self.landmarker
-        if active_landmarker is None:
+        active = landmarker or self.landmarker
+        if active is None:
             with self._landmarker_lock:
                 if self.landmarker is None:
                     self.landmarker = FaceLandmarker(cache_dir=self.cache_dir.parent / "buffalo_l-landmarks")
-                active_landmarker = self.landmarker
+                active = self.landmarker
         try:
-            points = active_landmarker.predict(image, faces["boxes"])
+            points = active.predict(image, faces["boxes"])
         except ModelUnavailableError:
-            # The faces still count; their eye scores stay empty until the landmark model can be fetched.
             log.warning("Eye scores skipped: the face landmark model isn't available")
             return
         grey = grey_image(image)
-        for face, box, face_points in zip(output, faces["boxes"], points):
+        for face, box, face_points in zip(output, faces["boxes"], points, strict=True):
             face["eyesOpen"], face["eyeSharpness"] = eye_scores(grey, box, face_points)
 
     def _predict_batch(self, crops: NDArray[np.float32]) -> NDArray[np.float32]:
@@ -128,11 +139,11 @@ class FaceRecognizer(InferenceModel):
         if not self.batch_size or crops.shape[0] <= self.batch_size:
             return self.session.run(None, {input_name: crops})[0]
 
-        batches = [
-            self.session.run(None, {input_name: crops[i : i + self.batch_size]})[0]
-            for i in range(0, crops.shape[0], self.batch_size)
+        parts = [
+            self.session.run(None, {input_name: crops[offset : offset + self.batch_size]})[0]
+            for offset in range(0, crops.shape[0], self.batch_size)
         ]
-        return np.concatenate(batches, axis=0)
+        return np.concatenate(parts, axis=0)
 
     def postprocess(self, faces: FaceDetectionOutput, embeddings: NDArray[np.float32]) -> FacialRecognitionOutput:
         return [
@@ -147,28 +158,27 @@ class FaceRecognizer(InferenceModel):
     def _add_batch_axis(self, model_path: Path) -> Path:
         log.debug(f"Adding batch axis to model {model_path}")
         proto = onnx.load(model_path)
-        static_input_dims = [shape.dim_value for shape in proto.graph.input[0].type.tensor_type.shape.dim[1:]]
-        static_output_dims = [shape.dim_value for shape in proto.graph.output[0].type.tensor_type.shape.dim[1:]]
-        input_dims = {proto.graph.input[0].name: ["batch"] + static_input_dims}
-        output_dims = {proto.graph.output[0].name: ["batch"] + static_output_dims}
-        updated_proto = update_inputs_outputs_dims(proto, input_dims, output_dims)
-        # FL-1775: model files must keep their catalogue hashes (staged or downloaded); embed external tensors in a
-        # derivative outside the model folder instead.
-        convert_model_from_external_data(updated_proto)
-        output_path = runtime_cache_dir(model_path, beside_model=False) / model_path.name
-        with TemporaryDirectory(dir=output_path.parent) as directory:
-            temporary_path = Path(directory) / model_path.name
-            onnx.save(updated_proto, temporary_path)
-            temporary_path.replace(output_path)
-        return output_path
+        in_node = proto.graph.input[0]
+        out_node = proto.graph.output[0]
+        in_tail = [dim.dim_value for dim in in_node.type.tensor_type.shape.dim[1:]]
+        out_tail = [dim.dim_value for dim in out_node.type.tensor_type.shape.dim[1:]]
+        updated = update_inputs_outputs_dims(
+            proto,
+            {in_node.name: ["batch", *in_tail]},
+            {out_node.name: ["batch", *out_tail]},
+        )
+        # Preserve original model hashes by writing the batched derivative into runtime cache.
+        convert_model_from_external_data(updated)
+        target = runtime_cache_dir(model_path, beside_model=False) / model_path.name
+        with TemporaryDirectory(dir=target.parent) as tmp_dir:
+            staged = Path(tmp_dir) / model_path.name
+            onnx.save(updated, staged)
+            staged.replace(target)
+        return target
 
     @property
     def _batch_size_default(self) -> int | None:
         providers = ort.get_available_providers()
-        if (
-            self.model_format == ModelFormat.ONNX
-            and "MIGraphXExecutionProvider" not in providers
-            and "OpenVINOExecutionProvider" not in providers
-        ):
+        if self.model_format == ModelFormat.ONNX and not any(p in _UNBATCHED_PROVIDERS for p in providers):
             return None
         return 1

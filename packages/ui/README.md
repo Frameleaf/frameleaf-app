@@ -1,5 +1,7 @@
-# Frameleaf UI
+# Frameleaf UI (`@frameleaf/ui`)
 
-Local application UI based on `@immich/ui` 0.86.0 (npm integrity `sha512-fYasHw5DcEOiEQh0iDjn/pt7xj4fSjU0qCmrVqD+7HblAW1KhTmg27GHm0RwNlTsrKdNroiXH+WszL6eyxvjdg==`). The retained Svelte, JavaScript, CSS and declarations are checked in under `dist/`; unused exports and their unreachable modules are excluded. Preserve the included MIT license and copyright.
+Frameleaf 1.4.0 component library, runtime UI managers, and Tailwind 4 semantic theme built with Svelte 5 runes and TypeScript.
 
-Frameleaf owns subsequent changes here. The FL-139 icon accessibility, RTL mirroring and modal-label fixes are applied directly. No package download, patch installation or separate UI build is required.
+- Source modules live directly under `src/` and are compiled by Vite and SvelteKit as a workspace package — no separate package build step is required.
+- Theme styling in `src/theme/default.css` derives its Tailwind color ramps directly from Frameleaf `--fl-*` semantic tokens.
+- Includes accessible icon handling (automatic decorative hiding and RTL directional mirroring), modal/toast/menu/command-palette managers, persisted state helpers, and decimal byte-unit formatting.

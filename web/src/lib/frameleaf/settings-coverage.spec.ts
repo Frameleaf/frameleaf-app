@@ -29,7 +29,7 @@ type Schema = {
 };
 
 const root = resolve(process.cwd(), '..');
-const spec = JSON.parse(readFileSync(resolve(root, 'open-api/immich-openapi-specs.json'), 'utf8')) as {
+const spec = JSON.parse(readFileSync(resolve(root, 'open-api/frameleaf-openapi.json'), 'utf8')) as {
   components: { schemas: Record<string, Schema> };
 };
 const schemas = spec.components.schemas;

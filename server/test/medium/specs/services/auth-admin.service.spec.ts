@@ -7,60 +7,62 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(AuthAdminService, {
-    database: db || defaultDatabase,
+const createHarness = (database?: Kysely<DB>) =>
+  newMediumService(AuthAdminService, {
+    database: database ?? sharedDb,
     real: [UserRepository],
     mock: [LoggingRepository],
   });
-};
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(AuthAdminService.name, () => {
   describe('unlinkAll', () => {
-    it('should reset user.oauthId', async () => {
-      const { sut, ctx } = setup();
-      const userRepo = ctx.get(UserRepository);
-      const { user } = await ctx.newUser({ oauthId: 'test-oauth-id' });
-      const auth = factory.auth();
+    it('clears oauthId for an active user account', async () => {
+      const { sut, ctx } = createHarness();
+      const users = ctx.get(UserRepository);
+      const { user: account } = await ctx.newUser({ oauthId: 'oauth-subject-active' });
 
-      await expect(sut.unlinkAll(auth)).resolves.toBeUndefined();
-      await expect(userRepo.get(user.id, { withDeleted: true })).resolves.toEqual(
+      await expect(sut.unlinkAll(factory.auth())).resolves.toBeUndefined();
+      await expect(users.get(account.id, { withDeleted: true })).resolves.toEqual(
         expect.objectContaining({ oauthId: null }),
       );
     });
 
-    it('should reset a deleted user', async () => {
-      const { sut, ctx } = setup();
-      const userRepo = ctx.get(UserRepository);
-      const { user } = await ctx.newUser({ oauthId: 'test-oauth-id', deletedAt: new Date() });
-      const auth = factory.auth();
+    it('clears oauthId for a soft-deleted user account', async () => {
+      const { sut, ctx } = createHarness();
+      const users = ctx.get(UserRepository);
+      const { user: removedAccount } = await ctx.newUser({
+        oauthId: 'oauth-subject-deleted',
+        deletedAt: new Date(),
+      });
 
-      await expect(sut.unlinkAll(auth)).resolves.toBeUndefined();
-      await expect(userRepo.get(user.id, { withDeleted: true })).resolves.toEqual(
+      await expect(sut.unlinkAll(factory.auth())).resolves.toBeUndefined();
+      await expect(users.get(removedAccount.id, { withDeleted: true })).resolves.toEqual(
         expect.objectContaining({ oauthId: null }),
       );
     });
 
-    it('should reset multiple users', async () => {
-      const { sut, ctx } = setup();
-      const userRepo = ctx.get(UserRepository);
-      const { user: user1 } = await ctx.newUser({ oauthId: '1' });
-      const { user: user2 } = await ctx.newUser({ oauthId: '2', deletedAt: new Date() });
-      const auth = factory.auth();
+    it('clears oauthId across both active and soft-deleted accounts simultaneously', async () => {
+      const { sut, ctx } = createHarness();
+      const users = ctx.get(UserRepository);
+      const { user: activeAccount } = await ctx.newUser({ oauthId: 'oauth-batch-1' });
+      const { user: removedAccount } = await ctx.newUser({
+        oauthId: 'oauth-batch-2',
+        deletedAt: new Date(),
+      });
 
-      await expect(sut.unlinkAll(auth)).resolves.toBeUndefined();
-      await expect(userRepo.get(user1.id, { withDeleted: true })).resolves.toEqual(
-        expect.objectContaining({ oauthId: null }),
-      );
-      await expect(userRepo.get(user2.id, { withDeleted: true })).resolves.toEqual(
-        expect.objectContaining({ oauthId: null }),
-      );
+      await expect(sut.unlinkAll(factory.auth())).resolves.toBeUndefined();
+
+      for (const accountId of [activeAccount.id, removedAccount.id]) {
+        await expect(users.get(accountId, { withDeleted: true })).resolves.toEqual(
+          expect.objectContaining({ oauthId: null }),
+        );
+      }
     });
   });
 });

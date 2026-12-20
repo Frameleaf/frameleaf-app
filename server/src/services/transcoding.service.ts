@@ -22,74 +22,101 @@ import { BaseService } from 'src/services/base.service.js';
 import { isVideoStreamSessionPkConstraint } from 'src/utils/database.js';
 import { BaseConfig } from 'src/utils/media.js';
 
-type Session = {
-  assetId: string;
+const STDERR_TAIL_LIMIT_BYTES = 65_536;
+
+interface HlsSessionState {
+  readonly id: string;
+  readonly assetId: string;
+  readonly ownerId: string;
   expiresAt: Date;
   leaseRenewal?: Promise<void>;
-  id: string;
   lastActivityTime: Date;
   lastClientRequestedSegment: number | null;
   lastCompletedSegment: number | null;
-  ownerId: string;
-  paused: boolean;
-  process: ChildProcess | null;
-  starting: boolean;
-  // Bumped per start attempt so a superseded start doesn't clear `starting` under a newer one.
-  startToken: number;
-  startSegment: number | null;
   variantIndex: number | null;
+  startSegment: number | null;
+  process: ChildProcess | null;
+  paused: boolean;
+  starting: boolean;
+  /** Monotonic generation counter to invalidate superseded async starts or ended sessions. */
+  startToken: number;
+}
+
+const createSessionState = (
+  id: string,
+  assetId: string,
+  ownerId: string,
+  expiresAt: Date,
+  now: Date,
+): HlsSessionState => ({
+  id,
+  assetId,
+  ownerId,
+  expiresAt,
+  lastActivityTime: now,
+  lastClientRequestedSegment: null,
+  lastCompletedSegment: null,
+  variantIndex: null,
+  startSegment: null,
+  process: null,
+  paused: false,
+  starting: false,
+  startToken: 0,
+});
+
+const getExpectedSegmentIndex = (session: HlsSessionState): number | null =>
+  session.lastCompletedSegment === null ? session.startSegment : session.lastCompletedSegment + 1;
+
+const computeSegmentTiming = (
+  packetCount: number,
+  timeBase: number,
+  totalDuration: number,
+  startSegment: number,
+): { gop: number; seekSeconds: number } => {
+  const fps = (packetCount * timeBase) / totalDuration;
+  const gop = Math.ceil(HLS_SEGMENT_DURATION * fps);
+  // Seek to the midpoint between CFR slots (startSegment * gop - 1) and (startSegment * gop)
+  // so accurate seeking retains the frame quantized to the requested segment boundary.
+  const seekSeconds = startSegment > 0 ? (startSegment * gop - 0.5) / fps : 0;
+  return { gop, seekSeconds };
 };
 
 @Injectable()
 export class TranscodingService extends BaseService {
-  private sessions = new Map<string, Session>();
+  private readonly sessions = new Map<string, HlsSessionState>();
   private videoInterfaces: VideoInterfaces = { dri: [], mali: false };
-  private cleanupInterval: NodeJS.Timeout | null = null;
+  private inactivitySweepTimer: NodeJS.Timeout | null = null;
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
-  async onBootstrap() {
-    const [videoInterfaces] = await Promise.all([this.storageCore.getVideoInterfaces(), this.removeExpiredSessions()]);
-    this.videoInterfaces = videoInterfaces;
+  async onBootstrap(): Promise<void> {
+    const [interfaces] = await Promise.all([this.storageCore.getVideoInterfaces(), this.sweepExpiredSessions()]);
+    this.videoInterfaces = interfaces;
   }
 
   @OnEvent({ name: 'AppShutdown', workers: [FrameleafWorker.Microservices] })
-  onShutdown() {
-    if (this.cleanupInterval) {
-      clearInterval(this.cleanupInterval);
-      this.cleanupInterval = null;
-    }
-    return Promise.all(this.sessions.values().map(({ id }) => this.onSessionEnd({ sessionId: id })));
+  onShutdown(): Promise<void[]> {
+    this.clearSweepTimer();
+    const activeIds = this.sessions.keys().toArray();
+    return Promise.all(activeIds.map((sessionId) => this.onSessionEnd({ sessionId })));
   }
 
   @OnJob({ name: JobName.HlsSessionCleanup, queue: QueueName.BackgroundTask })
-  onHlsSessionCleanup() {
-    return this.removeExpiredSessions();
+  onHlsSessionCleanup(): Promise<void> {
+    return this.sweepExpiredSessions();
   }
 
   @OnEvent({ name: 'HlsSessionRequest', server: true, workers: [FrameleafWorker.Microservices] })
-  async onSessionRequest({ assetId, sessionId, ownerId }: ArgOf<'HlsSessionRequest'>) {
+  async onSessionRequest({ assetId, sessionId, ownerId }: ArgOf<'HlsSessionRequest'>): Promise<void> {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + HLS_LEASE_DURATION_MS);
+
     try {
-      const expiresAt = new Date(Date.now() + HLS_LEASE_DURATION_MS);
       await this.videoStreamRepository.createSession({ id: sessionId, assetId, expiresAt });
-      this.sessions.set(sessionId, {
-        assetId,
-        expiresAt,
-        id: sessionId,
-        lastActivityTime: new Date(),
-        lastClientRequestedSegment: null,
-        lastCompletedSegment: null,
-        ownerId,
-        paused: false,
-        process: null,
-        starting: false,
-        startToken: 0,
-        startSegment: null,
-        variantIndex: null,
-      });
-      this.cleanupInterval ??= setInterval(() => void this.removeInactiveSessions(), HLS_CLEANUP_INTERVAL_MS);
+      this.sessions.set(sessionId, createSessionState(sessionId, assetId, ownerId, expiresAt, now));
+      this.ensureSweepTimer();
       this.websocketRepository.serverSend('HlsSessionResult', { sessionId });
     } catch (error) {
-      // If insertion failed due to a PK constraint, another worker has already created a session for this ID.
+      // A PK conflict means another worker already claimed this session ID.
       if (!isVideoStreamSessionPkConstraint(error)) {
         this.logger.error(`Failed to create HLS session ${sessionId}: ${error}`);
         this.websocketRepository.serverSend('HlsSessionResult', { sessionId, error: 'Failed to create HLS session' });
@@ -98,24 +125,25 @@ export class TranscodingService extends BaseService {
   }
 
   @OnEvent({ name: 'HlsSessionEnd', server: true, workers: [FrameleafWorker.Microservices] })
-  async onSessionEnd({ sessionId }: ArgOf<'HlsSessionEnd'>) {
+  async onSessionEnd({ sessionId }: ArgOf<'HlsSessionEnd'>): Promise<void> {
     const session = this.sessions.get(sessionId);
     if (!session) {
       return;
     }
+
     this.sessions.delete(sessionId);
     session.startToken++;
-    if (this.cleanupInterval && this.sessions.size === 0) {
-      clearInterval(this.cleanupInterval);
-      this.cleanupInterval = null;
+    if (this.sessions.size === 0) {
+      this.clearSweepTimer();
     }
-    this.stopTranscode(session);
-    await this.removeSessionDir(session);
+
+    this.terminateProcess(session);
+    await this.cleanupSessionDirectory(session);
     await this.videoStreamRepository.deleteSession(sessionId);
   }
 
   @OnEvent({ name: 'HlsHeartbeat', server: true, workers: [FrameleafWorker.Microservices] })
-  async onHeartbeat({ sessionId, segmentIndex }: ArgOf<'HlsHeartbeat'>) {
+  async onHeartbeat({ sessionId, segmentIndex }: ArgOf<'HlsHeartbeat'>): Promise<void> {
     const session = this.sessions.get(sessionId);
     if (!session) {
       return;
@@ -126,19 +154,21 @@ export class TranscodingService extends BaseService {
 
     if (segmentIndex !== undefined) {
       session.lastClientRequestedSegment = segmentIndex;
-      this.applyBackpressure(session);
+      this.evaluateBackpressure(session);
     }
 
     if (session.leaseRenewal) {
       return session.leaseRenewal;
     }
-    if (session.expiresAt.getTime() - now.getTime() >= HLS_LEASE_DURATION_MS / 2) {
+
+    const remainingMs = session.expiresAt.getTime() - now.getTime();
+    if (remainingMs >= HLS_LEASE_DURATION_MS / 2) {
       return;
     }
 
-    const expiresAt = new Date(now.getTime() + HLS_LEASE_DURATION_MS);
-    const renewal = Promise.resolve(this.videoStreamRepository.extendSession(sessionId, expiresAt)).then(() => {
-      session.expiresAt = expiresAt;
+    const nextExpiresAt = new Date(now.getTime() + HLS_LEASE_DURATION_MS);
+    const renewal = Promise.resolve(this.videoStreamRepository.extendSession(sessionId, nextExpiresAt)).then(() => {
+      session.expiresAt = nextExpiresAt;
     });
     session.leaseRenewal = renewal;
     try {
@@ -149,7 +179,7 @@ export class TranscodingService extends BaseService {
   }
 
   @OnEvent({ name: 'HlsSegmentRequest', server: true, workers: [FrameleafWorker.Microservices] })
-  async onSegmentRequest({ sessionId, variantIndex, segmentIndex }: ArgOf<'HlsSegmentRequest'>) {
+  async onSegmentRequest({ sessionId, variantIndex, segmentIndex }: ArgOf<'HlsSegmentRequest'>): Promise<void> {
     const session = this.sessions.get(sessionId);
     if (!session) {
       return;
@@ -157,32 +187,34 @@ export class TranscodingService extends BaseService {
 
     session.variantIndex ??= variantIndex;
     session.startSegment ??= segmentIndex;
-    const curSegment = session.lastCompletedSegment === null ? session.startSegment : session.lastCompletedSegment + 1;
-    const isNeedsRestart =
+
+    const expectedSegment = getExpectedSegmentIndex(session)!;
+    const requiresRestart =
       session.variantIndex !== variantIndex ||
       segmentIndex < session.startSegment ||
-      segmentIndex > curSegment + HLS_RESTART_LOOKAHEAD_SEGMENTS;
-    if (isNeedsRestart) {
-      this.stopTranscode(session);
+      segmentIndex > expectedSegment + HLS_RESTART_LOOKAHEAD_SEGMENTS;
+
+    if (requiresRestart) {
+      this.terminateProcess(session);
       session.variantIndex = variantIndex;
       session.startSegment = segmentIndex;
     } else if (session.process) {
-      this.resumeTranscode(session);
+      this.resumeProcess(session);
       return;
     } else if (session.starting) {
       this.logger.debug(`Session ${sessionId} is already starting a transcode, skipping duplicate start request`);
       return;
     }
 
-    // Nothing running (e.g. ffmpeg was killed externally): start from the requested segment, not the stale start.
+    // Always anchor a fresh launch to the currently requested segment rather than any stale start index.
     session.startSegment = segmentIndex;
-
     session.starting = true;
     const token = ++session.startToken;
+
     try {
-      const process = await this.startTranscode(session, variantIndex, segmentIndex, token);
-      if (process) {
-        session.process = process;
+      const child = await this.launchTranscode(session, variantIndex, segmentIndex, token);
+      if (child) {
+        session.process = child;
       }
     } finally {
       if (session.startToken === token) {
@@ -191,29 +223,45 @@ export class TranscodingService extends BaseService {
     }
   }
 
-  private applyBackpressure(session: Session) {
-    if (session.lastCompletedSegment === null || session.lastClientRequestedSegment === null) {
-      return;
-    }
-    const lead = session.lastCompletedSegment - session.lastClientRequestedSegment;
-    this.logger.debug(`Session ${session.id} lead is ${lead} segments`);
-    if (!session.paused && lead > HLS_BACKPRESSURE_PAUSE_SEGMENTS) {
-      this.pauseTranscode(session);
-    } else if (session.paused && lead < HLS_BACKPRESSURE_RESUME_SEGMENTS) {
-      this.resumeTranscode(session);
+  private ensureSweepTimer(): void {
+    this.inactivitySweepTimer ??= setInterval(() => void this.sweepInactiveSessions(), HLS_CLEANUP_INTERVAL_MS);
+  }
+
+  private clearSweepTimer(): void {
+    if (this.inactivitySweepTimer) {
+      clearInterval(this.inactivitySweepTimer);
+      this.inactivitySweepTimer = null;
     }
   }
 
-  private async startTranscode(session: Session, variantIndex: number, startSegment: number, token: number) {
-    const { ffmpeg } = await this.getConfig({ withCache: true });
+  private evaluateBackpressure(session: HlsSessionState): void {
+    if (session.lastCompletedSegment === null || session.lastClientRequestedSegment === null) {
+      return;
+    }
 
+    const segmentLead = session.lastCompletedSegment - session.lastClientRequestedSegment;
+    this.logger.debug(`Session ${session.id} lead is ${segmentLead} segments`);
+
+    if (!session.paused && segmentLead > HLS_BACKPRESSURE_PAUSE_SEGMENTS) {
+      this.pauseProcess(session);
+    } else if (session.paused && segmentLead < HLS_BACKPRESSURE_RESUME_SEGMENTS) {
+      this.resumeProcess(session);
+    }
+  }
+
+  private async launchTranscode(
+    session: HlsSessionState,
+    variantIndex: number,
+    startSegment: number,
+    token: number,
+  ): Promise<ChildProcess | undefined> {
+    const { ffmpeg } = await this.getConfig({ withCache: true });
     const asset = await this.videoStreamRepository.getForTranscoding(session.assetId);
     if (!asset) {
       this.logger.error(`Asset ${session.assetId} not found for HLS transcoding`);
       return;
     }
 
-    // Only the newest start may spawn; an older one can match again after seeking away and back.
     if (session.startToken !== token) {
       return;
     }
@@ -232,18 +280,16 @@ export class TranscodingService extends BaseService {
     });
     this.storageRepository.mkdirSync(variantDir);
 
-    // Encoder runs at fps = packetCount × timeBase / totalDuration with
-    // gop = ceil(SEGMENT_DURATION × fps). To start segment K's content at
-    // exactly cfr slot K × gop, seek to the midpoint between slots K×gop−1 and
-    // K×gop. accurate_seek's "discard < target" then keeps the source frame
-    // that quantizes to slot K×gop and discards the one quantizing to K×gop−1.
-    const fps = (asset.packets.packetCount * asset.videoStream.timeBase) / asset.packets.totalDuration;
-    const gop = Math.ceil(HLS_SEGMENT_DURATION * fps);
-    const seekSeconds = startSegment > 0 ? (startSegment * gop - 0.5) / fps : 0;
+    const { gop, seekSeconds } = computeSegmentTiming(
+      asset.packets.packetCount,
+      asset.videoStream.timeBase,
+      asset.packets.totalDuration,
+      startSegment,
+    );
 
-    let config;
+    let builder;
     try {
-      config = BaseConfig.create(
+      builder = BaseConfig.create(
         {
           ...ffmpeg,
           targetVideoCodec: variant.codec,
@@ -262,7 +308,8 @@ export class TranscodingService extends BaseService {
       await this.failSession(session, `Failed to start transcode: ${error?.message ?? 'unknown error'}`);
       return;
     }
-    const args = config.getHlsCommand(
+
+    const args = builder.getHlsCommand(
       {
         initFilename: 'init.mp4',
         inputPath: asset.originalPath,
@@ -279,75 +326,74 @@ export class TranscodingService extends BaseService {
       asset.videoStream,
       asset.audioStream ?? undefined,
     );
+
     this.logger.log(
       `Starting HLS transcode for asset ${session.assetId} variant ${variantIndex} with command: ffmpeg ${args.join(' ')}`,
     );
-    const process = this.processRepository.spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    this.attachProcessHandlers(process, session, variantIndex);
-    return process;
+
+    const child = this.processRepository.spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    this.bindProcessLifecycle(child, session, variantIndex, variantDir);
+    return child;
   }
 
-  private failSession(session: Session, error: string) {
-    this.websocketRepository.serverSend('HlsSessionResult', { sessionId: session.id, error });
-    return this.onSessionEnd({ sessionId: session.id });
-  }
+  private bindProcessLifecycle(
+    child: ChildProcess,
+    session: HlsSessionState,
+    variantIndex: number,
+    variantDir: string,
+  ): void {
+    let stderrTail = '';
 
-  private attachProcessHandlers(process: ChildProcess, session: Session, variantIndex: number) {
-    let stderr = '';
-    const variantDir = StorageCore.getHlsVariantFolder({
-      ownerId: session.ownerId,
-      sessionId: session.id,
-      variantIndex,
-    });
-
-    // hlsenc writes each segment as `seg_K.m4s.tmp` then renames to
-    // `seg_K.m4s`. The rename event fires the moment the renamed file is
-    // observable — the only signal we need to tell the API worker the
-    // segment is ready to serve.
+    // hlsenc writes segments to `.tmp` and atomically renames them to `seg_N.m4s` when complete.
     const watcher = this.storageRepository.watchDir(variantDir, (eventType, filename) => {
-      if (eventType !== 'rename' || !filename || session.process !== process) {
+      if (eventType !== 'rename' || !filename || session.process !== child) {
         return;
       }
+
       const match = HLS_SEGMENT_FILENAME_REGEX.exec(filename);
       if (!match) {
         return;
       }
+
       const segmentIndex = Number.parseInt(match[1]);
-      const expected = session.lastCompletedSegment === null ? session.startSegment : session.lastCompletedSegment + 1;
-      // Ignore stale events from old process after seek
-      if (expected === null || segmentIndex !== expected) {
+      const expectedSegment = getExpectedSegmentIndex(session);
+      if (expectedSegment === null || segmentIndex !== expectedSegment) {
         return;
       }
+
       session.lastCompletedSegment = segmentIndex;
       this.websocketRepository.serverSend('HlsSegmentResult', {
         sessionId: session.id,
         variantIndex,
         segmentIndex,
       });
-      this.applyBackpressure(session);
+      this.evaluateBackpressure(session);
     });
+
     watcher.on('error', (error) => {
       this.logger.error(`watcher error for ${variantDir}: ${error}`);
     });
 
-    process.stderr!.on('data', (chunk: Buffer) => {
-      if (session.process !== process) {
+    child.stderr!.on('data', (chunk: Buffer) => {
+      if (session.process !== child) {
         return;
       }
-      stderr = (stderr + chunk.toString()).slice(-65_536);
+      stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_LIMIT_BYTES);
     });
 
-    process.on('exit', (code) => {
+    child.on('exit', (code) => {
       watcher.close();
-      if (session.process !== process || session.variantIndex !== variantIndex) {
+      if (session.process !== child || session.variantIndex !== variantIndex) {
         return;
       }
+
       session.paused = false;
       session.process = null;
       session.lastCompletedSegment = null;
+
       if (code) {
         this.logger.error(
-          `FFmpeg exited with code ${code} for variant ${variantIndex} asset ${session.assetId}\n${stderr}`,
+          `FFmpeg exited with code ${code} for variant ${variantIndex} asset ${session.assetId}\n${stderrTail}`,
         );
         void this.failSession(session, `Transcoding process exited unexpectedly with code ${code}`).catch((error) =>
           this.logger.error(`Failed to end session ${session.id} after ffmpeg exit: ${error}`),
@@ -356,11 +402,16 @@ export class TranscodingService extends BaseService {
     });
   }
 
-  private stopTranscode(session: Session) {
+  private failSession(session: HlsSessionState, error: string): Promise<void> {
+    this.websocketRepository.serverSend('HlsSessionResult', { sessionId: session.id, error });
+    return this.onSessionEnd({ sessionId: session.id });
+  }
+
+  private terminateProcess(session: HlsSessionState): void {
     if (!session.process) {
       return;
     }
-    // SIGTERM makes it rename .tmp segments to .m4s even if they're still incomplete
+    // Use SIGKILL so FFmpeg does not flush partial `.tmp` segments into finalized `.m4s` files.
     session.process.kill('SIGKILL');
     session.process = null;
     session.lastCompletedSegment = null;
@@ -368,7 +419,7 @@ export class TranscodingService extends BaseService {
     this.logger.debug(`Stopped transcoding for session ${session.id}`);
   }
 
-  private pauseTranscode(session: Session) {
+  private pauseProcess(session: HlsSessionState): void {
     if (session.paused || !session.process) {
       return;
     }
@@ -377,7 +428,7 @@ export class TranscodingService extends BaseService {
     this.logger.debug(`Paused transcoding for session ${session.id}`);
   }
 
-  private resumeTranscode(session: Session) {
+  private resumeProcess(session: HlsSessionState): void {
     if (!session.paused || !session.process) {
       return;
     }
@@ -386,23 +437,27 @@ export class TranscodingService extends BaseService {
     this.logger.debug(`Resumed transcoding for session ${session.id}`);
   }
 
-  private async removeSessionDir(session: { ownerId: string; id: string }) {
-    const dir = StorageCore.getHlsSessionFolder({ ownerId: session.ownerId, sessionId: session.id });
+  private async cleanupSessionDirectory(session: { ownerId: string; id: string }): Promise<void> {
+    const sessionDir = StorageCore.getHlsSessionFolder({ ownerId: session.ownerId, sessionId: session.id });
     try {
-      await this.storageRepository.unlinkDir(dir, { recursive: true, force: true });
+      await this.storageRepository.unlinkDir(sessionDir, { recursive: true, force: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
         throw error;
       }
-      this.logger.warn(`Session dir ${dir} does not exist.`);
+      this.logger.warn(`Session dir ${sessionDir} does not exist.`);
     }
   }
 
-  private removeInactiveSessions() {
-    const cutoff = Date.now() - HLS_INACTIVITY_TIMEOUT_MS;
-    const inactiveSessions = this.sessions.values().filter((s) => s.lastActivityTime.getTime() < cutoff);
+  private sweepInactiveSessions(): Promise<void[]> {
+    const cutoffMs = Date.now() - HLS_INACTIVITY_TIMEOUT_MS;
+    const staleSessions = this.sessions
+      .values()
+      .filter((s) => s.lastActivityTime.getTime() < cutoffMs)
+      .toArray();
+
     return Promise.all(
-      inactiveSessions.map(async (session) => {
+      staleSessions.map(async (session) => {
         try {
           this.websocketRepository.serverSend('HlsSessionEnd', { sessionId: session.id });
           await this.onSessionEnd({ sessionId: session.id });
@@ -413,12 +468,12 @@ export class TranscodingService extends BaseService {
     );
   }
 
-  private removeExpiredSessions() {
+  private sweepExpiredSessions(): Promise<void> {
     return this.databaseRepository.withLock(DatabaseLock.HlsSessionCleanup, async () => {
-      const expiredSessions = await this.videoStreamRepository.getExpiredSessions();
+      const expired = await this.videoStreamRepository.getExpiredSessions();
       await Promise.all(
-        expiredSessions.map(async (session) => {
-          await this.removeSessionDir(session);
+        expired.map(async (session) => {
+          await this.cleanupSessionDirectory(session);
           await this.videoStreamRepository.deleteSession(session.id);
         }),
       );

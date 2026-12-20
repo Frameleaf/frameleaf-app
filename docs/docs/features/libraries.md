@@ -1,171 +1,150 @@
-# External Libraries
+---
+title: External Libraries
+---
+
+# Indexing External Libraries
 
 import ComposeBuilder from '/docs/partials/_compose-builder.mdx';
 
-:::info
-Currently an external library can only belong to a single user which is selected when the library is initially created.
+:::info[Ownership]
+Each external library is owned by a single user selected at creation time; ownership cannot be reassigned afterward.
 :::
 
-External libraries track assets stored in the filesystem outside of Frameleaf. When the external library is scanned, Frameleaf will load videos and photos from disk and create the corresponding assets. These assets will then be shown in the main timeline, and they will look and behave like any other asset, including viewing on the map, adding to albums, etc. Later, if a file is modified outside of Frameleaf, you need to scan the library for the changes to show up.
+External libraries let Frameleaf index existing photo and video folders stored anywhere on your filesystem without copying them into Frameleaf's upload directory. Once scanned, indexed items appear in the main timeline, map view, search, and albums just like uploaded assets. If you edit or replace an external file outside Frameleaf, rescan the library so Frameleaf refreshes its metadata and previews.
 
-If an external asset is deleted from disk, Frameleaf will move it to trash on rescan. To restore the asset, you need to restore the original file. After 30 days the file will be removed from trash, and any changes to metadata within Frameleaf will be lost.
+If a file disappears from disk, the next rescan moves its Frameleaf asset to the trash. Restoring the file to its original path recovers the asset; otherwise it is purged from trash after 30 days along with any Frameleaf-side metadata edits.
 
-:::caution
-
-If you add metadata to an external asset in any way (i.e. add it to an album or edit the description), that metadata is only stored inside Frameleaf and will not be persisted to the external asset file. If you move an asset to another location within the library all such metadata will be lost upon rescan. This is because the asset is considered a new asset after the move. This is a known issue and will be fixed in a future release.
-
+:::caution[Metadata persistence and file moves]
+Metadata added inside Frameleaf (such as album memberships or descriptions) is stored in Frameleaf's database rather than written into external media files. Moving a file to another directory inside an external library causes the next scan to treat it as a brand-new asset and discard prior Frameleaf metadata for the old path.
 :::
 
-:::caution
-
-Due to aggressive caching it can take some time for a refreshed asset to appear correctly in the web view. You need to clear the cache in your browser to see the changes. This is a known issue and will be fixed in a future release. In Chrome, you need to open the developer console with F12, then reload the page with F5, and finally right click on the reload button and select "Empty Cache and Hard Reload".
-
+:::caution[Browser cache after refreshing an external file]
+Aggressive browser caching can briefly display an outdated thumbnail or preview after an external file changes on disk. Perform a hard reload (for example in Chrome: press `F12`, press `F5`, then right-click the reload button and choose **Empty Cache and Hard Reload**) to fetch the updated preview.
 :::
 
-### Import Paths
+## Import paths
 
-External libraries use import paths to determine which files to scan. Each library can have multiple import paths so that files from different locations can be added to the same library. Import paths are scanned recursively, and if a file is in multiple import paths, it will only be added once. Each import file must be a readable directory that exists on the filesystem; the import path dialog will alert you of any paths that are not accessible.
+Every external library watches one or more import paths, scanning each directory recursively. If two import paths overlap, each file is indexed only once. All configured paths must exist and be readable from inside the container; Frameleaf warns you if a path cannot be accessed.
 
-If the import paths are edited in a way that an external file is no longer in any import path, it will be removed from the library in the same way a deleted file would. If the file is moved back to an import path, it will be added again as if it was a new file.
+Removing an import path from a library behaves like deleting those files from disk—the corresponding assets move to trash, and re-adding the path later imports them again as new assets.
 
-### Troubleshooting
+### Troubleshooting unreadable paths
 
-Sometimes, an external library will not scan correctly. This can happen if Frameleaf can't access the files. Here are some things to check:
+When a library scan finds no files or fails to access media, verify:
 
-- In the docker-compose file, are the volumes mounted correctly?
-- Are the volumes also mounted to any worker containers?
-- Are the import paths set correctly, and do they match the path set in docker-compose file?
-- Make sure you don't use symlinks in your import libraries, and that you aren't linking across docker mounts.
-- Are the permissions set correctly?
-- Make sure you are using forward slashes (`/`) and not backward slashes.
+- The host directory is bind-mounted into `frameleaf-server` in `docker-compose.yml`.
+- Any separate worker containers have the exact same volume mounts.
+- The configured import path matches the **container** path rather than the host path.
+- Symlinks (especially links crossing Docker mount boundaries) are avoided.
+- Container file permissions allow reading the mounted folders.
+- Paths use forward slashes (`/`) rather than backslashes.
 
-To validate that Frameleaf can reach your external library, start a shell inside the container. From your Compose directory, run `docker compose exec frameleaf-server bash` to open a shell. If your import path is `/mnt/photos`, check it with `ls /mnt/photos`. If you are using a dedicated microservices container, make sure to add the same mount point and check for availability within the microservices container as well.
+To verify container visibility directly, open a shell from your Compose directory with `docker compose exec frameleaf-server bash` and inspect the mount (for example, `ls /mnt/photos`). If you run separate worker containers, verify the same path inside those containers as well.
 
-### Exclusion Patterns
+## Exclusion patterns
 
-By default, all files in the import paths will be added to the library. If there are files that should not be added, exclusion patterns can be used to exclude them. Exclusion patterns are glob patterns are matched against the full file path. If a file matches an exclusion pattern, it will not be added to the library. Exclusion patterns can be added under **Exclusion patterns** when you add or edit each library.
+By default Frameleaf indexes every supported file under an import path. Add glob patterns under **Exclusion patterns** when creating or editing a library to skip files or folders by matching their full path:
 
-Some basic examples:
+- `**/*.tif` — skip all `.tif` files anywhere in the library
+- `**/hidden.jpg` — skip any file named `hidden.jpg`
+- `**/Raw/**` — skip all files inside any folder named `Raw`
+- `**/*.{tif,jpg}` — skip both `.tif` and `.jpg` files
 
-- `**/*.tif` will exclude all files with the extension `.tif`
-- `**/hidden.jpg` will exclude all files named `hidden.jpg`
-- `**/Raw/**` will exclude all files in any directory named `Raw`
-- `**/*.{tif,jpg}` will exclude all files with the extension `.tif` or `.jpg`
+A single `*` matches characters within one filename or folder segment, whereas `**` traverses zero or more nested directories (including all nested files when trailing, as in `**/exclude_me/**`). Escape special characters such as `@`:
 
-Note that `*` is a wildcard matching zero or more characters (i.e., withinin a filename or single directory name). `**` matches zero or more subdirectories, recursively. It also includes any/all files within a subdirectory, i.e., when used at the end of a pattern. For example, `**/exclude_me/**` will exclude all files in any directory named `exclude_me`, as well as all files in any subdirectories of `exclude_me`, recursively.
+- `**/\@eaDir/**` — ignore Synology `@eaDir` metadata folders
 
-Special characters such as @ should be escaped, for instance:
-
-- `**/\@eaDir/**` will exclude all files in any directory named `@eaDir`
-
-:::info
-Internally, Frameleaf uses the [glob](https://www.npmjs.com/package/glob) package to process exclusion patterns, and sometimes those patterns are translated into [Postgres LIKE patterns](https://www.postgresql.org/docs/current/functions-matching.html). The intention is to support basic folder exclusions but we recommend against advanced usage since those can't reliably be translated to the Postgres syntax. Refer to the [glob documentation](https://github.com/isaacs/node-glob#glob-primer) for a basic overview on glob patterns.
+:::info[Pattern evaluation notes]
+Frameleaf parses exclusion patterns with the [`glob`](https://www.npmjs.com/package/glob) library and translates compatible expressions into [PostgreSQL `LIKE` patterns](https://www.postgresql.org/docs/current/functions-matching.html). Keep rules simple—standard directory and extension patterns work reliably—and consult the [node-glob primer](https://github.com/isaacs/node-glob#glob-primer) for syntax details.
 :::
 
-### Automatic watching (EXPERIMENTAL)
+## Automatic file watching (experimental)
 
-This feature is considered experimental and for advanced users only. If enabled, it will allow automatic watching of the filesystem which means new assets are automatically imported to Frameleaf without needing to rescan.
+Experimental filesystem watching detects new or changed files automatically without waiting for a manual or scheduled scan. Because network filesystems (SMB/NFS) rarely propagate inotify events reliably, remote shares should use [periodic library scanning](#set-custom-scan-interval) instead.
 
-If your photos are on a network drive, automatic file watching likely won't work. In that case, you will have to rely on a [periodic library refresh](#set-custom-scan-interval) to pull in your changes.
+### Troubleshooting file watchers
 
-#### Troubleshooting
+If logs report an `ENOSPC` watcher error, raise the host kernel's inotify limit (`fs.inotify.max_user_watches`, default `8192`) above the total number of files across all import paths—including ignored files:
 
-If you encounter an `ENOSPC` error, you need to increase your file watcher limit. In sysctl, this key is called `fs.inotify.max_user_watches` and has a default value of 8192. Increase this number to a suitable value greater than the number of files you will be watching. Note that Frameleaf has to watch all files in your import paths including any ignored files.
-
-```
-ERROR [LibraryService] Library watcher for library c69faf55-f96d-4aa0-b83b-2d80cbc27d98 encountered error: Error: ENOSPC: System limit for number of file watchers reached, watch '/media/photo.jpg'
+```text
+ERROR [LibraryService] Library watcher for library 4d8b2a10-9c3e-4f1a-8b77-1e2f9a6c5d41 encountered error: Error: ENOSPC: System limit for number of file watchers reached, watch '/mnt/media/archive/IMG_1024.jpg'
 ```
 
-In rare cases, the library watcher can hang, preventing Frameleaf from starting up. In this case, disable the library watcher in the configuration file. If the watcher is enabled from within Frameleaf, the app must be started without the microservices. Disable the microservices in the docker compose file, start Frameleaf, turn off **Watch external libraries for file changes** in **Settings → Libraries**, close Frameleaf, re-enable the microservices, and then Frameleaf can be started normally.
+If a stuck watcher ever prevents startup, disable watching in your configuration file—or temporarily stop background workers, start the server, switch off **Watch external libraries for file changes** in **Settings → Libraries**, stop the server, re-enable workers, and start normally.
 
-### Nightly job
+## Scheduled nightly scans and deletion cleanup
 
-There is an automatic scan job that is scheduled to run once a day. Its schedule is configurable, see [Set Custom Scan Interval](#set-custom-scan-interval).
+Frameleaf runs an automatic daily library scan on a configurable schedule (see [Periodic scanning](#set-custom-scan-interval)). That job also finishes removing any libraries whose background deletion was interrupted. You can trigger the same cleanup immediately by selecting **Scan N libraries** in **Settings → Libraries**.
 
-This job also cleans up any libraries stuck in deletion. It is possible to trigger the cleanup by clicking **Scan N libraries** in **Settings → Libraries**.
+Deleting an external library hides it from the library list immediately while removing its assets in the background. If the server restarts mid-deletion, the next nightly scan—or clicking **Scan N libraries**—completes the cleanup.
 
-### Deleting a Library
+## Walkthrough: mounting and scanning folders
 
-When deleting an external library, all assets inside are immediately deleted along with the library. Note that while a library can take a long time to fully delete in the background, it is immediately removed from the library list. If the deletion process is interrupted (for example, due to server restart), it will be cleaned up by the next nightly scan. The cleanup process can also be manually initiated by clicking **Scan N libraries** in the library list.
+Suppose you want to index three existing host folders:
 
-## Usage
+- `/home/user/old-pics` — family archive photos
+- `/mnt/nas/christmas-trip` — trip photos, with a `/mnt/nas/christmas-trip/Raw` subfolder to skip
+- `/mnt/media/videos` — trip videos
 
-Let's show a concrete example where we add an existing gallery to Frameleaf. Here, we have the following folders we want to add:
+Because only the trip folder needs the `**/Raw/**` exclusion, create one library for the trip and a second library combining `old-pics` and `videos` (or combine all three if none of the other folders contain a `Raw` folder you want indexed).
 
-- `/home/user/old-pics`: a folder containing childhood photos.
-- `/mnt/nas/christmas-trip`: photos from a christmas trip. The subfolder `/mnt/nas/christmas-trip/Raw` contains the raw files directly from the DSLR. We don't want to import the raw files to Frameleaf
-- `/mnt/media/videos`: Videos from the same christmas trip.
-
-First, we need to plan how we want to organize the libraries. The christmas trip photos should belong to its own library since we want to exclude the raw files. The videos and old photos can be in the same library since we want to import all files. We could also add all three folders to the same library if there are no files matching the Raw exclusion pattern in the other folders.
-
-### Mount Docker Volumes
+### Step 1: mount the folders in Docker Compose
 
 <ComposeBuilder query="storage.externalLibraries.0.path=&storage.externalLibraries.0.readOnly=true" />
 
-The `frameleaf-server` container will need access to the gallery. Modify your docker compose file as follows
+Add bind mounts under `frameleaf-server` in `docker-compose.yml`:
 
 ```diff title="docker-compose.yml"
-  frameleaf-server:
-    volumes:
-      - ${UPLOAD_LOCATION}:/data
-+     - /mnt/nas/christmas-trip:/mnt/media/christmas-trip:ro
-+     - /home/user/old-pics:/mnt/media/old-pics:ro
-+     - /mnt/media/videos:/mnt/media/videos:ro
-+     - /mnt/media/videos2:/mnt/media/videos2 # WARNING: Frameleaf will be able to delete the files in this folder, as it does not end with :ro
-+     - "C:/Users/user_name/Desktop/my media:/mnt/media/my-media:ro" # import path in Windows system.
+   frameleaf-server:
+     volumes:
+       - ${UPLOAD_LOCATION}:/data
++      - /mnt/nas/christmas-trip:/mnt/media/christmas-trip:ro
++      - /home/user/old-pics:/mnt/media/old-pics:ro
++      - /mnt/media/videos:/mnt/media/videos:ro
++      - /mnt/media/videos2:/mnt/media/videos2 # Without :ro, Frameleaf can delete or modify files here
++      - "C:/Users/user_name/Desktop/my media:/mnt/media/my-media:ro" # Windows host path example
 ```
 
-:::tip
-The `ro` flag at the end only gives read-only access to the volumes.
-This will disallow the images from being deleted in the web UI, or adding metadata to the library ([XMP sidecars](/features/xmp-sidecars)).
+:::tip[Read-only mounts (`:ro`)]
+Appending `:ro` keeps Frameleaf from modifying or deleting original files on disk, though it also prevents deleting assets from the web UI or writing [XMP sidecars](/features/xmp-sidecars) back into that mount.
 :::
 
-:::info
-_Remember to run `docker compose up -d` to register the changes. Make sure you can see the mounted path in the container._
+:::info[Apply Compose changes]
+Run `docker compose up -d` after editing `docker-compose.yml` and confirm the mounted directories appear inside the container.
 :::
 
-### Create A New Library
+### Step 2: create and scan the libraries
 
-These actions must be performed by the Frameleaf administrator.
+Signed in as an administrator:
 
-- Open **Settings → Libraries**.
-- Click **Add external library**.
-- Enter "Christmas Trip" as the **Library name**.
-- Select the **Owner**; this **can not** be changed later.
-- Under **Import folders**, click **Add folder** and enter `/mnt/media/christmas-trip`.
+1. Navigate to **Settings → Libraries** and select **Add external library**.
+2. Name the library `Christmas Trip` and select its **Owner** (permanent once created).
+3. Under **Import folders**, select **Add folder** and enter `/mnt/media/christmas-trip` (always use the path seen inside the container, not `/mnt/nas/christmas-trip`).
+4. Under **Exclusion patterns**, select **Add exclusion** and enter `**/Raw/**`.
+5. Select **Create library**, then choose **Scan library** to start indexing (saving folders does not trigger a scan automatically).
 
-NOTE: We have to use the `/mnt/media/christmas-trip` path and not the `/mnt/nas/christmas-trip` path since all paths have to be what the Docker containers see.
+Repeat for the remaining folders:
 
-Next, we'll add an exclusion pattern to filter out raw files.
+1. Return to **Settings → Libraries** and choose **Add external library**.
+2. Name it `Old videos and photos` and choose its **Owner**.
+3. Add both `/mnt/media/old-pics` and `/mnt/media/videos` under **Import folders**.
+4. Select **Create library**, then **Scan library**.
 
-- Under **Exclusion patterns**, click **Add exclusion** and enter `**/Raw/**`.
-- Click **Create library**, then **Scan library** (saving folders does not start a scan).
+Indexed assets appear in the timeline as the background scan progresses.
 
-The christmas trip library will now be scanned in the background. In the meantime, let's add the videos and old photos to another library.
+### Browsing external libraries in Folder view
 
-- Go back to **Settings → Libraries** and click **Add external library**.
-- Enter "Old videos and photos" as the **Library name** and select the **Owner**.
-- Under **Import folders**, click **Add folder** and enter `/mnt/media/old-pics`.
-- Click **Add folder** again and enter `/mnt/media/videos`.
-- Click **Create library**, then **Scan library**.
+[Folder view](/features/folder-view) lets you browse indexed folders in a traditional file tree alongside the timeline. It is on by default and can be toggled under **Settings → Your preferences → Tools & sidebar** (in the **Folders** row).
 
-Within seconds, the assets from the old-pics and videos folders should show up in the main timeline.
+### Periodic scanning {#set-custom-scan-interval}
 
-### Folder view
-
-Folder view provides an additional view besides the timeline that is similar to a file explorer. It allows you to navigate through the folders and files in the library. This feature is handy for a highly curated and customized external library or a nicely configured storage template.
-
-It is on by default; you can turn it on or off under **Settings > Your preferences > Tools & sidebar** (the **Folders** row). See [Folder view](/features/folder-view) for details.
-
-### Set Custom Scan Interval
-
-:::note
-Only an admin can do this.
+:::note[Administrator permission]
+Only an administrator can change the periodic library scan schedule.
 :::
 
-You can define a custom interval for the external library rescan:
+To customize how often external libraries rescan:
 
-1. Open **Settings** from the sidebar and go to **Libraries**.
-2. Under **Periodic scanning**, turn on **Enable periodic library scanning**.
-3. Choose one of the preset times, or enter your own schedule as a cron expression, for example `0 0 * * *` for every night at midnight. For more information you can refer to [Crontab Guru](https://crontab.guru/).
-4. Save your changes.
+1. Open **Settings → Libraries** from the sidebar.
+2. In **Periodic scanning**, switch on **Enable periodic library scanning**.
+3. Pick a built-in interval or supply a custom cron expression (for example, `0 0 * * *` for midnight daily; [Crontab Guru](https://crontab.guru/) helps verify cron syntax).
+4. Save your settings.

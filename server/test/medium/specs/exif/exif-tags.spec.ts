@@ -4,31 +4,34 @@ import { DB } from 'src/schema/index.js';
 import { ExifTestContext, testAssetsDir } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let database: Kysely<DB>;
+let db: Kysely<DB>;
 
-const setup = async (testAssetPath: string) => {
-  const ctx = new ExifTestContext(database);
+async function extractTagFixture(relativeAssetPath: string) {
+  const context = new ExifTestContext(db);
+  const { user } = await context.newUser();
+  const { asset } = await context.newAsset({
+    ownerId: user.id,
+    originalPath: resolve(testAssetsDir, relativeAssetPath),
+  });
 
-  const { user } = await ctx.newUser();
-  const originalPath = resolve(testAssetsDir, testAssetPath);
-  const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath });
-
-  return { ctx, sut: ctx.sut, asset };
-};
+  await context.sut.handleMetadataExtraction({ id: asset.id });
+  return {
+    assetId: asset.id,
+    tags: await context.getTags(asset.id),
+  };
+}
 
 beforeAll(async () => {
-  database = await getKyselyDB();
+  db = await getKyselyDB();
 });
 
-describe('exif tags', () => {
-  it('should detect and regular tags', async () => {
-    const { ctx, sut, asset } = await setup('metadata/tags/picasa.jpg');
+describe('EXIF keyword tag extraction', () => {
+  it('imports flat tags embedded in Picasa metadata', async () => {
+    const { assetId, tags } = await extractTagFixture('metadata/tags/picasa.jpg');
 
-    await sut.handleMetadataExtraction({ id: asset.id });
-
-    await expect(ctx.getTags(asset.id)).resolves.toEqual([
-      expect.objectContaining({ assetId: asset.id, value: 'Frost', parentId: null }),
-      expect.objectContaining({ assetId: asset.id, value: 'Yard', parentId: null }),
+    expect(tags).toEqual([
+      expect.objectContaining({ assetId, value: 'Frost', parentId: null }),
+      expect.objectContaining({ assetId, value: 'Yard', parentId: null }),
     ]);
   });
 });

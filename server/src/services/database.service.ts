@@ -1,90 +1,123 @@
 import { Injectable } from '@nestjs/common';
 import * as semver from 'semver';
+import type { UpgradeFingerprintState } from 'src/utils/library-fingerprint.js';
 import { serverVersion } from 'src/constants.js';
 import { OnEvent } from 'src/decorators.js';
 import { BootstrapEventPriority, DatabaseExtension, DatabaseLock, VectorIndex } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
   UPGRADE_FINGERPRINT_KEY,
-  type UpgradeFingerprintState,
   buildLibraryFingerprint,
   hasUpgradeFingerprint,
 } from 'src/utils/library-fingerprint.js';
 
+const MANAGED_VECTOR_INDEXES = [VectorIndex.Clip, VectorIndex.Face, VectorIndex.VideoMomentFrame];
+
+const assertVersionInRange = (version: string | null | undefined, range: string, message: string): void => {
+  if (!version || !semver.satisfies(version, range)) {
+    throw new Error(message);
+  }
+};
+
 @Injectable()
 export class DatabaseService extends BaseService {
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.DatabaseService })
-  async onBootstrap() {
+  async onBootstrap(): Promise<void> {
     await this.initialize();
   }
 
-  async initialize(options: { allowInactiveImport?: boolean } = {}) {
-    const version = await this.databaseRepository.getPostgresVersion();
-    const current = semver.coerce(version);
-    const range = this.databaseRepository.getPostgresVersionRange();
-    if (!current || !semver.satisfies(current, range)) {
-      throw new Error(`Frameleaf requires PostgreSQL 19. Found ${version}.`);
-    }
+  async initialize(options: { allowInactiveImport?: boolean } = {}): Promise<void> {
+    await this.verifyPostgresVersion();
+
     await this.databaseRepository.withLock(DatabaseLock.Migrations, async () => {
       await this.databaseRepository.assertFrameleafDatabase();
-      const [{ installedVersion, availableVersion }] = await this.databaseRepository.getExtensionVersions([
-        DatabaseExtension.Vector,
-      ]);
-      const vectorRange = this.databaseRepository.getExtensionVersionRange(DatabaseExtension.Vector);
-      if (!availableVersion || !semver.satisfies(availableVersion, vectorRange)) {
-        throw new Error(`Frameleaf requires pgvector ${vectorRange}; available: ${availableVersion ?? 'none'}.`);
-      }
-      if (!installedVersion) await this.databaseRepository.createExtension(DatabaseExtension.Vector);
-      if (installedVersion && !semver.satisfies(installedVersion, vectorRange)) {
-        throw new Error(`Installed pgvector ${installedVersion} does not satisfy ${vectorRange}.`);
-      }
+      await this.ensureVectorExtension();
       await this.captureUpgradeFingerprint();
-      if (!this.configRepository.getEnv().database.skipMigrations) await this.databaseRepository.runMigrations();
-      if (!options.allowInactiveImport) await this.databaseRepository.assertImportActivated();
-      await this.databaseRepository.reindexVectorsIfNeeded([
-        VectorIndex.Clip,
-        VectorIndex.Face,
-        VectorIndex.VideoMomentFrame,
-      ]);
+
+      const { skipMigrations } = this.configRepository.getEnv().database;
+      if (!skipMigrations) {
+        await this.databaseRepository.runMigrations();
+      }
+      if (!options.allowInactiveImport) {
+        await this.databaseRepository.assertImportActivated();
+      }
+
+      await this.databaseRepository.reindexVectorsIfNeeded(MANAGED_VECTOR_INDEXES);
     });
   }
 
+  private async verifyPostgresVersion(): Promise<void> {
+    const rawVersion = await this.databaseRepository.getPostgresVersion();
+    const parsedVersion = semver.coerce(rawVersion);
+    const requiredRange = this.databaseRepository.getPostgresVersionRange();
+    if (!parsedVersion || !semver.satisfies(parsedVersion, requiredRange)) {
+      throw new Error(`Frameleaf requires PostgreSQL 19. Found ${rawVersion}.`);
+    }
+  }
+
+  private async ensureVectorExtension(): Promise<void> {
+    const [vectorStatus] = await this.databaseRepository.getExtensionVersions([DatabaseExtension.Vector]);
+    const vectorRange = this.databaseRepository.getExtensionVersionRange(DatabaseExtension.Vector);
+
+    assertVersionInRange(
+      vectorStatus.availableVersion,
+      vectorRange,
+      `Frameleaf requires pgvector ${vectorRange}; available: ${vectorStatus.availableVersion ?? 'none'}.`,
+    );
+
+    if (!vectorStatus.installedVersion) {
+      await this.databaseRepository.createExtension(DatabaseExtension.Vector);
+      return;
+    }
+
+    assertVersionInRange(
+      vectorStatus.installedVersion,
+      vectorRange,
+      `Installed pgvector ${vectorStatus.installedVersion} does not satisfy ${vectorRange}.`,
+    );
+  }
+
   /**
-   * FL-954: when this start is the first on another version, keep a fingerprint of the library as the
-   * old version left it, before any migration runs. The upgrade check compares it once the new version
-   * is up. Taken once per upgrade (a start that failed part way keeps the first one), and never in the
-   * way of starting: anything that goes wrong here is logged and the upgrade goes on without a check.
+   * FL-954: captures a pre-migration library fingerprint when starting on a new server version
+   * so post-upgrade verification can compare counts. Recorded once per upgrade and strictly
+   * non-blocking on error.
    */
   private async captureUpgradeFingerprint(): Promise<void> {
     try {
-      const fromVersion = await this.databaseRepository.getRecordedVersion();
-      const toVersion = serverVersion.toString();
-      if (!fromVersion || fromVersion === toVersion) {
+      const previousVersion = await this.databaseRepository.getRecordedVersion();
+      const targetVersion = serverVersion.toString();
+      if (!previousVersion || previousVersion === targetVersion) {
         return;
       }
-      const state = (await this.systemMetadataRepository.get(
+
+      const existingState = (await this.systemMetadataRepository.get(
         UPGRADE_FINGERPRINT_KEY,
       )) as UpgradeFingerprintState | null;
-      if (hasUpgradeFingerprint(state, fromVersion, toVersion)) {
+      if (hasUpgradeFingerprint(existingState, previousVersion, targetVersion)) {
         return;
       }
-      const roots = state?.roots ?? [];
-      const counts = await this.databaseRepository.getLibraryFingerprintCounts(roots.map(({ path }) => path));
-      if (!counts) {
+
+      const knownRoots = existingState?.roots ?? [];
+      const libraryCounts = await this.databaseRepository.getLibraryFingerprintCounts(
+        knownRoots.map((entry) => entry.path),
+      );
+      if (!libraryCounts) {
         return;
       }
-      const before = buildLibraryFingerprint(
-        fromVersion,
+
+      const baselineSnapshot = buildLibraryFingerprint(
+        previousVersion,
         new Date().toISOString(),
-        counts,
-        // the sentinels were in place when they were last recorded; the check reads them again afterwards
-        roots.map((root) => ({ ...root, state: 'present' as const })),
+        libraryCounts,
+        // Recorded sentinels were present when saved; post-upgrade checks re-verify them.
+        knownRoots.map((entry) => ({ ...entry, state: 'present' as const })),
       );
       await this.systemMetadataRepository.set(UPGRADE_FINGERPRINT_KEY, {
-        ...state,
-        pending: { toVersion, before },
+        ...existingState,
+        pending: { toVersion: targetVersion, before: baselineSnapshot },
       } satisfies UpgradeFingerprintState);
-      this.logger.log(`Kept a library fingerprint of ${fromVersion} before upgrading to ${toVersion}`);
+
+      this.logger.log(`Kept a library fingerprint of ${previousVersion} before upgrading to ${targetVersion}`);
     } catch (error) {
       this.logger.warn(`Could not keep a library fingerprint before upgrading: ${error}`);
     }

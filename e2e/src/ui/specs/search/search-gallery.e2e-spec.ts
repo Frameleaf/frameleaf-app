@@ -1,124 +1,122 @@
 import { faker } from '@faker-js/faker';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
-  Changes,
+  type Changes,
   createDefaultTimelineConfig,
   generateTimelineData,
-  TimelineAssetConfig,
-  TimelineData,
+  type TimelineAssetConfig,
+  type TimelineData,
   toAssetResponseDto,
 } from 'src/ui/generators/timeline';
 import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
 import { setupTimelineMockApiRoutes, TimelineTestContext } from 'src/ui/mock-network/timeline-network.js';
 import { assetViewerUtils } from '../timeline/utils';
 
-const buildSearchUrl = (assetId: string) => {
-  const searchQuery = encodeURIComponent(JSON.stringify({ originalFileName: 'test' }));
-  return `/search/photos/${assetId}?query=${searchQuery}`;
+const searchViewerPath = (assetId: string) => {
+  const encoded = encodeURIComponent(JSON.stringify({ originalFileName: 'test' }));
+  return `/search/photos/${assetId}?query=${encoded}`;
 };
 
+const openSearchPhoto = async (page: Page, target: TimelineAssetConfig) => {
+  await page.goto(searchViewerPath(target.id));
+  await assetViewerUtils.waitForViewerLoad(page, target);
+};
+
+const trashOpenPhoto = (page: Page) => page.getByLabel('Move to trash', { exact: true }).click();
+
 test.describe.configure({ mode: 'parallel' });
-test.describe('search gallery-viewer', () => {
-  let adminUserId: string;
-  let timelineRestData: TimelineData;
-  const assets: TimelineAssetConfig[] = [];
-  const testContext = new TimelineTestContext();
-  const changes: Changes = {
+
+test.describe('Search gallery viewer', () => {
+  const timelineCtx = new TimelineTestContext();
+  const mutations: Changes = {
     albumAdditions: [],
     assetDeletions: [],
     assetArchivals: [],
     assetFavorites: [],
   };
 
-  test.beforeAll(async () => {
-    test.fail(
-      process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS !== '1',
-      'This test requires env var: PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1',
-    );
-    adminUserId = faker.string.uuid();
-    testContext.adminId = adminUserId;
-    timelineRestData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId: adminUserId });
-    assets.length = 0;
-    for (const timeBucket of timelineRestData.buckets.values()) {
-      assets.push(...timeBucket);
-    }
+  let ownerId: string;
+  let timelineData: TimelineData;
+  const catalog: TimelineAssetConfig[] = [];
+
+  test.beforeAll(() => {
+    const swEnabled = process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS === '1';
+    test.fail(!swEnabled, 'Missing PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 environment variable');
+
+    ownerId = faker.string.uuid();
+    timelineCtx.adminId = ownerId;
+    timelineData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId });
+    catalog.splice(0, catalog.length, ...[...timelineData.buckets.values()].flat());
   });
 
   test.beforeEach(async ({ context }) => {
-    await setupBaseMockApiRoutes(context, adminUserId);
-    await setupTimelineMockApiRoutes(context, timelineRestData, changes, testContext);
+    await setupBaseMockApiRoutes(context, ownerId);
+    await setupTimelineMockApiRoutes(context, timelineData, mutations, timelineCtx);
 
     await context.route('**/api/search/metadata', async (route, request) => {
-      if (request.method() === 'POST') {
-        const searchAssets = assets
-          .slice(0, 5)
-          .filter((asset) => !changes.assetDeletions.includes(asset.id))
-          .map((asset) => toAssetResponseDto(asset));
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          json: {
-            albums: { total: 0, count: 0, items: [], facets: [] },
-            assets: {
-              total: searchAssets.length,
-              count: searchAssets.length,
-              items: searchAssets,
-              facets: [],
-              nextPage: null,
-            },
-          },
-        });
+      if (request.method() !== 'POST') {
+        return route.fallback();
       }
-      await route.fallback();
+      const remaining = catalog
+        .slice(0, 5)
+        .filter((entry) => !mutations.assetDeletions.includes(entry.id))
+        .map((entry) => toAssetResponseDto(entry));
+
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        json: {
+          albums: { total: 0, count: 0, items: [], facets: [] },
+          assets: {
+            total: remaining.length,
+            count: remaining.length,
+            items: remaining,
+            facets: [],
+            nextPage: null,
+          },
+        },
+      });
     });
   });
 
   test.afterEach(() => {
-    testContext.slowBucket = false;
-    changes.albumAdditions = [];
-    changes.assetDeletions = [];
-    changes.assetArchivals = [];
-    changes.assetFavorites = [];
+    timelineCtx.slowBucket = false;
+    mutations.albumAdditions = [];
+    mutations.assetDeletions = [];
+    mutations.assetArchivals = [];
+    mutations.assetFavorites = [];
   });
 
-  test.describe('/search/photos/:id', () => {
-    test('Deleting a photo advances to the next photo', async ({ page }) => {
-      const asset = assets[0];
-      await page.goto(buildSearchUrl(asset.id));
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[1]);
+  test.describe('Search result viewer (/search/photos/:id)', () => {
+    test('trashing an item advances to the next search result', async ({ page }) => {
+      await openSearchPhoto(page, catalog[0]);
+      await trashOpenPhoto(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[1]);
     });
 
-    test('Deleting two photos in a row advances to the next photo each time', async ({ page }) => {
-      const asset = assets[0];
-      await page.goto(buildSearchUrl(asset.id));
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[1]);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[2]);
+    test('trashing two consecutive items advances twice', async ({ page }) => {
+      await openSearchPhoto(page, catalog[0]);
+      await trashOpenPhoto(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[1]);
+      await trashOpenPhoto(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[2]);
     });
 
-    test('Navigating backward then deleting advances to the next photo', async ({ page }) => {
-      const asset = assets[1];
-      await page.goto(buildSearchUrl(asset.id));
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+    test('navigating back and forth before trashing still advances forward', async ({ page }) => {
+      await openSearchPhoto(page, catalog[1]);
       await page.getByLabel('View previous asset').click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[0]);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[0]);
       await page.getByLabel('View next asset').click();
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[2]);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[1]);
+      await trashOpenPhoto(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[2]);
     });
 
-    test('Deleting the last photo advances to the previous photo', async ({ page }) => {
-      const lastAsset = assets[4];
-      await page.goto(buildSearchUrl(lastAsset.id));
-      await assetViewerUtils.waitForViewerLoad(page, lastAsset);
+    test('trashing the final search result steps back to the preceding item', async ({ page }) => {
+      await openSearchPhoto(page, catalog[4]);
       await expect(page.getByLabel('View next asset')).toHaveCount(0);
-      await page.getByLabel('Move to trash', { exact: true }).click();
-      await assetViewerUtils.waitForViewerLoad(page, assets[3]);
+      await trashOpenPhoto(page);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[3]);
       await expect(page.getByLabel('View previous asset')).toBeVisible();
     });
   });

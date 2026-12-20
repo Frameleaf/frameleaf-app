@@ -589,13 +589,13 @@ describe('administrative iCloud edit authority', () => {
         ] as const) {
           await request(http.getHttpServer())
             .post('/icloud-sync/edits/' + path)
-            .set('x-immich-share-key', shareKey.toString('base64url'))
+            .set('x-frameleaf-share-key', shareKey.toString('base64url'))
             .send(body)
             .expect(403);
         }
         const sharedDenied = await request(http.getHttpServer())
           .get(uri)
-          .set('x-immich-share-key', shareKey.toString('base64url'))
+          .set('x-frameleaf-share-key', shareKey.toString('base64url'))
           .query({ assetId: f.asset.id })
           .expect(403);
         expect(sharedDenied.headers['cache-control']).toBe('private, no-store');

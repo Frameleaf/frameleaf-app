@@ -14,22 +14,19 @@ import { DB } from 'src/schema/index.js';
 import { PluginMethodTable } from 'src/schema/tables/plugin-method.table.js';
 import { PluginTable } from 'src/schema/tables/plugin.table.js';
 
-type PluginMethod = { pluginKey: string; methodName: string };
-type PluginLoad = { key: string; label: string; wasmBytes: Buffer };
+type PluginMethodRef = { pluginKey: string; methodName: string };
+type PluginLoadInput = { key: string; label: string; wasmBytes: Buffer };
 
 export type PluginHostFunction = (callContext: CallContext, input: bigint) => Promise<bigint> | bigint;
+
 export type PluginLoadOptions = {
   runInWorker?: boolean;
   functions?: Record<string, PluginHostFunction>;
-  /** How long one call may run before its worker is replaced; only a worker plugin can be timed out. */
+  /** Maximum runtime per call before a worker-backed plugin is restarted. */
   timeoutMs?: number;
 };
 
-/**
- * A plugin call that never returns (a filter's regular expression backtracking on an uploaded file
- * name, a loop) would otherwise hold the shared worker, and with it every workflow, for the life of
- * the process. Extism ends the call and restarts the worker when this passes.
- */
+/** Default call timeout for worker-isolated plugins so runaway invocations cannot wedge the pool. */
 export const PLUGIN_CALL_TIMEOUT_MS = 30_000;
 
 export type PluginMethodSearchResponse = {
@@ -40,7 +37,7 @@ export type PluginMethodSearchResponse = {
   schema: WorkflowParameterSchema | null;
 };
 
-const levels = {
+const EXTISM_LOG_LEVEL_MAP = {
   [LogLevel.Verbose]: 'trace',
   [LogLevel.Debug]: 'debug',
   [LogLevel.Log]: 'info',
@@ -49,11 +46,20 @@ const levels = {
   [LogLevel.Fatal]: 'error',
 } as const;
 
-const asExtismLogLevel = (logLevel: LogLevel) => levels[logLevel] || 'info';
+const mapExtismLogLevel = (level: LogLevel) => EXTISM_LOG_LEVEL_MAP[level] || 'info';
+
+const createPluginConsoleBridge = (logger: LoggingRepository): Console =>
+  ({
+    trace: (message: string) => logger.verbose(message),
+    info: (message: string) => logger.log(message),
+    debug: (message: string) => logger.debug(message),
+    warn: (message: string) => logger.warn(message),
+    error: (message: string) => logger.error(message),
+  }) as Console;
 
 @Injectable()
 export class PluginRepository {
-  private pluginMap: Map<string, { label: string; pool: Pool<ExtismPlugin> }> = new Map();
+  private readonly pluginMap = new Map<string, { label: string; pool: Pool<ExtismPlugin> }>();
 
   constructor(
     @InjectKysely() private db: Kysely<DB>,
@@ -82,7 +88,7 @@ export class PluginRepository {
       .execute();
   }
 
-  private queryBuilder() {
+  private basePluginQuery() {
     return this.db.selectFrom('plugin').select((eb) => [
       'plugin.id',
       'plugin.name',
@@ -104,8 +110,7 @@ export class PluginRepository {
 
   @GenerateSql()
   async search(dto: PluginSearchDto = {}) {
-    const query = this.queryBuilder();
-    return query
+    return this.basePluginQuery()
       .$if(!!dto.id, (qb) => qb.where('plugin.id', '=', dto.id!))
       .$if(dto.enabled !== undefined, (qb) => qb.where('plugin.enabled', '=', dto.enabled!))
       .$if(!!dto.name, (qb) => qb.where('plugin.name', '=', dto.name!))
@@ -118,24 +123,21 @@ export class PluginRepository {
 
   @GenerateSql({ params: [DummyValue.STRING] })
   async getByHash(hash: Buffer) {
-    const query = this.queryBuilder();
-    return query.where('plugin.sha256hash', '=', hash).executeTakeFirst();
+    return this.basePluginQuery().where('plugin.sha256hash', '=', hash).executeTakeFirst();
   }
 
   @GenerateSql({ params: [DummyValue.STRING] })
   async getByName(name: string) {
-    const query = this.queryBuilder();
-    return query.where('plugin.name', '=', name).executeTakeFirst();
+    return this.basePluginQuery().where('plugin.name', '=', name).executeTakeFirst();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async get(id: string) {
-    const query = this.queryBuilder();
-    return query.where('plugin.id', '=', id).executeTakeFirst();
+    return this.basePluginQuery().where('plugin.id', '=', id).executeTakeFirst();
   }
 
+  /** Returns methods belonging to enabled plugins for workflow validation. */
   @GenerateSql()
-  /** Methods of enabled plugins only: a disabled plugin is never loaded, so its methods cannot run. */
   getForValidation(): Promise<PluginMethodSearchResponse[]> {
     return this.db
       .selectFrom('plugin_method')
@@ -154,28 +156,24 @@ export class PluginRepository {
 
   @GenerateSql()
   async searchMethods(dto: PluginMethodSearchDto = {}) {
-    return (
-      this.db
-        .selectFrom('plugin_method')
-        .innerJoin('plugin', 'plugin.id', 'plugin_method.pluginId')
-        .select(['plugin.name as pluginName', 'plugin_method.pluginId', 'plugin_method.id', ...columns.pluginMethod])
-        .$if(!!dto.id, (qb) => qb.where('plugin_method.id', '=', dto.id!))
-        .$if(!!dto.name, (qb) => qb.where('plugin_method.name', '=', dto.name!))
-        .$if(!!dto.title, (qb) => qb.where('plugin_method.title', '=', dto.title!))
-        .$if(!!dto.type, (qb) => qb.where('plugin_method.types', '@>', [dto.type!]))
-        .$if(!!dto.description, (qb) => qb.where('plugin_method.description', '=', dto.description!))
-        .$if(!!dto.pluginVersion, (qb) => qb.where('plugin.version', '=', dto.pluginVersion!))
-        .$if(!!dto.pluginName, (qb) => qb.where('plugin.name', '=', dto.pluginName!))
-        // only methods that can run: a disabled plugin is never loaded
-        .where('plugin.enabled', '=', true)
-        .orderBy('plugin_method.name')
-        .execute()
-    );
+    return this.db
+      .selectFrom('plugin_method')
+      .innerJoin('plugin', 'plugin.id', 'plugin_method.pluginId')
+      .select(['plugin.name as pluginName', 'plugin_method.pluginId', 'plugin_method.id', ...columns.pluginMethod])
+      .$if(!!dto.id, (qb) => qb.where('plugin_method.id', '=', dto.id!))
+      .$if(!!dto.name, (qb) => qb.where('plugin_method.name', '=', dto.name!))
+      .$if(!!dto.title, (qb) => qb.where('plugin_method.title', '=', dto.title!))
+      .$if(!!dto.type, (qb) => qb.where('plugin_method.types', '@>', [dto.type!]))
+      .$if(!!dto.description, (qb) => qb.where('plugin_method.description', '=', dto.description!))
+      .$if(!!dto.pluginVersion, (qb) => qb.where('plugin.version', '=', dto.pluginVersion!))
+      .$if(!!dto.pluginName, (qb) => qb.where('plugin.name', '=', dto.pluginName!))
+      .where('plugin.enabled', '=', true)
+      .orderBy('plugin_method.name')
+      .execute();
   }
 
   async upsert(dto: Insertable<PluginTable>, initialMethods: Omit<Insertable<PluginMethodTable>, 'pluginId'>[]) {
     return this.db.transaction().execute(async (tx) => {
-      // Upsert the plugin
       const plugin = await tx
         .insertInto('plugin')
         .values(dto)
@@ -193,91 +191,81 @@ export class PluginRepository {
         .returning(['id', 'name'])
         .executeTakeFirstOrThrow();
 
-      // prune methods that no longer exist
-      if (initialMethods.length > 0) {
-        await tx
-          .deleteFrom('plugin_method')
-          .where('plugin_method.pluginId', '=', plugin.id)
-          .where(
-            'name',
-            'not in',
-            initialMethods.map((method) => method.name),
-          )
-          .execute();
+      if (initialMethods.length === 0) {
+        return { ...plugin, methods: [] };
       }
 
-      const methods =
-        initialMethods.length > 0
-          ? await tx
-              .insertInto('plugin_method')
-              .values(initialMethods.map((method) => ({ ...method, pluginId: plugin.id })))
-              .onConflict((oc) =>
-                oc.columns(['pluginId', 'name']).doUpdateSet(({ ref }) => ({
-                  pluginId: ref('excluded.pluginId'),
-                  name: ref('excluded.name'),
-                  title: ref('excluded.title'),
-                  description: ref('excluded.description'),
-                  types: ref('excluded.types'),
-                  hostFunctions: ref('excluded.hostFunctions'),
-                  allowedHosts: ref('excluded.allowedHosts'),
-                  uiHints: ref('excluded.uiHints'),
-                  schema: ref('excluded.schema'),
-                })),
-              )
-              .returningAll()
-              .execute()
-          : [];
+      await tx
+        .deleteFrom('plugin_method')
+        .where('plugin_method.pluginId', '=', plugin.id)
+        .where(
+          'name',
+          'not in',
+          initialMethods.map((method) => method.name),
+        )
+        .execute();
+
+      const methods = await tx
+        .insertInto('plugin_method')
+        .values(initialMethods.map((method) => ({ ...method, pluginId: plugin.id })))
+        .onConflict((oc) =>
+          oc.columns(['pluginId', 'name']).doUpdateSet(({ ref }) => ({
+            pluginId: ref('excluded.pluginId'),
+            name: ref('excluded.name'),
+            title: ref('excluded.title'),
+            description: ref('excluded.description'),
+            types: ref('excluded.types'),
+            hostFunctions: ref('excluded.hostFunctions'),
+            allowedHosts: ref('excluded.allowedHosts'),
+            uiHints: ref('excluded.uiHints'),
+            schema: ref('excluded.schema'),
+          })),
+        )
+        .returningAll()
+        .execute();
 
       return { ...plugin, methods };
     });
   }
 
-  async load({ key, label, wasmBytes }: PluginLoad, { runInWorker, functions, timeoutMs }: PluginLoadOptions) {
-    const data = new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength);
-    const logger = LoggingRepository.create(`Plugin:${label}`);
-    const ready = Promise.withResolvers<void>();
+  async load({ key, label, wasmBytes }: PluginLoadInput, { runInWorker, functions, timeoutMs }: PluginLoadOptions) {
+    const wasmView = new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength);
+    const pluginLogger = LoggingRepository.create(`Plugin:${label}`);
+    const initialized = Promise.withResolvers<void>();
+
     const pool = createPool<ExtismPlugin>(
       {
         create: async () => {
           try {
-            const plugin = await newPlugin(
-              { wasm: [{ data }] },
+            const instance = await newPlugin(
+              { wasm: [{ data: wasmView }] },
               {
                 useWasi: true,
-                // Workflow plugins receive bytes through host functions, never host filesystem mounts.
                 allowedPaths: {},
                 runInWorker,
-                // Extism refuses a timeout for an in-thread plugin, which it cannot interrupt
                 ...(runInWorker && { timeoutMs: timeoutMs ?? PLUGIN_CALL_TIMEOUT_MS }),
                 functions: {
                   'extism:host/user': functions ?? {},
                 },
-                logger: {
-                  trace: (message) => logger.verbose(message),
-                  info: (message) => logger.log(message),
-                  debug: (message) => logger.debug(message),
-                  warn: (message) => logger.warn(message),
-                  error: (message) => logger.error(message),
-                } as Console,
-                logLevel: asExtismLogLevel(logger.getLogLevel()),
+                logger: createPluginConsoleBridge(pluginLogger),
+                logLevel: mapExtismLogLevel(pluginLogger.getLogLevel()),
                 enableWasiOutput: true,
               },
             );
-            ready.resolve();
-            return plugin;
+            initialized.resolve();
+            return instance;
           } catch (error) {
-            ready.reject(error);
+            initialized.reject(error);
             throw error;
           }
         },
-        destroy: (plugin) => plugin.close(),
+        destroy: (instance) => instance.close(),
       },
       { min: 1, max: 5 },
     );
 
     try {
-      // Pool.ready() leaves its polling timer alive after a failed factory call.
-      await ready.promise;
+      await initialized.promise;
       this.pluginMap.set(key, { pool, label });
     } catch (error: any) {
       await pool.drain().catch(() => {});
@@ -286,21 +274,21 @@ export class PluginRepository {
     }
   }
 
-  async callMethod<T>({ pluginKey, methodName }: PluginMethod, input: unknown, context?: unknown) {
-    const item = this.pluginMap.get(pluginKey);
-    if (!item) {
+  async callMethod<T>({ pluginKey, methodName }: PluginMethodRef, input: unknown, context?: unknown) {
+    const entry = this.pluginMap.get(pluginKey);
+    if (!entry) {
       throw new Error(`No loaded plugin found for ${pluginKey}`);
     }
 
-    const { pool, label } = item;
+    const { pool, label } = entry;
 
     try {
-      const plugin = await pool.acquire();
+      const instance = await pool.acquire();
       try {
-        const result = await plugin.call(methodName, JSON.stringify(input), context);
-        return (result ? result.json() : result) as T;
+        const output = await instance.call(methodName, JSON.stringify(input), context);
+        return (output ? output.json() : output) as T;
       } finally {
-        await pool.release(plugin);
+        await pool.release(instance);
       }
     } catch (error: any) {
       throw new Error(`Plugin method call failed: ${label}#${methodName}`, { cause: error });

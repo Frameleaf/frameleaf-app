@@ -20,7 +20,6 @@ import {
 import { ICloudResource } from 'src/repositories/icloud-sync.repository.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { DB } from 'src/schema/index.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { scheduledAuditClaimHolder } from 'src/utils/icloud-weekly.js';
 import { canonicalJson } from 'src/utils/studio-project.js';
 
@@ -194,8 +193,8 @@ export class ICloudScheduledWorkerRepository {
         FROM public.icloud_resource WHERE "connectionId"=${connection.id}::uuid AND status NOT IN ('finalized','removed')`.execute(
         db,
       );
-      const globalLimit = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
-      const concurrency = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_CONCURRENCY') ?? ICLOUD_MAX_CONCURRENCY);
+      const globalLimit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+      const concurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
       const {
         rows: [global],
       } = await sql<{ used: number; active: number }>`SELECT coalesce(sum("reservedBytes"),0)::float8 AS used,

@@ -3,62 +3,58 @@ import type { ClientInit, HandleClientError } from '@sveltejs/kit/hooks';
 import { dev } from '$app/env';
 import { apiBase } from '$lib/utils/base-path';
 
-/** FL-962: every API call goes under the base path the page is served at (`/frameleaf/api`), else `/api`. */
+const FALLBACK_ERROR_MESSAGE = 'Something went wrong. Try again in a moment.';
+
+/** FL-962: point the SDK client at the deployment's base-path API endpoint. */
 export const init: ClientInit = () => {
   setBaseUrl(apiBase());
 };
 
-const DEFAULT_MESSAGE = 'Something went wrong. Try again in a moment.';
-
-const reasonOf = (data: unknown) => {
-  const reason = (data as { reason?: unknown } | undefined)?.reason;
-  return typeof reason === 'string' ? reason : undefined;
+const extractReason = (payload: unknown): string | undefined => {
+  const candidate = (payload as { reason?: unknown } | undefined)?.reason;
+  return typeof candidate === 'string' ? candidate : undefined;
 };
 
-const parseHTTPError = (httpError: ApiHttpError) => {
-  const statusCode = httpError?.status || httpError?.data?.statusCode || 500;
-  const message = httpError?.data?.message || (httpError?.data && String(httpError.data)) || httpError?.message;
+const normalizeHttpError = (httpError: ApiHttpError) => {
+  const code = httpError?.status || httpError?.data?.statusCode || 500;
+  const message =
+    httpError?.data?.message ||
+    (httpError?.data && String(httpError.data)) ||
+    httpError?.message ||
+    FALLBACK_ERROR_MESSAGE;
 
-  // The full error body (validation detail, ids, correlation ids) is only worth having in development;
-  // production builds log the status and message alone so nothing server-side lingers in the console.
   if (dev) {
-    console.log({
-      status: statusCode,
-      response: httpError?.data || 'No data',
-    });
+    console.log({ status: code, response: httpError?.data || 'No data' });
   }
 
   return {
-    message: message || DEFAULT_MESSAGE,
-    code: statusCode,
-    // A machine-readable cause, such as a shared link's `expired`.
-    reason: reasonOf(httpError?.data),
+    message,
+    code,
+    reason: extractReason(httpError?.data),
     stack: httpError?.stack,
   };
 };
 
-const parseError = (error: unknown, status: number, message: string) => {
+const normalizeClientError = (error: unknown, fallbackStatus: number, fallbackMessage: string) => {
   if (isHttpError(error)) {
-    return parseHTTPError(error);
+    return normalizeHttpError(error);
   }
-
   return {
-    message: (error as Error)?.message || message || DEFAULT_MESSAGE,
-    code: status,
+    message: (error as Error | undefined)?.message || fallbackMessage || FALLBACK_ERROR_MESSAGE,
+    code: fallbackStatus,
   };
 };
 
 export const handleError: HandleClientError = ({ error, kind }) => {
-  const result = parseError(
-    error,
-    kind === 'unknown' ? 500 : error.status,
-    kind === 'unknown' ? DEFAULT_MESSAGE : error.message,
-  );
+  const fallbackStatus = kind === 'unknown' ? 500 : error.status;
+  const fallbackMessage = kind === 'unknown' ? FALLBACK_ERROR_MESSAGE : error.message;
+  const normalized = normalizeClientError(error, fallbackStatus, fallbackMessage);
+
   if (dev || !isHttpError(error)) {
-    console.error(`[hooks.client.ts]:handleError ${result.message}`, error);
+    console.error(`[hooks.client.ts]:handleError ${normalized.message}`, error);
   } else {
-    // An API error's body stays out of production consoles; the status and message are enough.
-    console.error(`[hooks.client.ts]:handleError ${result.code} ${result.message}`);
+    console.error(`[hooks.client.ts]:handleError ${normalized.code} ${normalized.message}`);
   }
-  return { ...result, status: result.code };
+
+  return { ...normalized, status: normalized.code };
 };

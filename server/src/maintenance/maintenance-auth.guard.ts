@@ -6,11 +6,11 @@ import { MetadataKey } from 'src/enum.js';
 import { MaintenanceWorkerService } from 'src/maintenance/maintenance-worker.service.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 
-export const MaintenanceRoute = (options = {}): MethodDecorator => SetMetadata(MetadataKey.AuthRoute, options);
-
 export interface MaintenanceAuthRequest extends Request {
   auth?: MaintenanceAuthDto;
 }
+
+export const MaintenanceRoute = (options = {}): MethodDecorator => SetMetadata(MetadataKey.AuthRoute, options);
 
 @Injectable()
 export class MaintenanceAuthGuard implements CanActivate {
@@ -23,17 +23,16 @@ export class MaintenanceAuthGuard implements CanActivate {
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const options = this.reflector.get<{ _emptyObject: never } | undefined>(
+    const metadata = this.reflector.get<{ _emptyObject: never } | undefined>(
       MetadataKey.AuthRoute,
       context.getHandler(),
     );
-    if (!options) {
+    if (!metadata) {
       return true;
     }
 
     const request = context.switchToHttp().getRequest<MaintenanceAuthRequest>();
     request.auth = await this.service.authenticate(request.headers);
-
     return true;
   }
 }

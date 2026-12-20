@@ -1,7 +1,7 @@
 import { getAssetStatistics, getMyUser, getServerVersion, getSupportedMediaTypes, Permission } from '@frameleaf/sdk';
-import { authenticate, BaseOptions, requirePermissions } from 'src/utils.js';
+import { authenticate, type BaseOptions, requirePermissions } from 'src/utils.js';
 
-export const serverInfo = async (options: BaseOptions) => {
+export const serverInfo = async (options: BaseOptions): Promise<void> => {
   const { url } = await authenticate(options);
   await requirePermissions([Permission.ServerAbout, Permission.AssetStatistics, Permission.UserRead]);
 
@@ -12,18 +12,21 @@ export const serverInfo = async (options: BaseOptions) => {
     getMyUser(),
   ]);
 
-  console.log(
-    [
-      `Server Info (via ${userInfo.email})`,
-      `  Url: ${url}`,
-      `  Version: ${versionInfo.major}.${versionInfo.minor}.${versionInfo.patch}`,
-      '  Formats:',
-      `    Images: ${mediaTypes.image.map((extension) => extension.replace('.', ''))}`,
-      `    Videos: ${mediaTypes.video.map((extension) => extension.replace('.', ''))}`,
-      '  Statistics:',
-      `    Images: ${stats.images}`,
-      `    Videos: ${stats.videos}`,
-      `    Total: ${stats.total}`,
-    ].join('\n'),
-  );
+  const imageExtensions = mediaTypes.image.map((ext) => ext.replace('.', ''));
+  const videoExtensions = mediaTypes.video.map((ext) => ext.replace('.', ''));
+
+  const lines = [
+    `Server Info (via ${userInfo.email})`,
+    `  Url: ${url}`,
+    `  Version: ${versionInfo.major}.${versionInfo.minor}.${versionInfo.patch}`,
+    '  Formats:',
+    `    Images: ${imageExtensions}`,
+    `    Videos: ${videoExtensions}`,
+    '  Statistics:',
+    `    Images: ${stats.images}`,
+    `    Videos: ${stats.videos}`,
+    `    Total: ${stats.total}`,
+  ];
+
+  console.log(lines.join('\n'));
 };

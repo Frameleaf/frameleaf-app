@@ -1,8 +1,9 @@
-blank_issues_enabled: false
+# Frameleaf 1.4.0 issue chooser routing
+blank_issues_enabled: false # require structured templates
 contact_links:
-  - name: Questions and support
+  - name: Support and troubleshooting
     url: https://github.com/Frameleaf/frameleaf-app/discussions
-    about: Ask Frameleaf installation and usage questions in the owned project discussions.
-  - name: Feature request
+    about: Ask installation, configuration, and usage questions in Frameleaf Discussions.
+  - name: Propose a feature
     url: https://github.com/Frameleaf/frameleaf-app/discussions/new
-    about: Describe the proposed Frameleaf behavior and its use case.
+    about: Share proposed Frameleaf enhancements and use cases for review.

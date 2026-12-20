@@ -1,31 +1,41 @@
-# Partner Sharing
+---
+title: Partner Sharing
+---
 
-Sharing your library gives your partner their own copies of your photos, videos, albums and collections. Copies appear in their library and timeline automatically. Sharing is one-way; each partner chooses separately whether to share back.
+# Sharing Libraries with a Partner
 
-Each copy belongs to its recipient. It links to the same stored original, without uploading or analysing the media again. A library holds at most one copy of the same content, including items in its trash. External-library files and Hidden items are excluded; a Live Photo includes its Hidden motion part.
+Partner sharing gives another account on your Frameleaf server its own live copies of your photos, videos, albums, and collections so they appear directly in their library and timeline. Sharing works in one direction—each person independently decides whether to share back.
 
-Copies include metadata, tags and faces. Photo edits and Studio develop versions are copied as snapshots. Stacks and duplicate groups use the recipient's own group records. Favourites and trash remain each person's own choices.
+## How partner copies work
 
-Descriptions, locations, capture dates, ratings, tags, faces and visibility continue to follow the source until the recipient edits that field. Album titles, descriptions, covers, membership, icons, colours and nesting follow the same rule. Renaming or moving a tag updates the photos that use it, including descendant tags.
+Every shared item belongs to its recipient while referencing the same underlying media file on disk, avoiding duplicate storage, re-uploads, or repeated ML analysis. A recipient's library holds at most one copy of identical content (counting items in trash). External-library assets and Hidden items are omitted, except that Live Photos include their hidden motion clip.
 
-Albums keep the structure they have in the source library: an album inside another album or a collection arrives inside the recipient's copy of it. If the parent was not shared, or the recipient deleted their copy of it, the album goes into the nearest parent they do have, or to the top level. Shared spaces are not copied, and neither is the order albums are arranged in. With **Only what I choose**, collections are not sent and only chosen albums nest inside each other.
+Copies inherit metadata, tags, face assignments, and snapshots of photo edits or Studio develop versions. Stacks and duplicate groups are maintained independently per recipient, and favorites and trash always stay private to each person.
 
-Once a recipient moves an album copy, it stays where they put it. Moving one never changes the source library.
+Descriptions, locations, capture timestamps, ratings, tags, faces, and visibility continue syncing from the sender until the recipient explicitly edits that field. Album names, descriptions, covers, membership, icons, colors, and nesting follow the same override-on-edit rule. Renaming or moving a tag propagates across affected items, including nested child tags.
 
-Locked media arrives locked, and so does every item the sharing partner's Locked rules hide (the people, pets and tags they chose). The recipient uses their own PIN to view it. A sharing partner's PIN grants no access to another person's Locked view.
+### Album nesting and hierarchy
 
-Partner sharing is the only way an item hidden by its owner's Locked rules is ever shared: shared albums and spaces, shared links and item-by-item shares leave it out (see [Locked](/features/locked#locked-rules-and-what-you-shared)).
+Albums retain their hierarchy when copied: a nested album lands inside the recipient's copy of its parent album or collection. If the parent was excluded or deleted by the recipient, the album falls back to the nearest existing ancestor or the top level. Shared spaces and custom manual album ordering are not duplicated. When sharing with **Only what I choose**, collections are omitted and only selected albums nest inside one another.
 
-## Sharing with a Partner
+Once a recipient moves a copied album to another location, Frameleaf respects that placement permanently without altering the sender's layout.
 
-1. Open **Settings > People & sharing > Partners & recipient groups**.
-2. Select **Add partner**, choose the account and confirm.
-3. Existing media is copied in the background; new media is copied as it arrives.
+### Locked items and Locked rules
 
-Interrupted copies resume without creating another asset. Retries complete pairing, tags, faces, album membership and onward sharing while preserving recipient overrides.
+Locked photos and videos—along with anything matched by the sender's Locked rules (people, pets, and tags)—arrive locked in the recipient's library. Recipients unlock them with their **own** PIN; a sender's PIN never unlocks another user's Locked view.
 
-## Stopping Sharing
+Partner sharing is the sole mechanism that shares media hidden by Locked rules: shared albums, spaces, public links, and direct item shares never expose them (see [Locked](/features/locked#locked-rules-and-what-you-shared)).
 
-Select **Stop sharing** next to the partner and confirm. Copies already received stay in the recipient's library and stop following the source. Access the partner granted you is kept.
+## Enabling partner sharing
 
-Permanently deleting a received photo or video, or deleting a received album, is remembered: retries, another backfill, a change to what is shared and restarting the partnership do not recreate it. Deleting a copy never affects the sharing partner's library. Deleting an album keeps its photos and the albums inside it. Restoring a trashed copy uses the normal library trash.
+1. Go to **Settings → People & sharing → Partners & recipient groups**.
+2. Choose **Add partner**, pick the recipient account, and confirm.
+3. Existing media backfills in the background while new additions mirror automatically.
+
+Interrupted syncs resume cleanly without creating duplicate records, finishing Live Photo pairing, tags, faces, album memberships, and onward sharing while preserving any edits the recipient already made.
+
+## Ending a partnership
+
+Select **Stop sharing** beside a partner and confirm. All copies already delivered remain in the recipient's library but detach from future source updates; any reverse sharing they granted you stays active.
+
+Permanently deleting a received photo/video or deleting a received album is remembered—later retries, backfills, scope edits, or re-establishing the partnership never resurrect deleted copies. Deleting a copy never touches the sender's library, deleting a copied album preserves its assets and child albums, and trashing a copy uses standard library trash recovery.

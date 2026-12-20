@@ -47,7 +47,7 @@ describe('Immich import into the canonical Frameleaf baseline', () => {
   let interruptAfterCopy: boolean;
 
   beforeAll(() => {
-    const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     endpoint.pathname = '/postgres';
     admin = createPostgres({
       connection: { connectionType: 'url', url: endpoint.href },
@@ -59,7 +59,7 @@ describe('Immich import into the canonical Frameleaf baseline', () => {
     directory = '';
     name = `import_${randomUUID().replaceAll('-', '')}`;
     await admin.unsafe(`CREATE DATABASE ${quote(name)}`);
-    const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     endpoint.pathname = `/${name}`;
     const db = new Kysely<any>({
       dialect: new PostgresJSDialect({

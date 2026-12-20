@@ -18,7 +18,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Activities)
 @Controller('activities')
 export class ActivityController {
-  constructor(private service: ActivityService) {}
+  constructor(private readonly activityService: ActivityService) {}
+
+  // =========================================================================
+  // Query & Statistics
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.ActivityRead })
@@ -28,9 +32,24 @@ export class ActivityController {
       'Returns a list of activities for the selected asset or album. The activities are returned in sorted order, with the oldest activities appearing first.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getActivities(@Auth() auth: AuthDto, @Query() dto: ActivitySearchDto): Promise<ActivityResponseDto[]> {
-    return this.service.getAll(auth, dto);
+  getActivities(@Auth() auth: AuthDto, @Query() query: ActivitySearchDto): Promise<ActivityResponseDto[]> {
+    return this.activityService.getAll(auth, query);
   }
+
+  @Get('statistics')
+  @Authenticated({ permission: Permission.ActivityStatistics })
+  @Endpoint({
+    summary: 'Retrieve activity statistics',
+    description: 'Returns the number of likes and comments for a given album or asset in an album.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  getActivityStatistics(@Auth() auth: AuthDto, @Query() query: ActivityDto): Promise<ActivityStatisticsResponseDto> {
+    return this.activityService.getStatistics(auth, query);
+  }
+
+  // =========================================================================
+  // Mutations
+  // =========================================================================
 
   @Post()
   @Authenticated({ permission: Permission.ActivityCreate })
@@ -41,25 +60,14 @@ export class ActivityController {
   })
   async createActivity(
     @Auth() auth: AuthDto,
-    @Body() dto: ActivityCreateDto,
-    @Res({ passthrough: true }) res: Response,
+    @Body() payload: ActivityCreateDto,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<ActivityResponseDto> {
-    const { duplicate, value } = await this.service.create(auth, dto);
-    if (duplicate) {
-      res.status(HttpStatus.OK);
+    const outcome = await this.activityService.create(auth, payload);
+    if (outcome.duplicate) {
+      response.status(HttpStatus.OK);
     }
-    return value;
-  }
-
-  @Get('statistics')
-  @Authenticated({ permission: Permission.ActivityStatistics })
-  @Endpoint({
-    summary: 'Retrieve activity statistics',
-    description: 'Returns the number of likes and comments for a given album or asset in an album.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  getActivityStatistics(@Auth() auth: AuthDto, @Query() dto: ActivityDto): Promise<ActivityStatisticsResponseDto> {
-    return this.service.getStatistics(auth, dto);
+    return outcome.value;
   }
 
   @Delete(':id')
@@ -70,7 +78,7 @@ export class ActivityController {
     description: 'Removes a like or comment from a given album or asset in an album.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteActivity(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deleteActivity(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.activityService.delete(auth, params.id);
   }
 }

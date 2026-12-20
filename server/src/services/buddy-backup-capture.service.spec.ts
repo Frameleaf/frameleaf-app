@@ -65,7 +65,6 @@ describe('Buddy effective configuration file capture', () => {
     process.env = { TZ: 'UTC' };
     clearEnvCache();
     vi.stubEnv('FRAMELEAF_CONFIG_FILE', undefined);
-    vi.stubEnv('IMMICH_CONFIG_FILE', undefined);
     vi.spyOn(StorageCore, 'getMediaLocation').mockReturnValue(join(directory, 'media'));
     referencePaths = [];
     studioProject = undefined;
@@ -192,14 +191,10 @@ describe('Buddy effective configuration file capture', () => {
   });
 
   it.each([
-    ['legacy only', undefined, true, false],
-    ['canonical only', 'selected', false, false],
-    ['empty canonical with legacy', '', true, false],
-    ['both names with the same path', 'selected', true, false],
-    ['explicit allowlist deduplication', 'selected', false, true],
-  ] as const)('captures encrypted effective settings for %s', async (_name, canonical, legacy, explicit) => {
+    ['canonical only', 'selected', false],
+    ['explicit allowlist deduplication', 'selected', true],
+  ] as const)('captures encrypted effective settings for %s', async (_name, canonical, explicit) => {
     vi.stubEnv('FRAMELEAF_CONFIG_FILE', canonical === 'selected' ? configPath : canonical);
-    vi.stubEnv('IMMICH_CONFIG_FILE', legacy ? configPath : undefined);
     expect(new ConfigRepository().getEnv().configFile).toBe(configPath);
     const runId = randomUUID();
     const captured = await capture(runId, explicit ? [configPath, configPath] : []);
@@ -225,14 +220,14 @@ describe('Buddy effective configuration file capture', () => {
   it.each(['host', 'identity'])('rejects effective configuration inside the %s boundary', async (location) => {
     const forbidden = join(directory, location, 'settings.json');
     await writeFile(forbidden, plaintext);
-    vi.stubEnv('IMMICH_CONFIG_FILE', forbidden);
+    vi.stubEnv('FRAMELEAF_CONFIG_FILE', forbidden);
     const runId = randomUUID();
     await expect(capture(runId)).rejects.toThrow('A backup contains a Buddy vault or server identity files');
     expect(await service.readCapture(runId)).toBeNull();
   });
 
   it('refuses a missing effective configuration instead of publishing an incomplete snapshot', async () => {
-    vi.stubEnv('IMMICH_CONFIG_FILE', join(directory, 'missing-settings.json'));
+    vi.stubEnv('FRAMELEAF_CONFIG_FILE', join(directory, 'missing-settings.json'));
     const runId = randomUUID();
     await expect(capture(runId)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await service.readCapture(runId)).toBeNull();

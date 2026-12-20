@@ -1,60 +1,77 @@
 import type { ArgOf, EmitEvent } from 'src/repositories/event.repository.js';
 
-export class PendingEvents<T extends { [T in EmitEvent]: ArgOf<T> extends { error?: string } ? T : never }[EmitEvent]> {
-  private pending = new Map<string, PromiseWithResolvers<ArgOf<T>> & { timeout: NodeJS.Timeout }>();
-  private timeoutMs: number;
+type FallibleEmitEvent = {
+  [K in EmitEvent]: ArgOf<K> extends { error?: string } ? K : never;
+}[EmitEvent];
+
+type PendingSlot<T extends FallibleEmitEvent> = PromiseWithResolvers<ArgOf<T>> & {
+  timer: NodeJS.Timeout;
+};
+
+export class PendingEvents<T extends FallibleEmitEvent> {
+  private readonly slots = new Map<string, PendingSlot<T>>();
+  private readonly timeoutMs: number;
 
   constructor({ timeoutMs }: { timeoutMs: number }) {
     this.timeoutMs = timeoutMs;
   }
 
   wait(key: string, request?: (isPending: () => boolean) => void | Promise<void>): Promise<ArgOf<T>> {
-    const existing = this.pending.get(key);
-    if (existing) {
-      return existing.promise;
+    const active = this.slots.get(key);
+    if (active) {
+      return active.promise;
     }
 
-    const completer = Promise.withResolvers<ArgOf<T>>();
-    const timeout = setTimeout(() => this.complete(key, { error: 'Request timed out' }), this.timeoutMs);
-    const pending = { ...completer, timeout };
-    this.pending.set(key, pending);
+    const deferred = Promise.withResolvers<ArgOf<T>>();
+    const timer = setTimeout(() => {
+      this.complete(key, { error: 'Request timed out' });
+    }, this.timeoutMs);
+
+    const slot: PendingSlot<T> = { ...deferred, timer };
+    this.slots.set(key, slot);
+
     if (request) {
-      const isPending = () => this.pending.get(key) === pending;
-      const reject = (error: unknown) => {
-        if (isPending()) {
-          clearTimeout(timeout);
-          this.pending.delete(key);
-          pending.reject(error);
+      const stillActive = () => this.slots.get(key) === slot;
+      const failSlot = (reason: unknown) => {
+        if (!stillActive()) {
+          return;
         }
+        clearTimeout(slot.timer);
+        this.slots.delete(key);
+        slot.reject(reason);
       };
+
       try {
-        const started = request(isPending);
-        if (started) {
-          void started.catch(reject);
+        const result = request(stillActive);
+        if (result) {
+          void result.catch(failSlot);
         }
       } catch (error) {
-        reject(error);
+        failSlot(error);
       }
     }
-    return completer.promise;
+
+    return deferred.promise;
   }
 
-  complete(key: string, value: ArgOf<T> | { error: string }) {
-    const pending = this.pending.get(key);
-    if (!pending) {
+  complete(key: string, value: ArgOf<T> | { error: string }): void {
+    const slot = this.slots.get(key);
+    if (!slot) {
       return;
     }
-    clearTimeout(pending.timeout);
-    this.pending.delete(key);
+
+    clearTimeout(slot.timer);
+    this.slots.delete(key);
+
     if ('error' in value) {
-      pending.reject(new Error(value.error));
+      slot.reject(new Error(value.error));
     } else {
-      pending.resolve(value);
+      slot.resolve(value);
     }
   }
 
-  rejectByPrefix(prefix: string, error: string) {
-    for (const key of this.pending.keys()) {
+  rejectByPrefix(prefix: string, error: string): void {
+    for (const key of this.slots.keys()) {
       if (key.startsWith(prefix)) {
         this.complete(key, { error });
       }

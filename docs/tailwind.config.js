@@ -1,21 +1,19 @@
-// tailwind.config.js
 /** @type {import('tailwindcss').Config} */
-module.exports = {
+const tailwindConfig = {
+  content: ['./{docs,blog}/**/*.{md,mdx}', './src/**/*.{js,jsx,ts,tsx}'],
   corePlugins: {
-    preflight: false, // disable Tailwind's reset
+    preflight: false,
   },
-  content: ['./src/**/*.{js,jsx,ts,tsx}', './{docs,blog}/**/*.{md,mdx}'], // my markdown stuff is in ../docs, not /src
-  darkMode: ['class', '[data-theme="dark"]'], // hooks into docusaurus' dark mode settings
+  darkMode: ['class', '[data-theme="dark"]'],
+  plugins: [],
   theme: {
     extend: {
       colors: {
-        // Light Theme
-        'frameleaf-primary': '#4250af',
-
-        // Dark Theme
         'frameleaf-dark-primary': '#adcbfa',
+        'frameleaf-primary': '#4250af',
       },
     },
   },
-  plugins: [],
 };
+
+module.exports = tailwindConfig;

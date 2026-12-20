@@ -1,46 +1,59 @@
-import { Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
+import type { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
+import type { AssetFileLike, AssetLike, FactoryBuilder } from 'test/factories/types.js';
 import { AssetFileType } from 'src/enum.js';
-import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { build } from 'test/factories/builder.factory.js';
-import { AssetFileLike, AssetLike, FactoryBuilder } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function defaultThumbnailPath(fileId: string, edited: boolean): string {
+  const suffix = edited ? '_edited' : '';
+  return `/data/12/34/thumbs/${fileId.slice(0, 2)}/${fileId.slice(2, 4)}/${fileId}${suffix}.jpg`;
+}
+
+function createAssetFileRow(overrides: AssetFileLike): Selectable<AssetFileTable> {
+  const id = overrides.id ?? newUuid();
+  const isEdited = overrides.isEdited ?? false;
+
+  return {
+    id,
+    assetId: newUuid(),
+    type: AssetFileType.Thumbnail,
+    path: defaultThumbnailPath(id, isEdited),
+    physicalFileId: null,
+    renditionIdentity: null,
+    isProgressive: false,
+    isTransparent: false,
+    isEdited,
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class AssetFileFactory {
-  private constructor(private readonly value: Selectable<AssetFileTable>) {}
+  readonly #row: Selectable<AssetFileTable>;
 
-  static create(dto: AssetFileLike = {}) {
-    return AssetFileFactory.from(dto).build();
+  private constructor(row: Selectable<AssetFileTable>) {
+    this.#row = row;
   }
 
-  static from(dto: AssetFileLike = {}) {
-    const id = dto.id ?? newUuid();
-    const isEdited = dto.isEdited ?? false;
-
-    return new AssetFileFactory({
-      id,
-      assetId: newUuid(),
-      createdAt: newDate(),
-      updatedAt: newDate(),
-      type: AssetFileType.Thumbnail,
-      path: `/data/12/34/thumbs/${id.slice(0, 2)}/${id.slice(2, 4)}/${id}${isEdited ? '_edited' : ''}.jpg`,
-      physicalFileId: null,
-      renditionIdentity: null,
-      updateId: newUuidV7(),
-      isProgressive: false,
-      isTransparent: false,
-      isEdited,
-      ...dto,
-    });
+  static from(overrides: AssetFileLike = {}): AssetFileFactory {
+    return new AssetFileFactory(createAssetFileRow(overrides));
   }
 
-  asset(dto: AssetLike = {}, builder?: FactoryBuilder<AssetFactory>) {
-    const asset = build(AssetFactory.from(dto), builder);
-    this.value.assetId = asset.build().id;
+  static create(overrides: AssetFileLike = {}) {
+    return AssetFileFactory.from(overrides).build();
+  }
+
+  asset(overrides: AssetLike = {}, configure?: FactoryBuilder<AssetFactory>): this {
+    const assetFactory = build(AssetFactory.from(overrides), configure);
+    this.#row.assetId = assetFactory.build().id;
     return this;
   }
 
-  build() {
-    return { ...this.value };
+  build(): Selectable<AssetFileTable> {
+    return { ...this.#row };
   }
 }

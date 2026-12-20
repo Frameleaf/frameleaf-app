@@ -1,221 +1,212 @@
-# The Frameleaf CLI
+# Command-Line Interface
 
-Frameleaf has a command line interface (CLI) that allows you to perform certain actions from the command line.
+Frameleaf ships a command-line tool (`frameleaf`) for scripting bulk imports, inspecting server status, and migrating user libraries directly from your terminal.
 
-## Features
+## Capabilities
 
-- Upload photos and videos to Frameleaf
-- Check server version
-- Move a user's library from one Frameleaf server to another with `frameleaf migrate` (see [Server migration](/administration/server-migration))
+- Batch-upload photo and video directories to a Frameleaf server
+- Query server version and status details
+- Transfer a user's full library between two Frameleaf instances using `frameleaf migrate` (see [Server migration](/administration/server-migration))
 
-:::tip Google Photos Takeout
-To import a Google Photos Takeout export, use [Import Google Photos](/features/google-photos-import) in Frameleaf.
+:::tip[Importing from Google Photos Takeout]
+For Google Photos Takeout archives, use the built-in [Import Google Photos](/features/google-photos-import) workflow in the Frameleaf web interface rather than uploading the archive with the CLI.
 :::
 
-## Requirements
+## Prerequisites
 
-- Node.js 22 or above
-- Npm
+- Node.js 22 or newer
+- `pnpm` or `npm` (alternatively, run the prebuilt Docker image documented below)
 
-If you can't install node/npm, there is also a Docker version available below.
+## Building the CLI from source
 
-## Build from source
-
-The CLI is the local `@frameleaf/cli` workspace package. From a Frameleaf repository checkout:
+The CLI lives in the repository's `@frameleaf/cli` workspace package. Inside a checkout of `frameleaf-app`, build the SDK and CLI packages:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm --filter @frameleaf/sdk build
-pnpm --filter @frameleaf/cli build
+pnpm install --frozen-lockfile && \
+  pnpm --filter @frameleaf/sdk build && \
+  pnpm --filter @frameleaf/cli build
 node packages/cli/bin/frameleaf --help
 ```
 
-The `@frameleaf/cli` package provides the `frameleaf` command. The old command names (`immich`, and `immich-admin` and `immich-healthcheck` in the server image) still work as deprecated aliases of `frameleaf`, `frameleaf-admin` and `frameleaf-healthcheck`. They keep working for the whole of the current major version and stop working in the next major release of Frameleaf; no date is set for that release. The same rule applies to the [deprecated variable names](#deprecated-variable-names).
+Once built, `@frameleaf/cli` exposes the `frameleaf` executable.
 
-NOTE: if you previously installed the legacy CLI, you will need to uninstall it first:
+## Running with Docker
 
-```bash
-npm uninstall -g immich
-```
+When Node.js is not installed locally, use the published container image instead.
 
-## Installation (Docker)
+Store your server endpoint and API key in a dedicated environment file so credentials never appear in shell history or process listings. Place `frameleaf-cli.env` outside any Git repository (or add it to `.gitignore` beforehand) and lock down its permissions with `chmod 600 frameleaf-cli.env`:
 
-If npm is not available on your system you can try the Docker version
-
-Put the server URL and your API key in a Docker env file, so the key stays out of shell history and process arguments. Keep `frameleaf-cli.env` out of source control: do not create it inside a Git repository, and if you run Docker from one, add it to that repository's `.gitignore` first. Create `frameleaf-cli.env` in a text editor with your own values, and make it readable only by you (`chmod 600 frameleaf-cli.env`):
-
-```bash
+```env
 FRAMELEAF_INSTANCE_URL=https://your-frameleaf-server/api
 FRAMELEAF_API_KEY=your-api-key
 ```
 
-Then run:
+Mount your media folder read-only and pass the environment file to the container:
 
 ```bash
-docker run -it -v "$(pwd)":/import:ro --env-file frameleaf-cli.env ghcr.io/frameleaf/frameleaf-cli:latest
+docker run --rm -it \
+  -v "$(pwd)":/import:ro \
+  --env-file frameleaf-cli.env \
+  ghcr.io/frameleaf/frameleaf-cli:latest
 ```
 
-This `docker run` command will directly run the command `frameleaf` inside the container. You can directly append the desired parameters (see under "usage") to the commandline like this:
+The container entrypoint invokes `frameleaf` directly, so any subcommand and flags can be appended to the command:
 
 ```bash
-docker run -it -v "$(pwd)":/import:ro --env-file frameleaf-cli.env ghcr.io/frameleaf/frameleaf-cli:latest upload -a -c 5 --recursive directory/
+docker run --rm -it \
+  -v "$(pwd)":/import:ro \
+  --env-file frameleaf-cli.env \
+  ghcr.io/frameleaf/frameleaf-cli:latest \
+  upload --album --concurrency 5 --recursive /import/directory/
 ```
 
-## Usage
+## Command reference
 
 <details>
-<summary>Usage</summary>
+<summary>Top-level options and subcommands</summary>
 
-```
-$ frameleaf
-Usage: frameleaf [options] [command]
+```text
+frameleaf [options] [command]
 
-Command line interface for Frameleaf
+Global options:
+  -V, --version                       Print the CLI version
+  -d, --config-directory <directory>  Folder for auth.yml (default: "~/.config/frameleaf/", env: FRAMELEAF_CONFIG_DIR)
+  -u, --url [url]                     Target Frameleaf API URL (env: FRAMELEAF_INSTANCE_URL)
+  -k, --key [key]                     Account API key (env: FRAMELEAF_API_KEY)
+  -h, --help                          Show command help
 
-Options:
-  -V, --version                       output the version number
-  -d, --config-directory <directory>  Configuration directory where auth.yml will be stored (default: "~/.config/frameleaf/", env:
-                                      FRAMELEAF_CONFIG_DIR)
-  -u, --url [url]                     Frameleaf server URL (env: FRAMELEAF_INSTANCE_URL)
-  -k, --key [key]                     Frameleaf API key (env: FRAMELEAF_API_KEY)
-  -h, --help                          display help for command
-
-Commands:
-  login|login-key <url> <key>         Login using an API key
-  logout                              Remove stored credentials
-  server-info                         Display server information
-  upload [options] [paths...]         Upload assets
-  migrate [options]                   Migrate a user's entire library between Frameleaf servers (server-to-server)
-  help [command]                      display help for command
+Subcommands:
+  login|login-key <url> <key>         Save an API key for the target server
+  logout                              Delete saved CLI credentials
+  server-info                         Print server build and version metadata
+  upload [options] [paths...]         Upload files or folders to the library
+  migrate [options]                   Copy a user library from one Frameleaf server to another
+  help [command]                      Show help for a specific subcommand
 ```
 
 </details>
 
-## Commands
+### Upload flags and environment variables
 
-The upload command supports the following options:
+Every `frameleaf upload` flag can also be supplied through a matching `FRAMELEAF_*` environment variable.
 
 <details>
-<summary>Options</summary>
+<summary>All upload options</summary>
 
-```
-Usage: frameleaf upload [paths...] [options]
+```text
+frameleaf upload [paths...] [options]
 
-Upload assets
+Positional arguments:
+  paths                       File or directory paths to import
 
-Arguments:
-  paths                       One or more paths to assets to be uploaded
-
-Options:
-  -r, --recursive             Recursive (default: false, env: FRAMELEAF_RECURSIVE)
-  -i, --ignore <pattern>      Pattern to ignore (env: FRAMELEAF_IGNORE_PATHS)
-  --skip-hash                 Don't hash files before upload (default: false, env: FRAMELEAF_SKIP_HASH)
-  -H, --include-hidden        Include hidden folders (default: false, env: FRAMELEAF_INCLUDE_HIDDEN)
-  -a, --album                 Automatically create albums based on folder name (default: false, env: FRAMELEAF_AUTO_CREATE_ALBUM)
-  -A, --album-name <name>     Add all assets to specified album (env: FRAMELEAF_ALBUM_NAME)
-  --visibility <visibility>   Set the visibility of uploaded assets (choices: "archive", "timeline", "hidden", "locked", env: FRAMELEAF_VISIBILITY)
-  -n, --dry-run               Don't perform any actions, just show what will be done (default: false, env: FRAMELEAF_DRY_RUN)
-  -c, --concurrency <number>  Number of assets to upload at the same time (default: 4, env: FRAMELEAF_UPLOAD_CONCURRENCY)
-  -j, --json-output           Output detailed information in json format (default: false, env: FRAMELEAF_JSON_OUTPUT)
-  --delete                    Delete local assets after upload (env: FRAMELEAF_DELETE_ASSETS)
-  --delete-duplicates         Delete local assets that are duplicates (already exist on server) (env: FRAMELEAF_DELETE_DUPLICATES)
-  --no-progress               Hide progress bars (env: FRAMELEAF_PROGRESS_BAR)
-  --watch                     Watch for changes and upload automatically (default: false, env: FRAMELEAF_WATCH_CHANGES)
-  --help                      display help for command
+Flags:
+  -r, --recursive             Traverse nested folders (default: false, env: FRAMELEAF_RECURSIVE)
+  -i, --ignore <pattern>      Skip paths matching glob pattern(s) (env: FRAMELEAF_IGNORE_PATHS)
+  --skip-hash                 Skip local pre-upload hashing (default: false, env: FRAMELEAF_SKIP_HASH)
+  -H, --include-hidden        Include dotfiles and hidden directories (default: false, env: FRAMELEAF_INCLUDE_HIDDEN)
+  -a, --album                 Create albums named after each parent folder (default: false, env: FRAMELEAF_AUTO_CREATE_ALBUM)
+  -A, --album-name <name>     Assign all uploaded items to one album (env: FRAMELEAF_ALBUM_NAME)
+  --visibility <visibility>   Initial visibility: archive, timeline, hidden, or locked (env: FRAMELEAF_VISIBILITY)
+  -n, --dry-run               Preview actions without uploading (default: false, env: FRAMELEAF_DRY_RUN)
+  -c, --concurrency <number>  Parallel upload count (default: 4, env: FRAMELEAF_UPLOAD_CONCURRENCY)
+  -j, --json-output           Emit structured JSON summary (default: false, env: FRAMELEAF_JSON_OUTPUT)
+  --delete                    Remove local files once uploaded (env: FRAMELEAF_DELETE_ASSETS)
+  --delete-duplicates         Remove local files already present on the server (env: FRAMELEAF_DELETE_DUPLICATES)
+  --no-progress               Disable terminal progress bars (env: FRAMELEAF_PROGRESS_BAR)
+  --watch                     Monitor paths and upload newly added files (default: false, env: FRAMELEAF_WATCH_CHANGES)
+  --help                      Show upload help
 ```
 
 </details>
 
-Note that the above options can read from environment variables as well.
+## Common workflows
 
-### Deprecated variable names
+### Authenticate with your server
 
-Each `FRAMELEAF_` variable the CLI reads also accepts its older `IMMICH_` name as a deprecated alias, so existing scripts keep working: `IMMICH_INSTANCE_URL`, `IMMICH_API_KEY`, `IMMICH_CONFIG_DIR`, `IMMICH_RECURSIVE`, `IMMICH_IGNORE_PATHS`, `IMMICH_SKIP_HASH`, `IMMICH_INCLUDE_HIDDEN`, `IMMICH_AUTO_CREATE_ALBUM`, `IMMICH_ALBUM_NAME`, `IMMICH_VISIBILITY`, `IMMICH_DRY_RUN`, `IMMICH_UPLOAD_CONCURRENCY`, `IMMICH_JSON_OUTPUT`, `IMMICH_DELETE_ASSETS`, `IMMICH_DELETE_DUPLICATES`, `IMMICH_PROGRESS_BAR`, `IMMICH_WATCH_CHANGES`, `IMMICH_FROM_URL`, `IMMICH_FROM_KEY`, `IMMICH_TO_URL`, `IMMICH_TO_KEY`, `IMMICH_MIGRATE_LEDGER`, `IMMICH_MIGRATE_CONCURRENCY` and `IMMICH_MIGRATE_PORT`. The new name is always `FRAMELEAF_` followed by the same suffix. If both names are set to different values, the CLI refuses to start and names the pair; an empty value counts as unset. See [Deprecated names](/install/environment-variables#deprecated-names) for the server variables.
-
-## Quick Start
-
-You begin by authenticating to your Frameleaf server. For instance:
+Save your server URL and API key locally:
 
 ```bash
-# frameleaf login [url] [key]
-frameleaf login http://192.168.1.216:2283/api HFEJ38DNSDUEG
+frameleaf login http://192.168.1.216:2283/api YOUR_API_KEY
 ```
 
-This will store your credentials in a `auth.yml` file in the configuration directory which defaults to `~/.config/frameleaf/`. An existing `~/.config/immich/` directory is still used as long as `~/.config/frameleaf/` does not exist. The directory can be set with the `-d` option or the environment variable `FRAMELEAF_CONFIG_DIR`. Please keep the file secure, either by performing the logout command after you are done, or deleting it manually.
+Credentials are written to `auth.yml` inside `~/.config/frameleaf/` (override with `-d` or `FRAMELEAF_CONFIG_DIR`). Protect this file and run `frameleaf logout` or delete `auth.yml` when finished on shared machines.
 
-Once you are authenticated, you can upload assets to your Frameleaf server.
+### Upload files and directories
+
+Upload specific files:
 
 ```bash
-frameleaf upload file1.jpg file2.jpg
+frameleaf upload photo-1.jpg photo-2.jpg
 ```
 
-By default, subfolders are not included. To upload a directory including subfolder, use the --recursive option:
+Include subdirectories recursively with `--recursive`:
 
 ```bash
-frameleaf upload --recursive directory/
+frameleaf upload --recursive ./photos/
 ```
 
-If you are unsure what will happen, you can use the `--dry-run` option to see what would happen without actually performing any actions.
+Preview what would be uploaded without modifying the server using `--dry-run`:
 
 ```bash
-frameleaf upload --dry-run --recursive directory/
+frameleaf upload --dry-run --recursive ./photos/
 ```
 
-By default, the upload command will hash the files before uploading them. This is to avoid uploading the same file multiple times. If you are sure that the files are unique, you can skip this step by passing the `--skip-hash` option. Note that Frameleaf always performs its own deduplication through hashing, so this is merely a performance consideration. If you have good bandwidth it might be faster to skip hashing.
+### Deduplication and hashing
+
+By default the CLI hashes each file locally before sending it so duplicates are skipped early. On fast local networks with brand-new files, `--skip-hash` bypasses client-side hashing while still relying on Frameleaf's server-side hash deduplication:
 
 ```bash
-frameleaf upload --skip-hash --recursive directory/
+frameleaf upload --skip-hash --recursive ./photos/
 ```
 
-You can automatically create albums based on the folder name by passing the `--album` option. This will automatically create albums for each uploaded asset based on the name of the folder they are in.
+### Album assignment
+
+Automatically create an album for each subfolder using `--album`:
 
 ```bash
-frameleaf upload --album --recursive directory/
+frameleaf upload --album --recursive ./trips/
 ```
 
-You can also choose to upload all assets to a specific album with the `--album-name` option.
+Or place every uploaded item into one named album with `--album-name`:
 
 ```bash
-frameleaf upload --album-name "My summer holiday" --recursive directory/
+frameleaf upload --album-name "Summer Holiday" --recursive ./holiday-photos/
 ```
 
-It is possible to skip assets matching a glob pattern by passing the `--ignore` option. See [the library documentation](/features/libraries) on how to use glob patterns. You can add several exclusion patterns if needed.
+### Filtering, hidden files, and visibility
+
+Skip unwanted files using one or more glob patterns via `--ignore` (see [External Libraries](/features/libraries) for glob syntax details):
 
 ```bash
-frameleaf upload --ignore **/Raw/** --recursive directory/
+frameleaf upload --ignore "**/Raw/**" --recursive ./photos/
+frameleaf upload --ignore "**/Raw/**" "**/*.tif" --recursive ./photos/
 ```
+
+Hidden files and folders are omitted unless `--include-hidden` is passed:
 
 ```bash
-frameleaf upload --ignore **/Raw/** **/*.tif --recursive directory/
+frameleaf upload --include-hidden --recursive ./photos/
 ```
 
-By default, hidden files are skipped. If you want to include hidden files, use the `--include-hidden` option:
+Control where uploaded items land by setting `--visibility` to `archive`, `timeline`, `hidden`, or `locked`:
 
 ```bash
-frameleaf upload --include-hidden --recursive directory/
+frameleaf upload --visibility archive --recursive ./old-scans/
 ```
 
-You can set the visibility of uploaded assets to `archive`, `timeline`, `hidden`, or `locked` with the `--visibility` option:
+### Scripting with JSON output
+
+Passing `--json-output` prints a JSON payload with `newFiles`, `duplicates`, and `newAssets`. Because startup log lines precede the JSON block, strip the leading lines before piping to `jq`:
 
 ```bash
-frameleaf upload --visibility archive --recursive directory/
+frameleaf upload --dry-run --json-output ./photos | tail -n +6 | jq '.newFiles[]'
 ```
 
-You can use the `--json-output` option to get a json printed which includes
-three keys: `newFiles`, `duplicates` and `newAssets`. Due to some logging
-output you will need to strip the first three lines of output to get the json.
-For example to get a list of files that would be uploaded for further
-processing:
+## Generating an API key
 
-```bash
-frameleaf upload --dry-run --json-output . | tail -n +6 | jq .newFiles[]
-```
+Create a scoped API key in the Frameleaf web interface:
 
-### Obtain the API Key
-
-The API key can be created in your account settings on the web interface. You can also specify permissions for the key to limit its access.
-
-1. Open **Settings → Access & security → API keys**.
-2. Select **Create API key**.
-3. Give the key a name and choose only the permissions the CLI needs, or full access.
-4. Create the key and copy it. The key is shown only once.
+1. Navigate to **Settings → Access & security → API keys**.
+2. Choose **Create API key**.
+3. Enter a descriptive name and grant either full access or the minimal permissions needed for your CLI tasks.
+4. Confirm and copy the generated token immediately, as it is displayed only once.

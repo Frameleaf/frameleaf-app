@@ -78,7 +78,7 @@
       class="rounded-full px-4 py-1.5 text-sm transition-colors"
       class:bg-primary={activeTab === 'timeline'}
       class:text-white={activeTab === 'timeline'}
-      class:dark:text-immich-dark-gray={activeTab === 'timeline'}
+      class:dark:text-gray-800={activeTab === 'timeline'}
       onclick={() => setTab('timeline')}
     >
       {$t('timeline')}
@@ -88,7 +88,7 @@
       class="rounded-full px-4 py-1.5 text-sm transition-colors"
       class:bg-primary={activeTab === 'albums'}
       class:text-white={activeTab === 'albums'}
-      class:dark:text-immich-dark-gray={activeTab === 'albums'}
+      class:dark:text-gray-800={activeTab === 'albums'}
       onclick={() => setTab('albums')}
     >
       {$t('albums')}

@@ -1,47 +1,41 @@
-import { AssetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
-import { authManager } from '$lib/managers/auth-manager.svelte';
-import { timelineAssetFactory } from '@test-data/factories/asset-factory';
-import { preferencesFactory } from '@test-data/factories/preferences-factory';
-import { userAdminFactory } from '@test-data/factories/user-factory';
+import { describe, expect, it } from 'vitest';
+import { AssetMultiSelectManager as MultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
+import { authManager as sessionAuth } from '$lib/managers/auth-manager.svelte';
+import { timelineAssetFactory as assetBuilder } from '@test-data/factories/asset-factory';
+import { preferencesFactory as prefsBuilder } from '@test-data/factories/preferences-factory';
+import { userAdminFactory as userBuilder } from '@test-data/factories/user-factory';
 
-describe('AssetMultiSelectManager', () => {
-  let sut: AssetMultiSelectManager;
-
-  beforeEach(() => {
-    sut = new AssetMultiSelectManager();
-  });
-
+describe('AssetMultiSelectManager selection state', () => {
   it('tracks selection state as assets are selected and cleared', () => {
-    const asset = timelineAssetFactory.build();
-
-    expect(sut.selectionActive).toBe(false);
-
-    sut.selectAsset(asset);
-    expect(sut.selectionActive).toBe(true);
-    expect(sut.hasSelectedAsset(asset.id)).toBe(true);
-
-    sut.clear();
-    expect(sut.selectionActive).toBe(false);
-    expect(sut.hasSelectedAsset(asset.id)).toBe(false);
+    const manager = new MultiSelectManager();
+    const item = assetBuilder.build();
+    expect(manager.selectionActive).toBe(false);
+    manager.selectAsset(item);
+    expect(manager.selectionActive).toBe(true);
+    expect(manager.hasSelectedAsset(item.id)).toBe(true);
+    manager.clear();
+    expect(manager.selectionActive).toBe(false);
+    expect(manager.hasSelectedAsset(item.id)).toBe(false);
   });
 
   it('filters ownedAssets to the active user once authenticated', () => {
-    const [user1, user2] = userAdminFactory.buildList(2);
-    sut.selectAsset(timelineAssetFactory.build({ ownerId: user1.id }));
-
-    const cleanup = $effect.root(() => {
-      // Before authentication (e.g. a shared link), ownedAssets returns the full selection.
-      expect(sut.ownedAssets).toHaveLength(1);
-
-      authManager.setUser(user1);
-      authManager.setPreferences(preferencesFactory.build());
-      expect(sut.ownedAssets).toHaveLength(1);
-
-      authManager.setUser(user2);
-      expect(sut.ownedAssets).toHaveLength(0);
+    const manager = new MultiSelectManager();
+    const [owner, otherUser] = userBuilder.buildList(2);
+    manager.selectAsset(assetBuilder.build({ ownerId: owner.id }));
+    const stopEffect = $effect.root(() => {
+      // Unauthenticated visitors (such as shared-link viewers) see the full selected list.
+      expect(manager.ownedAssets).toHaveLength(1);
+      sessionAuth.setUser(owner);
+      sessionAuth.setPreferences(prefsBuilder.build());
+      expect(manager.ownedAssets).toHaveLength(1);
+      sessionAuth.setUser(otherUser);
+      expect(manager.ownedAssets).toHaveLength(0);
     });
-
-    cleanup();
-    authManager.reset();
+    try {
+      expect(manager.selectionActive).toBe(true);
+    } finally {
+      stopEffect();
+      sessionAuth.reset();
+    }
   });
 });

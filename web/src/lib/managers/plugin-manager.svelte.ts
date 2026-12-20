@@ -16,135 +16,133 @@ import { get } from 'svelte/store';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
+const fetchDiscoveryWithFallback = () =>
+  getWorkflowDiscovery().catch(async (error: unknown) => {
+    if (!isHttpError(error) || (error.status !== 404 && error.status !== 405)) {
+      throw error;
+    }
+
+    const [triggers, templates] = await Promise.all([getWorkflowTriggers(), searchPluginTemplates()]);
+    return {
+      triggers: triggers.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
+      templates: templates.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
+      eventTriggers: [],
+      otherTemplates: [],
+      unavailableMethods: [],
+      photoTriggers: [],
+    };
+  });
+
 class PluginManager {
-  #loading: Promise<void> | undefined;
-  #generation = 0;
-  #methodMap = new SvelteMap<string, PluginMethodResponseDto>();
+  #pendingLoad?: Promise<void>;
+  #epoch = 0;
+  #methodIndex = new SvelteMap<string, PluginMethodResponseDto>();
   #methods = $state<PluginMethodResponseDto[]>([]);
   #triggers = $state<WorkflowTriggerResponseDto[]>([]);
   #templates = $state<PluginTemplateResponseDto[]>([]);
-  /** FL-819: Frameleaf events a workflow can start on; the server lists them to administrators only. */
+  /** FL-819: Frameleaf events that can initiate a workflow (administrator-visible). */
   #eventTriggers = $state<WorkflowEventTriggerResponseDto[]>([]);
 
   constructor() {
     eventManager.on({
-      AuthLogout: () => this.clearCache(),
-      // The event bus does not await listeners; pages call ready() to surface discovery errors.
-      AuthUserLoaded: () => void this.initialize().catch(() => {}),
+      AuthLogout: () => this.#reset(),
+      // Callers await `ready()` to handle discovery errors explicitly.
+      AuthUserLoaded: () => void this.#ensureLoaded().catch(() => {}),
     });
 
-    // loaded event might have already happened
     if (authManager.authenticated) {
-      void this.initialize().catch(() => {});
+      void this.#ensureLoaded().catch(() => {});
     }
   }
 
-  get methods() {
+  get methods(): PluginMethodResponseDto[] {
     return this.#methods;
   }
 
-  get triggers() {
+  get triggers(): WorkflowTriggerResponseDto[] {
     return this.#triggers;
   }
 
-  get templates() {
+  get templates(): PluginTemplateResponseDto[] {
     return this.#templates;
   }
 
-  get eventTriggers() {
+  get eventTriggers(): WorkflowEventTriggerResponseDto[] {
     return this.#eventTriggers;
   }
 
-  ready() {
-    return this.initialize();
+  ready(): Promise<void> {
+    return this.#ensureLoaded();
   }
 
-  getMethod(key: string) {
-    return this.#methodMap.get(key);
+  getMethod(key: string): PluginMethodResponseDto | undefined {
+    return this.#methodIndex.get(key);
   }
 
-  getMethodLabel(key: string) {
-    const method = this.getMethod(key);
-    return method?.title ?? get(t)('unknown');
+  getMethodLabel(key: string): string {
+    return this.getMethod(key)?.title ?? get(t)('unknown');
   }
 
-  getTrigger(trigger: WorkflowTrigger) {
-    const result = this.#triggers.find((t) => t.trigger === trigger);
-
-    if (!result) {
+  getTrigger(trigger: WorkflowTrigger): WorkflowTriggerResponseDto {
+    const match = this.#triggers.find((candidate) => candidate.trigger === trigger);
+    if (!match) {
       throw new Error(`Unknown trigger type: ${trigger}`);
     }
 
-    return result;
+    return match;
   }
 
-  private clearCache() {
-    this.#generation++;
-    this.#loading = undefined;
-    this.#methodMap = new SvelteMap();
+  #reset(): void {
+    this.#epoch += 1;
+    this.#pendingLoad = undefined;
+    this.#methodIndex = new SvelteMap();
     this.#methods = [];
     this.#triggers = [];
     this.#templates = [];
     this.#eventTriggers = [];
   }
 
-  private initialize() {
-    if (!this.#loading) {
-      const generation = this.#generation;
-      this.#loading = this.load().catch((error: unknown) => {
-        if (generation === this.#generation) {
-          this.#loading = undefined;
+  #ensureLoaded(): Promise<void> {
+    if (!this.#pendingLoad) {
+      const epoch = this.#epoch;
+      this.#pendingLoad = this.#fetchCatalog().catch((error: unknown) => {
+        if (epoch === this.#epoch) {
+          this.#pendingLoad = undefined;
         }
         throw error;
       });
     }
 
-    return this.#loading;
+    return this.#pendingLoad;
   }
 
-  private async load() {
-    const generation = this.#generation;
-    const [methods, discovery] = await Promise.all([
-      searchPluginMethods({}),
-      getWorkflowDiscovery().catch(async (error: unknown) => {
-        if (!isHttpError(error) || ![404, 405].includes(error.status)) {
-          throw error;
-        }
-        const [triggers, templates] = await Promise.all([getWorkflowTriggers(), searchPluginTemplates()]);
-        return {
-          triggers: triggers.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
-          templates: templates.map((entry) => ({ ...entry, trigger: WorkflowTrigger[entry.trigger] })),
-          eventTriggers: [],
-          otherTemplates: [],
-          unavailableMethods: [],
-          photoTriggers: [],
-        };
-      }),
-    ]);
-    if (generation !== this.#generation) {
+  async #fetchCatalog(): Promise<void> {
+    const epoch = this.#epoch;
+    const [methods, discovery] = await Promise.all([searchPluginMethods({}), fetchDiscoveryWithFallback()]);
+    if (epoch !== this.#epoch) {
       return;
     }
 
-    // FL-1973: an action for a product this account does not have (such as Cloud Backup) is never offered
-    const unavailable = new Set(discovery.unavailableMethods);
-    this.#methods = methods.filter((method) => !unavailable.has(method.key));
-    for (const method of this.#methods) {
-      this.#methodMap.set(method.key, method);
+    // FL-1973: omit actions for features unavailable to this account.
+    const unavailableKeys = new Set(discovery.unavailableMethods);
+    const availableMethods = methods.filter((method) => !unavailableKeys.has(method.key));
+    const nextIndex = new SvelteMap<string, PluginMethodResponseDto>();
+    for (const method of availableMethods) {
+      nextIndex.set(method.key, method);
     }
 
-    // FL-1974: photo triggers newer than the published enum come apart, their trigger as text; they are
-    // offered under "When" like the rest
+    this.#methodIndex = nextIndex;
+    this.#methods = availableMethods;
+
+    // FL-1974 / FL-1972: include server-supplied string-typed photo triggers and extended templates.
     this.#triggers = [
       ...discovery.triggers,
       ...((discovery.photoTriggers ?? []) as unknown as WorkflowTriggerResponseDto[]),
     ];
-    // FL-1972: templates on a Frameleaf event or a newer trigger come apart, their trigger as text; the
-    // gallery only reads it back into the automation it makes, which takes any trigger as text
     this.#templates = [
       ...discovery.templates,
       ...((discovery.otherTemplates ?? []) as unknown as PluginTemplateResponseDto[]),
     ];
-    // a server from before FL-819 does not list events
     this.#eventTriggers = discovery.eventTriggers ?? [];
   }
 }

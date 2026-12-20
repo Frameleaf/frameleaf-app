@@ -17,12 +17,8 @@ describe('Frameleaf HLS headers', () => {
     expect(HlsSegmentHeaderDto.schema.parse({})).toEqual({});
   });
 
-  it('normalizes hints from installed clients while canonical hints take precedence', () => {
-    expect(HlsPlaylistHeaderDto.schema.parse({ 'x-immich-hls-pos': '8.5' })).toEqual({ 'x-frameleaf-hls-pos': 8.5 });
-    expect(HlsSegmentHeaderDto.schema.parse({ 'x-immich-hls-msn': '7' })).toEqual({ 'x-frameleaf-hls-msn': 7 });
-    expect(HlsSegmentHeaderDto.schema.parse({ 'x-frameleaf-hls-msn': '2', 'x-immich-hls-msn': 'invalid' })).toEqual({
-      'x-frameleaf-hls-msn': 2,
-    });
-    expect(HlsPlaylistHeaderDto.schema.safeParse({ 'x-immich-hls-pos': '-1' }).success).toBe(false);
+  it('ignores non-canonical HLS hint headers', () => {
+    expect(HlsPlaylistHeaderDto.schema.parse({ 'x-other-hls-pos': '8.5' })).toEqual({});
+    expect(HlsSegmentHeaderDto.schema.parse({ 'x-other-hls-msn': '7' })).toEqual({});
   });
 });

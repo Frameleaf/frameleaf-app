@@ -1,117 +1,101 @@
 import { faker } from '@faker-js/faker';
 import type { AssetResponseDto } from '@frameleaf/sdk';
-import { BrowserContext, Page, test } from '@playwright/test';
-import {
-  Changes,
-  createDefaultTimelineConfig,
-  generateTimelineData,
-  SeededRandom,
-  selectRandom,
-  TimelineAssetConfig,
-  TimelineData,
-  toAssetResponseDto,
-} from 'src/ui/generators/timeline';
+import { type BrowserContext, type Page, test } from '@playwright/test';
+import * as timelineGen from 'src/ui/generators/timeline';
 import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
 import { setupTimelineMockApiRoutes, TimelineTestContext } from 'src/ui/mock-network/timeline-network.js';
 import { utils } from 'src/utils.js';
 
 export type AssetViewerTestFixture = {
   adminUserId: string;
-  timelineRestData: TimelineData;
-  assets: TimelineAssetConfig[];
+  timelineRestData: timelineGen.TimelineData;
+  assets: timelineGen.TimelineAssetConfig[];
   testContext: TimelineTestContext;
-  changes: Changes;
-  primaryAsset: TimelineAssetConfig;
+  changes: timelineGen.Changes;
+  primaryAsset: timelineGen.TimelineAssetConfig;
   primaryAssetDto: AssetResponseDto;
 };
 
-export function setupAssetViewerFixture(seed: number): AssetViewerTestFixture {
-  const rng = new SeededRandom(seed);
-  const testContext = new TimelineTestContext();
+const blankMutations = (): timelineGen.Changes => ({
+  albumAdditions: [],
+  assetArchivals: [],
+  assetDeletions: [],
+  assetFavorites: [],
+});
 
-  const fixture: AssetViewerTestFixture = {
-    adminUserId: undefined!,
-    timelineRestData: undefined!,
+const toggleSection = (enabled: boolean, sidebarWeb = false) => ({ enabled, sidebarWeb });
+
+const buildTagsEnabledPreferences = () => ({
+  albums: { defaultAssetOrder: 'desc' as const },
+  cast: { gCastEnabled: false },
+  download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
+  emailNotifications: { albumInvite: true, albumUpdate: true, enabled: true },
+  folders: toggleSection(false),
+  memories: { duration: 5, enabled: true },
+  people: toggleSection(true),
+  purchase: { hideBuyButtonUntil: '2100-02-12T00:00:00.000Z', showSupportBadge: true },
+  ratings: { enabled: false },
+  recentlyAdded: { sidebarWeb: false },
+  sharedLinks: toggleSection(true),
+  tags: toggleSection(true),
+});
+
+export function setupAssetViewerFixture(seed: number): AssetViewerTestFixture {
+  const random = new timelineGen.SeededRandom(seed);
+  const ctx = new TimelineTestContext();
+
+  const state: AssetViewerTestFixture = {
+    adminUserId: '',
+    timelineRestData: undefined as unknown as timelineGen.TimelineData,
     assets: [],
-    testContext,
-    changes: {
-      albumAdditions: [],
-      assetDeletions: [],
-      assetArchivals: [],
-      assetFavorites: [],
-    },
-    primaryAsset: undefined!,
-    primaryAssetDto: undefined!,
+    testContext: ctx,
+    changes: blankMutations(),
+    primaryAsset: undefined as unknown as timelineGen.TimelineAssetConfig,
+    primaryAssetDto: undefined as unknown as AssetResponseDto,
   };
 
-  test.beforeAll(async () => {
-    test.fail(
-      process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS !== '1',
-      'This test requires env var: PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1',
-    );
-    utils.initSdk();
-    fixture.adminUserId = faker.string.uuid();
-    testContext.adminId = fixture.adminUserId;
-    fixture.timelineRestData = generateTimelineData({
-      ...createDefaultTimelineConfig(),
-      ownerId: fixture.adminUserId,
-    });
-    for (const timeBucket of fixture.timelineRestData.buckets.values()) {
-      fixture.assets.push(...timeBucket);
-    }
+  test.beforeAll(() => {
+    const swEventsEnabled = process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS === '1';
+    test.fail(!swEventsEnabled, 'Missing PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 environment variable');
 
-    fixture.primaryAsset = selectRandom(
-      fixture.assets.filter((a) => a.isImage),
-      rng,
-    );
-    fixture.primaryAssetDto = toAssetResponseDto(fixture.primaryAsset);
+    utils.initSdk();
+    const ownerId = faker.string.uuid();
+    state.adminUserId = ownerId;
+    ctx.adminId = ownerId;
+
+    const generated = timelineGen.generateTimelineData({ ...timelineGen.createDefaultTimelineConfig(), ownerId });
+    state.timelineRestData = generated;
+    state.assets.splice(0, state.assets.length, ...[...generated.buckets.values()].flat());
+
+    const imageAssets = state.assets.filter((item) => item.isImage);
+    state.primaryAsset = timelineGen.selectRandom(imageAssets, random);
+    state.primaryAssetDto = timelineGen.toAssetResponseDto(state.primaryAsset);
   });
 
   test.beforeEach(async ({ context }) => {
-    await setupBaseMockApiRoutes(context, fixture.adminUserId);
-    await setupTimelineMockApiRoutes(context, fixture.timelineRestData, fixture.changes, fixture.testContext);
+    await setupBaseMockApiRoutes(context, state.adminUserId);
+    await setupTimelineMockApiRoutes(context, state.timelineRestData, state.changes, state.testContext);
   });
 
   test.afterEach(() => {
-    fixture.testContext.slowBucket = false;
-    fixture.changes.albumAdditions = [];
-    fixture.changes.assetDeletions = [];
-    fixture.changes.assetArchivals = [];
-    fixture.changes.assetFavorites = [];
+    state.testContext.slowBucket = false;
+    Object.assign(state.changes, blankMutations());
   });
 
-  return fixture;
+  return state;
 }
 
 export async function ensureDetailPanelVisible(page: Page) {
-  await page.waitForSelector('#immich-asset-viewer');
-
-  const isVisible = await page.locator('#detail-panel').isVisible();
-  if (!isVisible) {
+  await page.locator('#frameleaf-asset-viewer').waitFor();
+  const detailPanel = page.locator('#detail-panel');
+  if (!(await detailPanel.isVisible())) {
     await page.keyboard.press('i');
-    await page.waitForSelector('#detail-panel');
+    await detailPanel.waitFor();
   }
 }
 
 export async function enableTagsPreference(context: BrowserContext) {
-  await context.route('**/users/me/preferences', async (route) => {
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      json: {
-        albums: { defaultAssetOrder: 'desc' },
-        folders: { enabled: false, sidebarWeb: false },
-        memories: { enabled: true, duration: 5 },
-        people: { enabled: true, sidebarWeb: false },
-        sharedLinks: { enabled: true, sidebarWeb: false },
-        ratings: { enabled: false },
-        tags: { enabled: true, sidebarWeb: false },
-        emailNotifications: { enabled: true, albumInvite: true, albumUpdate: true },
-        download: { archiveSize: 4_294_967_296, includeEmbeddedVideos: false },
-        purchase: { showSupportBadge: true, hideBuyButtonUntil: '2100-02-12T00:00:00.000Z' },
-        cast: { gCastEnabled: false },
-        recentlyAdded: { sidebarWeb: false },
-      },
-    });
-  });
+  await context.route('**/users/me/preferences', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', json: buildTagsEnabledPreferences() }),
+  );
 }

@@ -1,359 +1,288 @@
 # System Settings
 
-The admin user manages settings for the Frameleaf server in **Settings** (the account menu's **Administration** entry opens it). Server settings are grouped into areas such as **Editing & playback** or **Server & updates**; the paths below are written as **Settings → Area → Page**.
+Administrators configure server-wide options from **Settings** (also reachable via **Administration** in the account menu). Settings are organized into topical sections such as **Editing & playback** and **Server & updates**, written below as **Settings → Section → Page**.
 
-## Saving changes
+## Draft Workflow and Change History {#saving-changes}
 
-Every settings page edits one draft. Changes you make on one page are kept while you visit another, and pages with unsaved changes are marked in the settings list.
+All administration pages share a single editable draft so you can adjust options across multiple pages before applying them together; modified pages display an indicator in the navigation list.
 
-- **Review changes** lists every change with its page, the saved value and the new value. **Save changes** saves them all at once. Server credentials are never part of the draft; they are replaced or cleared on their own (see below).
-- **Discard** returns every page to the saved settings. **Reset this page** puts that page's defaults into the draft; they are applied when you save.
-- If another administrator saves settings while you are editing, your draft is kept. Changes to different settings are carried onto theirs and you save again. When you both changed the same setting, the page lists each one with the saved value and yours: keep your changes on the latest settings, or discard your draft and load the latest.
-- Leaving the settings page with unsaved changes asks you to keep editing or discard them. Reloading the tab brings the draft back, except passwords, keys and addresses that contain credentials, which are never stored in the browser.
-- **Export as JSON** and **Copy to clipboard** leave out passwords, secrets and keys. **Import from JSON** puts the file's settings into the draft for you to review; settings this server does not have are listed and ignored, and credentials in the file are never applied.
-- **Change history** lists every change saved from these settings pages (including credential changes), newest first, with the administrator who saved it, the time, and each setting before and after. It is kept on the server, so every administrator sees the same history (the latest 50 saves). Credentials appear only as replaced or cleared, and credentials inside addresses are removed.
-- Actions that start or change something on the server, such as sending a test email or unlinking OAuth accounts, run on their own. Sending a test email also saves the email settings, and nothing else.
+- **Review changes / Save changes:** Inspect a side-by-side summary of every modified setting and commit them in one transaction. Write-only server credentials are handled separately (see [Server Credentials](#server-credentials)).
+- **Discard / Reset this page:** **Discard** drops all unsaved edits across every page; **Reset this page** stages default values for the active page inside your draft until you save.
+- **Concurrent edits:** If another administrator saves while your draft is open, non-conflicting edits merge onto the newer configuration automatically. Conflicting keys are listed with both values so you can choose whether to keep yours or reload the latest saved state.
+- **Browser persistence:** Navigating away with unsaved edits prompts before discarding. Refreshing the tab restores draft fields while excluding passwords, keys, and credentialed URLs, which are never written to browser storage.
+- **JSON export/import:** **Export as JSON** and **Copy to clipboard** omit all secrets and keys. **Import from JSON** loads settings into your draft for review, flagging unrecognized keys and ignoring any embedded credentials.
+- **Change history:** Stores the latest 50 configuration saves (including credential replacements and removals) on the server, showing administrator identity, timestamp, and before/after values with secrets redacted.
+- **Immediate server actions:** Operations such as sending a test email or unlinking OAuth accounts execute immediately (sending a test email also persists email settings alone).
 
-## Server credentials
+## Server Credentials {#server-credentials}
 
-The OAuth client secret and the SMTP password are **write-only**. Their settings show whether a value is stored (**Stored** or **Not set**), never the value itself:
+Sensitive secrets—such as the OAuth client secret and SMTP password—are **write-only**. The interface displays only **Stored** or **Not set** rather than revealing secret values:
 
-- **Replace credential** opens a dialog with a single field. The value is sent once, checked like any settings change (for example, the mail server is verified with a new SMTP password), and cleared from the dialog when it closes.
-- **Clear** removes the stored value after a confirmation.
-- Saving any other setting, **Copy to clipboard**, **Export as JSON** and **Import from JSON** never carry a credential. A configuration file that contains credentials is imported without them, and the page says so.
-- **Send test email** uses the stored SMTP password as long as the server, port, username and security settings on the page match the saved ones.
-- A stored secret never follows a server change: saving a different mail server host or username clears the SMTP password, and saving a different OAuth issuer URL clears the client secret. Replace the credential for the new server. If sending email is on and the new server needs a password, turn email off, save the new server, replace the password, then turn email on again.
-- Every replacement or removal is written to the server log by credential name and administrator, never by value.
+- **Replace credential:** Opens a dedicated single-field prompt that validates and saves the secret directly (for example, verifying SMTP connectivity), then clears the input on close.
+- **Clear:** Deletes the stored secret after confirmation.
+- **Isolation from drafts/exports:** General saves, clipboard copies, JSON exports, and JSON imports never transmit or overwrite stored credentials.
+- **Testing SMTP:** **Send test email** uses the stored SMTP password as long as the host, port, username, and TLS settings match the currently saved configuration.
+- **Automatic secret clearing on endpoint change:** Changing the SMTP host or username clears the saved SMTP password; changing the OAuth issuer URL clears the saved OAuth client secret. If email delivery is active and the new mail server requires authentication, turn email off, save the new host details, replace the password, and re-enable email.
+- **Audit logging:** Credential replacements and removals are logged by credential name and acting administrator—never by secret value.
 
-Scripts can use `GET /api/admin/config/credentials` to see which credentials are stored, and `PUT` or `DELETE /api/admin/config/credentials/{name}` to replace or clear one. For compatibility, a full configuration sent with a non-empty credential still sets it; an empty value keeps the stored one. While a configuration file manages the settings, credentials come from that file and cannot be changed here.
+Automation can inspect stored credential status via `GET /api/admin/config/credentials` and rotate or clear individual secrets using `PUT` or `DELETE /api/admin/config/credentials/{name}`. For compatibility, full-config payloads containing a non-empty secret still update it while empty values preserve the existing secret. When running with a read-only config file, credentials are supplied by that file and cannot be mutated from the UI.
 
-## Authentication Settings
+## Authentication Settings {#authentication-settings}
 
-Manage password, OAuth, and other authentication settings in **Settings → Access & security → Sign-in methods**.
+Configure sign-in providers under **Settings → Access & security → Sign-in methods**.
 
-### OAuth Authentication
+### OAuth / OpenID Connect {#oauth-authentication}
 
-Frameleaf supports OAuth Authentication. Read more about this feature and its configuration [here](/administration/oauth).
+See the dedicated [OAuth Authentication](/administration/oauth) guide for provider configuration, verified email rules, and mobile redirect URIs.
 
-### Password Authentication
+### Password Sign-In {#password-authentication}
 
-The administrator can choose to disable login with username and password for the entire instance. This means that **no one**, including the system administrator, will be able to log using this method. If [OAuth Authentication](/administration/oauth) is also disabled, no users will be able to login using **any** method. Changing this setting does not affect existing sessions, just new login attempts.
+Disabling password authentication blocks email/password sign-in for _every_ user, including administrators. If [OAuth](/administration/oauth) is also disabled, nobody will be able to sign in until an auth method is restored. Existing browser/app sessions remain valid until expiry.
 
-:::tip
-You can always use the [Server CLI](/administration/server-commands) to re-enable password login.
+:::tip Recovering lockout via CLI
+You can re-enable password sign-in at any time using `frameleaf-admin enable-password-login`—see [Server Commands](/administration/server-commands).
 :::
 
-## Image Settings (thumbnails and previews)
+## Image Previews and Thumbnails {#image-settings-thumbnails-and-previews}
 
-These are in **Settings → Editing & playback → Image previews**.
+Configure derivative image generation under **Settings → Editing & playback → Image previews**.
 
-- Thumbnails - Used in the main timeline.
-- Previews - Used in the asset viewer.
+- **Thumbnails:** Compact images rendered in timeline grids and album cards.
+- **Previews:** Higher-resolution images displayed in the full-screen viewer and passed to machine learning inference.
 
-By default Frameleaf creates 3 thumbnails for each asset,
-Blurred (thumbhash) , Small - thumbnails (webp) , and Large - previews (jpeg/webp), using these settings you can change the quality for the thumbnails and previews files that are created.
+Each ingested asset generates three derivatives: a blurred `thumbhash`, a small WebP/JPEG thumbnail, and a larger JPEG/WebP preview.
 
-**Thumbnail format**  
-Allows you to choose the type of format you want for the Thumbnail images, Webp produces smaller files than jpeg, but is slower to encode.
+- **Thumbnail / Preview format:** Choose between `WebP` (smaller files, higher encode cost) and `JPEG`. See [Adobe's WebP overview](https://www.adobe.com/creativecloud/file-types/image/raster/webp-file.html) for trade-offs.
+- **Thumbnail / Preview resolution:** Higher dimensions retain finer detail at the expense of disk space, encode time, and client bandwidth. Lowering preview resolution from `1440p` to `1080p` or `720p` significantly cuts storage overhead.
+- **Video thumbnail selection:** For videos, Frameleaf evaluates multiple candidate frames (preferring timestamps at least 30 seconds in for longer clips, and proportional timestamps for short clips), scoring brightness, contrast, and sharpness to skip black, overexposed, or blank frames.
+- **Quality (1–100):** Controls compression quality for both thumbnails and previews.
+- **Prefer wide gamut:** Encodes wide-gamut images using Display P3 while leaving sRGB photos in sRGB to preserve vibrant colors on modern displays (older browsers may render wide-gamut images inconsistently).
+- **Prefer embedded preview:** Uses camera-embedded JPEG previews inside RAW files when present. This often matches in-camera color profiles closely, though resolution and compression vary by camera body.
 
-:::tip
-You can read in detail about the advantages and disadvantages of using webp over jpeg on [Adobe's website](https://www.adobe.com/creativecloud/file-types/image/raster/webp-file.html)
+## Background Job Concurrency {#job-settings}
+
+Tune per-queue concurrency in **Settings → Computers & background work → Background work**. Increasing concurrency raises batch processing throughput on multi-core servers with fast storage, though it does not shorten single-query latency.
+
+Heavy queues—Smart Search, Face Detection, Facial Recognition, and Video Transcoding—consume substantial CPU and I/O; keep concurrency conservative to avoid starving web and mobile requests.
+
+:::danger Respect host CPU limits
+Avoid setting thumbnail or transcoding concurrency higher than your physical CPU core count; oversubscription degrades API responsiveness without speeding up overall throughput.
 :::
 
-**Thumbnail resolution**  
-Used when viewing groups of photos (main timeline, album view, etc.). Higher resolutions can preserve more detail but take longer to encode, have larger file sizes, and can reduce app responsiveness.
-
-**Preview format**  
-Allows you to choose the type of format you want for the Preview images, Webp produces smaller files than jpeg, but is slower to encode.
-
-**Preview resolution**  
-Used when viewing a single photo and for machine learning. Higher resolutions can preserve more detail but take longer to encode, have larger file sizes, and can reduce app responsiveness.
-
-**Video thumbnail selection**
-For video assets, Frameleaf samples multiple candidate frames before writing the preview, thumbnail, and thumbhash. For longer videos, candidates prefer frames at least 30 seconds into the video. For short videos, Frameleaf uses proportional timestamps and chooses the best frame based on brightness, contrast, and detail while rejecting black, blown-out, or flat frames.
-
-**Quality**  
-Image quality from 1-100. Higher is better for quality but produces larger files, this option affects the Preview and Thumbnail images.
-
-**Prefer wide gamut**  
-Use Display P3 for thumbnails. This better preserves the vibrance of images with wide colorspaces, but images may appear differently on old devices with an old browser version. sRGB images are kept as sRGB to avoid color shifts.
-
-**Prefer embedded preview**  
-Use embedded previews in RAW photos as the input to image processing when available. This can produce more accurate colors for some images, but the quality of the preview is camera-dependent and the image may have more compression artifacts.
-
-:::tip
-The default resolution for Large thumbnails can be lowered from 1440p (default) to 1080p or 720p to save storage space.
+:::info Facial Recognition concurrency
+Facial Recognition runs a sequential [DBSCAN](https://www.youtube.com/watch?v=RDZUdRSDOok) clustering pass, so its concurrency is fixed at `1`.
 :::
 
-## Job Settings
+## External Library Scanning {#external-library}
 
-Using these settings in **Settings → Computers & background work → Background work**, you can determine the amount of work that will run concurrently for each task in microservices. Some tasks can be set to higher values on computers with powerful hardware and storage with good I/O capabilities.
+### Filesystem Watching (Experimental) {#library-watching-experimental}
 
-With higher concurrency, the host will work on more assets in parallel,
-this advice improves throughput, not latency, for example, it will make Smart Search jobs process more quickly, but it won't make searching faster.
+When enabled, Frameleaf subscribes to OS filesystem events to ingest new or modified external-library files immediately without waiting for a full scan. Network mounts (NFS/SMB) generally do not forward kernel watch events reliably.
 
-It is important to remember that jobs like Smart Search, Face Detection, Facial Recognition, and Transcode Videos require a **lot** of processing power and therefore do not exaggerate the amount of jobs because you're probably thoroughly overloading the server.
+### Scheduled Scans {#periodic-scanning}
 
-:::danger IMPORTANT
-If you increase the concurrency from the defaults we set, especially for thumbnail generation, make sure you do not increase them past the amount of CPU cores you have available.
-Doing so can impact API responsiveness with no gain in thumbnail generation speed.
+Set a recurring scan cadence under **Settings → Libraries → Folder scanning** using presets or standard cron syntax (see [Crontab Guru](https://crontab.guru/)).
+
+## Logging Level {#logging}
+
+Adjust runtime verbosity under **Settings → Server & updates → Troubleshooting**. The default level is `Log` (`Info`); raise or lower verbosity temporarily when diagnosing issues.
+
+## Machine Learning Settings {#machine-learning-settings}
+
+Individual ML capabilities live under **Settings → Search & intelligence** (**Visual search**, **Faces & identity**, **Descriptions & tags**, **Locked-content detection**), while ML server endpoints live under **Settings → Computers & background work → Computers**. Each feature can be toggled independently.
+
+### ML Endpoints {#url}
+
+The bundled container (`http://frameleaf-machine-learning:3003`) is registered automatically. Add remote GPU workers or customize tokens and concurrency limits under **Details → AI helpers: addresses, access tokens and limits** on the **Computers** page (see [Workers and endpoints](/administration/workers-and-endpoints)).
+
+Each workload executes strictly on the server assigned to it in **Where work runs** without silently failing over to another host. Unassigned workloads default to the first configured URL.
+
+### Smart Search {#smart-search}
+
+Under **Settings → Search & intelligence → Visual search**, choose the [CLIP](https://openai.com/research/clip) embedding model for [Smart Search](/features/searching). Larger models improve recall at higher CPU/RAM cost. Whenever you [change the CLIP model](/FAQ#can-i-use-a-custom-clip-model), re-run Smart Search across all assets so every vector matches the new embedding space.
+
+:::info Model downloads
+Internet access is needed only while downloading newly selected model weights. Once cached, Frameleaf runs completely offline unless automatic version checks are enabled.
 :::
 
-:::info Facial Recognition Concurrency
-The Facial Recognition Concurrency value cannot be changed because
-[DBSCAN](https://www.youtube.com/watch?v=RDZUdRSDOok) is traditionally sequential, but there are parallel implementations of it out there. Our implementation isn't parallel.
-:::
+### Image Descriptions and Tags {#image-descriptions-and-tags}
 
-## External Library
+Configure automated captioning and tagging under **Settings → Search & intelligence → Descriptions & tags** (see [Image Enrichment](/features/image-enrichment)). Existing manual descriptions remain untouched, generated descriptions append at most once, and generated tags deduplicate against existing tags. This pipeline runs independently of CLIP Smart Search.
 
-### Library watching (EXPERIMENTAL)
+### NSFW Detection {#nsfw-detection}
 
-External libraries can automatically import changed files without a full rescan. It will import the file whenever the operating system reports a file change. If your photos are mounted over the network, this does not work.
+Configure safety classification under **Settings → Search & intelligence → Locked-content detection**. Classifications are recorded in a private flag alongside optional visible `nsfw` and reason tags.
 
-### Periodic Scanning
+Privacy enforcement always relies on the private flag rather than visible searchable tags. When **Hide detected NSFW assets** is active, flagged items are omitted from standard library views, shared links, downloads, and sync responses until the current session unlocks with the locked-folder PIN, while preserving album memberships.
 
-You can define a custom interval for the trigger external library rescan under **Settings → Libraries → Folder scanning**.  
-You can set the scanning interval using the preset or cron format. For more information please refer to e.g. [Crontab Guru](https://crontab.guru/).
+### Duplicate Detection {#duplicate-detection}
 
-## Logging
+Under **Settings → Library care → Duplicates**, adjust **Maximum detection distance** (`0.001`–`0.1`) to tune how closely CLIP embeddings must match to flag likely duplicates. Larger thresholds catch more near-duplicates at the risk of extra false positives.
 
-The log level is set in **Settings → Server & updates → Troubleshooting**. The default Frameleaf log level is `Log` (commonly known as `Info`). The Frameleaf administrator can choose a higher or lower log level according to personal preference or as requested by support.
+### Facial Recognition {#facial-recognition}
 
-## Machine Learning Settings
-
-Machine-learning features are set in **Settings → Search & intelligence**, one page per feature (**Visual search**, **Faces & identity**, **Descriptions & tags**, **Locked-content detection** and so on), and the machine-learning servers in **Settings → Computers & background work → Computers**. You can choose to disable a certain type of machine learning, for example smart search or facial recognition.
-
-### URL
-
-The built in (`http://frameleaf-machine-learning:3003`) machine learning server will be configured by default, but you can change this or add additional servers under **Details → AI helpers: addresses, access tokens and limits** on the **Computers** page. See [Workers and endpoints](/administration/workers-and-endpoints).
-
-Hosting the `frameleaf-machine-learning` container on a machine with a more powerful GPU can be helpful to for processing a large number of photos (such as during batch import) or for faster search.
-
-Each kind of library work runs on the server chosen for it in **Where work runs**; nothing falls back to another server. Library work that has no route yet goes to the first URL in the list.
-
-### Smart Search
-
-The [smart search](/features/searching) settings (**Settings → Search & intelligence → Visual search**) allow you to change the [CLIP model](https://openai.com/research/clip). Larger models will typically provide more accurate search results but consume more processing power and RAM. When [changing the CLIP model](/FAQ#can-i-use-a-custom-clip-model) it is mandatory to re-run the Smart Search job on all images to fully apply the change.
-
-:::info Internet connection
-Changing models requires a connection to the Internet to download the model.
-After downloading, there is no need for Frameleaf to connect to the network
-Unless version checking has been enabled in the settings.
-:::
-
-### Image Descriptions and Tags
-
-The [image enrichment](/features/image-enrichment) settings (**Settings → Search & intelligence → Descriptions & tags**) allow you to generate searchable descriptions and tags for image assets. Existing user descriptions are preserved, and generated descriptions are appended once. Generated tags are plain searchable tags and are deduplicated against existing tags.
-
-This feature is independent from Smart Search. Smart Search uses CLIP embeddings for contextual search, while image enrichment writes visible descriptions and tags to asset metadata.
-
-### NSFW Detection
-
-The NSFW detection settings (**Settings → Search & intelligence → Locked-content detection**) allow you to classify image assets with a dedicated safety model. The detection result is stored privately, and Frameleaf can add a visible `nsfw` tag plus specific reason tags when supported by the image content and classifier result.
-
-The private NSFW flag is the source of truth for privacy features. Tags are searchable metadata and should not be treated as a security boundary. If `Hide detected NSFW assets` is enabled, flagged assets are hidden from non-elevated library, shared-link, download, and sync responses until the current session is unlocked with the locked-folder PIN. Album membership is preserved while hidden assets are filtered from non-elevated responses.
-
-### Duplicate Detection
-
-Use CLIP embeddings to find likely duplicates (**Settings → Library care → Duplicates**). The maximum detection distance can be configured in order to improve / reduce the level of accuracy.
-
-- **Maximum detection distance -** Maximum distance between two images to consider them duplicates, ranging from 0.001-0.1. Higher values will detect more duplicates, but may result in false positives.
-
-### Facial Recognition
-
-Under **Settings → Search & intelligence → Faces & identity**, you can change the facial recognition settings.
-Editable settings:
+Manage face detection and clustering parameters under **Settings → Search & intelligence → Faces & identity**:
 
 - **Facial Recognition Model**
 - **Min Detection Score**
 - **Max Recognition Distance**
 - **Min Recognized Faces**
 
-You can learn more about these options on the [Facial Recognition page](/features/facial-recognition#how-face-detection-works)
+See [Facial Recognition](/features/facial-recognition#detection-pipeline) for tuning guidance.
 
-:::info
-When changing the values in Min Detection Score, Max Recognition Distance, and Min Recognized Faces.
-You will have to restart **only** the job FACIAL RECOGNITION - ALL.
-
-If you replace the Facial Recognition Model, you will have to run the job FACE DETECTION - ALL.
+:::info Re-running jobs after tuning
+Adjusting **Min Detection Score**, **Max Recognition Distance**, or **Min Recognized Faces** requires re-running **FACIAL RECOGNITION — ALL**. Switching the **Facial Recognition Model** requires re-running **FACE DETECTION — ALL**.
 :::
 
-:::tip identical twins
-If you have twins, you might want to lower the Max Recognition Distance value, decreasing this a **bit** can make it distinguish between them.
+:::tip Distinguishing identical twins
+Slightly lowering **Max Recognition Distance** helps separate very similar faces such as twins.
 :::
 
-## Map & GPS Settings
+## Map and Reverse Geocoding {#map--gps-settings}
 
-### Map Settings
+### Map Themes {#map-settings}
 
-In **Settings → Server & updates → Maps & places**, you can change the appearance of the map in night and day modes according to your personal preference and according to the supported options.
-The map can be adjusted via [OpenMapTiles](https://openmaptiles.org/styles/) for example.
+Customize light and dark map tile styles (for example using [OpenMapTiles](https://openmaptiles.org/styles/)) under **Settings → Server & updates → Maps & places**.
 
-### Reverse Geocoding Settings
+### Reverse Geocoding {#reverse-geocoding-settings}
 
-Frameleaf supports [Reverse Geocoding](/features/reverse-geocoding) using data from the [GeoNames](https://www.geonames.org/) geographical database.
+Frameleaf resolves GPS coordinates to city, region, and country names offline using bundled [GeoNames](https://www.geonames.org/) data—see [Reverse Geocoding](/features/reverse-geocoding).
 
-## Notification Settings
+## Email Notifications and Templates {#notification-settings}
 
-SMTP server setup (**Settings → Notifications → Email delivery**), for user creation notifications, new albums, etc. More information can be found [here](/administration/email-notification)
+Configure SMTP delivery and customize email copy under **Settings → Notifications → Email delivery** (**The emails themselves**). See [Email Notifications](/administration/email-notification) for full details.
 
-## Notification Templates
+## Server Identity and Discovery {#server-settings}
 
-Change the wording of the emails under **The emails themselves** on the same page. More information can be found [here](/administration/email-notification)
+### Public Server URL {#public-server-url}
 
-## Server Settings
+Set the canonical base URL used in share links, emails, maintenance login links, and OAuth callbacks under **Frameleaf Cloud → Remote access → Public server URL** (omit any trailing slash). This setting requires no Frameleaf Cloud connection. Without it, emails omit clickable links (see [Links in emails](./email-notification.mdx#links-in-emails)).
 
-### Public server URL
+### Local Network Discovery {#local-network-discovery}
 
-The address this server puts in shared links, emails, maintenance login links and sign-in callbacks is set in **Frameleaf Cloud → Remote access → Public server URL**. It is saved with your other settings changes, needs no cloud link, and should not include a trailing slash. Without a public URL, emails are sent without links (see [email notifications](./email-notification.mdx#links-in-emails)).
+Enabled by default under **Settings → Server & updates → Server name & welcome** (**Let phones on your Wi-Fi find this server**), local discovery advertises the server over DNS-SD (Bonjour/mDNS) so Frameleaf mobile apps can locate it on the same Wi-Fi without typing an IP address. Turning it off stops LAN broadcasts without affecting direct URLs or authentication.
 
-### Local network discovery
+Advertised DNS-SD record fields:
 
-**Local network discovery** (**Let phones on your Wi-Fi find this server** in **Settings → Server & updates → Server name & welcome**) lets the Frameleaf apps find this server on the same Wi-Fi without typing an address. It is on by default. Turn it off there to stop advertising; direct connections and sign-in requirements don't change.
+| Field        | Value                                                                         |
+| ------------ | ----------------------------------------------------------------------------- |
+| Service type | `_frameleaf._tcp`                                                             |
+| Port         | HTTP port from `FRAMELEAF_PORT` (`2283` default) or `FRAMELEAF_LOCAL_URL`     |
+| Service name | Configured display name, or `Frameleaf server` when unset                     |
+| TXT `id`     | Frameleaf Cloud instance ID when linked, otherwise a stable local server ID   |
+| TXT `name`   | Display name matching the service name                                        |
+| TXT `scheme` | `http`, or `https` if `FRAMELEAF_LOCAL_URL` specifies `https://`              |
+| TXT `setup`  | `needed` until an administrator exists, then `complete`                       |
+| TXT `linked` | `true` when linked to Frameleaf Cloud, otherwise `false`                      |
+| TXT `cloud`  | `available` when `FRAMELEAF_CLOUD_URL` is configured, otherwise `unavailable` |
 
-While it is on, the server advertises one DNS-SD (Bonjour/mDNS) service on the LAN:
+`GET /api/server/ping` returns the same unauthenticated identity and setup status fields (`id`, `name`, `setup`, `linked`, `cloud`) so clients can confirm server identity across network transitions without exposing user or library data. Changes re-publish automatically. Note that bridged Docker containers usually cannot broadcast mDNS onto the host LAN unless host networking or the companion discovery container is used, and because the display name is visible to anyone on the LAN, avoid putting personal names in it.
 
-| Field        | Value                                                                                          |
-| ------------ | ---------------------------------------------------------------------------------------------- |
-| Service type | `_frameleaf._tcp`                                                                              |
-| Port         | the server's HTTP port (`FRAMELEAF_PORT`, 2283 by default), or `FRAMELEAF_LOCAL_URL`'s port    |
-| Service name | the server's display name, or `Frameleaf server` when none is set                              |
-| TXT `id`     | the Frameleaf Cloud instance id while the server is linked, otherwise a stable local server id |
-| TXT `name`   | the same display name                                                                          |
-| TXT `scheme` | `http`, or `https` when `FRAMELEAF_LOCAL_URL` names this address with `https://`               |
-| TXT `setup`  | `needed` while the server has no administrator, otherwise `complete`                           |
-| TXT `linked` | `true` while the server is linked to Frameleaf Cloud, otherwise `false`                        |
-| TXT `cloud`  | `available` when `FRAMELEAF_CLOUD_URL` is set (the server can link), otherwise `unavailable`   |
+## Setting Up a New Server {#setting-up-a-new-server}
 
-`id` and `name` are the same identity that the unauthenticated `GET /api/server/ping` returns, so an app can confirm it reached the server it expects on every route. `setup`, `linked` and `cloud` are also in the ping response, so the Frameleaf app can offer to set up a new server it finds. Neither carries anything about users or content. Connect with `scheme`, the advertised address and the SRV port; the server itself only listens on plain HTTP. The record is published again when that state changes.
+A fresh installation has no administrator and can be claimed from its local network without a setup code—complete onboarding promptly after starting the containers.
 
-## Setting up a new server
+- **Local-network restriction:** Setup endpoints reject remote-access requests and accept only private LAN addresses (or requests forwarded by a trusted local proxy setting `X-Forwarded-For`), with per-address rate limiting. For remote VPS installs, tunnel over SSH or whitelist your management subnet in `FRAMELEAF_TRUSTED_LAN_CIDRS`. Setup closes permanently as soon as an administrator exists.
+- **Onboarding state:** `GET /api/server/config` exposes `isOnboarded` so clients know whether setup is complete.
 
-A new server has no administrator. Until it has one, anyone on its home network can claim it; there is no setup code. Set it up soon after installing, before anyone else on that network reaches it.
+Unclaimed servers discovered on Wi-Fi ([Local network discovery](#local-network-discovery)) can be set up in three ways:
 
-- **Where it works:** only from the home network, never over remote access. A request counts as home when it comes from a private address, or through a trusted local reverse proxy that passes the visitor's address in `X-Forwarded-For`. Tries are limited per address. Once an administrator exists, setup is over. A server that is not on your home network (a rented server, for example) can be set up through an SSH tunnel to it, or by adding your network to `FRAMELEAF_TRUSTED_LAN_CIDRS`.
-- **Onboarding:** whether the first-run onboarding is finished is reported by `GET /api/server/config` (`isOnboarded`), so the app can say so.
+- **Link with Frameleaf Cloud:** In the app, tap **Set up**, name the server, and choose **Link to Your Frameleaf Account** via Sign in with Frameleaf. The app passes a single-use link token (`fll_…`) matching `FRAMELEAF_LINK_TOKEN`; the linking Frameleaf account becomes the sole account eligible to create the first administrator on initial sign-in (with no local server password). The web first-run screen offers the same flow first.
+- **Create a local password administrator:** Choose **Continue with local account** on the web setup screen, call `POST /api/auth/admin-sign-up` or `POST /api/server/setup/admin`, or use the mobile app on servers without Frameleaf Cloud configured.
+- **Join a pre-linked server:** Servers already linked to a Frameleaf account skip setup and sign in directly via Sign in with Frameleaf, creating the administrator on the owner account's first sign-in if none exists yet.
 
-The Frameleaf apps find new servers on the same Wi-Fi (see [Local network discovery](#local-network-discovery)). A server can be claimed in three ways:
+Mobile apps default to Sign in with Frameleaf on cloud-enabled servers, while the web setup page and API still allow creating a local password administrator when desired. **Restore from backup** during first run enforces the same LAN-only, pre-admin gate.
 
-- **Link it to your Frameleaf account:** in the app, choose **Set up**, then **Name your server**, then **Link to Your Frameleaf Account** with Sign in with Frameleaf. The app hands the server a single-use link token (`fll_…`) and the name, and the server links itself exactly as with `FRAMELEAF_LINK_TOKEN`. The Frameleaf account that made the token owns the server, and that account's first Sign in with Frameleaf creates the administrator, with no server password. Only that account can become the first administrator. The web first-run page offers the same link as its featured option.
-- **Create a password administrator:** on the web first-run page (**Continue with local account**: name, email and password), through the API (`POST /api/auth/admin-sign-up` or `POST /api/server/setup/admin`), or in the app on a server without Frameleaf Cloud.
-- **Join a server that is already linked:** a server the apps find that is already linked to a Frameleaf account is never set up or linked again. The apps join it with Sign in with Frameleaf. If it has no administrator yet, the first sign-in of the account that owns it creates the administrator.
+Frameleaf Cloud linking is always optional—you can pre-link headless servers via `FRAMELEAF_LINK_TOKEN` or link an already-configured server later from Settings or the mobile app.
 
-In the Frameleaf apps, a server with Frameleaf Cloud is set up with Sign in with Frameleaf; the apps don't offer a password. The server itself doesn't require this: the web first-run page and the API still let you create a password administrator on a server with Frameleaf Cloud (for example, to set it up without a Frameleaf account).
+### Login Screen Welcome Message {#welcome-message}
 
-**Restore from backup** on a new server is gated the same way: only from the home network, and only while the server has no administrator.
+Set an optional banner shown on the sign-in screen to all users under **Settings → Server & updates → Server name & welcome**.
 
-Linking to Frameleaf Cloud is optional. `FRAMELEAF_LINK_TOKEN` links a server when it starts, without a browser. Linking a server that is already set up is done by an administrator (in Settings, or from the app). Once it is linked, that administrator's account is connected to the Frameleaf account that approved the link.
+## Storage Template {#storage-template}
 
-The server only advertises when it can see a LAN interface. Inside a container on a bridge network it usually can't, so nothing is advertised; use host networking if you want discovery from a container. Anyone on the network can see the display name, so choose one that doesn't reveal a person's name. A rename is advertised again straight away.
+Configure folder and filename patterns under **Settings → Storage & originals → Originals & folder structure**. See the [Storage Template](/administration/storage-template) guide for syntax and presets.
 
-### Welcome Message
+## Custom Web Styling {#theme-settings}
 
-The administrator can set a custom message on the login screen in **Settings → Server & updates → Server name & welcome** (the message will be displayed to all users).
+Inject custom CSS for all web app users under **Settings → Server & updates → Custom styling**:
 
-## Storage Template
-
-Frameleaf supports a custom [Storage Template](/administration/storage-template), set in **Settings → Storage & originals → Originals & folder structure**. Learn more about this feature and its configuration [here](/administration/storage-template).
-
-## Theme Settings
-
-In **Settings → Server & updates → Custom styling**, you can write custom CSS that will get loaded in the web application for all users. This enables administrators to change fonts, colors, and other styles.
-
-For example:
-
-```css title='Custom CSS'
+```css title="Custom CSS example"
 p {
   color: green;
 }
 ```
 
-## Trash Settings
+## Trash Retention {#trash-settings}
 
-In **Settings → Storage & originals → Trash & retention**, the system administrator can set a trash for deleted files; these files will remain in the trash until the deletion date 30 days (default) or as defined by the system administrator.
+Under **Settings → Storage & originals → Trash & retention**, configure how long trashed media is retained before permanent removal (`30` days by default). Disabling the trash makes every deletion immediate and irreversible and is strongly discouraged.
 
-The trash can be disabled, however this is not recommended as future files that are deleted will be permanently deleted.
-
-:::tip Keyboard shortcut for permanent deletion
-In the photo viewer, press Shift + Delete to permanently delete the open photo or video without moving it to the trash.
+:::tip Permanent delete shortcut
+In the photo viewer, press `Shift + Delete` to bypass the trash and permanently delete the current item.
 :::
 
-## User Settings
+## Account Deletion Retention {#user-settings}
 
-### Delete delay
+### Delete Delay {#delete-delay}
 
-In **Settings → Storage & originals → Deleted accounts**, the system administrator sets how long deleted users are kept. Users are deleted from **Settings → Users**; the system administrator can delete users immediately or alternatively delay the deletion for users (7 days by default) this action permanently delete a user's account and assets. The user deletion job runs at midnight to check for users that are ready for deletion. Changes to this setting will be evaluated at the next execution.
+Set how long deleted accounts stay recoverable under **Settings → Storage & originals → Deleted accounts** (`7` days by default). Accounts marked for deletion in **Settings → Users** are purged permanently by the midnight cleanup job once their retention window expires.
 
-## Version Check
+## Automatic Update Checks {#version-check}
 
-These options are in **Settings → Server & updates → Updates**. When automatic checks are enabled the server asks the Frameleaf release feed (`https://api.frameleaf.cloud/v1/releases/latest`) for a new version daily or weekly (**Check frequency**, daily by default), and administrators see an announcement that links to the release notes. If the feed cannot answer, the server asks Frameleaf's own GitHub releases (`https://api.github.com/repos/Frameleaf/frameleaf-app/releases`) instead and reads the version from the `frameleaf-v<version>-<n>` release tag. No upstream service is contacted, and no library data or instance identifier is sent to either. The **Update channel** choice picks Stable releases (`stable`) or also release candidates (`beta`). Turn this option off to stop the check.
+Configure release notifications under **Settings → Server & updates → Updates**. When enabled, Frameleaf queries `https://api.frameleaf.cloud/v1/releases/latest` daily (default) or weekly (**Check frequency**) and notifies administrators when a newer release exists. If that feed is unreachable, Frameleaf falls back to GitHub Releases (`https://api.github.com/repos/Frameleaf/frameleaf-app/releases`) and reads `frameleaf-v<version>-<n>` tags. No library metadata or instance identifiers are sent, and updates are never auto-installed. Choose **Stable** (`stable`) or **Beta** (`beta`) under **Update channel**, or disable checks completely while still retaining manual **Check for updates** in **About Frameleaf**.
 
-Checking never installs anything. An administrator can also check at any time with **Check for updates** in About Frameleaf or on the **Updates** page, even when automatic checks are off. Other accounts see the result of the last check in About Frameleaf.
+## Video Transcoding Settings {#video-transcoding-settings}
 
-## Video Transcoding Settings
+Tune video playback copy generation under **Settings → Editing & playback → Video playback copies**. For deeper encoder details, consult FFmpeg's guides for [H.264](https://trac.ffmpeg.org/wiki/Encode/H.264), [HEVC](https://trac.ffmpeg.org/wiki/Encode/H.265), and [VP9](https://trac.ffmpeg.org/wiki/Encode/VP9).
 
-In **Settings → Editing & playback → Video playback copies**, the system administrator can configure which video files will be converted to different formats. The settings can be changed in depth, to learn more about the terminology used here, refer to FFmpeg documentation for [H.264](https://trac.ffmpeg.org/wiki/Encode/H.264) codec, [HEVC](https://trac.ffmpeg.org/wiki/Encode/H.265) codec and [VP9](https://trac.ffmpeg.org/wiki/Encode/VP9) codec.
+Stream selection follows the active [Transcode Policy](#ffmpeg.transcode); streams that do not require conversion are copied untouched, and config-file keys appear in parentheses below.
 
-Which streams of a video file will be transcoded is determined by the [Transcode Policy](#ffmpeg.transcode). Streams that are transcoded use the following settings (config file name in brackets). Streams that are not transcoded are untouched and preserve their original settings.
+### Accepted Containers (`ffmpeg.acceptedContainers`) {#ffmpeg.acceptedContainers}
 
-### Accepted containers (`ffmpeg.acceptedContainers`) {#ffmpeg.acceptedContainers}
+Videos packaged in containers outside this list are remuxed into MP4 even when their audio and video streams need no re-encoding. Default accepted containers: `mov`, `ogg`, and `webm`.
 
-If the video asset's container format is not in this list, it will be remuxed to MP4 even if no streams need to be transcoded.
+### Encoder Preset (`ffmpeg.preset`) {#ffmpeg.preset}
 
-The default set of accepted container formats is `mov`, `ogg` and `webm`.
+Controls compression effort versus encode speed using [H.264 preset names](https://trac.ffmpeg.org/wiki/Encode/H.264#Preset) translated automatically for other encoders. Default: `ultrafast`.
 
-### Preset (`ffmpeg.preset`) {#ffmpeg.preset}
+### Target Audio Codec (`ffmpeg.targetAudioCodec`) {#ffmpeg.targetAudioCodec}
 
-The amount of "compute effort" to put into transcoding. These use [the preset names from h264](https://trac.ffmpeg.org/wiki/Encode/H.264#Preset) and will be converted to appropriate values for encoders that configure effort in different ways.
+Codec applied when audio streams require transcoding: `mp3`, `aac` (default), or `opus`.
 
-The default value is `ultrafast`.
+### Target Video Codec (`ffmpeg.targetVideoCodec`) {#ffmpeg.targetVideoCodec}
 
-### Audio codec (`ffmpeg.targetAudioCodec`) {#ffmpeg.targetAudioCodec}
+Codec applied when video streams require transcoding: `h264` (default), `hevc`, `vp9`, or `av1`.
 
-Which audio codec to use when the audio stream is being transcoded. Can be one of `mp3`, `aac`, `opus`.
+### Target Resolution (`ffmpeg.targetResolution`) {#ffmpeg.targetResolution}
 
-The default value is `aac`.
+Maximum longest-edge dimension (in pixels) when scaling down transcoded video streams while keeping aspect ratio. Videos are never upscaled. Default: `1080`.
 
-### Video Codec (`ffmpeg.targetVideoCodec`) {#ffmpeg.targetVideoCodec}
+### Transcode Policy (`ffmpeg.transcode`) {#ffmpeg.transcode}
 
-Which video codec to use when the video stream is being transcoded. Can be one of `h264`, `hevc`, `vp9` or `av1`.
+Evaluated independently for video and audio streams—for example, a video stream can be re-encoded while an already-compatible audio track is stream-copied. If neither stream requires transcoding and the container is accepted, no playback copy is written. Default policy: `required`.
 
-The default value is `h264`.
+#### Transcode All Videos (`all`) {#ffmpeg.transcode-all}
 
-### Target resolution (`ffmpeg.targetResolution`) {#ffmpeg.targetResolution}
+Always creates a standardized playback copy for every video for uniform client compatibility.
 
-When transcoding a video stream, downscale the largest dimension to this value while preserving aspect ratio. Videos are never upscaled.
+#### Disable Video Transcoding (`disabled`) {#ffmpeg.transcode-disabled}
 
-The default value is `1080`.
+Never generates transcoded copies. Saves CPU and storage, though unsupported codecs or high-bitrate streams may fail to play smoothly in browsers.
 
-### Transcode policy (`ffmpeg.transcode`) {#ffmpeg.transcode}
+#### Only Incompatible Formats (`required`) {#ffmpeg.transcode-required}
 
-The transcoding policy configures which streams of a video asset will be transcoded. The transcoding decision is made independently for video streams and audio streams. This means that if a video stream needs to be transcoded, but an audio stream does not, then the video stream will be transcoded while the audio stream will be copied. If the transcoding policy does not require any stream to be transcoded and does not require the video to be remuxed, then no separate video file will be created.
+Transcodes a video stream if any of these apply:
 
-The default policy is `required`.
+- The source is HDR.
+- Its pixel format is not `yuv420p`.
+- Its codec is absent from `acceptedVideoCodecs`.
 
-#### All videos (`all`) {#ffmpeg.transcode-all}
+Transcodes audio when its codec is absent from `acceptedAudioCodecs`.
 
-Videos are always transcoded. This ensures consistency during video playback.
+#### Incompatible or Above Max Bitrate (`bitrate`) {#ffmpeg.transcode-bitrate}
 
-#### Don't transcode any videos (`disabled`) {#ffmpeg.transcode-disabled}
+Applies all `required` rules and also transcodes video streams exceeding `maxBitrate`.
 
-Videos are never transcoded. This saves space and resources on the server, but may prevent playback on devices that don't support the source format (especially web browsers) or result in high bandwidth usage when playing high-bitrate files.
+#### Incompatible or Above Target Resolution (`optimal`) {#ffmpeg.transcode-optimal}
 
-#### Only videos not in an accepted format (`required`) {#ffmpeg.transcode-required}
-
-Video streams are transcoded when any of the following conditions are met:
-
-- The video is HDR.
-- The video is not in the yuv420p pixel format.
-- The video codec is not in `acceptedVideoCodecs`.
-
-Audio is transcoded if the audio codec is not in `acceptedAudioCodecs`.
-
-#### Videos higher than max bitrate or not in an accepted format (`bitrate`) {#ffmpeg.transcode-bitrate}
-
-In addition to the conditions in `required`, video streams are also transcoded if their bitrate is over `maxBitrate`.
-
-#### Videos higher than target resolution or not in an accepted format (`optimal`) {#ffmpeg.transcode-optimal}
-
-In addition to the conditions in `required`, video streams are also transcoded if the horizontal **and** vertical dimensions are higher than [`targetResolution`](#ffmpeg.targetResolution).
+Applies all `required` rules and also transcodes video streams whose horizontal **and** vertical dimensions exceed [`targetResolution`](#ffmpeg.targetResolution).

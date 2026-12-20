@@ -5,17 +5,17 @@ uv = "0.13.4"
 [tasks.install]
 run = "uv sync --locked"
 
-[tasks.lint]
-run = "uv run ruff check frameleaf_ml"
-
-[tasks.test]
-run = "uv run pytest --cov=frameleaf_ml --cov-report term-missing"
-
 [tasks.format]
 run = "uv run ruff format frameleaf_ml"
 
+[tasks.lint]
+run = "uv run ruff check frameleaf_ml"
+
 [tasks.check]
 run = "uv run mypy --strict frameleaf_ml/"
+
+[tasks.test]
+run = "uv run pytest --cov=frameleaf_ml --cov-report term-missing"
 
 [tasks.ci-unit]
 run = [

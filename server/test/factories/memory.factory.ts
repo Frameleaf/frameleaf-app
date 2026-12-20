@@ -1,51 +1,58 @@
-import { Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
+import type { MemoryTable } from 'src/schema/tables/memory.table.js';
+import type { AssetLike, FactoryBuilder, MemoryLike } from 'test/factories/types.js';
 import { MemoryType } from 'src/enum.js';
-import { MemoryTable } from 'src/schema/tables/memory.table.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { build } from 'test/factories/builder.factory.js';
-import { AssetLike, FactoryBuilder, MemoryLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createMemoryRow(overrides: MemoryLike): Selectable<MemoryTable> {
+  return {
+    id: newUuid(),
+    ownerId: newUuid(),
+    sourceSpaceId: null,
+    type: MemoryType.OnThisDay,
+    data: { year: 2024 },
+    occasion: null,
+    isSaved: false,
+    memoryAt: newDate(),
+    seenAt: null,
+    showAt: newDate(),
+    hideAt: newDate(),
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    deletedAt: null,
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class MemoryFactory {
-  #assets: AssetFactory[] = [];
+  readonly #row: Selectable<MemoryTable>;
+  #assetFactories: AssetFactory[] = [];
 
-  private constructor(private readonly value: Selectable<MemoryTable>) {}
-
-  static create(dto: MemoryLike = {}) {
-    return MemoryFactory.from(dto).build();
+  private constructor(row: Selectable<MemoryTable>) {
+    this.#row = row;
   }
 
-  static from(dto: MemoryLike = {}) {
-    return new MemoryFactory({
-      id: newUuid(),
-      createdAt: newDate(),
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      deletedAt: null,
-      ownerId: newUuid(),
-      type: MemoryType.OnThisDay,
-      data: { year: 2024 },
-      isSaved: false,
-      memoryAt: newDate(),
-      seenAt: null,
-      showAt: newDate(),
-      hideAt: newDate(),
-      occasion: null,
-      sourceSpaceId: null,
-      ...dto,
-    });
+  static from(overrides: MemoryLike = {}): MemoryFactory {
+    return new MemoryFactory(createMemoryRow(overrides));
   }
 
-  asset(asset: AssetLike, builder?: FactoryBuilder<AssetFactory>) {
-    this.#assets.push(build(AssetFactory.from(asset), builder));
+  static create(overrides: MemoryLike = {}) {
+    return MemoryFactory.from(overrides).build();
+  }
+
+  asset(overrides: AssetLike, configure?: FactoryBuilder<AssetFactory>): this {
+    this.#assetFactories.push(build(AssetFactory.from(overrides), configure));
     return this;
   }
 
   build() {
     return {
-      ...this.value,
+      ...this.#row,
       sourceSpace: null as { id: string; name: string } | null,
-      assets: this.#assets.map((asset) => asset.build()),
+      assets: this.#assetFactories.map((entry) => entry.build()),
     };
   }
 }

@@ -3,14 +3,19 @@ import { loadMaintenanceAuth, loadMaintenanceStatus } from '$lib/utils/maintenan
 import type { PageLoad } from './$types';
 
 export const load = (async () => {
-  const [auth] = await Promise.allSettled([loadMaintenanceAuth(), loadMaintenanceStatus()]);
-  // FL-81: a sign-in link the server refused (expired or from an earlier maintenance) is reported
-  const signInLinkRejected = auth.status === 'fulfilled' && auth.value === 'rejected';
+  const [authOutcome] = await Promise.allSettled([loadMaintenanceAuth(), loadMaintenanceStatus()]);
+  const signInLinkRejected = authOutcome.status === 'fulfilled' && authOutcome.value === 'rejected';
 
   try {
-    const { major, minor, patch } = await getServerVersion();
-    return { expectedVersion: `${major}.${minor}.${patch}`, signInLinkRejected };
+    const version = await getServerVersion();
+    return {
+      expectedVersion: `${version.major}.${version.minor}.${version.patch}`,
+      signInLinkRejected,
+    };
   } catch {
-    return { expectedVersion: '0.0.0', signInLinkRejected };
+    return {
+      expectedVersion: '0.0.0',
+      signInLinkRejected,
+    };
   }
 }) satisfies PageLoad;

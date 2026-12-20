@@ -5,54 +5,44 @@ import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { Route } from '$lib/route';
 import type { PageLoad } from './$types';
 
-enum LinkTarget {
-  HOME = 'home',
-  UNSUBSCRIBE = 'unsubscribe',
-  VIEW_ASSET = 'view_asset',
-  /** FL-158: back from Frameleaf with a Frameleaf account to link on this server. */
-  FRAMELEAF_ACCOUNT = 'frameleaf_account',
-}
+const LINK_TARGETS = {
+  HOME: 'home',
+  UNSUBSCRIBE: 'unsubscribe',
+  VIEW_ASSET: 'view_asset',
+  FRAMELEAF_ACCOUNT: 'frameleaf_account',
+} as const;
 
-/**
- * Links into the app. CLD-004: a licence never arrives as a key in the address. The account site
- * sends a one-time code (`?target=frameleaf_license&linkCode=flc_…`); that, and any old link still
- * carrying a key (`?licenseKey=…`, `?key=…`), is left to `+page.svelte`, which clears the address
- * before anything else happens and never uses a key. A load function cannot see the fragment, so
- * without a `target` query the page reads that too.
- */
 export const load = (({ url }) => {
-  // never redirect with a code or key still in the address: the page takes it out first
-  if (isLicenseRelay(url.pathname + url.search)) {
+  if (isLicenseRelay(`${url.pathname}${url.search}`)) {
     return {};
   }
-  const queryParams = url.searchParams;
-  const target = queryParams.get('target') as LinkTarget | null;
-  switch (target) {
-    case null: {
-      // the fragment, if any, is handled by +page.svelte
-      return {};
-    }
 
-    case LinkTarget.HOME: {
-      return redirect(307, Route.photos());
-    }
+  const searchParams = url.searchParams;
+  const target = searchParams.get('target');
 
-    case LinkTarget.UNSUBSCRIBE: {
-      return redirect(307, Route.userSettings({ isOpen: OpenQueryParam.NOTIFICATIONS }));
-    }
-
-    case LinkTarget.VIEW_ASSET: {
-      const id = queryParams.get('id');
-      if (id) {
-        return redirect(307, Route.viewAsset({ id }));
-      }
-      break;
-    }
-
-    case LinkTarget.FRAMELEAF_ACCOUNT: {
-      return redirect(307, commandCenterUrl('preferences', 'frameleaf-account'));
-    }
+  if (target === null) {
+    return {};
   }
 
-  return redirect(307, Route.photos());
+  switch (target) {
+    case LINK_TARGETS.HOME: {
+      return redirect(307, Route.photos());
+    }
+    case LINK_TARGETS.UNSUBSCRIBE: {
+      return redirect(307, Route.userSettings({ isOpen: OpenQueryParam.NOTIFICATIONS }));
+    }
+    case LINK_TARGETS.VIEW_ASSET: {
+      const assetId = searchParams.get('id');
+      if (assetId) {
+        return redirect(307, Route.viewAsset({ id: assetId }));
+      }
+      return redirect(307, Route.photos());
+    }
+    case LINK_TARGETS.FRAMELEAF_ACCOUNT: {
+      return redirect(307, commandCenterUrl('preferences', 'frameleaf-account'));
+    }
+    default: {
+      return redirect(307, Route.photos());
+    }
+  }
 }) satisfies PageLoad;

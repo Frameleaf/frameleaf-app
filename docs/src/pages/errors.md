@@ -1,24 +1,26 @@
-# Errors
+# Startup and Runtime Errors
 
-## Inconsistent Media Location
+## Inconsistent Media Location {#inconsistent-media-location}
 
 :::caution
-This error is related to the location of media files _inside the container_. Never move files on the host system when you run into this error message.
+This check inspects the media mount path _inside the server container_. Do not relocate files on your host filesystem solely to silence this error.
 :::
 
-Frameleaf automatically tries to detect where your Frameleaf data is located. On start up, it compares the detected media location with the file paths in the database and throws an Inconsistent Media Location error when they do not match.
+During boot, Frameleaf inspects its configured media root and compares it against the asset paths already stored in PostgreSQL. If those locations diverge, startup halts with an **Inconsistent Media Location** error so data paths do not silently split.
 
-To fix this issue, verify that the `FRAMELEAF_MEDIA_LOCATION` environment variable and `UPLOAD_LOCATION` volume mount are in sync with the database paths.
+Confirm that `FRAMELEAF_MEDIA_LOCATION` matches the container-side target of your `UPLOAD_LOCATION` bind mount and aligns with existing database records.
 
-If you would like to migrate from one media location to another, do the following steps:
+When intentionally changing the container-side media directory, follow this sequence:
 
-1. Stop Frameleaf
-2. Update `FRAMELEAF_MEDIA_LOCATION` to the new location
-3. Update the right-hand side of the `UPLOAD_LOCATION` volume mount to the new location
-4. Start up Frameleaf
+1. Shut down the Frameleaf server stack.
+2. Point `FRAMELEAF_MEDIA_LOCATION` to the new in-container path.
+3. Update the container path on the right side of the `UPLOAD_LOCATION` volume mount to match.
+4. Start Frameleaf again.
 
-Frameleaf detects when a media location has moved and automatically updates the database paths to keep them in sync.
+On the next startup, Frameleaf recognizes the moved container path and rewrites stored database paths automatically.
 
-## Schema drift
+## Schema Drift {#schema-drift}
 
-Schema drift is when the database schema is out of sync with the code. This could be the result of manual database tinkering, issues during a database restore, or something else. Schema drift can lead to data corruption, application bugs, and other unpredictable behavior. Please reconcile the differences as soon as possible. Specifically, missing `CONSTRAINT`s can result in duplicate assets being uploaded, since the server relies on a checksum `CONSTRAINT` to prevent duplicates.
+Schema drift occurs when the live PostgreSQL tables, indexes, or constraints differ from the schema expected by the running Frameleaf version. Common causes include manual SQL modifications or an incomplete database restore.
+
+Unreconciled drift can break queries, trigger application errors, or allow duplicate uploads (for example, when checksum constraints are absent). Restore from a verified backup or reconcile the schema before resuming normal writes.

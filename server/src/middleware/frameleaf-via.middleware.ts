@@ -45,6 +45,11 @@ export const FRAMELEAF_VIA_UNVERIFIED = 'frameleaf_via_unverified';
  * then dropped. Any other header in the namespace is dropped.
  */
 export const FRAMELEAF_REQUEST_HEADERS: Readonly<Record<string, 'keep' | 'local' | 'arrival'>> = {
+  [RequestHeader.UserToken]: 'keep',
+  [RequestHeader.SessionToken]: 'keep',
+  [RequestHeader.SharedLinkKey]: 'keep',
+  [RequestHeader.SharedLinkSlug]: 'keep',
+  [RequestHeader.Checksum]: 'keep',
   [RequestHeader.RenderWorkerSession]: 'keep',
   'x-frameleaf-desktop-proof': 'keep',
   // FL-1761: a desktop on the home network may arrive through the edge worker, so this is not local-only

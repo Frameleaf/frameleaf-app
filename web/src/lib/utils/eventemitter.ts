@@ -11,26 +11,28 @@ export function createEventEmitter<
   EmitEvents extends EventsMap = ListenEvents,
   ReservedEvents extends EventsMap = NonNullable<unknown>,
 >(socket: Socket<ListenEvents, EmitEvents>) {
-  function on<Ev extends ReservedOrUserEventNames<ReservedEvents, ListenEvents>>(
+  const on = <Ev extends ReservedOrUserEventNames<ReservedEvents, ListenEvents>>(
     ev: Ev,
     listener: ReservedOrUserListener<ReservedEvents, ListenEvents, Ev>,
-  ) {
-    const owned = Object.assign(
-      function (this: unknown, ...args: unknown[]) {
-        return Reflect.apply(listener, this, args);
-      },
-      // Socket.IO uses fn to support removal by the original callback.
-      { fn: listener },
-    ) as typeof listener;
-    socket.on(ev, owned);
-    let active = true;
-    return () => {
-      if (active) {
-        socket.off(ev, owned);
-        active = false;
-      }
+  ): (() => void) => {
+    // Wrap each subscription in a distinct callable so repeated disposal only removes this registration,
+    // while attaching `.fn` keeps Socket.IO's direct `off(ev, listener)` matching working.
+    const wrapper = function (this: unknown, ...args: unknown[]) {
+      return Reflect.apply(listener, this, args);
     };
-  }
+    const bound = Object.assign(wrapper, { fn: listener }) as typeof listener;
+
+    socket.on(ev, bound);
+
+    let disposed = false;
+    return () => {
+      if (disposed) {
+        return;
+      }
+      socket.off(ev, bound);
+      disposed = true;
+    };
+  };
 
   return { on };
 }

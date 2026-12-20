@@ -18,7 +18,6 @@ import { ICloudResource } from 'src/repositories/icloud-sync.repository.js';
 import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
 import { countPathReferences, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import {
   PrivateCopyIdentity,
   ScheduledPrivateCopyRecord,
@@ -534,7 +533,7 @@ export class ICloudScheduledStagingRepository {
         coalesce(bool_or("reservedBytes"<0),false) AS invalid
         FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')`.execute(db)
       ).rows[0];
-      const limit = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
+      const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
       if (
         !budget ||
         budget.invalid ||
@@ -929,7 +928,7 @@ export class ICloudScheduledStagingRepository {
       coalesce(sum("reservedBytes") FILTER (WHERE "connectionId"=${resource.connectionId}::uuid),0)::float8 AS connection
       FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')`.execute(db)
     ).rows[0];
-    const limit = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
+    const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
     if (
       !budget ||
       [limit, budget.global, budget.connection, guarded.connection.config.stagingBytes, resource.reservedBytes].some(

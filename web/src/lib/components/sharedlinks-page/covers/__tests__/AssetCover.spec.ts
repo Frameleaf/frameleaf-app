@@ -1,21 +1,43 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import AssetCover from '$lib/components/sharedlinks-page/covers/AssetCover.svelte';
+import { describe, expect, it } from 'vitest';
+import SharedAssetCover from '$lib/components/sharedlinks-page/covers/AssetCover.svelte';
 
-describe('AssetCover component', () => {
-  it('renders correctly', () => {
-    const component = render(AssetCover, {
-      alt: '123',
-      preload: true,
-      src: 'wee',
-      class: 'asdf',
-    });
-    const img = component.getByTestId('album-image') as HTMLImageElement;
-    expect(img.alt).toBe('123');
-    expect(img.getAttribute('src')).toBe('wee');
-    expect(img.getAttribute('loading')).toBe('eager');
-    expect(img.className).toBe('size-full rounded-xl object-cover aspect-square asdf');
-  });
-});
+const AssetCover = SharedAssetCover;
+
+const COVER_BASE_CLASSES = 'size-full rounded-xl object-cover aspect-square';
+
+function buildCoverProps() {
+  return {
+    alt: 'Cover caption',
+    preload: true,
+    src: '/cover/asset.jpg',
+    class: 'extra-cover',
+  };
+}
+
+function queryCoverImage(view: { getByTestId: (id: string) => HTMLElement }) {
+  return view.getByTestId('album-image') as HTMLImageElement;
+}
+
+function verifyInitialCoverAttributes() {
+  const view = render(AssetCover, buildCoverProps());
+
+  const imageEl = queryCoverImage(view);
+
+  expect(imageEl.alt).toBe('Cover caption');
+
+  expect(imageEl.getAttribute('src')).toBe('/cover/asset.jpg');
+
+  expect(imageEl.getAttribute('loading')).toBe('eager');
+
+  expect(imageEl.className).toBe(`${COVER_BASE_CLASSES} extra-cover`);
+}
+
+function assetCoverSuite() {
+  it('applies alt, src, eager loading, and merged CSS classes when preloaded', verifyInitialCoverAttributes);
+}
+
+describe('AssetCover', assetCoverSuite);
 
 it('tries a changed cover URL after the previous image failed', async () => {
   const component = render(AssetCover, { src: '/first', alt: 'Album' });

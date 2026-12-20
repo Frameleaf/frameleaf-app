@@ -1,12 +1,12 @@
 import {
-  addAssetsToAlbum as addToAlbum,
-  addAssetsToAlbums as addToAlbums,
+  addAssetsToAlbum as sdkAddAssetsToAlbum,
+  addAssetsToAlbums as sdkAddAssetsToAlbums,
   addUsersToAlbum,
   AlbumUserRole,
-  LibraryScope,
   BulkIdErrorReason,
   createAlbum,
   deleteAlbum,
+  LibraryScope,
   moveAlbumToCollection,
   removeUserFromAlbum,
   setAlbumOrder,
@@ -23,9 +23,9 @@ import {
 } from '@frameleaf/sdk';
 import { toastManager, type ActionItem } from '@frameleaf/ui';
 import { mdiImageOutline, mdiUpload } from '@mdi/js';
-import { type MessageFormatter } from 'svelte-i18n';
+import type { MessageFormatter } from 'svelte-i18n';
 import { goto } from '$app/navigation';
-import { type AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
+import type { AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
@@ -34,17 +34,136 @@ import { openFileUploadDialog } from '$lib/utils/file-uploader';
 import { handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
+const LOCAL_LEAVE_TTL_MS = 60_000;
+const recentSelfLeaves = new Map<string, number>();
+
+interface AuthAuthoritySnapshot {
+  ownerId: string | undefined;
+  isSharedLink: boolean;
+  params: typeof authManager.params;
+  isStillValid: () => boolean;
+}
+
+const captureAuthAuthority = (): AuthAuthoritySnapshot => {
+  const ownerId = authManager.authenticated ? authManager.user.id : undefined;
+  const isSharedLink = authManager.isSharedLink;
+  const params = { ...authManager.params };
+
+  return {
+    ownerId,
+    isSharedLink,
+    params,
+    isStillValid: () => {
+      const activeOwnerId = authManager.authenticated ? authManager.user.id : undefined;
+      return (
+        ownerId === activeOwnerId &&
+        isSharedLink === authManager.isSharedLink &&
+        params.key === authManager.params.key &&
+        params.slug === authManager.params.slug
+      );
+    },
+  };
+};
+
+const showSingleAlbumAddToast = (
+  $t: MessageFormatter,
+  albumId: string,
+  totalCount: number,
+  outcomes: BulkIdResponseDto[],
+) => {
+  let added = 0;
+  let duplicates = 0;
+
+  for (const outcome of outcomes) {
+    if (outcome.success) {
+      added += 1;
+    } else if (outcome.error === BulkIdErrorReason.Duplicate) {
+      duplicates += 1;
+    }
+  }
+
+  const presentCount = added + duplicates;
+  const actionButton = {
+    label: $t('view_album'),
+    onclick: () => goto(Route.viewAlbum({ id: albumId })),
+  };
+
+  let successDescription: string | undefined;
+  if (duplicates === totalCount) {
+    successDescription = $t('assets_were_part_of_album_count', { values: { count: duplicates } });
+  } else if (presentCount === totalCount) {
+    successDescription = $t('assets_added_to_album_count', { values: { count: presentCount } });
+  } else if (presentCount > 0) {
+    successDescription = $t('assets_added_to_album_partial_count', {
+      values: { successCount: presentCount, totalCount },
+    });
+  }
+
+  if (successDescription) {
+    toastManager.primary({ description: successDescription, button: actionButton }, { timeout: 5000 });
+    return;
+  }
+
+  toastManager.danger(
+    {
+      description: $t('assets_cannot_be_added_to_album_count', { values: { count: totalCount } }),
+      button: actionButton,
+    },
+    { timeout: 5000 },
+  );
+};
+
+const showMultiAlbumAddToast = (
+  $t: MessageFormatter,
+  albumCount: number,
+  assetCount: number,
+  outcome: AlbumsAddAssetsResponseDto,
+) => {
+  if (outcome.error === BulkIdErrorReason.Duplicate) {
+    toastManager.info($t('assets_were_part_of_albums_count', { values: { count: assetCount } }));
+    return;
+  }
+
+  if (outcome.error) {
+    toastManager.warning($t('assets_cannot_be_added_to_albums', { values: { count: assetCount } }));
+    return;
+  }
+
+  toastManager.primary(
+    $t('assets_added_to_albums_count', {
+      values: { albumTotal: albumCount, assetTotal: assetCount },
+    }),
+  );
+};
+
+const updateAlbumCover = async (album: AlbumResponseDto, assetId: string) => {
+  const $t = await getFormatter();
+
+  try {
+    const updated = await updateAlbumInfo({
+      id: album.id,
+      updateAlbumDto: { albumThumbnailAssetId: assetId },
+    });
+    eventManager.emit('AlbumUpdate', updated);
+    toastManager.primary($t('album_cover_updated'));
+  } catch (error) {
+    handleError(error, $t('errors.unable_to_update_album_cover'));
+  }
+};
+
 export const getAlbumAssetActions = ($t: MessageFormatter, album: AlbumResponseDto, asset: AssetResponseDto) => {
   const SetCover: ActionItem = {
     title: $t('set_as_album_cover'),
     icon: mdiImageOutline,
-    onAction: () => handleUpdateThumbnail(album, asset.id),
+    onAction: () => updateAlbumCover(album, asset.id),
   };
 
   return { SetCover };
 };
 
 export const getAlbumAssetsActions = ($t: MessageFormatter, album: AlbumResponseDto, libraryScope?: LibraryScope) => {
+  const resolvedScope = libraryScope ?? (album.libraryScope === LibraryScope.Design ? LibraryScope.Design : undefined);
+
   const Upload: ActionItem = {
     title: $t('select_from_computer'),
     description: $t('album_upload_assets'),
@@ -52,124 +171,68 @@ export const getAlbumAssetsActions = ($t: MessageFormatter, album: AlbumResponse
     onAction: () =>
       void openFileUploadDialog({
         albumId: album.id,
-        libraryScope: libraryScope ?? (album.libraryScope === LibraryScope.Design ? LibraryScope.Design : undefined),
+        libraryScope: resolvedScope,
       }),
   };
 
   return { Upload };
 };
 
-export const addAssetsToAlbums = async (albumIds: string[], assetIds: string[], { notify }: { notify: boolean }) => {
-  const owner = authManager.authenticated ? authManager.user.id : undefined;
-  const sharedLink = authManager.isSharedLink;
-  const params = { ...authManager.params };
-  const isCurrent = () => {
-    const currentOwner = authManager.authenticated ? authManager.user.id : undefined;
-    return (
-      owner === currentOwner &&
-      sharedLink === authManager.isSharedLink &&
-      params.key === authManager.params.key &&
-      params.slug === authManager.params.slug
-    );
-  };
+export const addAssetsToAlbums = async (
+  albumIds: string[],
+  assetIds: string[],
+  { notify }: { notify: boolean },
+): Promise<boolean> => {
+  const authority = captureAuthAuthority();
   const $t = await getFormatter();
-  // FL-2107: a locked album locks what is added to it. An upload (not announced here) asked before it began.
-  if (notify && owner && !sharedLink) {
+
+  // Confirm locked-album authorization before adding when triggered interactively.
+  if (notify && authority.ownerId && !authority.isSharedLink) {
     const { mayAddToAlbums } = await import('$lib/frameleaf/locked-access');
     if (!(await mayAddToAlbums(albumIds))) {
       return false;
     }
   }
-  if (!isCurrent()) {
+
+  if (!authority.isStillValid()) {
     return false;
   }
 
   try {
     if (albumIds.length === 1) {
-      const albumId = albumIds[0];
-      const results = await addToAlbum({ ...params, id: albumId, bulkIdsDto: { ids: assetIds } });
-      if (!isCurrent()) {
+      const [targetAlbumId] = albumIds;
+      const results = await sdkAddAssetsToAlbum({
+        ...authority.params,
+        id: targetAlbumId,
+        bulkIdsDto: { ids: assetIds },
+      });
+      if (!authority.isStillValid()) {
         return false;
       }
       if (notify) {
-        notifyAddToAlbum($t, albumId, assetIds, results);
+        showSingleAlbumAddToast($t, targetAlbumId, assetIds.length, results);
       }
-    }
-
-    if (albumIds.length > 1) {
-      const results = await addToAlbums({ ...params, albumsAddAssetsDto: { albumIds, assetIds } });
-      if (!isCurrent()) {
+    } else if (albumIds.length > 1) {
+      const result = await sdkAddAssetsToAlbums({
+        ...authority.params,
+        albumsAddAssetsDto: { albumIds, assetIds },
+      });
+      if (!authority.isStillValid()) {
         return false;
       }
       if (notify) {
-        notifyAddToAlbums($t, albumIds, assetIds, results);
+        showMultiAlbumAddToast($t, albumIds.length, assetIds.length, result);
       }
     }
 
     eventManager.emit('AlbumAddAssets', { assetIds, albumIds });
     return true;
   } catch (error) {
-    if (!isCurrent()) {
+    if (!authority.isStillValid()) {
       return false;
     }
     handleError(error, $t('errors.error_adding_assets_to_album'));
     return false;
-  }
-};
-
-const notifyAddToAlbum = ($t: MessageFormatter, albumId: string, assetIds: string[], results: BulkIdResponseDto[]) => {
-  let successCount = 0;
-  let duplicateCount = 0;
-  for (const { success, error } of results) {
-    if (success) {
-      successCount++;
-    }
-    if (error === BulkIdErrorReason.Duplicate) {
-      duplicateCount++;
-    }
-  }
-  let description: string | undefined;
-  // An item that was already in the album is in the album: only a real refusal counts against the add.
-  const inAlbumCount = successCount + duplicateCount;
-
-  if (duplicateCount === assetIds.length) {
-    description = $t('assets_were_part_of_album_count', { values: { count: duplicateCount } });
-  } else if (inAlbumCount === assetIds.length) {
-    description = $t('assets_added_to_album_count', { values: { count: inAlbumCount } });
-  } else if (inAlbumCount > 0) {
-    description = $t('assets_added_to_album_partial_count', {
-      values: { successCount: inAlbumCount, totalCount: assetIds.length },
-    });
-  }
-
-  const button = { label: $t('view_album'), onclick: () => goto(Route.viewAlbum({ id: albumId })) };
-  if (description) {
-    toastManager.primary({ description, button }, { timeout: 5000 });
-    return;
-  }
-
-  toastManager.danger(
-    { description: $t('assets_cannot_be_added_to_album_count', { values: { count: assetIds.length } }), button },
-    { timeout: 5000 },
-  );
-};
-
-const notifyAddToAlbums = (
-  $t: MessageFormatter,
-  albumIds: string[],
-  assetIds: string[],
-  results: AlbumsAddAssetsResponseDto,
-) => {
-  if (results.error === BulkIdErrorReason.Duplicate) {
-    toastManager.info($t('assets_were_part_of_albums_count', { values: { count: assetIds.length } }));
-  } else if (results.error) {
-    toastManager.warning($t('assets_cannot_be_added_to_albums', { values: { count: assetIds.length } }));
-  } else {
-    toastManager.primary(
-      $t('assets_added_to_albums_count', {
-        values: { albumTotal: albumIds.length, assetTotal: assetIds.length },
-      }),
-    );
   }
 };
 
@@ -182,13 +245,16 @@ export const handleUpdateUserAlbumRole = async ({
   albumId: string;
   userId: string;
   role: AlbumUserRole;
-  /** FL-2068: left out, the share keeps covering what it covered. */
   includeSubAlbums?: boolean;
 }) => {
   const $t = await getFormatter();
 
   try {
-    await updateAlbumUser({ id: albumId, userId, updateAlbumUserDto: { role, includeSubAlbums } });
+    await updateAlbumUser({
+      id: albumId,
+      userId,
+      updateAlbumUserDto: { role, includeSubAlbums },
+    });
     eventManager.emit('AlbumUserUpdate', { albumId, userId, role });
   } catch (error) {
     handleError(error, $t('errors.unable_to_change_album_user_role'));
@@ -199,7 +265,10 @@ export const handleAddUsersToAlbum = async (album: AlbumResponseDto, users: User
   const $t = await getFormatter();
 
   try {
-    await addUsersToAlbum({ id: album.id, addUsersDto: { albumUsers: users.map(({ id }) => ({ userId: id })) } });
+    await addUsersToAlbum({
+      id: album.id,
+      addUsersDto: { albumUsers: users.map(({ id }) => ({ userId: id })) },
+    });
     eventManager.emit('AlbumShare');
     return true;
   } catch (error) {
@@ -207,19 +276,12 @@ export const handleAddUsersToAlbum = async (album: AlbumResponseDto, users: User
   }
 };
 
-/**
- * Invite people to an album, a collection or a shared space with an explicit role (FL-53).
- *
- * `handleAddUsersToAlbum` above is the picker's call and lets the server apply its default
- * role; the Frameleaf share dialog chooses Editor or Viewer at invitation time, so it sends
- * the role with each member. The grant is the album membership the server stores — never a
- * local recipient list.
- */
+/** Invite members to an album, collection, or shared space with explicit roles. */
 export const handleInviteAlbumUsers = async (
   album: AlbumResponseDto,
   albumUsers: AlbumUserCreateDto[],
   options?: { includeSubAlbums?: boolean },
-) => {
+): Promise<boolean> => {
   const $t = await getFormatter();
 
   try {
@@ -238,12 +300,11 @@ export const handleInviteAlbumUsers = async (
   }
 };
 
-/**
- * Remove a member from an album, a collection or a shared space. The caller has already asked
- * in the Frameleaf confirmation: re-inviting cannot undo a removal from a shared space, whose
- * members come back only by accepting a new invitation.
- */
-export const handleRemoveUserFromAlbum = async (album: AlbumResponseDto, albumUser: UserResponseDto) => {
+/** Remove an existing member from an album, collection, or shared space. */
+export const handleRemoveUserFromAlbum = async (
+  album: AlbumResponseDto,
+  albumUser: UserResponseDto,
+): Promise<boolean> => {
   const $t = await getFormatter();
 
   try {
@@ -256,74 +317,43 @@ export const handleRemoveUserFromAlbum = async (album: AlbumResponseDto, albumUs
   }
 };
 
-/**
- * Leave an album, a collection or a shared space you are a member of (FL-53).
- *
- * `DELETE /albums/{id}/user/me` is the server's own "remove myself" form, so the caller can
- * never be tricked into removing someone else. The confirmation is the Frameleaf dialog's
- * job; this only performs the removal and announces it so the page can navigate away.
- */
-/**
- * Albums this tab left itself, and when (FL-53). The leave action navigates away on its own, so the
- * "you were removed" handling on an open album or space page ignores the removal it caused — the
- * local announcement and the server's websocket echo alike — and exactly one navigation happens.
- */
-const localLeaves = new Map<string, number>();
-const LOCAL_LEAVE_WINDOW = 60_000;
-
-export const leftLocally = (albumId: string, now = Date.now()) => {
-  const at = localLeaves.get(albumId);
-  return at !== undefined && now - at < LOCAL_LEAVE_WINDOW;
+/** Returns true if this tab recently initiated leaving the given album. */
+export const leftLocally = (albumId: string, now = Date.now()): boolean => {
+  const recordedAt = recentSelfLeaves.get(albumId);
+  return recordedAt !== undefined && now - recordedAt < LOCAL_LEAVE_TTL_MS;
 };
 
-export const handleLeaveAlbum = async (album: AlbumResponseDto) => {
+/** Leave an album, collection, or shared space as the current user. */
+export const handleLeaveAlbum = async (album: AlbumResponseDto): Promise<boolean> => {
   const $t = await getFormatter();
 
-  localLeaves.set(album.id, Date.now());
+  recentSelfLeaves.set(album.id, Date.now());
   try {
     await removeUserFromAlbum({ id: album.id, userId: 'me' });
     eventManager.emit('AlbumUserDelete', { albumId: album.id, userId: authManager.user.id });
     return true;
   } catch (error) {
-    localLeaves.delete(album.id);
+    recentSelfLeaves.delete(album.id);
     handleError(error, $t('errors.unable_to_remove_album_users'));
     return false;
   }
 };
 
-const handleUpdateThumbnail = async (album: AlbumResponseDto, assetId: string) => {
+/** Persist album metadata from the detail view and return the stored album. */
+export const handleUpdateAlbumInfo = async (
+  id: string,
+  dto: UpdateAlbumDto,
+  options?: { message?: string },
+): Promise<AlbumResponseDto | undefined> => {
   const $t = await getFormatter();
 
   try {
-    const response = await updateAlbumInfo({
-      id: album.id,
-      updateAlbumDto: {
-        albumThumbnailAssetId: assetId,
-      },
-    });
-    eventManager.emit('AlbumUpdate', response);
-    toastManager.primary($t('album_cover_updated'));
-  } catch (error) {
-    handleError(error, $t('errors.unable_to_update_album_cover'));
-  }
-};
-
-/**
- * Write album details from the album detail page (FL-53) and return what the server stored,
- * so the page renders the saved album rather than an optimistic guess. `handleUpdateAlbum`
- * below is the one the album list uses: it reports success with a "view album" button,
- * which is wrong when you are already on the album.
- */
-export const handleUpdateAlbumInfo = async (id: string, dto: UpdateAlbumDto, options?: { message?: string }) => {
-  const $t = await getFormatter();
-
-  try {
-    const response = await updateAlbumInfo({ id, updateAlbumDto: dto });
-    eventManager.emit('AlbumUpdate', response);
+    const updated = await updateAlbumInfo({ id, updateAlbumDto: dto });
+    eventManager.emit('AlbumUpdate', updated);
     if (options?.message) {
       toastManager.primary(options.message);
     }
-    return response;
+    return updated;
   } catch (error) {
     handleError(error, $t('errors.unable_to_update_album_info'));
   }
@@ -333,13 +363,12 @@ export const handleUpdateAlbum = async ({ id }: { id: string }, dto: UpdateAlbum
   const $t = await getFormatter();
 
   try {
-    const response = await updateAlbumInfo({ id, updateAlbumDto: dto });
-    eventManager.emit('AlbumUpdate', response);
+    const updated = await updateAlbumInfo({ id, updateAlbumDto: dto });
+    eventManager.emit('AlbumUpdate', updated);
     toastManager.primary({
       description: $t('album_info_updated'),
       button: { label: $t('view_album'), onclick: () => goto(Route.viewAlbum({ id })) },
     });
-
     return true;
   } catch (error) {
     handleError(error, $t('errors.unable_to_update_album_info'));
@@ -347,68 +376,59 @@ export const handleUpdateAlbum = async ({ id }: { id: string }, dto: UpdateAlbum
 };
 
 /**
- * Save the Frameleaf edit dialog (`CollectionFormDialog`, FL-52): name, description and icon
- * through `PATCH /albums/{id}`, then the move when the dialog offered the collection field and
- * it changed. Returns the album as the server stored it, or nothing when anything failed.
- *
- * The two writes are separate requests. If the details save but the move fails, the saved
- * details are still announced (`AlbumUpdate`) so every view shows them, and the move error is
- * reported on its own; the dialog stays open so the move can be tried again.
+ * Save album details and, when requested and changed, move the album to its new collection.
+ * Emits the updated details even if the follow-up collection move fails.
  */
-export const handleEditAlbumDetails = async (album: AlbumResponseDto, draft: AlbumDetailsDraft) => {
+export const handleEditAlbumDetails = async (
+  album: AlbumResponseDto,
+  draft: AlbumDetailsDraft,
+): Promise<AlbumResponseDto | undefined> => {
   const $t = await getFormatter();
-  const { parentId, ...details } = draft;
+  const { parentId, ...metadata } = draft;
 
-  let saved: AlbumResponseDto;
+  let persisted: AlbumResponseDto;
   try {
-    saved = await updateAlbumInfo({ id: album.id, updateAlbumDto: details });
+    persisted = await updateAlbumInfo({ id: album.id, updateAlbumDto: metadata });
   } catch (error) {
     handleError(error, $t('errors.unable_to_update_album_info'));
-    return;
+    return undefined;
   }
 
-  if (parentId === undefined || parentId === (album.parentId ?? null)) {
-    eventManager.emit('AlbumUpdate', saved);
-    return saved;
+  const unchangedParent = parentId === undefined || parentId === (album.parentId ?? null);
+  if (unchangedParent) {
+    eventManager.emit('AlbumUpdate', persisted);
+    return persisted;
   }
 
   try {
-    saved = await moveAlbumToCollection({
+    const moved = await moveAlbumToCollection({
       id: album.id,
       moveAlbumDto: { collectionId: parentId, expectedParentId: album.parentId },
     });
+    eventManager.emit('AlbumUpdate', moved);
+    return moved;
   } catch (error) {
-    eventManager.emit('AlbumUpdate', saved);
+    eventManager.emit('AlbumUpdate', persisted);
     handleError(error, $t('frameleaf_albums_move_failed'));
-    return;
+    return undefined;
   }
-  eventManager.emit('AlbumUpdate', saved);
-  return saved;
 };
 
-/**
- * Move an album into a collection, or out of one (`collectionId: null`) so it
- * stands on its own. The server enforces the one-level rule and ownership; the
- * caller decides whether to refresh the directory.
- */
-/** A 409 from the album directory endpoints: the change was decided on an outdated directory (FL-52). */
-export const isStaleDirectoryError = (error: unknown) => (error as { status?: number } | undefined)?.status === 409;
+/** Detects HTTP 409 conflicts indicating the client's album directory view is stale. */
+export const isStaleDirectoryError = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'status' in error && (error as { status?: unknown }).status === 409;
 
-/**
- * Move an album into or out of a collection. The server is told where this page last saw the album,
- * so a move made from an outdated directory (it was moved elsewhere since) comes back as `'stale'`
- * for the caller to reload, instead of silently undoing the other move (FL-52).
- */
+/** Move an album into or out of a collection, returning `'stale'` on 409 conflict. */
 export const handleMoveAlbumToCollection = async (album: AlbumResponseDto, collectionId: string | null) => {
   const $t = await getFormatter();
 
   try {
-    const response = await moveAlbumToCollection({
+    const moved = await moveAlbumToCollection({
       id: album.id,
       moveAlbumDto: { collectionId, expectedParentId: album.parentId },
     });
-    eventManager.emit('AlbumUpdate', response);
-    return response;
+    eventManager.emit('AlbumUpdate', moved);
+    return moved;
   } catch (error) {
     if (isStaleDirectoryError(error)) {
       return 'stale' as const;
@@ -417,15 +437,11 @@ export const handleMoveAlbumToCollection = async (album: AlbumResponseDto, colle
   }
 };
 
-/**
- * Save the person's own order for one group of their album directory (FL-52). `'stale'` when the
- * group changed since the page loaded it (the caller reloads); `false` on any other failure.
- */
+/** Persist custom album ordering within a parent group, returning `'stale'` on 409 conflict. */
 export const handleSetAlbumOrder = async (parentId: string | null, albumIds: string[]) => {
   const $t = await getFormatter();
 
   try {
-    // FL-1836: the Albums page shows real siblings (an album inside an album too), as the server's hierarchy does.
     await setAlbumOrder({ albumOrderDto: { parentId, albumIds, hierarchy: true } });
     return true;
   } catch (error) {
@@ -437,26 +453,23 @@ export const handleSetAlbumOrder = async (parentId: string | null, albumIds: str
   }
 };
 
-/** Create an album, a collection or a shared space from the Albums page. */
+/** Create a new album, collection, or shared space entry. */
 export const handleCreateAlbumEntry = async (dto: CreateAlbumDto) => {
   const $t = await getFormatter();
 
   try {
-    const album = await createAlbum({ createAlbumDto: dto });
-    eventManager.emit('AlbumCreate', album);
-    return album;
+    const created = await createAlbum({ createAlbumDto: dto });
+    eventManager.emit('AlbumCreate', created);
+    return created;
   } catch (error) {
     handleError(error, $t('errors.failed_to_create_album'));
   }
 };
 
-/**
- * Delete an album, a collection or a shared space. Every caller asks first in the Frameleaf
- * `ConfirmDialog` (the design's `DeleteDialog`, AL-4), so this only performs the delete.
- */
-export const handleDeleteAlbum = async (album: AlbumResponseDto, options?: { notify?: boolean }) => {
+/** Delete an album, collection, or shared space after caller confirmation. */
+export const handleDeleteAlbum = async (album: AlbumResponseDto, options?: { notify?: boolean }): Promise<boolean> => {
   const $t = await getFormatter();
-  const { notify = true } = options ?? {};
+  const notify = options?.notify ?? true;
 
   try {
     await deleteAlbum({ id: album.id });
@@ -471,8 +484,7 @@ export const handleDeleteAlbum = async (album: AlbumResponseDto, options?: { not
   }
 };
 
-export const handleDownloadAlbum = async (album: AlbumResponseDto) => {
-  // The download's row (panel or public strip) shows a failure or a cancel with its recovery, so
-  // callers that fire and forget get no unhandled rejection.
-  await downloadArchive(album.albumName, { albumId: album.id }).catch(() => {});
+export const handleDownloadAlbum = async (album: AlbumResponseDto): Promise<void> => {
+  // Download panel surfaces cancellation and retry states; suppress unhandled rejection for fire-and-forget callers.
+  await downloadArchive(album.albumName, { albumId: album.id }).catch(() => undefined);
 };

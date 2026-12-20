@@ -302,7 +302,7 @@ describe('withOnlyIfChange', () => {
 });
 
 const template = (overrides: Partial<PluginTemplateResponseDto> = {}): PluginTemplateResponseDto => ({
-  key: 'immich-plugin-core#chat-images',
+  key: 'frameleaf-plugin-core#chat-images',
   title: 'Collect chat app images',
   description: 'File name starts with IMG-WA',
   trigger: WorkflowTrigger.AssetCreate,
@@ -314,9 +314,9 @@ const template = (overrides: Partial<PluginTemplateResponseDto> = {}): PluginTem
 
 describe('templateKeyName', () => {
   it('names a core template by its name, with every other character run as one underscore', () => {
-    expect(templateKeyName('immich-plugin-core#videos-4k')).toBe('videos_4k');
-    expect(templateKeyName('immich-plugin-core#screenshots-smart-album')).toBe('screenshots_smart_album');
-    expect(templateKeyName('immich-plugin-core#Two  Words--#x')).toBe('two_words_x');
+    expect(templateKeyName('frameleaf-plugin-core#videos-4k')).toBe('videos_4k');
+    expect(templateKeyName('frameleaf-plugin-core#screenshots-smart-album')).toBe('screenshots_smart_album');
+    expect(templateKeyName('frameleaf-plugin-core#Two  Words--#x')).toBe('two_words_x');
   });
 
   it('keeps another plugin in the name, so its templates never take the core words', () => {
@@ -342,7 +342,7 @@ describe('templateText and templateBlankLabel', () => {
   });
 
   it('labels a blank from its key, else from the manifest', () => {
-    const home = template({ key: 'immich-plugin-core#home-tag' });
+    const home = template({ key: 'frameleaf-plugin-core#home-tag' });
     expect(templateBlankLabel(home, { key: 'place', label: 'Your home place' }, $t)).toBe('Where home is');
     expect(templateBlankLabel(home, { key: 'tag', label: 'Tag to add' }, $t)).toBe('Tag to add');
   });
@@ -351,19 +351,19 @@ describe('templateText and templateBlankLabel', () => {
 describe('filterTemplates', () => {
   const chat = template();
   const clips = template({
-    key: 'immich-plugin-core#short-clips',
+    key: 'frameleaf-plugin-core#short-clips',
     title: 'Archive accidental clips',
     description: 'Video shorter than 2 seconds',
     categories: ['video', 'tidy'],
   });
   const drone = template({
-    key: 'immich-plugin-core#drone',
+    key: 'frameleaf-plugin-core#drone',
     title: 'Drone footage',
     description: 'Camera make DJI',
     categories: ['video', 'travel'],
   });
   const legacy = template({
-    key: 'immich-plugin-core#old',
+    key: 'frameleaf-plugin-core#old',
     title: 'Old one',
     description: 'No categories',
     categories: undefined,
@@ -423,7 +423,7 @@ describe('availableTemplates', () => {
 
 describe('draftFromTemplate', () => {
   const withBlanks = template({
-    key: 'immich-plugin-core#person-album',
+    key: 'frameleaf-plugin-core#person-album',
     title: 'Person to album',
     trigger: WorkflowTrigger.AssetChanged,
     source: { filter: { rating: { eq: 5 } } },
@@ -495,7 +495,7 @@ describe('draftFromTemplate', () => {
   });
 
   it('records the template it was set up from', () => {
-    expect(draftFromTemplate(template(), {}).extra).toEqual({ template: 'immich-plugin-core#chat-images' });
+    expect(draftFromTemplate(template(), {}).extra).toEqual({ template: 'frameleaf-plugin-core#chat-images' });
   });
 
   it('builds an Advanced template from its tree, writing a step blank into the action at that position', () => {

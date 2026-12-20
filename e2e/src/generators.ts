@@ -1,32 +1,34 @@
 import { PNG } from 'pngjs';
 
-const createPNG = (r: number, g: number, b: number, width: number, height: number) => {
-  const image = new PNG({ width, height });
-  for (let index = 0; index < image.data.length; index += 4) {
-    image.data[index] = r;
-    image.data[index + 1] = g;
-    image.data[index + 2] = b;
-    image.data[index + 3] = 255;
+const CHANNEL_LIMIT = 255;
+const TOTAL_COLORS = CHANNEL_LIMIT ** 3;
+let colorCursor = 0;
+
+const encodeSolidPng = (red: number, green: number, blue: number, width: number, height: number): Buffer => {
+  const bitmap = new PNG({ width, height });
+  const pixelCount = width * height;
+  for (let px = 0; px < pixelCount; px++) {
+    const offset = px * 4;
+    bitmap.data[offset] = red;
+    bitmap.data[offset + 1] = green;
+    bitmap.data[offset + 2] = blue;
+    bitmap.data[offset + 3] = 255;
   }
-  return PNG.sync.write(image);
+  return PNG.sync.write(bitmap);
 };
 
-function* newPngFactory() {
-  for (let r = 0; r < 255; r++) {
-    for (let g = 0; g < 255; g++) {
-      for (let b = 0; b < 255; b++) {
-        yield [r, g, b] as const;
-      }
-    }
-  }
-}
-
-const pngFactory = newPngFactory();
-
-export const makeRandomImage = (width = 1, height = 1) => {
-  const { value } = pngFactory.next();
-  if (!value) {
+const nextRgbTriple = (): readonly [number, number, number] => {
+  if (colorCursor >= TOTAL_COLORS) {
     throw new Error('Ran out of random asset data');
   }
-  return createPNG(...value, width, height);
+  const index = colorCursor++;
+  const blue = index % CHANNEL_LIMIT;
+  const green = Math.floor(index / CHANNEL_LIMIT) % CHANNEL_LIMIT;
+  const red = Math.floor(index / (CHANNEL_LIMIT * CHANNEL_LIMIT));
+  return [red, green, blue] as const;
+};
+
+export const makeRandomImage = (width = 1, height = 1): Buffer => {
+  const [red, green, blue] = nextRgbTriple();
+  return encodeSolidPng(red, green, blue, width, height);
 };

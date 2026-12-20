@@ -1,9 +1,21 @@
 import { getContext, setContext } from 'svelte';
-import { writable } from 'svelte/store';
+import { writable, type Writable } from 'svelte/store';
 
-const contextKey = Symbol('context-menu');
+export interface ContextMenuState {
+  selectedId: Writable<string | undefined>;
+  onOptionClick: () => void;
+}
 
-export const createContextMenu = (onOptionClick: () => void) =>
-  setContext(contextKey, { selectedId: writable<string | undefined>(undefined), onOptionClick });
+const CONTEXT_MENU_SYMBOL = Symbol('frameleaf.context-menu');
 
-export const getContextMenu = () => getContext<ReturnType<typeof createContextMenu> | undefined>(contextKey);
+export function createContextMenu(onOptionClick: () => void): ContextMenuState {
+  const state: ContextMenuState = {
+    selectedId: writable<string | undefined>(undefined),
+    onOptionClick,
+  };
+  return setContext(CONTEXT_MENU_SYMBOL, state);
+}
+
+export function getContextMenu(): ContextMenuState | undefined {
+  return getContext<ContextMenuState | undefined>(CONTEXT_MENU_SYMBOL);
+}

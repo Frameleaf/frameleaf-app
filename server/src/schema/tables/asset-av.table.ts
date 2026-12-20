@@ -1,119 +1,115 @@
-import { Column, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
-@Table('asset_audio')
+/** Frameleaf 1.4.0 audio stream technical metadata probed for video and audio assets. */
+@sql.Table({ name: 'asset_audio' })
 export class AssetAudioTable {
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => AssetTable, { primary: true, onDelete: 'CASCADE' })
   assetId!: string;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   bitrate!: number;
 
-  @Column({ type: 'smallint' })
+  @sql.Column({ type: 'smallint' })
   index!: number;
 
-  @Column({ type: 'smallint', nullable: true })
+  @sql.Column({ type: 'smallint', nullable: true })
   profile!: number | null;
 
-  @Column({ type: 'text' })
+  @sql.Column({ type: 'text' })
   codecName!: string;
 
-  /**
-   * FL-102 (VID-104): channel-aware audio. Nullable and additive — every row written before
-   * migration 2100000000130 has them null, and null means "not probed", never "stereo".
-   */
-  @Column({ type: 'smallint', nullable: true })
+  /** Channel count probed from the audio track; null indicates the track has not been probed (FL-102). */
+  @sql.Column({ type: 'smallint', nullable: true })
   channels!: number | null;
 
-  @Column({ type: 'text', nullable: true })
+  @sql.Column({ type: 'text', nullable: true })
   channelLayout!: string | null;
 
-  @Column({ type: 'integer', nullable: true })
+  @sql.Column({ type: 'integer', nullable: true })
   sampleRate!: number | null;
 }
 
-@Table('asset_video')
+/** Frameleaf 1.4.0 video stream technical metadata probed for video assets. */
+@sql.Table({ name: 'asset_video' })
 export class AssetVideoTable {
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => AssetTable, { primary: true, onDelete: 'CASCADE' })
   assetId!: string;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   bitrate!: number;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   frameCount!: number;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   timeBase!: number;
 
-  @Column({ type: 'smallint' })
+  @sql.Column({ type: 'smallint' })
   index!: number;
 
-  @Column({ type: 'smallint', nullable: true })
+  @sql.Column({ type: 'smallint', nullable: true })
   profile!: number | null;
 
-  @Column({ type: 'smallint', nullable: true })
+  @sql.Column({ type: 'smallint', nullable: true })
   level!: number | null;
 
-  @Column({ type: 'smallint' })
+  @sql.Column({ type: 'smallint' })
   colorPrimaries!: number;
 
-  @Column({ type: 'smallint' })
+  @sql.Column({ type: 'smallint' })
   colorTransfer!: number;
 
-  @Column({ type: 'smallint' })
+  @sql.Column({ type: 'smallint' })
   colorMatrix!: number;
 
-  @Column({ type: 'smallint', nullable: true })
+  @sql.Column({ type: 'smallint', nullable: true })
   dvProfile!: number | null;
 
-  @Column({ type: 'smallint', nullable: true })
+  @sql.Column({ type: 'smallint', nullable: true })
   dvLevel!: number | null;
 
-  @Column({ type: 'smallint', nullable: true })
+  @sql.Column({ type: 'smallint', nullable: true })
   dvBlSignalCompatibilityId!: number | null;
 
-  @Column({ type: 'text' })
+  @sql.Column({ type: 'text' })
   codecName!: string;
 
-  @Column({ type: 'text' })
+  @sql.Column({ type: 'text' })
   formatName!: string;
 
-  @Column({ type: 'text' })
+  @sql.Column({ type: 'text' })
   formatLongName!: string;
 
-  @Column({ type: 'text' })
+  @sql.Column({ type: 'text' })
   pixelFormat!: string;
 
-  /**
-   * FL-1930: the file's own start timecode (`HH:MM:SS:FF`, `;` before the frames for drop-frame).
-   * Null when the file carries none, and on every row written before the column existed until its
-   * metadata is read again.
-   */
-  @Column({ type: 'text', nullable: true })
+  /** Embedded source start timecode (`HH:MM:SS:FF` or drop-frame `;`), or null when absent (FL-1930). */
+  @sql.Column({ type: 'text', nullable: true })
   sourceTimecode!: string | null;
 }
 
-@Table('asset_keyframe')
+/** Frameleaf 1.4.0 keyframe timing index supporting video seeking and segmented playback. */
+@sql.Table({ name: 'asset_keyframe' })
 export class AssetKeyframeTable {
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => AssetTable, { primary: true, onDelete: 'CASCADE' })
   assetId!: string;
 
-  @Column({ type: 'bigint', array: true })
+  @sql.Column({ type: 'bigint', array: true })
   pts!: number[];
 
-  @Column({ type: 'bigint', array: true })
+  @sql.Column({ type: 'bigint', array: true })
   accDuration!: number[];
 
-  @Column({ type: 'integer', array: true })
+  @sql.Column({ type: 'integer', array: true })
   ownDuration!: number[];
 
-  @Column({ type: 'bigint' })
+  @sql.Column({ type: 'bigint' })
   totalDuration!: number;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   packetCount!: number;
 
-  @Column({ type: 'integer' })
+  @sql.Column({ type: 'integer' })
   outputFrames!: number;
 }

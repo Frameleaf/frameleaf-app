@@ -31,7 +31,7 @@ import {
 } from '$lib/frameleaf/workflows';
 
 const method = (name: string, title = name, schema?: Record<string, unknown>): PluginMethodResponseDto => ({
-  key: `immich-plugin-core#${name}`,
+  key: `frameleaf-plugin-core#${name}`,
   name,
   title,
   description: '',
@@ -45,7 +45,7 @@ const method = (name: string, title = name, schema?: Record<string, unknown>): P
 
 const step = (name: string, config: Record<string, unknown> | null = {}, id?: string): WorkflowDraftStep => ({
   ...(id && { id }),
-  method: `immich-plugin-core#${name}`,
+  method: `frameleaf-plugin-core#${name}`,
   config,
   enabled: true,
   extra: {},
@@ -128,8 +128,8 @@ describe('FL-1975 automation tree helpers & serialization', () => {
     const parsedDoc = draftFromDocument(JSON.stringify(doc), draft);
     expect(draftHasBlocks(parsedDoc)).toBe(true);
     expect(parsedDoc.steps.map((s) => s.method)).toEqual([
-      'immich-plugin-core#webhook',
-      'immich-plugin-core#assetTrash',
+      'frameleaf-plugin-core#webhook',
+      'frameleaf-plugin-core#assetTrash',
     ]);
 
     // server exportDocument keeps tree
@@ -138,7 +138,7 @@ describe('FL-1975 automation tree helpers & serialization', () => {
       description: null,
       trigger: 'AssetCreate',
       extra: {},
-      steps: [{ method: 'immich-plugin-core#assetTrash', config: {}, enabled: true, extra: {} }],
+      steps: [{ method: 'frameleaf-plugin-core#assetTrash', config: {}, enabled: true, extra: {} }],
       tree: dto.tree as Record<string, unknown>[],
     });
     expect(shareExport.tree).toHaveLength(1);
@@ -160,7 +160,7 @@ describe('FL-1975 automation tree helpers & serialization', () => {
       steps: [
         {
           id: 'step-a',
-          method: 'immich-plugin-core#assetArchive',
+          method: 'frameleaf-plugin-core#assetArchive',
           config: {},
           enabled: true,
           extra: {},
@@ -182,7 +182,7 @@ describe('FL-1975 automation tree helpers & serialization', () => {
               steps: [
                 {
                   id: 'step-a',
-                  method: 'immich-plugin-core#assetArchive',
+                  method: 'frameleaf-plugin-core#assetArchive',
                   config: {},
                   enabled: true,
                   extra: {},

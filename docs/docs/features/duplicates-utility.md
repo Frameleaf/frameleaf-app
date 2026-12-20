@@ -1,31 +1,33 @@
-# Duplicates Utility
+# Finding and Resolving Duplicates
 
-Frameleaf comes with a duplicates utility to help you detect assets that look visually similar. The duplicate detection feature relies on machine learning and is enabled by default. For more information about when the duplicate detection job runs, see [Jobs and Workers](/administration/jobs-workers). Once an asset has been processed and added to a duplicate group, it becomes available to review in **Duplicate review**: open **Library Care** at the bottom of the sidebar, or **Settings → Utilities**, and choose **Duplicate review**.
+Frameleaf includes a visual duplicate detector powered by machine learning to surface near-identical photos and videos across your library. Duplicate scanning is enabled out of the box; see [Jobs and Workers](/administration/jobs-workers) for details on when detection jobs run.
 
-## Reviewing duplicates
+Once assets are grouped as potential duplicates, review them by opening **Library Care** at the bottom of the sidebar—or **Settings → Utilities**—and selecting **Duplicate review**.
 
-The review duplicates page allows the user to individually select which assets should be kept and which ones should be trashed. When more than one asset is kept, there is an option to automatically put the kept assets into a stack.
+## Reviewing duplicate groups
 
-### Automatic preselection
+For each detected group, choose which items to keep and which to send to the trash. If you keep two or more items from the same group, Frameleaf can automatically combine the kept items into a stack.
 
-When viewing suggestions or using **Keep suggested**, Frameleaf preselects which asset to keep based on:
+### How Frameleaf picks a suggested keeper
 
-1. **File format** — RAW files are preferred, then HEIC/HEIF, then other formats.
-2. **Image size in bytes** — within the same format, larger files are preferred as they typically have higher quality.
-3. **Count of EXIF data** — assets with more metadata are preferred.
+When you inspect suggestions or choose **Keep suggested**, Frameleaf ranks candidates in a group using three rules in order:
 
-Bursts get no suggested keeper; you choose which shots to keep.
+1. **File format priority** — RAW originals rank first, followed by HEIC/HEIF, then all remaining formats.
+2. **Byte size** — when candidates share the same format tier, the larger file is preferred as the higher-quality copy.
+3. **EXIF completeness** — ties break in favor of the asset carrying more EXIF metadata fields.
 
-### Synchronizing metadata
+Photo bursts do not receive an automatic suggestion so you can choose your preferred frames manually.
 
-When resolving duplicates, metadata from trashed assets is automatically synchronized to the kept asset. This synchronization only happens when **exactly one** asset is kept and at least one asset is trashed. When more than one asset is kept, metadata is not merged — the assets keep their own metadata and are simply removed from the duplicate group. The following metadata is synchronized:
+### Automatic metadata merging
 
-| Name        | Description                                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Album       | The kept asset will be added to _every_ album that the other assets in the group belong to.                                    |
-| Favorite    | If any of the assets in the group have been added to favorites, the kept asset will also be added to favorites.                |
-| Rating      | If one or more assets in the duplicate group have a rating, the highest rating is selected and synchronized to the kept asset. |
-| Description | Descriptions from each asset are combined together and synchronized to the kept asset.                                         |
-| Visibility  | The most restrictive visibility is applied to the kept asset.                                                                  |
-| Location    | Latitude and longitude are copied if all assets with geolocation data in the group share the same coordinates.                 |
-| Tag         | Tags from all assets in the group are merged and applied to the kept asset.                                                    |
+When you resolve a duplicate group by keeping **exactly one** asset and trashing at least one other, Frameleaf merges metadata from every trashed copy onto the surviving asset. If you keep more than one asset, no metadata is merged—each kept item retains its own attributes and is simply unlinked from the duplicate group.
+
+| Field       | Merge behavior                                                                                 |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| Albums      | The surviving asset joins every album that any trashed duplicate belonged to.                  |
+| Favorite    | Marked as a favorite if any item in the group was favorited.                                   |
+| Rating      | Preserves the highest star rating present across the group.                                    |
+| Description | Concatenates descriptions from all items in the group onto the kept asset.                     |
+| Visibility  | Applies the strictest visibility level found in the group.                                     |
+| Location    | Copies GPS coordinates when all geolocated items in the group share matching coordinates.      |
+| Tags        | Combines all tags across the group onto the surviving asset.                                   |

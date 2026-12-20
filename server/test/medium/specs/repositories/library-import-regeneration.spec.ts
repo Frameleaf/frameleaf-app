@@ -198,7 +198,7 @@ it('refuses finalized work that has been released or has processed an item', asy
 
 const importConnection = async () => {
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = '/' + name;
   return connectImportDatabase(url.href, false);
 };
@@ -330,7 +330,7 @@ it('recovers committed work after reconnect without releasing it or inserting it
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
   const handlers = repository['handlers'];
   await db.destroy();
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${name}`;
   db = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: url.href }));
   repository = new JobRepository({} as never, {} as never, {} as never, { setContext: vi.fn() } as never, db);

@@ -1,12 +1,5 @@
-import {
-  AlbumResponseDto,
-  AssetMediaResponseDto,
-  LoginResponseDto,
-  SharedLinkResponseDto,
-  SharedLinkType,
-  createAlbum,
-  deleteUserAdmin,
-} from '@frameleaf/sdk';
+import type { AlbumResponseDto, AssetMediaResponseDto, LoginResponseDto, SharedLinkResponseDto } from '@frameleaf/sdk';
+import { createAlbum, deleteUserAdmin, SharedLinkType } from '@frameleaf/sdk';
 import { withApiAssetReadiness } from 'src/api-asset-readiness.js';
 import { createUserDto, uuidDto } from 'src/fixtures.js';
 import { makeRandomImage } from 'src/generators.js';
@@ -15,676 +8,514 @@ import { app, asBearerAuth, baseUrl, shareUrl, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-const uploadWithKey = (key: string) =>
+const authOf = (account: LoginResponseDto) => ({ Authorization: `Bearer ${account.accessToken}` });
+
+const postGuestUpload = (shareKey: string) =>
   request(app)
     .post('/assets')
-    .query({ key })
+    .query({ key: shareKey })
     .attach('assetData', makeRandomImage(), 'guest.png')
     .field('fileCreatedAt', new Date().toISOString())
     .field('fileModifiedAt', new Date().toISOString());
 
-/** FL-788: the status of a link's direct image address. */
-const directStatus = async (link: SharedLinkResponseDto) => {
+/** FL-788: fetch HTTP status for a shared link's direct image endpoint. */
+const directImageStatus = async (link: SharedLinkResponseDto) => {
   expect(link.directUrl).toBeTruthy();
-  const { status } = await request(baseUrl).get(new URL(link.directUrl!, baseUrl).pathname);
-  return status;
+  const res = await request(baseUrl).get(new URL(link.directUrl!, baseUrl).pathname);
+  return res.status;
 };
 
-describe('/shared-links', () => {
-  let admin: LoginResponseDto;
-  let asset1: AssetMediaResponseDto;
-  let asset2: AssetMediaResponseDto;
-  let user1: LoginResponseDto;
-  let user2: LoginResponseDto;
-  let album: AlbumResponseDto;
-  let deletedAlbum: AlbumResponseDto;
-  let linkWithDeletedAlbum: SharedLinkResponseDto;
-  let linkWithPassword: SharedLinkResponseDto;
-  let linkWithAlbum: SharedLinkResponseDto;
-  let linkWithAssets: SharedLinkResponseDto;
-  let linkWithMetadata: SharedLinkResponseDto;
-  let linkWithoutMetadata: SharedLinkResponseDto;
+describe('Shared link API (/shared-links)', () => {
+  let adminAccount: LoginResponseDto;
+  let ownerAccount: LoginResponseDto;
+  let deletedOwner: LoginResponseDto;
+  let primaryAsset: AssetMediaResponseDto;
+  let secondaryAsset: AssetMediaResponseDto;
+  let ownerAlbum: AlbumResponseDto;
+  let removedOwnerAlbum: AlbumResponseDto;
+
+  let deletedOwnerLink: SharedLinkResponseDto;
+  let albumLink: SharedLinkResponseDto;
+  let individualLink: SharedLinkResponseDto;
+  let passwordLink: SharedLinkResponseDto;
+  let metadataLink: SharedLinkResponseDto;
+  let redactedLink: SharedLinkResponseDto;
+
+  const expectAlbumLinkShape = (body: unknown) =>
+    expect(body).toEqual(
+      expect.objectContaining({
+        album: expect.objectContaining({ id: ownerAlbum.id }),
+        userId: ownerAccount.userId,
+        type: SharedLinkType.Album,
+      }),
+    );
 
   beforeAll(async () => {
     await utils.resetDatabase();
+    adminAccount = await utils.adminSetup();
 
-    admin = await utils.adminSetup();
-
-    [user1, user2] = await Promise.all([
-      utils.userSetup(admin.accessToken, createUserDto.user1),
-      utils.userSetup(admin.accessToken, createUserDto.user2),
+    [ownerAccount, deletedOwner] = await Promise.all([
+      utils.userSetup(adminAccount.accessToken, createUserDto.user1),
+      utils.userSetup(adminAccount.accessToken, createUserDto.user2),
     ]);
 
-    [asset1, asset2] = await Promise.all([utils.createAsset(user1.accessToken), utils.createAsset(user1.accessToken)]);
-
-    [album, deletedAlbum] = await Promise.all([
-      createAlbum({ createAlbumDto: { albumName: 'album' } }, { headers: asBearerAuth(user1.accessToken) }),
-      createAlbum({ createAlbumDto: { albumName: 'deleted album' } }, { headers: asBearerAuth(user2.accessToken) }),
+    [primaryAsset, secondaryAsset] = await Promise.all([
+      utils.createAsset(ownerAccount.accessToken),
+      utils.createAsset(ownerAccount.accessToken),
     ]);
 
-    [linkWithDeletedAlbum, linkWithAlbum, linkWithAssets, linkWithPassword, linkWithMetadata, linkWithoutMetadata] =
-      await Promise.all([
-        utils.createSharedLink(user2.accessToken, {
-          type: SharedLinkType.Album,
-          albumId: deletedAlbum.id,
-        }),
-        utils.createSharedLink(user1.accessToken, {
-          type: SharedLinkType.Album,
-          albumId: album.id,
-        }),
-        utils.createSharedLink(user1.accessToken, {
-          type: SharedLinkType.Individual,
-          assetIds: [asset1.id],
-        }),
-        utils.createSharedLink(user1.accessToken, {
-          type: SharedLinkType.Album,
-          albumId: album.id,
-          password: 'foo',
-        }),
-        utils.createSharedLink(user1.accessToken, {
-          type: SharedLinkType.Individual,
-          assetIds: [asset1.id],
-          showMetadata: true,
-          slug: 'metadata-slug',
-        }),
-        utils.createSharedLink(user1.accessToken, {
-          type: SharedLinkType.Individual,
-          assetIds: [asset1.id],
-          showMetadata: false,
-        }),
-      ]);
+    [ownerAlbum, removedOwnerAlbum] = await Promise.all([
+      createAlbum({ createAlbumDto: { albumName: 'album' } }, { headers: asBearerAuth(ownerAccount.accessToken) }),
+      createAlbum(
+        { createAlbumDto: { albumName: 'deleted album' } },
+        { headers: asBearerAuth(deletedOwner.accessToken) },
+      ),
+    ]);
 
-    await deleteUserAdmin({ id: user2.userId, userAdminDeleteDto: {} }, { headers: asBearerAuth(admin.accessToken) });
+    const albumType = SharedLinkType.Album;
+    const individualType = SharedLinkType.Individual;
+
+    [deletedOwnerLink, albumLink, individualLink, passwordLink, metadataLink, redactedLink] = await Promise.all([
+      utils.createSharedLink(deletedOwner.accessToken, { type: albumType, albumId: removedOwnerAlbum.id }),
+      utils.createSharedLink(ownerAccount.accessToken, { type: albumType, albumId: ownerAlbum.id }),
+      utils.createSharedLink(ownerAccount.accessToken, { type: individualType, assetIds: [primaryAsset.id] }),
+      utils.createSharedLink(ownerAccount.accessToken, { type: albumType, albumId: ownerAlbum.id, password: 'foo' }),
+      utils.createSharedLink(ownerAccount.accessToken, {
+        type: individualType,
+        assetIds: [primaryAsset.id],
+        showMetadata: true,
+        slug: 'metadata-slug',
+      }),
+      utils.createSharedLink(ownerAccount.accessToken, {
+        type: individualType,
+        assetIds: [primaryAsset.id],
+        showMetadata: false,
+      }),
+    ]);
+
+    await deleteUserAdmin(
+      { id: deletedOwner.userId, userAdminDeleteDto: {} },
+      { headers: asBearerAuth(adminAccount.accessToken) },
+    );
   });
 
-  describe('GET /share/:key', () => {
-    it('should have correct asset count in meta tag for non-empty album', async () => {
-      const resp = await request(shareUrl).get(`/${linkWithMetadata.key}`);
-      expect(resp.status).toBe(200);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).toContain(`<meta name="description" content="1 shared photos &amp; videos" />`);
+  describe('HTML share previews (/share/:key and /s/:slug)', () => {
+    it.each([
+      { label: 'shared asset link with metadata', getKey: () => metadataLink.key, count: 1 },
+      { label: 'empty album link', getKey: () => albumLink.key, count: 0 },
+      { label: 'individual asset link', getKey: () => individualLink.key, count: 1 },
+    ])('renders meta description asset count for $label', async ({ getKey, count }) => {
+      const res = await request(shareUrl).get(`/${getKey()}`);
+      expect(res.status).toBe(200);
+      expect(res.header['content-type']).toContain('text/html');
+      expect(res.text).toContain(`<meta name="description" content="${count} shared photos &amp; videos" />`);
     });
 
-    it('should have correct asset count in meta tag for empty album', async () => {
-      const resp = await request(shareUrl).get(`/${linkWithAlbum.key}`);
-      expect(resp.status).toBe(200);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).toContain(`<meta name="description" content="0 shared photos &amp; videos" />`);
+    it('renders fqdn og:image when Host is present and omits it when Host is blank (FL-190)', async () => {
+      const withHost = await request(shareUrl).get(`/${individualLink.key}`);
+      expect(withHost.status).toBe(200);
+      expect(withHost.header['content-type']).toContain('text/html');
+      expect(withHost.text).toContain('<meta property="og:image" content="http://127.0.0.1:2285');
+
+      const withoutHost = await request(shareUrl).get(`/${individualLink.key}`).set('Host', '');
+      expect(withoutHost.status).toBe(200);
+      expect(withoutHost.header['content-type']).toContain('text/html');
+      expect(withoutHost.text).not.toContain('og:image');
+      expect(withoutHost.text).not.toContain('immich.app');
     });
 
-    it('should have correct asset count in meta tag for shared asset', async () => {
-      const resp = await request(shareUrl).get(`/${linkWithAssets.key}`);
-      expect(resp.status).toBe(200);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).toContain(`<meta name="description" content="1 shared photos &amp; videos" />`);
-    });
+    it('returns 404 HTML without OpenGraph tags for invalid keys and resolves custom slugs', async () => {
+      const missing = await request(shareUrl).get('/invalid-key');
+      expect(missing.status).toBe(404);
+      expect(missing.header['content-type']).toContain('text/html');
+      for (const ogKey of ['og:type', 'og:title', 'og:description', 'og:image']) {
+        expect(missing.text).not.toContain(ogKey);
+      }
 
-    it('should have fqdn og:image meta tag for shared asset', async () => {
-      const resp = await request(shareUrl).get(`/${linkWithAssets.key}`);
-      expect(resp.status).toBe(200);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).toContain(`<meta property="og:image" content="http://127.0.0.1:2285`);
-    });
-
-    it('should leave out the og:image meta tag if Host header is not present (FL-190)', async () => {
-      const resp = await request(shareUrl).get(`/${linkWithAssets.key}`).set('Host', '');
-      expect(resp.status).toBe(200);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).not.toContain('og:image');
-      expect(resp.text).not.toContain('immich.app');
-    });
-
-    it('should return 404 for an invalid shared link', async () => {
-      const resp = await request(shareUrl).get(`/invalid-key`);
-      expect(resp.status).toBe(404);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).not.toContain(`og:type`);
-      expect(resp.text).not.toContain(`og:title`);
-      expect(resp.text).not.toContain(`og:description`);
-      expect(resp.text).not.toContain(`og:image`);
+      const bySlug = await request(baseUrl).get(`/s/${metadataLink.slug}`);
+      expect(bySlug.status).toBe(200);
+      expect(bySlug.header['content-type']).toContain('text/html');
+      expect(bySlug.text).toContain('<meta name="description" content="1 shared photos &amp; videos" />');
     });
   });
 
-  describe('GET /s/:slug', () => {
-    it('should work for slug auth', async () => {
-      const resp = await request(baseUrl).get(`/s/${linkWithMetadata.slug}`);
-      expect(resp.status).toBe(200);
-      expect(resp.header['content-type']).toContain('text/html');
-      expect(resp.text).toContain(`<meta name="description" content="1 shared photos &amp; videos" />`);
-    });
-  });
-
-  describe('GET /shared-links', () => {
-    it('should get all shared links created by user', async () => {
-      const { status, body } = await request(app)
-        .get('/shared-links')
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toHaveLength(5);
-      expect(body).toEqual(
+  describe('listing shared links (GET /shared-links)', () => {
+    it('returns owner links, supports albumId filtering, and isolates other users', async () => {
+      const allOwner = await request(app).get('/shared-links').set(authOf(ownerAccount));
+      expect(allOwner.status).toBe(200);
+      expect(allOwner.body).toHaveLength(5);
+      expect(allOwner.body).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: linkWithAlbum.id }),
+          expect.objectContaining({ id: albumLink.id }),
           expect.objectContaining({
-            id: linkWithAssets.id,
-            assets: expect.arrayContaining([expect.objectContaining({ id: asset1.id })]),
+            id: individualLink.id,
+            assets: expect.arrayContaining([expect.objectContaining({ id: primaryAsset.id })]),
           }),
-          expect.objectContaining({ id: linkWithPassword.id }),
-          expect.objectContaining({ id: linkWithMetadata.id }),
-          expect.objectContaining({ id: linkWithoutMetadata.id }),
+          expect.objectContaining({ id: passwordLink.id }),
+          expect.objectContaining({ id: metadataLink.id }),
+          expect.objectContaining({ id: redactedLink.id }),
         ]),
       );
-    });
 
-    it('should filter on albumId', async () => {
-      const { status, body } = await request(app)
-        .get(`/shared-links?albumId=${album.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toHaveLength(2);
-      expect(body).toEqual(
+      const byAlbum = await request(app).get(`/shared-links?albumId=${ownerAlbum.id}`).set(authOf(ownerAccount));
+      expect(byAlbum.status).toBe(200);
+      expect(byAlbum.body).toHaveLength(2);
+      expect(byAlbum.body).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: linkWithAlbum.id }),
-          expect.objectContaining({ id: linkWithPassword.id }),
+          expect.objectContaining({ id: albumLink.id }),
+          expect.objectContaining({ id: passwordLink.id }),
         ]),
       );
-    });
 
-    it('should find 0 albums', async () => {
-      const { status, body } = await request(app)
+      const missingAlbum = await request(app)
         .get(`/shared-links?albumId=${uuidDto.notFound}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
+        .set(authOf(ownerAccount));
+      expect(missingAlbum.status).toBe(200);
+      expect(missingAlbum.body).toHaveLength(0);
 
-      expect(status).toBe(200);
-      expect(body).toHaveLength(0);
-    });
-
-    it('should not get shared links created by other users', async () => {
-      const { status, body } = await request(app)
-        .get('/shared-links')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(200);
-      expect(body).toEqual([]);
+      const adminList = await request(app).get('/shared-links').set(authOf(adminAccount));
+      expect(adminList.status).toBe(200);
+      expect(adminList.body).toEqual([]);
     });
   });
 
-  describe('GET /shared-links/me', () => {
-    it('should get data for correct shared link', async () => {
-      const { status, body } = await request(app).get('/shared-links/me').query({ key: linkWithAlbum.key });
+  describe('resolving active share context (GET /shared-links/me)', () => {
+    it('returns details for a valid album link and rejects unknown or soft-deleted keys', async () => {
+      const valid = await request(app).get('/shared-links/me').query({ key: albumLink.key });
+      expect(valid.status).toBe(200);
+      expectAlbumLinkShape(valid.body);
 
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          album: expect.objectContaining({ id: album.id }),
-          userId: user1.userId,
-          type: SharedLinkType.Album,
-        }),
-      );
+      for (const badKey of [`${albumLink.key}foo`, deletedOwnerLink.key]) {
+        const res = await request(app).get('/shared-links/me').query({ key: badKey });
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual(errorDto.unauthorized('Invalid share key'));
+      }
     });
 
-    it('should return unauthorized for incorrect shared link', async () => {
-      const { status, body } = await request(app)
-        .get('/shared-links/me')
-        .query({ key: linkWithAlbum.key + 'foo' });
-
-      expect(status).toBe(401);
-      expect(body).toEqual(errorDto.unauthorized('Invalid share key'));
-    });
-
-    it('says an expired link expired, with the same message and nothing about the link', async () => {
-      const expired = await utils.createSharedLink(user1.accessToken, {
+    it('tags expired links with reason=expired without exposing link details', async () => {
+      const expiring = await utils.createSharedLink(ownerAccount.accessToken, {
         type: SharedLinkType.Album,
-        albumId: album.id,
+        albumId: ownerAlbum.id,
       });
-      const client = await utils.connectDatabase();
-      await client.query(`UPDATE shared_link SET "expiresAt" = now() - interval '1 day' WHERE id = $1`, [expired.id]);
+      const db = await utils.connectDatabase();
+      await db.query(`UPDATE shared_link SET "expiresAt" = now() - interval '1 day' WHERE id = $1`, [expiring.id]);
 
-      const { status, body } = await request(app).get('/shared-links/me').query({ key: expired.key });
-
-      expect(status).toBe(401);
-      expect(body).toEqual({ ...errorDto.unauthorized('Invalid share key'), reason: 'expired' });
+      const res = await request(app).get('/shared-links/me').query({ key: expiring.key });
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ ...errorDto.unauthorized('Invalid share key'), reason: 'expired' });
     });
 
-    it('should return unauthorized if target has been soft deleted', async () => {
-      const { status, body } = await request(app).get('/shared-links/me').query({ key: linkWithDeletedAlbum.key });
+    it('enforces password login and issues frameleaf_shared_link_token cookie', async () => {
+      const unauth = await request(app).get('/shared-links/me').query({ key: passwordLink.key });
+      expect(unauth.status).toBe(401);
+      expect(unauth.body).toEqual(errorDto.unauthorized('Password required'));
 
-      expect(status).toBe(401);
-      expect(body).toEqual(errorDto.unauthorized('Invalid share key'));
-    });
-
-    it('should return unauthorized for password protected link', async () => {
-      const { status, body } = await request(app).get('/shared-links/me').query({ key: linkWithPassword.key });
-
-      expect(status).toBe(401);
-      expect(body).toEqual(errorDto.unauthorized('Password required'));
-    });
-
-    it('should get data for correct password protected link', async () => {
-      const response = await request(app)
+      const loginRes = await request(app)
         .post('/shared-links/login')
-        .send({ password: 'foo' })
-        .query({ key: linkWithPassword.key });
+        .query({ key: passwordLink.key })
+        .send({ password: 'foo' });
+      expect(loginRes.status).toBe(201);
 
-      expect(response.status).toBe(201);
-
-      const cookies = response.get('Set-Cookie') ?? [];
+      const cookies = loginRes.get('Set-Cookie') ?? [];
       expect(cookies).toHaveLength(1);
-      expect(cookies[0]).toContain('immich_shared_link_token');
+      expect(cookies[0]).toContain('frameleaf_shared_link_token');
 
-      const { status, body } = await request(app)
-        .get('/shared-links/me')
-        .query({ key: linkWithPassword.key })
-        .set('Cookie', cookies);
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          album: expect.objectContaining({ id: album.id }),
-          userId: user1.userId,
-          type: SharedLinkType.Album,
-        }),
-      );
+      const authed = await request(app).get('/shared-links/me').query({ key: passwordLink.key }).set('Cookie', cookies);
+      expect(authed.status).toBe(200);
+      expectAlbumLinkShape(authed.body);
     });
 
-    it('should return metadata for individual shared link', async () => {
-      const { status, body } = await request(app).get('/shared-links/me').query({ key: linkWithMetadata.key });
+    it('exposes individual link assets and strips metadata when showMetadata=false', async () => {
+      const withMeta = await request(app).get('/shared-links/me').query({ key: metadataLink.key });
+      expect(withMeta.status).toBe(200);
+      expect(withMeta.body.assets).toHaveLength(1);
+      expect(withMeta.body.album).toBeUndefined();
 
-      expect(status).toBe(200);
-      expect(body.assets).toHaveLength(1);
-      expect(body.album).not.toBeDefined();
-    });
+      const withoutMeta = await request(app).get('/shared-links/me').query({ key: redactedLink.key });
+      expect(withoutMeta.status).toBe(200);
+      expect(withoutMeta.body.assets).toHaveLength(1);
+      expect(withoutMeta.body.album).toBeUndefined();
 
-    it('should not return metadata for album shared link without metadata', async () => {
-      const { status, body } = await request(app).get('/shared-links/me').query({ key: linkWithoutMetadata.key });
-
-      expect(status).toBe(200);
-      expect(body.assets).toHaveLength(1);
-      expect(body.album).not.toBeDefined();
-
-      const asset = body.assets[0];
-      expect(asset).not.toHaveProperty('exifInfo');
-      expect(asset).not.toHaveProperty('fileCreatedAt');
-      expect(asset).not.toHaveProperty('originalFileName');
-      expect(asset).not.toHaveProperty('originalPath');
+      const [asset] = withoutMeta.body.assets;
+      for (const field of ['exifInfo', 'fileCreatedAt', 'originalFileName', 'originalPath']) {
+        expect(asset).not.toHaveProperty(field);
+      }
     });
   });
 
-  describe('GET /shared-links/:id', () => {
-    it('should get shared link by id', async () => {
-      const { status, body } = await request(app)
-        .get(`/shared-links/${linkWithAlbum.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
+  describe('link CRUD and asset membership', () => {
+    it('gets a link by id for its owner and refuses other users', async () => {
+      const own = await request(app).get(`/shared-links/${albumLink.id}`).set(authOf(ownerAccount));
+      expect(own.status).toBe(200);
+      expectAlbumLinkShape(own.body);
 
-      expect(status).toBe(200);
-      expect(body).toEqual(
-        expect.objectContaining({
-          album: expect.objectContaining({ id: album.id }),
-          userId: user1.userId,
-          type: SharedLinkType.Album,
-        }),
-      );
+      const foreign = await request(app).get(`/shared-links/${albumLink.id}`).set(authOf(adminAccount));
+      expect(foreign.status).toBe(400);
+      expect(foreign.body).toEqual(expect.objectContaining({ message: 'Shared link not found' }));
     });
 
-    it('should not get shared link by id if user has not created the link or it does not exist', async () => {
-      const { status, body } = await request(app)
-        .get(`/shared-links/${linkWithAlbum.id}`)
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-
-      expect(status).toBe(400);
-      expect(body).toEqual(expect.objectContaining({ message: 'Shared link not found' }));
-    });
-  });
-
-  describe('POST /shared-links', () => {
-    it('should require a valid asset id', async () => {
-      const { status, body } = await request(app)
+    it('validates asset ownership on create and accepts album links with omitted or empty assetIds', async () => {
+      const missingAsset = await request(app)
         .post('/shared-links')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
+        .set(authOf(ownerAccount))
         .send({ type: SharedLinkType.Individual, assetIds: [uuidDto.notFound] });
+      expect(missingAsset.status).toBe(400);
+      expect(missingAsset.body).toEqual(expect.objectContaining({ message: 'Not found or no asset.share access' }));
 
-      expect(status).toBe(400);
-      expect(body).toEqual(expect.objectContaining({ message: 'Not found or no asset.share access' }));
+      for (const payload of [
+        { type: SharedLinkType.Album, albumId: ownerAlbum.id },
+        { type: SharedLinkType.Album, albumId: ownerAlbum.id, assetIds: [] },
+      ]) {
+        const res = await request(app).post('/shared-links').set(authOf(ownerAccount)).send(payload);
+        expect(res.status).toBe(201);
+        expect(res.body).toEqual(expect.objectContaining({ type: SharedLinkType.Album, userId: ownerAccount.userId }));
+      }
     });
 
-    it('should create a shared link', async () => {
-      const { status, body } = await request(app)
-        .post('/shared-links')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ type: SharedLinkType.Album, albumId: album.id });
-
-      expect(status).toBe(201);
-      expect(body).toEqual(
-        expect.objectContaining({
-          type: SharedLinkType.Album,
-          userId: user1.userId,
-        }),
-      );
-    });
-
-    it('should create an album shared link when the client sends an empty assetIds array', async () => {
-      const { status, body } = await request(app)
-        .post('/shared-links')
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ type: SharedLinkType.Album, albumId: album.id, assetIds: [] });
-
-      expect(status).toBe(201);
-      expect(body).toEqual(expect.objectContaining({ type: SharedLinkType.Album, userId: user1.userId }));
-    });
-  });
-
-  describe('PATCH /shared-links/:id', () => {
-    it('should fail if invalid link', async () => {
-      const { status, body } = await request(app)
+    it('updates description on PATCH and rejects unknown ids', async () => {
+      const missing = await request(app)
         .patch(`/shared-links/${uuidDto.notFound}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
+        .set(authOf(ownerAccount))
         .send({ description: 'foo' });
+      expect(missing.status).toBe(400);
+      expect(missing.body).toEqual(errorDto.badRequest());
 
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest());
-    });
-
-    it('should update shared link', async () => {
-      const { status, body } = await request(app)
-        .patch(`/shared-links/${linkWithAlbum.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
+      const updated = await request(app)
+        .patch(`/shared-links/${albumLink.id}`)
+        .set(authOf(ownerAccount))
         .send({ description: 'foo' });
-
-      expect(status).toBe(200);
-      expect(body).toEqual(
+      expect(updated.status).toBe(200);
+      expect(updated.body).toEqual(
         expect.objectContaining({
           type: SharedLinkType.Album,
-          userId: user1.userId,
+          userId: ownerAccount.userId,
           description: 'foo',
         }),
       );
     });
-  });
 
-  describe('PUT /shared-links/:id/assets', () => {
-    it('should not add assets to shared link (album)', async () => {
-      const { status, body } = await request(app)
-        .put(`/shared-links/${linkWithAlbum.id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset2.id] });
+    it('adds and removes assets only on individual links', async () => {
+      const putAlbum = await request(app)
+        .put(`/shared-links/${albumLink.id}/assets`)
+        .set(authOf(ownerAccount))
+        .send({ assetIds: [secondaryAsset.id] });
+      expect(putAlbum.status).toBe(400);
+      expect(putAlbum.body).toEqual(errorDto.badRequest('Invalid shared link type'));
 
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Invalid shared link type'));
-    });
+      const putIndividual = await request(app)
+        .put(`/shared-links/${individualLink.id}/assets`)
+        .set(authOf(ownerAccount))
+        .send({ assetIds: [secondaryAsset.id] });
+      expect(putIndividual.status).toBe(200);
+      expect(putIndividual.body).toEqual([{ assetId: secondaryAsset.id, success: true }]);
 
-    it('should add an assets to a shared link (individual)', async () => {
-      const { status, body } = await request(app)
-        .put(`/shared-links/${linkWithAssets.id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset2.id] });
+      const delAlbum = await request(app)
+        .delete(`/shared-links/${albumLink.id}/assets`)
+        .set(authOf(ownerAccount))
+        .send({ assetIds: [secondaryAsset.id] });
+      expect(delAlbum.status).toBe(400);
+      expect(delAlbum.body).toEqual(errorDto.badRequest('Invalid shared link type'));
 
-      expect(body).toEqual([{ assetId: asset2.id, success: true }]);
-      expect(status).toBe(200);
-    });
-  });
-
-  describe('DELETE /shared-links/:id/assets', () => {
-    it('should not remove assets from a shared link (album)', async () => {
-      const { status, body } = await request(app)
-        .delete(`/shared-links/${linkWithAlbum.id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset2.id] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Invalid shared link type'));
-    });
-
-    it('should remove assets from a shared link (individual)', async () => {
-      const { status, body } = await request(app)
-        .delete(`/shared-links/${linkWithAssets.id}/assets`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .send({ assetIds: [asset2.id] });
-
-      expect(body).toEqual([{ assetId: asset2.id, success: true }]);
-      expect(status).toBe(200);
+      const delIndividual = await request(app)
+        .delete(`/shared-links/${individualLink.id}/assets`)
+        .set(authOf(ownerAccount))
+        .send({ assetIds: [secondaryAsset.id] });
+      expect(delIndividual.status).toBe(200);
+      expect(delIndividual.body).toEqual([{ assetId: secondaryAsset.id, success: true }]);
     });
   });
 
-  // FL-56: what a link allows is enforced on the server, whatever a client offers.
-  describe('link permissions', () => {
-    let owned: AssetMediaResponseDto;
-    let outside: AssetMediaResponseDto;
-    let shared: AlbumResponseDto;
-    let other: AlbumResponseDto;
-    let noDownload: SharedLinkResponseDto;
-    let noUpload: SharedLinkResponseDto;
-    let withUpload: SharedLinkResponseDto;
+  // FL-56: server-side enforcement of download, upload, scope, and revocation flags
+  describe('permission boundaries (FL-56)', () => {
+    let sharedAsset: AssetMediaResponseDto;
+    let privateAsset: AssetMediaResponseDto;
+    let guestAlbum: AlbumResponseDto;
+    let privateAlbum: AlbumResponseDto;
+    let viewOnlyLink: SharedLinkResponseDto;
+    let downloadOnlyLink: SharedLinkResponseDto;
+    let uploadEnabledLink: SharedLinkResponseDto;
 
     beforeAll(
       withApiAssetReadiness(10_000, async (signal) => {
-        [owned, outside] = await Promise.all([
-          utils.createAsset(user1.accessToken, undefined, { signal }),
-          utils.createAsset(user1.accessToken, undefined, { signal }),
+        [sharedAsset, privateAsset] = await Promise.all([
+          utils.createAsset(ownerAccount.accessToken, undefined, { signal }),
+          utils.createAsset(ownerAccount.accessToken, undefined, { signal }),
         ]);
-        await utils.waitForAssetReady(admin.accessToken, owned.id, {
-          headers: asBearerAuth(user1.accessToken),
+        await utils.waitForAssetReady(adminAccount.accessToken, sharedAsset.id, {
+          headers: asBearerAuth(ownerAccount.accessToken),
           signal,
         });
-        [shared, other] = await Promise.all([
+
+        [guestAlbum, privateAlbum] = await Promise.all([
           createAlbum(
-            { createAlbumDto: { albumName: 'guest album', assetIds: [owned.id] } },
-            { headers: asBearerAuth(user1.accessToken) },
+            { createAlbumDto: { albumName: 'guest album', assetIds: [sharedAsset.id] } },
+            { headers: asBearerAuth(ownerAccount.accessToken) },
           ),
           createAlbum(
-            { createAlbumDto: { albumName: 'private album', assetIds: [outside.id] } },
-            { headers: asBearerAuth(user1.accessToken) },
+            { createAlbumDto: { albumName: 'private album', assetIds: [privateAsset.id] } },
+            { headers: asBearerAuth(ownerAccount.accessToken) },
           ),
         ]);
-        [noDownload, noUpload, withUpload] = await Promise.all([
-          utils.createSharedLink(user1.accessToken, {
-            type: SharedLinkType.Album,
-            albumId: shared.id,
-            allowDownload: false,
-            allowUpload: false,
-          }),
-          utils.createSharedLink(user1.accessToken, {
-            type: SharedLinkType.Album,
-            albumId: shared.id,
-            allowDownload: true,
-            allowUpload: false,
-          }),
-          utils.createSharedLink(user1.accessToken, {
-            type: SharedLinkType.Album,
-            albumId: shared.id,
-            allowDownload: true,
-            allowUpload: true,
-          }),
+
+        const base = { type: SharedLinkType.Album, albumId: guestAlbum.id };
+        [viewOnlyLink, downloadOnlyLink, uploadEnabledLink] = await Promise.all([
+          utils.createSharedLink(ownerAccount.accessToken, { ...base, allowDownload: false, allowUpload: false }),
+          utils.createSharedLink(ownerAccount.accessToken, { ...base, allowDownload: true, allowUpload: false }),
+          utils.createSharedLink(ownerAccount.accessToken, { ...base, allowDownload: true, allowUpload: true }),
         ]);
       }),
       15_000,
     );
 
-    describe('allowDownload=false', () => {
-      it('refuses the original of a shared item', async () => {
-        // File routes answer every refusal, access included, with 404 (sendFile in utils/file.ts);
-        // the access check itself is proven in the shared-link medium spec.
-        const { status } = await request(app).get(`/assets/${owned.id}/original`).query({ key: noDownload.key });
-        expect(status).toBe(404);
-      });
-
-      it('refuses an archive of the album or of its items', async () => {
-        const info = await request(app)
-          .post('/download/info')
-          .query({ key: noDownload.key })
-          .send({ albumId: shared.id });
-        expect(info.status).toBe(400);
-
-        const archive = await request(app)
+    it('blocks original and archive downloads while serving thumbnails when allowDownload=false', async () => {
+      const [orig, thumb, info, archive] = await Promise.all([
+        request(app).get(`/assets/${sharedAsset.id}/original`).query({ key: viewOnlyLink.key }),
+        request(app).get(`/assets/${sharedAsset.id}/thumbnail`).query({ key: viewOnlyLink.key }),
+        request(app).post('/download/info').query({ key: viewOnlyLink.key }).send({ albumId: guestAlbum.id }),
+        request(app)
           .post('/download/archive')
-          .query({ key: noDownload.key })
-          .send({ assetIds: [owned.id] });
-        expect(archive.status).toBe(400);
-      });
-
-      it('still shows the shared item', async () => {
-        const { status } = await request(app).get(`/assets/${owned.id}/thumbnail`).query({ key: noDownload.key });
-        expect(status).toBe(200);
-      });
+          .query({ key: viewOnlyLink.key })
+          .send({ assetIds: [sharedAsset.id] }),
+      ]);
+      expect(orig.status).toBe(404);
+      expect(thumb.status).toBe(200);
+      expect(info.status).toBe(400);
+      expect(archive.status).toBe(400);
     });
 
-    it('lets a link that allows download take the original of a shared item only', async () => {
-      const shareItem = await request(app).get(`/assets/${owned.id}/original`).query({ key: noUpload.key });
-      expect(shareItem.status).toBe(200);
-
-      const outsideItem = await request(app).get(`/assets/${outside.id}/original`).query({ key: noUpload.key });
-      expect(outsideItem.status).toBe(404);
+    it('allows originals only for shared items and rejects uploads when allowUpload=false', async () => {
+      const [inScope, outOfScope, uploadRes] = await Promise.all([
+        request(app).get(`/assets/${sharedAsset.id}/original`).query({ key: downloadOnlyLink.key }),
+        request(app).get(`/assets/${privateAsset.id}/original`).query({ key: downloadOnlyLink.key }),
+        postGuestUpload(downloadOnlyLink.key),
+      ]);
+      expect(inScope.status).toBe(200);
+      expect(outOfScope.status).toBe(404);
+      expect(uploadRes.status).toBe(401);
     });
 
-    it('refuses an upload through a link that does not allow one', async () => {
-      // The upload interceptor refuses before any byte is stored (requireUploadAccess).
-      const { status } = await uploadWithKey(noUpload.key);
-      expect(status).toBe(401);
+    it('scopes guest uploads to the shared album and isolates unrelated albums/assets', async () => {
+      const uploadRes = await postGuestUpload(uploadEnabledLink.key);
+      expect(uploadRes.status).toBe(201);
+      expect(uploadRes.body).toEqual(expect.objectContaining({ id: expect.any(String), status: 'created' }));
+
+      const viaLink = await request(app).get(`/assets/${uploadRes.body.id}`).query({ key: uploadEnabledLink.key });
+      expect(viaLink.status).toBe(200);
+
+      const [guestState, privateState] = await Promise.all([
+        request(app).get(`/albums/${guestAlbum.id}`).set(authOf(ownerAccount)),
+        request(app).get(`/albums/${privateAlbum.id}`).set(authOf(ownerAccount)),
+      ]);
+      expect(guestState.body.assetCount).toBe(2);
+      expect(privateState.body.assetCount).toBe(1);
+
+      const [otherAlbumRead, otherAlbumWrite, otherAssetRead] = await Promise.all([
+        request(app).get(`/albums/${privateAlbum.id}`).query({ key: uploadEnabledLink.key }),
+        request(app)
+          .put(`/albums/${privateAlbum.id}/assets`)
+          .query({ key: uploadEnabledLink.key })
+          .send({ ids: [sharedAsset.id] }),
+        request(app).get(`/assets/${privateAsset.id}`).query({ key: uploadEnabledLink.key }),
+      ]);
+      expect(otherAlbumRead.status).toBe(400);
+      expect(otherAlbumWrite.status).toBe(403);
+      expect(otherAssetRead.status).toBe(400);
     });
 
-    describe('allowUpload=true', () => {
-      it('adds the upload to the shared album and nowhere else', async () => {
-        const { status, body } = await uploadWithKey(withUpload.key);
-        expect(status).toBe(201);
-        expect(body).toEqual(expect.objectContaining({ id: expect.any(String), status: 'created' }));
-
-        // The link reads only what its album holds, so reading the upload through it proves where it went.
-        const throughLink = await request(app).get(`/assets/${body.id}`).query({ key: withUpload.key });
-        expect(throughLink.status).toBe(200);
-
-        const album = await request(app)
-          .get(`/albums/${shared.id}`)
-          .set('Authorization', `Bearer ${user1.accessToken}`);
-        expect(album.body.assetCount).toBe(2);
-        const elsewhere = await request(app)
-          .get(`/albums/${other.id}`)
-          .set('Authorization', `Bearer ${user1.accessToken}`);
-        expect(elsewhere.body.assetCount).toBe(1);
-      });
-
-      it('cannot reach or add to any other album', async () => {
-        const read = await request(app).get(`/albums/${other.id}`).query({ key: withUpload.key });
-        expect(read.status).toBe(400);
-
-        // Adding to an album is not a shared-link route at all.
-        const add = await request(app)
-          .put(`/albums/${other.id}/assets`)
-          .query({ key: withUpload.key })
-          .send({ ids: [owned.id] });
-        expect(add.status).toBe(403);
-
-        const outsideItem = await request(app).get(`/assets/${outside.id}`).query({ key: withUpload.key });
-        expect(outsideItem.status).toBe(400);
-      });
-    });
-
-    it('refuses everything once the link is revoked', async () => {
-      const revoked = await utils.createSharedLink(user1.accessToken, {
+    it('revokes all access immediately once a link is deleted', async () => {
+      const temp = await utils.createSharedLink(ownerAccount.accessToken, {
         type: SharedLinkType.Album,
-        albumId: shared.id,
+        albumId: guestAlbum.id,
         allowDownload: true,
         allowUpload: true,
       });
-      await request(app)
-        .delete(`/shared-links/${revoked.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
-        .expect(204);
+      await request(app).delete(`/shared-links/${temp.id}`).set(authOf(ownerAccount)).expect(204);
 
-      const me = await request(app).get('/shared-links/me').query({ key: revoked.key });
-      expect(me.status).toBe(401);
-      const original = await request(app).get(`/assets/${owned.id}/original`).query({ key: revoked.key });
-      expect(original.status).toBe(401);
-      const upload = await uploadWithKey(revoked.key);
-      expect(upload.status).toBe(401);
+      const [meRes, origRes, uploadRes] = await Promise.all([
+        request(app).get('/shared-links/me').query({ key: temp.key }),
+        request(app).get(`/assets/${sharedAsset.id}/original`).query({ key: temp.key }),
+        postGuestUpload(temp.key),
+      ]);
+      expect([meRes.status, origRes.status, uploadRes.status]).toEqual([401, 401, 401]);
     });
   });
 
-  describe('DELETE /shared-links/:id', () => {
-    it('should fail if invalid link', async () => {
-      const { status, body } = await request(app)
-        .delete(`/shared-links/${uuidDto.notFound}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
+  describe('deleting links (DELETE /shared-links/:id)', () => {
+    it('rejects unknown ids and deletes an existing link', async () => {
+      const bad = await request(app).delete(`/shared-links/${uuidDto.notFound}`).set(authOf(ownerAccount));
+      expect(bad.status).toBe(400);
+      expect(bad.body).toEqual(errorDto.badRequest());
 
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest());
-    });
-
-    it('should delete a shared link', async () => {
-      const { status } = await request(app)
-        .delete(`/shared-links/${linkWithAlbum.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`);
-
-      expect(status).toBe(204);
+      const ok = await request(app).delete(`/shared-links/${albumLink.id}`).set(authOf(ownerAccount));
+      expect(ok.status).toBe(204);
     });
   });
 
-  describe('GET /shared-links/direct/{s,key}/:x.jpg (FL-788)', () => {
+  describe('direct single-photo links (FL-788)', () => {
     beforeAll(async () => {
-      await utils.waitForQueueFinish(admin.accessToken, 'thumbnailGeneration');
+      await utils.waitForQueueFinish(adminAccount.accessToken, 'thumbnailGeneration');
     });
 
-    it('serves the photo of a single-photo link to anyone, cacheable for an hour', async () => {
-      const link = await utils.createSharedLink(user1.accessToken, {
+    it('serves single-photo slug links inline with 1-hour public caching', async () => {
+      const link = await utils.createSharedLink(ownerAccount.accessToken, {
         type: SharedLinkType.Individual,
-        assetIds: [asset1.id],
+        assetIds: [primaryAsset.id],
         showMetadata: true,
         slug: 'direct-image',
       });
       expect(link.directUrl).toMatch(/\/api\/shared-links\/direct\/s\/direct-image\.jpg$/);
 
-      const { status, headers } = await request(baseUrl).get(new URL(link.directUrl!, baseUrl).pathname);
-      expect(status).toBe(200);
-      expect(headers['content-type']).toMatch(/^image\//);
-      expect(headers['cache-control']).toBe('public, max-age=3600');
-      expect(headers['content-disposition']).toMatch(/^inline;/);
+      const res = await request(baseUrl).get(new URL(link.directUrl!, baseUrl).pathname);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/^image\//);
+      expect(res.headers['cache-control']).toBe('public, max-age=3600');
+      expect(res.headers['content-disposition']).toMatch(/^inline;/);
     });
 
-    it('stops serving once the link gets a password, and once it is removed', async () => {
-      const link = await utils.createSharedLink(user1.accessToken, {
+    it('suspends direct serving while password-protected and after deletion', async () => {
+      const link = await utils.createSharedLink(ownerAccount.accessToken, {
         type: SharedLinkType.Individual,
-        assetIds: [asset1.id],
+        assetIds: [primaryAsset.id],
         showMetadata: true,
       });
-      await expect(directStatus(link)).resolves.toBe(200);
+      await expect(directImageStatus(link)).resolves.toBe(200);
 
       await request(app)
         .patch(`/shared-links/${link.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
+        .set(authOf(ownerAccount))
         .send({ password: 'secret' })
         .expect(200);
-      await expect(directStatus(link)).resolves.toBe(404);
+      await expect(directImageStatus(link)).resolves.toBe(404);
 
       await request(app)
         .patch(`/shared-links/${link.id}`)
-        .set('Authorization', `Bearer ${user1.accessToken}`)
+        .set(authOf(ownerAccount))
         .send({ password: null })
         .expect(200);
-      await expect(directStatus(link)).resolves.toBe(200);
+      await expect(directImageStatus(link)).resolves.toBe(200);
 
-      await request(app).delete(`/shared-links/${link.id}`).set('Authorization', `Bearer ${user1.accessToken}`);
-      await expect(directStatus(link)).resolves.toBe(404);
+      await request(app).delete(`/shared-links/${link.id}`).set(authOf(ownerAccount));
+      await expect(directImageStatus(link)).resolves.toBe(404);
     });
 
-    it('offers no image address for a link to more than one item or without downloads', async () => {
-      const [several, noDownloads] = await Promise.all([
-        utils.createSharedLink(user1.accessToken, {
+    it('omits directUrl and answers 404 for multi-item links or links with downloads disabled', async () => {
+      const [multi, noDl] = await Promise.all([
+        utils.createSharedLink(ownerAccount.accessToken, {
           type: SharedLinkType.Individual,
-          assetIds: [asset1.id, asset2.id],
+          assetIds: [primaryAsset.id, secondaryAsset.id],
           showMetadata: true,
         }),
-        utils.createSharedLink(user1.accessToken, {
+        utils.createSharedLink(ownerAccount.accessToken, {
           type: SharedLinkType.Individual,
-          assetIds: [asset1.id],
+          assetIds: [primaryAsset.id],
           showMetadata: true,
           allowDownload: false,
         }),
       ]);
-      expect(several.directUrl).toBeNull();
-      expect(noDownloads.directUrl).toBeNull();
 
-      for (const link of [several, noDownloads]) {
-        const { status } = await request(baseUrl).get(`/api/shared-links/direct/key/${link.key}.jpg`);
-        expect(status).toBe(404);
+      for (const link of [multi, noDl]) {
+        expect(link.directUrl).toBeNull();
+        expect((await request(baseUrl).get(`/api/shared-links/direct/key/${link.key}.jpg`)).status).toBe(404);
       }
     });
   });

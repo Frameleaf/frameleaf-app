@@ -9,27 +9,31 @@
     class?: string;
   }
 
-  let { alt, preload = false, src, class: className }: Props = $props();
+  const { alt, preload = false, src, class: extraClass }: Props = $props();
 
-  let isBroken = $state(false);
+  let loadFailed = $state(false);
 
   $effect.pre(() => {
-    // A new cover URL gets its own load attempt.
     void src;
-    isBroken = false;
+    loadFailed = false;
   });
+
+  const loadingMode = $derived<'eager' | 'lazy'>(preload ? 'eager' : 'lazy');
+  const imageClasses = $derived(cleanClass('size-full rounded-xl object-cover aspect-square', extraClass));
 </script>
 
-{#if isBroken}
+{#if loadFailed}
   <BrokenAsset hideMessage class="aspect-square rounded-xl" />
 {:else}
   <img
+    {src}
     {alt}
-    onerror={() => (isBroken = true)}
-    class={cleanClass('size-full rounded-xl object-cover aspect-square', className)}
+    class={imageClasses}
     data-testid="album-image"
     draggable="false"
-    loading={preload ? 'eager' : 'lazy'}
-    {src}
+    loading={loadingMode}
+    onerror={() => {
+      loadFailed = true;
+    }}
   />
 {/if}

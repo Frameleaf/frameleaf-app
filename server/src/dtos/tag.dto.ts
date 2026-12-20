@@ -5,12 +5,36 @@ import { Tag } from 'src/database.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { hexColor } from 'src/validation.js';
 
+// ============================================================================
+// Reusable Field Builders
+// ============================================================================
+
+const TAG_NAME_NO_SLASH = /^[^/]*$/;
+const TAG_NAME_ERROR = `Tag name cannot contain slash characters ("/")`;
+
+const tagNameField = () => z.string().regex(TAG_NAME_NO_SLASH, TAG_NAME_ERROR);
+const dateTimeField = (description: string) => z.string().meta({ format: 'date-time' }).describe(description);
+const nonNegativeCount = (description: string) => z.int().min(0).describe(description);
+
+// ============================================================================
+// Tag Request Schemas
+// ============================================================================
+
+const TagSearchSchema = z
+  .object({
+    search: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe('Only tags whose full value contains this text, ignoring case'),
+    take: z.coerce.number().int().min(1).max(100).default(20).describe('At most this many tags'),
+  })
+  .meta({ id: 'TagSearchDto' });
+
 const TagCreateSchema = z
   .object({
-    name: z
-      .string()
-      .regex(/^[^/]*$/, `Tag name cannot contain slash characters ("/")`)
-      .describe('Tag name'),
+    name: tagNameField().describe('Tag name'),
     parentId: z.uuidv4().nullish().describe('Parent tag ID'),
     color: hexColor.nullable().optional().describe('Tag color (hex)'),
   })
@@ -18,11 +42,7 @@ const TagCreateSchema = z
 
 export const TagUpdateSchema = z
   .object({
-    name: z
-      .string()
-      .regex(/^[^/]*$/, `Tag name cannot contain slash characters ("/")`)
-      .optional()
-      .describe('Tag name'),
+    name: tagNameField().optional().describe('Tag name'),
     color: hexColor.nullable().optional().describe('Tag color (hex)'),
     parentId: z
       .uuidv4()
@@ -57,6 +77,10 @@ const TagBulkAssetsSchema = z
   })
   .meta({ id: 'TagBulkAssetsDto' });
 
+// ============================================================================
+// Tag Response Schemas
+// ============================================================================
+
 const TagBulkAssetsResponseSchema = z
   .object({
     count: z.int().describe('Number of assets tagged'),
@@ -69,48 +93,28 @@ export const TagResponseSchema = z
     parentId: z.string().optional().describe('Parent tag ID'),
     name: z.string().describe('Tag name'),
     value: z.string().describe('Tag value (full path)'),
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    createdAt: z.string().meta({ format: 'date-time' }).describe('Creation date'),
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    updatedAt: z.string().meta({ format: 'date-time' }).describe('Last update date'),
+    createdAt: dateTimeField('Creation date'),
+    updatedAt: dateTimeField('Last update date'),
     color: z.string().optional().describe('Tag color (hex)'),
   })
   .meta({ id: 'TagResponseDto' });
 
-/**
- * FL-46: how many items carry each tag, as the Tags browser counts them. `total` is what "Show all"
- * opens (the tag filter matches a tag and every tag under it); `count` is the items carrying exactly
- * this tag. Only Timeline items are counted, so nothing archived, Locked or hidden, and a tag the
- * session may not see is left out. The cover and the dates describe the items of `total`, and the
- * dates read like an album's.
- */
 const TagStatisticsResponseSchema = z
   .object({
     id: z.uuidv4().describe('Tag ID'),
-    count: z.int().min(0).describe('Timeline items tagged with exactly this tag'),
-    total: z.int().min(0).describe('Timeline items tagged with this tag or any tag nested under it'),
+    count: nonNegativeCount('Timeline items tagged with exactly this tag'),
+    total: nonNegativeCount('Timeline items tagged with this tag or any tag nested under it'),
     coverAssetIds: z
       .array(z.uuidv4())
       .describe('Up to four assets for a cover: the newest captures tagged with this tag or any tag nested under it'),
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    startDate: z.string().meta({ format: 'date-time' }).describe('Start date (earliest of the `total` items)'),
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
-    endDate: z.string().meta({ format: 'date-time' }).describe('End date (latest of the `total` items)'),
+    startDate: dateTimeField('Start date (earliest of the `total` items)'),
+    endDate: dateTimeField('End date (latest of the `total` items)'),
   })
   .meta({ id: 'TagStatisticsResponseDto' });
 
-/** FL-647: a picker's search-as-you-type read of the caller's tags. */
-const TagSearchSchema = z
-  .object({
-    search: z
-      .string()
-      .trim()
-      .max(100)
-      .optional()
-      .describe('Only tags whose full value contains this text, ignoring case'),
-    take: z.coerce.number().int().min(1).max(100).default(20).describe('At most this many tags'),
-  })
-  .meta({ id: 'TagSearchDto' });
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 export class TagSearchDto extends createZodDto(TagSearchSchema) {}
 export class TagCreateDto extends createZodDto(TagCreateSchema) {}
@@ -122,11 +126,16 @@ export class TagBulkAssetsResponseDto extends createZodDto(TagBulkAssetsResponse
 export class TagResponseDto extends createZodDto(TagResponseSchema) {}
 export class TagStatisticsResponseDto extends createZodDto(TagStatisticsResponseSchema) {}
 
+// ============================================================================
+// Mappers
+// ============================================================================
+
 export function mapTag(entity: MaybeDehydrated<Tag>): TagResponseDto {
+  const leafName = entity.value.split('/').at(-1) as string;
   return {
     id: entity.id,
     parentId: entity.parentId ?? undefined,
-    name: entity.value.split('/').at(-1) as string,
+    name: leafName,
     value: entity.value,
     createdAt: asDateTimeString(entity.createdAt),
     updatedAt: asDateTimeString(entity.updatedAt),

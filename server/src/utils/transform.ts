@@ -3,25 +3,43 @@ import type { ImageDimensions } from 'src/types.js';
 import { AssetEditAction, AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { AssetOcrResponseDto } from 'src/dtos/ocr.dto.js';
 
+export type Point = { x: number; y: number };
+
+type TransformResult = {
+  points: Point[];
+  currentWidth: number;
+  currentHeight: number;
+};
+
+type FaceBounds = {
+  boundingBoxX1: number;
+  boundingBoxX2: number;
+  boundingBoxY1: number;
+  boundingBoxY2: number;
+  imageWidth: number;
+  imageHeight: number;
+};
+
+const isQuarterTurn = (angleDegrees: number): boolean => angleDegrees === 90 || angleDegrees === 270;
+
+const degreesToRadians = (degrees: number): number => (degrees * Math.PI) / 180;
+
+const mirrorMatrixFor = (axis: 'horizontal' | 'vertical'): Matrix => (axis === 'horizontal' ? flipY() : flipX());
+
 export const getOutputDimensions = (
   edits: AssetEditActionItem[],
   startingDimensions: ImageDimensions,
 ): ImageDimensions => {
   let { width, height } = startingDimensions;
 
-  const crop = edits.find((edit) => edit.action === AssetEditAction.Crop);
-  if (crop) {
-    width = crop.parameters.width;
-    height = crop.parameters.height;
+  const cropEdit = edits.find((edit) => edit.action === AssetEditAction.Crop);
+  if (cropEdit) {
+    width = cropEdit.parameters.width;
+    height = cropEdit.parameters.height;
   }
 
   for (const edit of edits) {
-    if (edit.action !== AssetEditAction.Rotate) {
-      continue;
-    }
-
-    const angleDegrees = edit.parameters.angle;
-    if (angleDegrees === 90 || angleDegrees === 270) {
+    if (edit.action === AssetEditAction.Rotate && isQuarterTurn(edit.parameters.angle)) {
       [width, height] = [height, width];
     }
   }
@@ -36,190 +54,148 @@ export const createAffineMatrix = (
     targetSpace: ImageDimensions;
   },
 ): Matrix => {
-  let scalingMatrix: Matrix = identity();
+  const baseScale = scalingParameters
+    ? scale(scalingParameters.targetSpace.width / scalingParameters.pointSpace.width)
+    : identity();
 
-  if (scalingParameters) {
-    const { pointSpace, targetSpace } = scalingParameters;
-    const scaleX = targetSpace.width / pointSpace.width;
-    scalingMatrix = scale(scaleX);
-  }
-
-  return compose(
-    scalingMatrix,
-    ...edits.map((edit) => {
-      switch (edit.action) {
-        case 'rotate': {
-          const angleInRadians = (-edit.parameters.angle * Math.PI) / 180;
-          return rotate(angleInRadians);
-        }
-        case 'mirror': {
-          return edit.parameters.axis === 'horizontal' ? flipY() : flipX();
-        }
-        default: {
-          return identity();
-        }
+  const stepMatrices = edits.map((edit) => {
+    switch (edit.action) {
+      case 'rotate': {
+        return rotate(-degreesToRadians(edit.parameters.angle));
       }
-    }),
-  );
+      case 'mirror': {
+        return mirrorMatrixFor(edit.parameters.axis);
+      }
+      default: {
+        return identity();
+      }
+    }
+  });
+
+  return compose(baseScale, ...stepMatrices);
 };
 
-export type Point = { x: number; y: number };
-
-type TransformState = {
-  points: Point[];
-  currentWidth: number;
-  currentHeight: number;
-};
-
-/**
- * Transforms an array of points through a series of edit operations (crop, rotate, mirror).
- * Points should be in absolute pixel coordinates relative to the starting dimensions.
- */
 export const transformPoints = (
   points: Point[],
   edits: AssetEditActionItem[],
   startingDimensions: ImageDimensions,
   { inverse = false } = {},
-): TransformState => {
+): TransformResult => {
   let currentWidth = startingDimensions.width;
   let currentHeight = startingDimensions.height;
-  let transformedPoints = [...points];
-  let ownsPoints = false;
+  let workingPoints = [...points];
+  let copiedPoints = false;
 
-  // Handle crop first if not inverting
-  if (!inverse) {
-    const crop = edits.find((edit) => edit.action === 'crop');
-    if (crop) {
-      const { x: cropX, y: cropY, width: cropWidth, height: cropHeight } = crop.parameters;
-      transformedPoints = transformedPoints.map((p) => ({
-        x: p.x - cropX,
-        y: p.y - cropY,
-      }));
-      ownsPoints = true;
-      currentWidth = cropWidth;
-      currentHeight = cropHeight;
-    }
+  const cropEdit = edits.find((edit) => edit.action === 'crop');
+  if (!inverse && cropEdit) {
+    const { x: offsetX, y: offsetY, width: cropWidth, height: cropHeight } = cropEdit.parameters;
+    workingPoints = workingPoints.map((pt) => ({ x: pt.x - offsetX, y: pt.y - offsetY }));
+    copiedPoints = true;
+    currentWidth = cropWidth;
+    currentHeight = cropHeight;
   }
 
-  // Apply rotate and mirror transforms
-  const editSequence = inverse ? edits.toReversed() : edits;
-  for (const edit of editSequence) {
-    let matrix: Matrix;
-    if (edit.action === 'rotate') {
-      const angleDegrees = edit.parameters.angle;
-      const angleRadians = (angleDegrees * Math.PI) / 180;
-      const newWidth = angleDegrees === 90 || angleDegrees === 270 ? currentHeight : currentWidth;
-      const newHeight = angleDegrees === 90 || angleDegrees === 270 ? currentWidth : currentHeight;
+  const orderedEdits = inverse ? edits.toReversed() : edits;
+  for (const edit of orderedEdits) {
+    let stepMatrix: Matrix;
 
-      matrix = compose(
-        translate(newWidth / 2, newHeight / 2),
-        rotate(inverse ? -angleRadians : angleRadians),
+    if (edit.action === 'rotate') {
+      const angle = edit.parameters.angle;
+      const radians = degreesToRadians(angle);
+      const nextWidth = isQuarterTurn(angle) ? currentHeight : currentWidth;
+      const nextHeight = isQuarterTurn(angle) ? currentWidth : currentHeight;
+
+      stepMatrix = compose(
+        translate(nextWidth / 2, nextHeight / 2),
+        rotate(inverse ? -radians : radians),
         translate(-currentWidth / 2, -currentHeight / 2),
       );
-
-      currentWidth = newWidth;
-      currentHeight = newHeight;
+      currentWidth = nextWidth;
+      currentHeight = nextHeight;
     } else if (edit.action === 'mirror') {
-      matrix = compose(
+      stepMatrix = compose(
         translate(currentWidth / 2, currentHeight / 2),
-        edit.parameters.axis === 'horizontal' ? flipY() : flipX(),
+        mirrorMatrixFor(edit.parameters.axis),
         translate(-currentWidth / 2, -currentHeight / 2),
       );
     } else {
-      // Skip non-affine transformations
       continue;
     }
 
-    if (!ownsPoints) {
-      transformedPoints = transformedPoints.map((p) => applyToPoint(matrix, p));
-      ownsPoints = true;
+    if (!copiedPoints) {
+      workingPoints = workingPoints.map((pt) => applyToPoint(stepMatrix, pt));
+      copiedPoints = true;
     } else {
-      // Keep each matrix's arithmetic order: composition can change face truncation.
-      for (const point of transformedPoints) {
-        const { x, y } = point;
-        point.x = matrix.a * x + matrix.c * y + matrix.e;
-        point.y = matrix.b * x + matrix.d * y + matrix.f;
+      for (const pt of workingPoints) {
+        const { x, y } = pt;
+        pt.x = stepMatrix.a * x + stepMatrix.c * y + stepMatrix.e;
+        pt.y = stepMatrix.b * x + stepMatrix.d * y + stepMatrix.f;
       }
     }
   }
 
-  // Handle crop last if inverting
-  if (inverse) {
-    const crop = edits.find((edit) => edit.action === 'crop');
-    if (crop) {
-      const { x: cropX, y: cropY } = crop.parameters;
-      if (!ownsPoints) {
-        transformedPoints = transformedPoints.map((p) => ({ x: p.x + cropX, y: p.y + cropY }));
-      } else {
-        for (const point of transformedPoints) {
-          point.x += cropX;
-          point.y += cropY;
-        }
+  if (inverse && cropEdit) {
+    const { x: offsetX, y: offsetY } = cropEdit.parameters;
+    if (!copiedPoints) {
+      workingPoints = workingPoints.map((pt) => ({ x: pt.x + offsetX, y: pt.y + offsetY }));
+    } else {
+      for (const pt of workingPoints) {
+        pt.x += offsetX;
+        pt.y += offsetY;
       }
     }
   }
 
   return {
-    points: transformedPoints,
+    points: workingPoints,
     currentWidth,
     currentHeight,
   };
 };
 
-type FaceBoundingBox = {
-  boundingBoxX1: number;
-  boundingBoxX2: number;
-  boundingBoxY1: number;
-  boundingBoxY2: number;
-  imageWidth: number;
-  imageHeight: number;
-};
-
 export const transformFaceBoundingBox = (
-  box: FaceBoundingBox,
+  box: FaceBounds,
   edits: AssetEditActionItem[],
   imageDimensions: ImageDimensions,
-): FaceBoundingBox => {
+): FaceBounds => {
   if (edits.length === 0) {
     return box;
   }
 
-  const scaleX = imageDimensions.width / box.imageWidth;
-  const scaleY = imageDimensions.height / box.imageHeight;
-
-  const points: Point[] = [
-    { x: box.boundingBoxX1 * scaleX, y: box.boundingBoxY1 * scaleY },
-    { x: box.boundingBoxX2 * scaleX, y: box.boundingBoxY2 * scaleY },
+  const ratioX = imageDimensions.width / box.imageWidth;
+  const ratioY = imageDimensions.height / box.imageHeight;
+  const corners: Point[] = [
+    { x: box.boundingBoxX1 * ratioX, y: box.boundingBoxY1 * ratioY },
+    { x: box.boundingBoxX2 * ratioX, y: box.boundingBoxY2 * ratioY },
   ];
 
-  const { points: transformedPoints, currentWidth, currentHeight } = transformPoints(points, edits, imageDimensions);
+  const { points: mapped, currentWidth, currentHeight } = transformPoints(corners, edits, imageDimensions);
+  const [first, second] = mapped;
 
-  // Ensure x1,y1 is top-left and x2,y2 is bottom-right
-  const [p1, p2] = transformedPoints;
   return {
-    boundingBoxX1: Math.trunc(Math.min(p1.x, p2.x)),
-    boundingBoxY1: Math.trunc(Math.min(p1.y, p2.y)),
-    boundingBoxX2: Math.trunc(Math.max(p1.x, p2.x)),
-    boundingBoxY2: Math.trunc(Math.max(p1.y, p2.y)),
+    boundingBoxX1: Math.trunc(Math.min(first.x, second.x)),
+    boundingBoxY1: Math.trunc(Math.min(first.y, second.y)),
+    boundingBoxX2: Math.trunc(Math.max(first.x, second.x)),
+    boundingBoxY2: Math.trunc(Math.max(first.y, second.y)),
     imageWidth: currentWidth,
     imageHeight: currentHeight,
   };
 };
 
-const reorderQuadPointsForRotation = (points: Point[], rotationDegrees: number): Point[] => {
-  const [p1, p2, p3, p4] = points;
-  switch (rotationDegrees) {
+const rotateQuadCorners = (corners: Point[], netDegrees: number): Point[] => {
+  const [c1, c2, c3, c4] = corners;
+  switch (netDegrees) {
     case 90: {
-      return [p4, p1, p2, p3];
+      return [c4, c1, c2, c3];
     }
     case 180: {
-      return [p3, p4, p1, p2];
+      return [c3, c4, c1, c2];
     }
     case 270: {
-      return [p2, p3, p4, p1];
+      return [c2, c3, c4, c1];
     }
     default: {
-      return points;
+      return corners;
     }
   }
 };
@@ -233,26 +209,24 @@ export const transformOcrBoundingBox = (
     return box;
   }
 
-  const points: Point[] = [
+  const quad: Point[] = [
     { x: box.x1 * imageDimensions.width, y: box.y1 * imageDimensions.height },
     { x: box.x2 * imageDimensions.width, y: box.y2 * imageDimensions.height },
     { x: box.x3 * imageDimensions.width, y: box.y3 * imageDimensions.height },
     { x: box.x4 * imageDimensions.width, y: box.y4 * imageDimensions.height },
   ];
 
-  const { points: transformedPoints, currentWidth, currentHeight } = transformPoints(points, edits, imageDimensions);
+  const { points: mapped, currentWidth, currentHeight } = transformPoints(quad, edits, imageDimensions);
 
-  // Reorder points to maintain semantic ordering (topLeft, topRight, bottomRight, bottomLeft)
-  let totalRotation = 0;
+  let accumulatedDegrees = 0;
   for (const edit of edits) {
     if (edit.action === AssetEditAction.Rotate) {
-      totalRotation += edit.parameters.angle;
+      accumulatedDegrees += edit.parameters.angle;
     }
   }
-  const netRotation = ((totalRotation % 360) + 360) % 360;
-  const reorderedPoints = reorderQuadPointsForRotation(transformedPoints, netRotation);
+  const normalizedDegrees = ((accumulatedDegrees % 360) + 360) % 360;
+  const [p1, p2, p3, p4] = rotateQuadCorners(mapped, normalizedDegrees);
 
-  const [p1, p2, p3, p4] = reorderedPoints;
   return {
     ...box,
     x1: p1.x / currentWidth,

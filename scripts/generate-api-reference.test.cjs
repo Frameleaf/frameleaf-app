@@ -20,8 +20,8 @@ try {
   fs.writeFileSync(coveragePath, savedCoverage);
 }
 
-const spec = JSON.parse(fs.readFileSync(path.join(root, 'open-api/immich-openapi-specs.json'), 'utf8'));
-assert.equal(spec.paths['/admin/cloud/ml'].get['x-immich-admin-only'], true);
+const spec = JSON.parse(fs.readFileSync(path.join(root, 'open-api/frameleaf-openapi.json'), 'utf8'));
+assert.equal(spec.paths['/admin/cloud/ml'].get['x-frameleaf-admin-only'], true);
 const coverage = JSON.parse(fs.readFileSync(path.join(root, 'internal-docs/api-reference/coverage.json'), 'utf8'));
 const page = coverage.operations.getCloudMlStatus.split('#')[0];
 const section = fs.readFileSync(path.join(root, 'internal-docs/api-reference', page), 'utf8').split('## getCloudMlStatus\n')[1].split('\n## ')[0];

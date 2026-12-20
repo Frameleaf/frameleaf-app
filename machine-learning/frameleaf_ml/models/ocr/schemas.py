@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 from collections.abc import Iterable
+from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
-from typing_extensions import TypedDict
 
 
 class TextDetectionOutput(TypedDict):

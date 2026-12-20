@@ -4,7 +4,7 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
-export const handleCreateJob = async (dto: JobCreateDto) => {
+export const handleCreateJob = async (dto: JobCreateDto): Promise<boolean | undefined> => {
   const $t = await getFormatter();
 
   try {

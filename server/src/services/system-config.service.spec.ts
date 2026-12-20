@@ -1,581 +1,64 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { cloneDeep, get } from 'lodash-es';
-import {
-  AdminConfigDto,
-  LoginPageMessageFormat,
-  RestorationStyle,
-  SystemConfig,
-  UserVisibility,
-  defaults,
-} from 'src/dtos/config.dto.js';
-import { VideoTrimMode } from 'src/dtos/editing.dto.js';
+import { cloneDeep, get, merge } from 'lodash-es';
+import { AdminConfigDto, LoginPageMessageFormat, SystemConfig, UserVisibility, defaults } from 'src/dtos/config.dto.js';
 import { mapConfig } from 'src/dtos/system-config.dto.js';
-import {
-  AudioCodec,
-  CQMode,
-  ClassificationRuleAction,
-  Colorspace,
-  ConfigCredential,
-  DatabaseLock,
-  FrameleafWorker,
-  HlsVideoResolution,
-  ImageFormat,
-  LogLevel,
-  MachineLearningHardwareAcceleration,
-  MailTransportType,
-  OAuthTokenEndpointAuthMethod,
-  OvernightStepTiming,
-  QueueName,
-  ReleaseChannel,
-  SystemMetadataKey,
-  ToneMapping,
-  TranscodeHardwareAcceleration,
-  TranscodePolicy,
-  VersionCheckFrequency,
-  VideoCodec,
-  VideoContainer,
-} from 'src/enum.js';
+import * as enumMod from 'src/enum.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { LanDiscoveryService } from 'src/services/lan-discovery.service.js';
 import { MetadataService } from 'src/services/metadata.service.js';
-import { SystemConfigService } from 'src/services/system-config.service.js';
+import * as systemConfigMod from 'src/services/system-config.service.js';
 import { DeepPartial } from 'src/types.js';
 import { clearConfigCache, getConfigRevision } from 'src/utils/config.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
-import { mockEnvData } from 'test/repositories/config.repository.mock.js';
+import * as configRepoMock from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-const partialConfig = {
-  ffmpeg: { crf: 30 },
-  oauth: { autoLaunch: true },
+const {
+  ConfigCredential,
+  DatabaseLock,
+  FrameleafWorker,
+  MachineLearningHardwareAcceleration,
+  QueueName,
+  SystemMetadataKey,
+  VersionCheckFrequency,
+} = enumMod;
+const { SystemConfigService } = systemConfigMod;
+const { mockEnvData } = configRepoMock;
+
+const sampleOverrides: DeepPartial<SystemConfig> = {
   trash: { days: 10 },
+  oauth: { autoLaunch: true },
+  ffmpeg: { crf: 30 },
   user: { deleteDelay: 15 },
-} satisfies DeepPartial<SystemConfig>;
+};
 
-const updatedConfig = Object.freeze<SystemConfig>({
-  job: {
-    [QueueName.BackgroundTask]: { concurrency: 5 },
-    [QueueName.SmartSearch]: { concurrency: 2 },
-    [QueueName.VideoDuplicateDetection]: { concurrency: 1 },
-    [QueueName.MediaHealth]: { concurrency: 2 },
-    [QueueName.MetadataExtraction]: { concurrency: 5 },
-    [QueueName.FaceDetection]: { concurrency: 2 },
-    [QueueName.Search]: { concurrency: 5 },
-    [QueueName.Sidecar]: { concurrency: 5 },
-    [QueueName.Library]: { concurrency: 5 },
-    [QueueName.Migration]: { concurrency: 5 },
-    [QueueName.ThumbnailGeneration]: { concurrency: 3 },
-    [QueueName.VideoConversion]: { concurrency: 1 },
-    [QueueName.Notification]: { concurrency: 5 },
-    [QueueName.Ocr]: { concurrency: 1 },
-    [QueueName.ImageEnrichment]: { concurrency: 2 },
-    [QueueName.ImageDescription]: { concurrency: 2 },
-    [QueueName.NsfwDetection]: { concurrency: 2 },
-    [QueueName.Workflow]: { concurrency: 5 },
-    [QueueName.IntegrityCheck]: { concurrency: 1 },
-    [QueueName.Editor]: { concurrency: 2 },
-    [QueueName.PetRecognition]: { concurrency: 1 },
-    capacity: 0,
-  },
-  backup: {
-    database: {
-      enabled: true,
-      cronExpression: '0 02 * * *',
-      keepLastAmount: 14,
-    },
-    schedule: {
-      cronExpression: '',
-    },
-  },
-  signInPolicy: { require: 'administrators-away', applyToOlderApps: false },
-  // FL-1632 (TM-8): apps register themselves only once the administrator allows it
-  connectedApps: { allowMcp: true, allowRegistration: false },
-  analytics: {
-    enabled: true,
-    historyDays: 730,
-  },
-  localFeatures: {
-    askSearch: {
-      enabled: true,
-      maxResults: 100,
-    },
-    assistant: {
-      enabled: true,
-      maxResults: 100,
-      planner: false,
-    },
-  },
-  ffmpeg: {
-    crf: 30,
-    threads: 0,
-    preset: 'ultrafast',
-    targetAudioCodec: AudioCodec.Aac,
-    acceptedAudioCodecs: [AudioCodec.Aac, AudioCodec.Mp3, AudioCodec.Opus],
-    targetResolution: '1080',
-    targetVideoCodec: VideoCodec.H264,
-    acceptedVideoCodecs: [VideoCodec.H264],
-    acceptedContainers: [VideoContainer.Mov, VideoContainer.Ogg, VideoContainer.Webm],
-    maxBitrate: '0',
-    bframes: -1,
-    refs: 0,
-    gopSize: 0,
-    temporalAQ: false,
-    cqMode: CQMode.Auto,
-    twoPass: false,
-    preferredHwDevice: 'auto',
-    transcode: TranscodePolicy.Required,
-    accel: TranscodeHardwareAcceleration.Disabled,
-    accelDecode: true,
-    softwareFallback: [],
-    tonemap: ToneMapping.Hable,
-    realtime: {
-      enabled: false,
-      videoCodecs: [VideoCodec.H264, VideoCodec.Hevc],
-      resolutions: [HlsVideoResolution.p480, HlsVideoResolution.p720, HlsVideoResolution.p1080],
-    },
-  },
-  integrityChecks: {
-    untrackedFiles: {
-      enabled: true,
-      cronExpression: '0 03 * * *',
-    },
-    missingFiles: {
-      enabled: true,
-      cronExpression: '0 03 * * *',
-    },
-    checksumFiles: {
-      enabled: true,
-      cronExpression: '0 03 * * *',
-      timeLimit: 60 * 60 * 1000,
-      percentageLimit: 1,
-    },
-  },
-  logging: {
-    enabled: true,
-    level: LogLevel.Log,
-  },
-  metadata: {
-    faces: {
-      import: false,
-      write: true,
-    },
-    dateFromFileName: true,
-  },
-  machineLearning: {
-    enabled: true,
-    urls: ['http://frameleaf-machine-learning:3003'],
-    availabilityChecks: {
-      enabled: true,
-      interval: 30_000,
-      timeout: 2000,
-    },
-    clip: {
-      enabled: true,
-      modelName: 'ViT-B-16-SigLIP-384__webli',
-      zeroShotTagging: {
-        enabled: true,
-        minSimilarity: 0.25,
-        maxTags: 6,
-      },
-      wildlife: {
-        enabled: false,
-        scope: 'all',
-      },
-    },
-    duplicateDetection: {
-      enabled: true,
-      maxDistance: 0.01,
-      preferOriginalFormat: true,
-      enhancedVideo: {
-        enabled: true,
-        minMatchFraction: 0.7,
-        maxHashDistance: 8,
-        frameCount: 4,
-        minMatchingFrames: 2,
-        maxDistance: 0.01,
-      },
-    },
-    facialRecognition: {
-      enabled: true,
-      modelName: 'buffalo_l',
-      minScore: 0.7,
-      maxDistance: 0.5,
-      minFaces: 3,
-    },
-    eyeScores: {
-      enabled: true,
-      closedBelow: 0.35,
-      softBelow: 0.3,
-    },
-    ocr: {
-      enabled: true,
-      modelName: 'PP-OCRv5_mobile',
-      minDetectionScore: 0.5,
-      minRecognitionScore: 0.8,
-      maxResolution: 736,
-      documentFields: false,
-    },
-    imageDescription: {
-      enabled: true,
-      acceleration: MachineLearningHardwareAcceleration.Auto,
-      modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
-      fallbackModelName: 'microsoft/Florence-2-base-ft',
-      device: 'AUTO',
-      videoMomentCaptions: false,
-      prompt: {
-        style: 'balanced',
-        sentenceCountTarget: 3,
-        lookFor: [
-          'brands',
-          'signage',
-          'screens',
-          'documents',
-          'uniforms',
-          'tools',
-          'vehicles',
-          'animals',
-          'food',
-          'landmarks',
-        ],
-        customVocabulary: [],
-        customInstructions: '',
-        nsfwIndicators: [
-          'adult-nudity',
-          'bare-buttocks',
-          'bondage',
-          'explicit',
-          'exposed-genitals',
-          'naked',
-          'nsfw',
-          'nudity',
-          'restraint',
-          'sex-toy',
-          'sexual-activity',
-        ],
-        medicalIndicators: [
-          'bandage',
-          'cast',
-          'crutches',
-          'exam-table',
-          'hospital',
-          'iv-line',
-          'lab-result',
-          'medical',
-          'medical-monitor',
-          'medical-paperwork',
-          'mobility-aid',
-          'pill-organizer',
-          'prescription',
-          'syringe',
-          'ultrasound',
-          'wheelchair',
-          'wound',
-          'x-ray',
-        ],
-        forbiddenInferences: ['diagnoses', 'medication names', 'procedures', 'pregnancy', 'disability'],
-        identityInjection: { enabled: true, maxNames: 5, minFaceConfidence: 0.7 },
-        advanced: { enabled: false, rawPromptTemplate: '', placeholderValidation: 'strict' },
-      },
-      pendingRequeueAt: null,
-      lastConfigChangeAt: null,
-    },
-    nsfwDetection: {
-      enabled: false,
-      modelName: 'onnx-community/nsfw_image_detection-ONNX',
-      threshold: 0.85,
-      device: 'AUTO',
-      hideFromLibrary: false,
-    },
-    videoUnderstanding: { enabled: false },
-    petRecognition: { enabled: false },
-    speech: { modelName: 'whisper-small' },
-    studioAudio: { translateCaptions: false, voiceCleanup: false, movieMusic: false },
-  },
-  map: {
-    enabled: true,
-    lightStyle: 'https://tiles.frameleaf.cloud/v1/style/light.json',
-    darkStyle: 'https://tiles.frameleaf.cloud/v1/style/dark.json',
-  },
-  nightlyTasks: {
-    startTime: '00:00',
-    databaseCleanup: true,
-    clusterNewFaces: true,
-    missingThumbnails: true,
-    reprocessUnfinished: true,
-    generateMemories: true,
-    syncQuotaUsage: true,
-    stopTime: '06:00',
-    days: [0, 1, 2, 3, 4, 5, 6],
-    emptyTrash: true,
-    quietHours: true,
-    weeklyDay: 0,
-    steps: {
-      cleanup: OvernightStepTiming.Nightly,
-      folders: OvernightStepTiming.Nightly,
-      icloud: OvernightStepTiming.Nightly,
-      fileChecks: OvernightStepTiming.Nightly,
-    },
-  },
-  reverseGeocoding: {
-    enabled: true,
-  },
-  oauth: {
-    accountManagementUrl: '',
-    autoLaunch: true,
-    autoRegister: true,
-    buttonText: 'Sign in with your provider',
-    clientId: '',
-    clientSecret: '',
-    defaultStorageQuota: null,
-    enabled: false,
-    issuerUrl: '',
-    endSessionEndpoint: '',
-    mobileOverrideEnabled: false,
-    mobileRedirectUri: '',
-    prompt: '',
-    scope: 'openid email profile',
-    signingAlgorithm: 'RS256',
-    profileSigningAlgorithm: 'none',
-    tokenEndpointAuthMethod: OAuthTokenEndpointAuthMethod.ClientSecretPost,
-    timeout: 30_000,
-    allowInsecureRequests: false,
-    storageLabelClaim: 'preferred_username',
-    storageQuotaClaim: 'frameleaf_quota',
-    roleClaim: 'frameleaf_role',
-  },
-  passwordLogin: {
-    enabled: true,
-  },
-  server: {
-    name: '',
-    externalDomain: '',
-    logo: '',
-    loginPageMessage: '',
-    loginPageMessageFormat: LoginPageMessageFormat.Plain,
-    timeZone: '',
-    publicUsers: true,
-    userVisibility: UserVisibility.SharedWith,
-    lanDiscovery: true,
-    automationsLocalNetwork: false,
-    accountRequests: false,
-  },
-  storageTemplate: {
-    enabled: false,
-    hashVerificationEnabled: true,
-    template: '{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}',
-  },
-  image: {
-    thumbnail: {
-      size: 250,
-      format: ImageFormat.Webp,
-      quality: 80,
-      progressive: false,
-    },
-    preview: {
-      size: 1440,
-      format: ImageFormat.Jpeg,
-      quality: 80,
-      progressive: false,
-    },
-    fullsize: { enabled: false, format: ImageFormat.Jpeg, quality: 80, progressive: false },
-    colorspace: Colorspace.P3,
-    extractEmbedded: false,
-    enhancedRaw: {
-      enabled: true,
-    },
-  },
-  newVersionCheck: {
-    enabled: false,
-    channel: ReleaseChannel.Stable,
-    frequency: VersionCheckFrequency.Daily,
-  },
-  storageWarning: {
-    percent: 90,
-  },
-  trash: {
-    enabled: true,
-    days: 10,
-  },
-  theme: {
-    customCss: '',
-    customCssEnabled: true,
-  },
-  library: {
-    scan: {
-      enabled: true,
-      cronExpression: '0 0 * * *',
-    },
-    watch: {
-      enabled: false,
-    },
-  },
-  user: {
-    deleteDelay: 15,
-    newUserStorageQuota: null,
-  },
-  notifications: {
-    unifiedPush: { allowLocalTargets: false, availability: 'all' },
-    smtp: {
-      enabled: false,
-      from: '',
-      replyTo: '',
-      transport: {
-        type: MailTransportType.Smtp,
-        host: '',
-        port: 587,
-        secure: false,
-        username: '',
-        password: '',
-        ignoreCert: false,
-      },
-    },
-  },
-  templates: {
-    email: {
-      albumInviteTemplate: '',
-      welcomeTemplate: '',
-      albumUpdateTemplate: '',
-      invitationFirstLine: '',
-      showBranding: true,
-    },
-  },
-  smartAlbums: {
-    enabled: false,
-    rules: { visualCategories: true, defaultAction: ClassificationRuleAction.Review },
-    builtIn: {
-      travel: {
-        enabled: true,
-        name: 'Travel',
-        tagTriggers: ['airport', 'beach', 'mountain', 'landmark', 'hotel', 'passport', 'suitcase', 'tourist'],
-        clipQueries: ['vacation travel landscape', 'tourist destination'],
-        threshold: 0.28,
-      },
-      documents: {
-        enabled: true,
-        name: 'Documents & Receipts',
-        tagTriggers: ['receipt', 'document', 'invoice', 'paperwork', 'scan', 'id-card'],
-        clipQueries: ['paper document', 'receipt or invoice'],
-        threshold: 0.28,
-      },
-      screenshots: {
-        enabled: true,
-        name: 'Screenshots',
-        tagTriggers: ['screenshot', 'ui', 'screen-capture', 'user-interface'],
-        clipQueries: ['phone or computer screenshot'],
-        threshold: 0.28,
-      },
-      food: {
-        enabled: true,
-        name: 'Food',
-        tagTriggers: ['food', 'meal', 'dish', 'restaurant', 'plate', 'cooking'],
-        clipQueries: ['plated food meal', 'restaurant dish'],
-        threshold: 0.28,
-      },
-      pets: {
-        enabled: true,
-        name: 'Pets',
-        tagTriggers: ['pet', 'dog', 'cat', 'puppy', 'kitten'],
-        clipQueries: ['domestic pet animal'],
-        threshold: 0.28,
-      },
-      nature: {
-        enabled: true,
-        name: 'Nature',
-        tagTriggers: ['nature', 'forest', 'mountain', 'ocean', 'sunset', 'wildlife', 'flower'],
-        clipQueries: ['natural landscape', 'wildlife'],
-        threshold: 0.28,
-      },
-    },
-  },
-  frameleafCloud: {
-    signIn: { buttonText: 'Sign in with Frameleaf', showOnLocalLogin: false, invitedStorageQuota: null },
-    remoteAccess: {
-      enabled: false,
-      mode: 'relay',
-      directPort: 2443,
-      portMapping: true,
-      allowOriginalsOverRelay: false,
-      allowPasswordOverRelay: false,
-      publicUrl: 'frameleaf',
-      customHostname: { host: '', status: 'pending', checkedAt: null },
-    },
-    cloudMl: {
-      enabled: false,
-      routing: {
-        descriptions: 'local',
-        upscale: 'local',
-        restoration: 'local',
-        studio: 'local',
-        interpolation: 'local',
-      },
-      startWith: 'local',
-      autoDescribe: { enabled: false, dailyBudgetUsd: 2 },
-      faces: { enabled: false },
-      spenders: [],
-    },
-    cloudBackup: {
-      enabled: false,
-      target: 'off',
-      s3: { endpoint: '', region: '', bucket: '', accessKeyId: '', secretAccessKey: '' },
-      keyMode: 'server',
-      include: { thumbs: false, encodedVideo: false },
-      schedule: { cronExpression: '0 3 * * *' },
-      retention: { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 },
-      verifyWeekly: true,
-      escrow: false,
-      uploadLimit: { enabled: false, mbps: 20 },
-      uploadHours: { enabled: false, start: '01:00', stop: '07:00' },
-    },
-  },
-  libraryCare: {
-    healthScan: true,
-    healthScanCronExpression: '0 02 * * *',
-    checksumScan: true,
-    integrityAudit: true,
-    livePhotoRepair: true,
-    rawRecovery: true,
-    duplicateReview: true,
-    incrementalEnrichment: true,
-    manualMetadata: true,
-    autoRepair: true,
-    askPhones: true,
-    putBackFoundFiles: true,
-    clearGonePreviews: true,
-  },
-  editing: {
-    trimMode: VideoTrimMode.Precise,
-    restoration: {
-      style: RestorationStyle.Faithful,
-      upscaleModel: null,
-      restorationModel: null,
-      interpolationModel: null,
-      smoothMotionEnabled: true,
-    },
-  },
-  help: { askEnabled: true },
-  icloud: { enabled: true },
-  sharedLinks: { defaultExpiryDays: null },
-});
+const mergedExpectedConfig = Object.freeze<SystemConfig>(merge(cloneDeep(defaults), sampleOverrides));
 
-describe(SystemConfigService.name, () => {
-  let sut: SystemConfigService;
-  let mocks: ServiceMocks;
+const partialConfig = sampleOverrides;
+const updatedConfig = mergedExpectedConfig;
 
+describe('SystemConfigService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: InstanceType<typeof SystemConfigService>, mocks: ServiceMocks;
+  let service: InstanceType<typeof SystemConfigService>, deps: ServiceMocks;
   const configWrites = () =>
     mocks.systemMetadata.set.mock.calls
       .filter(([key]) => key === SystemMetadataKey.SystemConfig)
       .map(([, value]) => value);
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(SystemConfigService));
-  });
+  const initHarness = () => {
+    const harness = newTestService(SystemConfigService);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+  };
+  beforeEach(initHarness);
 
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   describe('getPublicConfig (FL-158)', () => {
     const secret = 'edge-secret-0123456789';
 
@@ -727,22 +210,20 @@ describe(SystemConfigService.name, () => {
     });
   });
 
-  describe('getDefaults', () => {
-    it('should return the default config', () => {
-      mocks.systemMetadata.get.mockResolvedValue(partialConfig);
-
-      expect(sut.getAdminConfigDefaults()).toEqual(mapConfig(defaults));
-      expect(mocks.systemMetadata.get).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('getConfig', () => {
-    it('should return the default config', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({});
-
-      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(defaults));
-    });
-
+  describe('reading defaults and active configuration', suiteBlock_3);
+  function suiteBlock_3() {
+    it('returns mapped defaults without querying metadata storage', specCase_4);
+    function specCase_4() {
+      deps.systemMetadata.get.mockResolvedValue(sampleOverrides);
+      expect(service.getAdminConfigDefaults()).toEqual(mapConfig(defaults));
+      expect(deps.systemMetadata.get).not.toHaveBeenCalled();
+    }
+    it('returns mapped defaults when stored metadata is empty', specCase_5);
+    async function specCase_5() {
+      deps.systemMetadata.get.mockResolvedValue({});
+      const active = await service.getAdminConfig();
+      expect(active).toEqual(mapConfig(defaults));
+    }
     it('keeps the saved Frameleaf version-check choice (FL-80; it only asks Frameleaf releases)', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ newVersionCheck: { enabled: true } });
       const config = await sut.getAdminConfig();
@@ -850,17 +331,11 @@ describe(SystemConfigService.name, () => {
       await expect(sut.getAdminConfig()).rejects.toThrow();
     });
 
-    it('should merge the overrides', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({
-        ffmpeg: { crf: 30 },
-        oauth: { autoLaunch: true },
-        trash: { days: 10 },
-        user: { deleteDelay: 15 },
-      });
-
-      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(updatedConfig));
-    });
-
+    it('merges stored partial overrides on top of defaults', specCase_6);
+    async function specCase_6() {
+      mocks.systemMetadata.get.mockResolvedValue(sampleOverrides);
+      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(mergedExpectedConfig));
+    }
     it('still loads a config file with the retired master-user deduplication keys (universal storage)', async () => {
       mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
       mocks.systemMetadata.readFile.mockResolvedValue(
@@ -883,63 +358,48 @@ describe(SystemConfigService.name, () => {
       await expect(sut.getAdminConfig()).resolves.not.toHaveProperty('physicalDeduplication');
     });
 
-    it('should load the config from a json file', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(partialConfig));
-
-      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(updatedConfig));
-
-      expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.json');
-    });
-
-    it('should transform booleans', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ ffmpeg: { twoPass: 'false' } }));
-
-      await expect(sut.getAdminConfig()).resolves.toMatchObject({
-        ffmpeg: expect.objectContaining({ twoPass: false }),
-      });
-    });
-
-    it('should transform numbers', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ ffmpeg: { threads: '42' } }));
-
-      await expect(sut.getAdminConfig()).resolves.toMatchObject({
-        ffmpeg: expect.objectContaining({ threads: 42 }),
-      });
-    });
-
-    it('should accept valid cron expressions', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(
-        JSON.stringify({ library: { scan: { cronExpression: '0 0 */3 * *' } } }),
-      );
-
-      await expect(sut.getAdminConfig()).resolves.toMatchObject({
-        library: {
-          scan: {
-            enabled: true,
-            cronExpression: '0 0 */3 * *',
-          },
-        },
-      });
-    });
-
-    it('should reject an invalid issuer URL', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ oauth: { issuerUrl: 'accounts.google.com' } }));
-
-      await expect(sut.getAdminConfig()).rejects.toThrow('effective_config_candidate_invalid');
-    });
-
-    it('should reject invalid cron expressions', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ library: { scan: { cronExpression: 'foo' } } }));
-
-      await expect(sut.getAdminConfig()).rejects.toThrow('effective_config_candidate_invalid');
-    });
-
+    it('reads and merges overrides from a JSON config file', specCase_7);
+    async function specCase_7() {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(sampleOverrides));
+      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(mergedExpectedConfig));
+      expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('frameleaf-config.json');
+    }
+    it('coerces stringified booleans from config files', specCase_8);
+    async function specCase_8() {
+      deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+      deps.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ ffmpeg: { twoPass: 'false' } }));
+      const loaded = await service.getAdminConfig();
+      expect(loaded).toMatchObject({ ffmpeg: expect.objectContaining({ twoPass: false }) });
+    }
+    it('coerces stringified numbers from config files', specCase_9);
+    async function specCase_9() {
+      deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+      deps.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ ffmpeg: { threads: '42' } }));
+      const loaded = await service.getAdminConfig();
+      expect(loaded).toMatchObject({ ffmpeg: expect.objectContaining({ threads: 42 }) });
+    }
+    it('accepts valid cron schedules in config files', specCase_10);
+    async function specCase_10() {
+      const validCron = '0 0 */3 * *';
+      const cronJson = JSON.stringify({ library: { scan: { cronExpression: validCron } } });
+      deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+      deps.systemMetadata.readFile.mockResolvedValue(cronJson);
+      const loaded = await service.getAdminConfig();
+      expect(loaded).toMatchObject({ library: { scan: { enabled: true, cronExpression: validCron } } });
+    }
+    const invalidFileCases = [
+      { label: 'malformed OAuth issuer URL', payload: { oauth: { issuerUrl: 'accounts.google.com' } } },
+      { label: 'invalid cron expression', payload: { library: { scan: { cronExpression: 'foo' } } } },
+    ];
+    for (const { label, payload } of invalidFileCases) {
+      it(`rejects ${label} from config files`, runInvalidFileCase);
+      async function runInvalidFileCase() {
+        deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+        deps.systemMetadata.readFile.mockResolvedValue(JSON.stringify(payload));
+        await expect(service.getAdminConfig()).rejects.toThrow('effective_config_candidate_invalid');
+      }
+    }
     it.each([-1, 33, 1.5])('should reject a job capacity of %s (FL-1265)', async (capacity) => {
       mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
       mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ job: { capacity } }));
@@ -954,133 +414,120 @@ describe(SystemConfigService.name, () => {
       await expect(sut.getAdminConfig()).resolves.toMatchObject({ job: { capacity } });
     });
 
-    it('should log errors with the config file', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-
-      mocks.systemMetadata.readFile.mockResolvedValue(`{ "ffmpeg2": true, "ffmpeg2": true }`);
-
-      await expect(sut.getAdminConfig()).rejects.toBeInstanceOf(Error);
-
-      expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.json');
-      expect(mocks.logger.error).not.toHaveBeenCalled();
-      expect(mocks.logger.warn).not.toHaveBeenCalled();
-    });
-
-    it('should load the config from a yaml file', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.yaml' }));
-      const partialConfig = `
-        ffmpeg:
-          crf: 30
-        oauth:
-          autoLaunch: true
-        trash:
-          days: 10
-        user:
-          deleteDelay: 15
-      `;
-      mocks.systemMetadata.readFile.mockResolvedValue(partialConfig);
-
-      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(updatedConfig));
-
-      expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.yaml');
-    });
-
-    it('should accept an empty configuration file', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({}));
-
-      await expect(sut.getAdminConfig()).resolves.toEqual(mapConfig(defaults));
-
-      expect(mocks.systemMetadata.readFile).toHaveBeenCalledWith('immich-config.json');
-    });
-
-    it('should allow underscores in the machine learning url', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      const partialConfig = { machineLearning: { urls: ['immich_machine_learning'] } };
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(partialConfig));
-
-      const config = await sut.getAdminConfig();
-      expect(config.machineLearning.urls).toEqual(['immich_machine_learning']);
-    });
-
-    const externalDomainTests = [
-      { should: 'with a trailing slash', externalDomain: 'https://demo.immich.app/' },
-      { should: 'without a trailing slash', externalDomain: 'https://demo.immich.app' },
-      { should: 'with a port', externalDomain: 'https://demo.immich.app:42', result: 'https://demo.immich.app:42' },
-      {
-        should: 'with basic auth',
-        externalDomain: 'https://user:password@example.com:123',
-        result: 'https://user:password@example.com:123',
-      },
-    ];
-
-    for (const { should, externalDomain, result } of externalDomainTests) {
-      it(`should normalize an external domain ${should}`, async () => {
-        mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-        const partialConfig = { server: { externalDomain } };
-        mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(partialConfig));
-
-        const config = await sut.getAdminConfig();
-        expect(config.server.externalDomain).toEqual(result ?? 'https://demo.immich.app');
+    const fileFormatCases: Array<[string, () => Promise<void>]> = [
+      [
+        'rejects duplicate-key JSON config files without logging duplicate errors',
+        async () => {
+          deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+          deps.systemMetadata.readFile.mockResolvedValue('{ "ffmpeg2": true, "ffmpeg2": true }');
+          await expect(service.getAdminConfig()).rejects.toBeInstanceOf(Error);
+          expect(deps.systemMetadata.readFile).toHaveBeenCalledWith('frameleaf-config.json');
+          expect(deps.logger.error).not.toHaveBeenCalled();
+          expect(deps.logger.warn).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'reads and merges overrides from a YAML config file',
+        async () => {
+          deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.yaml' }));
+          const yamlBody = [
+            'ffmpeg:',
+            '  crf: 30',
+            'oauth:',
+            '  autoLaunch: true',
+            'trash:',
+            '  days: 10',
+            'user:',
+            '  deleteDelay: 15',
+          ].join('\n');
+          deps.systemMetadata.readFile.mockResolvedValue(yamlBody);
+          await expect(service.getAdminConfig()).resolves.toEqual(mapConfig(mergedExpectedConfig));
+          expect(deps.systemMetadata.readFile).toHaveBeenCalledWith('frameleaf-config.yaml');
+        },
+      ],
+      [
+        'loads defaults when a JSON config file is an empty object',
+        async () => {
+          deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+          deps.systemMetadata.readFile.mockResolvedValue('{}');
+          await expect(service.getAdminConfig()).resolves.toEqual(mapConfig(defaults));
+          expect(deps.systemMetadata.readFile).toHaveBeenCalledWith('frameleaf-config.json');
+        },
+      ],
+      [
+        'accepts underscores in machine learning hostnames',
+        async () => {
+          deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+          const mlJson = JSON.stringify({ machineLearning: { urls: ['frameleaf_machine_learning'] } });
+          deps.systemMetadata.readFile.mockResolvedValue(mlJson);
+          const loaded = await service.getAdminConfig();
+          expect(loaded.machineLearning.urls).toEqual(['frameleaf_machine_learning']);
+        },
+      ],
+      [
+        'warns when a YAML config file includes unknown keys',
+        async () => {
+          deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.yaml' }));
+          deps.systemMetadata.readFile.mockResolvedValue('unknownOption: true\n');
+          await service.getAdminConfig();
+          expect(deps.logger.warn).toHaveBeenCalled();
+        },
+      ],
+    ] as const;
+    for (const [label, runCase] of fileFormatCases) it(label, runCase);
+    const domainRows = [
+      ['with trailing slash', 'https://demo.frameleaf.app/', 'https://demo.frameleaf.app'],
+      ['without trailing slash', 'https://demo.frameleaf.app', 'https://demo.frameleaf.app'],
+      ['with port', 'https://demo.frameleaf.app:42', 'https://demo.frameleaf.app:42'],
+      ['with credentials', 'https://user:password@example.com:123', 'https://user:password@example.com:123'],
+    ] as const;
+    for (const [label, input, expected] of domainRows)
+      it(`normalizes externalDomain ${label}`, async () => {
+        deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+        deps.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ server: { externalDomain: input } }));
+        const loaded = await service.getAdminConfig();
+        expect(loaded.server.externalDomain).toEqual(expected);
       });
-    }
-
-    it('should warn for unknown options in yaml', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.yaml' }));
-      const partialConfig = `
-        unknownOption: true
-      `;
-      mocks.systemMetadata.readFile.mockResolvedValue(partialConfig);
-
-      await sut.getAdminConfig();
-      expect(mocks.logger.warn).toHaveBeenCalled();
-    });
-
-    const tests = [
-      {
-        should: 'validate numbers',
-        config: { ffmpeg: { crf: 'not-a-number' } },
-        throws: '[ffmpeg.crf] Invalid input: expected number, received NaN',
-      },
-      {
-        should: 'validate booleans',
-        config: { oauth: { enabled: 'invalid' } },
-        throws: '[oauth.enabled] Invalid input: expected boolean, received string',
-      },
-      {
-        should: 'validate enums',
-        config: { ffmpeg: { transcode: 'unknown' } },
-        throws: '[ffmpeg.transcode] Invalid option: expected one of',
-      },
-      {
-        should: 'validate required oauth fields',
-        config: { oauth: { enabled: true } },
-        check: (c: SystemConfig) => expect(c.oauth.enabled).toBe(true),
-      },
-      { should: 'warn for top level unknown options', warn: true, config: { unknownOption: true } },
-      { should: 'warn for nested unknown options', warn: true, config: { ffmpeg: { unknownOption: true } } },
-    ];
-
-    for (const test of tests) {
-      it(`should ${test.should}`, async () => {
-        mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-        mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(test.config));
-
-        if (test.throws) {
-          await expect(sut.getAdminConfig()).rejects.toThrow('effective_config_candidate_invalid');
-          expect(mocks.logger.error).not.toHaveBeenCalled();
-        } else if (test.warn) {
-          await sut.getAdminConfig();
-          expect(mocks.logger.warn).toHaveBeenCalled();
-        } else {
-          const config = await sut.getAdminConfig();
-          test.check!(config);
-        }
+    const validationRows = [
+      { label: 'invalid number field', payload: { ffmpeg: { crf: 'not-a-number' } }, mode: 'reject' as const },
+      { label: 'invalid boolean field', payload: { oauth: { enabled: 'invalid' } }, mode: 'reject' as const },
+      { label: 'invalid enum field', payload: { ffmpeg: { transcode: 'unknown' } }, mode: 'reject' as const },
+      { label: 'minimal enabled oauth block', payload: { oauth: { enabled: true } }, mode: 'oauth' as const },
+      { label: 'top-level unknown key', payload: { unknownOption: true }, mode: 'warn' as const },
+      { label: 'nested unknown key', payload: { ffmpeg: { unknownOption: true } }, mode: 'warn' as const },
+    ] as const;
+    const validationHandlers = new Map<string, () => Promise<void>>([
+      [
+        'reject',
+        async () => {
+          await expect(service.getAdminConfig()).rejects.toThrow('effective_config_candidate_invalid');
+          expect(deps.logger.error).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'warn',
+        async () => {
+          await service.getAdminConfig();
+          expect(deps.logger.warn).toHaveBeenCalled();
+        },
+      ],
+      [
+        'oauth',
+        async () => {
+          const loaded = await service.getAdminConfig();
+          expect(loaded.oauth.enabled).toBe(true);
+        },
+      ],
+    ]);
+    for (const { label, payload, mode } of validationRows)
+      it(`handles config file validation for ${label}`, async () => {
+        deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+        deps.systemMetadata.readFile.mockResolvedValue(JSON.stringify(payload));
+        await validationHandlers.get(mode)!();
       });
-    }
-  });
-
-  describe('updateConfig', () => {
+  }
+  describe('updating configuration', suiteBlock_16);
+  function suiteBlock_16() {
     it.each([undefined, { allowRegistration: true }])(
       'keeps MCP disabled when an older settings client omits its switch (%j)',
       async (connectedApps) => {
@@ -1253,21 +700,24 @@ describe(SystemConfigService.name, () => {
       await expect(sut.onConfigValidate({ newConfig: defaults, oldConfig: open })).resolves.toBeUndefined();
     });
 
-    it('should update the config and emit an event', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(partialConfig);
-      await expect(sut.updateAdminConfig(updatedConfig)).resolves.toEqual(mapConfig(updatedConfig));
-      expect(mocks.event.emit).toHaveBeenCalledWith(
-        'ConfigUpdate',
-        expect.objectContaining({ oldConfig: expect.any(Object), newConfig: updatedConfig }),
-      );
-    });
-
-    it('should throw an error if a config file is in use', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
-      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({}));
-      await expect(sut.updateAdminConfig(defaults)).rejects.toBeInstanceOf(BadRequestException);
-      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
-    });
+    it('saves updated settings and emits ConfigUpdate', specCase_17);
+    async function specCase_17() {
+      deps.systemMetadata.get.mockResolvedValue(sampleOverrides);
+      const saved = await service.updateAdminConfig(mergedExpectedConfig);
+      expect(saved).toEqual(mapConfig(mergedExpectedConfig));
+      const expectedPayload = expect.objectContaining({
+        oldConfig: expect.any(Object),
+        newConfig: mergedExpectedConfig,
+      });
+      expect(deps.event.emit).toHaveBeenCalledWith('ConfigUpdate', expectedPayload);
+    }
+    it('rejects configuration writes while a read-only config file is active', specCase_18);
+    async function specCase_18() {
+      deps.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'frameleaf-config.json' }));
+      deps.systemMetadata.readFile.mockResolvedValue('{}');
+      await expect(service.updateAdminConfig(defaults)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.systemMetadata.set).not.toHaveBeenCalled();
+    }
 
     describe('imageDescription lastConfigChangeAt bump', () => {
       const baselineDescription = defaults.machineLearning.imageDescription;
@@ -1395,8 +845,7 @@ describe(SystemConfigService.name, () => {
         expect(partial.machineLearning?.imageDescription?.pendingRequeueAt).toBe(initialPendingRequeue);
       });
     });
-  });
-
+  }
   describe('playback self-test list (FL-977)', () => {
     it('keeps the kinds the self-test put on the processor, whatever a settings save sends', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { softwareFallback: ['hdr10-pq'] } });
@@ -2045,10 +1494,13 @@ describe(SystemConfigService.name, () => {
     });
   });
 
-  describe('getCustomCss', () => {
-    it('should return the default theme', async () => {
-      await expect(sut.getCustomCss()).resolves.toEqual(defaults.theme.customCss);
-    });
+  describe('custom CSS endpoint', suiteBlock_19);
+  function suiteBlock_19() {
+    it('returns the default empty stylesheet when unconfigured', specCase_20);
+    async function specCase_20() {
+      const css = await service.getCustomCss();
+      expect(css).toEqual(defaults.theme.customCss);
+    }
 
     it('should serve the saved styling while it is in use', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ theme: { customCss: 'body { color: red; }' } });
@@ -2064,7 +1516,7 @@ describe(SystemConfigService.name, () => {
         theme: { customCss: 'body { color: red; }', customCssEnabled: false },
       });
     });
-  });
+  }
 
   describe('estimateDescriptionRequeue', () => {
     it('should fall back to the default rolling average when no telemetry is available', async () => {
@@ -2377,7 +1829,7 @@ describe(SystemConfigService.name, () => {
       expect(mocks.job.createRun).not.toHaveBeenCalled();
     });
   });
-});
+}
 
 describe('start-up without the config file the settings came from (FL-2087)', () => {
   // The real handlers in the order the app runs them: the metadata and LAN discovery services read the
@@ -2397,7 +1849,7 @@ describe('start-up without the config file the settings came from (FL-2087)', ()
       map: map as never,
       systemMetadata: systemMetadata as never,
     });
-    const stored = new Map<SystemMetadataKey, unknown>([
+    const stored = new Map<enumMod.SystemMetadataKey, unknown>([
       [SystemMetadataKey.SystemConfig, { trash: { days: 10 }, server: { lanDiscovery: false } }],
       [
         SystemMetadataKey.EffectiveConfigEpoch,

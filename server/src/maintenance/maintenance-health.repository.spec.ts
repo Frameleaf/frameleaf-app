@@ -1,10 +1,10 @@
 import { fork } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { IMMICH_SERVER_START } from 'src/constants.js';
+import { FRAMELEAF_SERVER_START } from 'src/constants.js';
 import { MaintenanceHealthRepository, healthCheckEnv } from 'src/maintenance/maintenance-health.repository.js';
 
-describe('healthCheckEnv (FL-294)', () => {
+describe('healthCheckEnv', () => {
   it('starts the check server on its own loopback address under the FRAMELEAF_ names', () => {
     expect(healthCheckEnv({ DB_HOSTNAME: 'db' })).toEqual({
       DB_HOSTNAME: 'db',
@@ -14,21 +14,18 @@ describe('healthCheckEnv (FL-294)', () => {
     });
   });
 
-  it('keeps the readiness marker observable without changing the quiet parent or retaining a conflicting alias', () => {
-    const parent = { FRAMELEAF_LOG_LEVEL: 'warn', IMMICH_LOG_LEVEL: 'error', DB_HOSTNAME: 'db' };
+  it('keeps the readiness marker observable without changing the quiet parent', () => {
+    const parent = { FRAMELEAF_LOG_LEVEL: 'warn', DB_HOSTNAME: 'db' };
     const env = healthCheckEnv(parent);
 
     expect(env.FRAMELEAF_LOG_LEVEL).toBe('log');
-    expect(env).not.toHaveProperty('IMMICH_LOG_LEVEL');
     expect(env.DB_HOSTNAME).toBe('db');
-    expect(parent).toEqual({ FRAMELEAF_LOG_LEVEL: 'warn', IMMICH_LOG_LEVEL: 'error', DB_HOSTNAME: 'db' });
+    expect(parent).toEqual({ FRAMELEAF_LOG_LEVEL: 'warn', DB_HOSTNAME: 'db' });
   });
 
-  it('drops the deprecated IMMICH_ names, which would otherwise conflict with the check address', () => {
-    const env = healthCheckEnv({ IMMICH_HOST: '0.0.0.0', IMMICH_PORT: '2283', FRAMELEAF_PORT: '2283' });
+  it('overrides host and port with the loopback health check address', () => {
+    const env = healthCheckEnv({ FRAMELEAF_HOST: '0.0.0.0', FRAMELEAF_PORT: '2283' });
 
-    expect(env).not.toHaveProperty('IMMICH_HOST');
-    expect(env).not.toHaveProperty('IMMICH_PORT');
     expect(env).toMatchObject({ FRAMELEAF_HOST: '127.0.0.1', FRAMELEAF_PORT: '33001' });
   });
 });
@@ -59,12 +56,12 @@ describe('maintenance API health lifecycle', () => {
 
   it('accepts split readiness and releases the deadline immediately', async () => {
     const checking = start();
-    worker.stdout.emit('data', Buffer.from(IMMICH_SERVER_START.slice(0, 3)));
-    worker.stdout.emit('data', Buffer.from(IMMICH_SERVER_START.slice(3)));
+    worker.stdout.emit('data', Buffer.from(FRAMELEAF_SERVER_START.slice(0, 3)));
+    worker.stdout.emit('data', Buffer.from(FRAMELEAF_SERVER_START.slice(3)));
     await expect(checking).resolves.toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
     expect(worker.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
-    worker.stdout.emit('data', Buffer.from(IMMICH_SERVER_START));
+    worker.stdout.emit('data', Buffer.from(FRAMELEAF_SERVER_START));
     await vi.advanceTimersByTimeAsync(180_000);
     expect(worker.kill).toHaveBeenCalledTimes(1);
   });
@@ -86,7 +83,7 @@ describe('maintenance API health lifecycle', () => {
     await rejected;
     expect(worker.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
     expect(vi.getTimerCount()).toBe(0);
-    worker.stdout.emit('data', Buffer.from(IMMICH_SERVER_START));
+    worker.stdout.emit('data', Buffer.from(FRAMELEAF_SERVER_START));
     expect(worker.kill).toHaveBeenCalledTimes(1);
   });
 
@@ -94,14 +91,14 @@ describe('maintenance API health lifecycle', () => {
     const nativeIncludes = String.prototype.includes;
     let longest = 0;
     vi.spyOn(String.prototype, 'includes').mockImplementation(function (this: string, search, position) {
-      if (search === IMMICH_SERVER_START) longest = Math.max(longest, this.length);
+      if (search === FRAMELEAF_SERVER_START) longest = Math.max(longest, this.length);
       return nativeIncludes.call(this, search, position);
     });
     const checking = start();
     const noise = Buffer.alloc(4096, 'x');
     for (let index = 0; index < 32; index++) worker.stdout.emit('data', noise);
-    for (const character of IMMICH_SERVER_START) worker.stdout.emit('data', Buffer.from(character));
+    for (const character of FRAMELEAF_SERVER_START) worker.stdout.emit('data', Buffer.from(character));
     await checking;
-    expect(longest).toBeLessThanOrEqual(noise.length + IMMICH_SERVER_START.length);
+    expect(longest).toBeLessThanOrEqual(noise.length + FRAMELEAF_SERVER_START.length);
   });
 });

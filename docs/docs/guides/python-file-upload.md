@@ -1,40 +1,46 @@
-# Python File Upload
+# Uploading Files with Python
+
+The snippet below uploads a single photo or video to a Frameleaf server through the `POST /api/assets` endpoint using Python and `requests`:
 
 ```python
-#!/usr/bin/python3
+#!/usr/bin/env python3
 
+from datetime import datetime, timezone
+from pathlib import Path
 import requests
-import os
-from datetime import datetime
 
-API_KEY = 'YOUR_API_KEY'                # replace with a valid api key
-BASE_URL = 'http://127.0.0.1:2283/api'  # replace as needed
+API_KEY = "YOUR_API_KEY"                  # Create under Settings -> Access & security -> API keys
+BASE_URL = "http://127.0.0.1:2283/api"    # Replace with your Frameleaf server API URL
 
 
-def upload(file):
-    stats = os.stat(file)
+def upload_asset(file_path: str) -> None:
+    target = Path(file_path)
+    mtime = datetime.fromtimestamp(target.stat().st_mtime, tz=timezone.utc).isoformat()
 
     headers = {
-        'Accept': 'application/json',
-        'x-api-key': API_KEY
+        "Accept": "application/json",
+        "x-api-key": API_KEY,
     }
 
-    data = {
-        'fileCreatedAt': datetime.fromtimestamp(stats.st_mtime),
-        'fileModifiedAt': datetime.fromtimestamp(stats.st_mtime),
-        'isFavorite': 'false',
+    payload = {
+        "fileCreatedAt": mtime,
+        "fileModifiedAt": mtime,
+        "isFavorite": "false",
     }
 
-    files = {
-        'assetData': open(file, 'rb')
-    }
+    with target.open("rb") as handle:
+        response = requests.post(
+            f"{BASE_URL}/assets",
+            headers=headers,
+            data=payload,
+            files={"assetData": handle},
+            timeout=60,
+        )
+        response.raise_for_status()
+        print(response.json())
+        # Example output: {'id': 'ef96f635-61c7-4639-9e60-61a11c4bbfba', 'status': 'created'}
 
-    response = requests.post(
-        f'{BASE_URL}/assets', headers=headers, data=data, files=files)
 
-    print(response.json())
-    # {'id': 'ef96f635-61c7-4639-9e60-61a11c4bbfba', 'duplicate': False}
-
-
-upload('./test.jpg')
+if __name__ == "__main__":
+    upload_asset("./test.jpg")
 ```

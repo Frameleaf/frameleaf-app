@@ -7,56 +7,44 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(ApiKeyController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(ApiKeyService);
+  const apiKeyService = mockBaseService(ApiKeyService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
-    ctx = await controllerSetup(ApiKeyController, [{ provide: ApiKeyService, useValue: service }]);
+    ctx = await controllerSetup(ApiKeyController, [{ provide: ApiKeyService, useValue: apiKeyService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    apiKeyService.resetAllMocks();
     ctx.reset();
   });
 
-  describe('GET /api-keys/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/api-keys/123`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+  describe('UUID path validation', () => {
+    it.each([
+      { method: 'get' as const, path: '/api-keys/bad-id', payload: undefined },
+      {
+        method: 'put' as const,
+        path: '/api-keys/bad-id',
+        payload: { name: 'renamed key', permissions: [Permission.All] },
+      },
+      { method: 'post' as const, path: '/api-keys/bad-id/rotate', payload: undefined },
+      { method: 'delete' as const, path: '/api-keys/bad-id', payload: undefined },
+    ])('rejects non-UUID id on $method $path', async ({ method, path, payload }) => {
+      const req = client()[method](path);
+      const res = payload ? await req.send(payload) : await req;
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
   });
 
   describe('PUT /api-keys/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/api-keys/123`)
-        .send({ name: 'new name', permissions: [Permission.All] });
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
+    it('accepts partial updates containing only the key name', async () => {
+      const res = await client().put(`/api-keys/${factory.uuid()}`).send({ name: 'renamed key' });
 
-    it('should allow updating just the name', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put(`/api-keys/${factory.uuid()}`)
-        .send({ name: 'new name' });
-      expect(status).toBe(200);
-    });
-  });
-
-  describe('POST /api-keys/:id/rotate', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post(`/api-keys/123/rotate`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
-
-  describe('DELETE /api-keys/:id', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).delete(`/api-keys/123`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(res.status).toBe(200);
     });
   });
 });

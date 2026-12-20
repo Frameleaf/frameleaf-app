@@ -3,73 +3,70 @@ import UserCreate from '/docs/partials/_user-create.md';
 
 # User Management
 
-Frameleaf supports multiple users, each with their own library.
+Frameleaf is multi-user by design, giving every member an isolated personal library alongside optional shared albums and spaces.
 
-## Register the Admin User
+## Initial Administrator Setup {#register-the-admin-user}
 
 <RegisterAdminUser />
 
-## Create a New User
+## Adding Accounts {#create-a-new-user}
 
 <UserCreate />
 
-## Send new user email notification
+## Sending Welcome Emails {#send-new-user-email-notification}
 
-:::note
-This option is only available if an SMTP server has been configured in the administrator settings.
+:::note SMTP required
+Welcome emails are available only after configuring an SMTP server under [Email Notifications](/administration/email-notification).
 :::
 
-Admin can send a welcome email once email is set up; see [Email notifications](/administration/email-notification) for setting up the SMTP server in Frameleaf.
+Enable **Send welcome email** in the account creation dialog to notify new members immediately after adding them.
 
-When you create the user, turn on **Send welcome email** in the new user dialog.
+## Per-User Storage Quotas {#set-storage-quota-for-user}
 
-## Set Storage Quota For User
+Administrators can cap upload consumption per user; uploads stop once an account reaches its configured limit.
 
-Admin can specify the storage quota for the user as the instance's admin; once the limit is reached, the user won't be able to upload to the instance anymore.
+To configure or remove a quota, open the account in **Settings → Users**, select **Edit account**, and set **Storage limit (GB)**. Leaving the field blank grants unlimited upload storage (default).
 
-In order to set a storage quota, open the account in **Settings → Users**, choose **Edit account** and enter the **Storage limit (GB)**. You can choose an unlimited quota by leaving it empty (default).
-
-:::tip
-The system administrator can see each account's usage against its quota in **Settings → Users**, and storage across the server in [Library analytics](/administration/server-stats).
+:::tip Monitoring usage
+View every account's usage versus quota inside **Settings → Users**, or review server-wide breakdowns on [Library analytics](/administration/server-stats).
 :::
 
-:::info
-External libraries don't take up space from the storage quota.
+:::info External libraries
+Mounted external libraries do not count against per-user upload quotas.
 :::
 
-## People invited through Frameleaf
+## Inviting Members via Frameleaf Cloud {#people-invited-through-frameleaf}
 
-When the server is linked to Frameleaf Cloud, you can invite people from your Frameleaf account. An invited person gets **their own account and library** on this server the first time they use Sign in with Frameleaf, whether from the web or the Frameleaf app. Being invited does not show them your library. To let them see your photos, share items, albums or spaces with them; what you share appears under Spaces in their account.
+On servers linked to Frameleaf Cloud, you can invite family or friends directly from your Frameleaf account. Invited people receive **their own private account and library** on their first **Sign in with Frameleaf** (web or mobile). Inviting someone never exposes your personal library automatically—share specific items, albums, or spaces explicitly, which then appear under **Spaces** in their account.
 
-New invited accounts start with the **Storage quota for invited accounts** set under **Settings → Access & security → Sign in with Frameleaf**. Leave it empty for an unlimited quota, which is the default, so their phone can back up right away. The setting applies only to accounts created after you change it; you can change any account's quota later as described above. The server's owner is never given this quota.
+Configure the default quota for newly invited accounts under **Settings → Access & security → Sign in with Frameleaf** (**Storage quota for invited accounts**). Leaving it blank grants unlimited space (default) so mobile backups can begin immediately. Changes affect only accounts created afterward and never apply to the server owner.
 
-When you or Frameleaf Cloud remove someone's access, their Frameleaf sign-ins on this server end and they can't sign in with Frameleaf again. Their account and library stay on the server until you delete the user as described below.
+Revoking someone's cloud invitation terminates their Frameleaf Cloud sessions and prevents future Sign in with Frameleaf logins, while leaving their local account and stored library intact until an administrator explicitly deletes the user below.
 
-## Set Storage Label For User
+## Custom User Storage Labels {#set-storage-label-for-user}
 
-The admin can add a custom label for each user, so instead of `upload/{userId}/your-template` it will be `upload/{custom_user_label}/your-template`.  
-To set it, open the account in **Settings → Users**, choose **Edit account** and enter the **Storage label**.
-:::note
-To apply the Storage Label to previously uploaded assets, run the Storage Migration Job.
+Replace a user's random UUID folder segment (`upload/{userId}/…`) with a readable folder name (`upload/{storage_label}/…`) by opening their account in **Settings → Users**, selecting **Edit account**, and entering a **Storage label**.
+
+:::note Updating existing files
+After assigning or renaming a storage label, run the **Storage organization** job to relocate previously uploaded assets under the new directory name.
 :::
 
-## Password Reset
+## Resetting a User's Password {#password-reset}
 
-To reset a user's password, open the account in **Settings → Users**, then choose **Reset password**. The user's password will be reset to a random password and they have to change it next time they sign in.
+Open the account under **Settings → Users** and click **Reset password**. Frameleaf generates a one-time random password that the user must replace upon their next sign-in.
 
-## Delete a User
+## Removing Accounts {#delete-a-user}
 
-If you need to remove a user from Frameleaf, open the account in **Settings → Users**, then choose **Delete**. The user account will immediately become disabled and their library and all associated data will be removed after 7 days by default.
+Open the account in **Settings → Users** and select **Delete**. Access is revoked immediately, and the account plus all owned assets are permanently erased after the configured grace period (`7` days by default).
 
-### Delete Delay
+### Customizing the Deletion Grace Period {#delete-delay}
 
-You can customize the time of the deletion of the users in **Settings → Storage & originals → Deleted accounts**.
-:::info user deletion job
-The user deletion job runs at midnight to check for users that are ready for deletion. Changes to this setting will be evaluated at the next execution.
+Adjust the delay under **Settings → Storage & originals → Deleted accounts**.
+
+:::info Nightly deletion job
+The account-deletion cleanup job executes at midnight; any change to the retention window applies on the next scheduled run.
 :::
 
-### Immediately Remove User
+### Immediate Permanent Deletion {#immediately-remove-user}
 
-You can choose to delete a user immediately by checking the box
-`Queue user and assets for immediate deletion` in the deletion process, this will immediately remove the user and all assets.
-This cannot be undone and the files cannot be recovered.
+To bypass the grace period, check **Queue user and assets for immediate deletion** during account removal. This action is irreversible and permanently erases all assets belonging to that user.

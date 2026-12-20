@@ -1,31 +1,33 @@
-import { AfterDeleteTrigger, CreateDateColumn, ForeignKeyColumn, Table, UpdateDateColumn } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { memory_asset_delete_audit } from 'src/schema/functions.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
+import * as fn from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
 
-@Table('memory_asset')
-@UpdatedAtTrigger('memory_asset_updatedAt')
-@AfterDeleteTrigger({
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: memory_asset_delete_audit,
+  function: fn.memory_asset_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() <= 1',
-})
+};
+
+/** Frameleaf 1.4.0 join table linking generated memories to their included assets. */
+@sql.Table({ name: 'memory_asset' })
+@schema.UpdatedAtTrigger('memory_asset_updatedAt')
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
 export class MemoryAssetTable {
-  @ForeignKeyColumn(() => MemoryTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => MemoryTable, { primary: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   memoriesId!: string;
 
-  @ForeignKeyColumn(() => AssetTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE', primary: true })
+  @sql.ForeignKeyColumn(() => AssetTable, { primary: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   assetId!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

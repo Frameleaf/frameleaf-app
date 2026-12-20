@@ -132,7 +132,7 @@ describe('effective configuration transaction authority', () => {
         .orderBy('key')
         .execute();
       const name = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
-      const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+      const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
       url.pathname = name.rows[0].name;
       const observer = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: url.href }));
       const locked = deferred();
@@ -795,7 +795,7 @@ describe('effective configuration transaction authority', () => {
     const { sut } = setup();
     await sut.enablePasswordLogin();
     const { rows } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = rows[0].name;
     const observer = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: url.href }));
     const held = deferred(),

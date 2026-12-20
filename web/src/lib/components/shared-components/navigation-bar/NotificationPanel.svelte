@@ -1,16 +1,18 @@
 <script lang="ts">
-  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { goto } from '$app/navigation';
   import { focusTrap } from '$lib/actions/focus-trap';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import HouseholdInvitation from '$lib/components/frameleaf/households/HouseholdInvitation.svelte';
   import NotificationItem from '$lib/components/shared-components/navigation-bar/NotificationItem.svelte';
   import { OpenQueryParam } from '$lib/constants';
+  import { householdInviteShareId } from '$lib/frameleaf/linked-households';
+  import { motionFlip } from '$lib/frameleaf/motion';
+  import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { notificationManager } from '$lib/stores/notification-manager.svelte';
   import { withBase } from '$lib/utils/base-path';
   import { handleError } from '$lib/utils/handle-error';
-  import HouseholdInvitation from '$lib/components/frameleaf/households/HouseholdInvitation.svelte';
-  import { householdInviteShareId } from '$lib/frameleaf/linked-households';
   import {
     getHouseholdShares,
     NotificationType,
@@ -19,85 +21,85 @@
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiBellOutline, mdiClose } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { motionFlip } from '$lib/frameleaf/motion';
-  import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
-  /**
-   * The notifications panel, in the prototype's design (`SystemPanels.jsx` NotificationsPanel).
-   *
-   * Notifications only (SHELL-P1, owner 2026-10-16): opening one marks it read, goes to its target
-   * and closes the panel. Work in progress is not listed here; the top bar's activity ring and the
-   * Activity page own it.
-   */
+  interface Props {
+    onClose?: () => void;
+    onNavigate?: () => void;
+  }
 
-  /** `onClose` is the close button; `onNavigate` is a row taking the person somewhere else. */
-  let { onClose, onNavigate }: { onClose?: () => void; onNavigate?: () => void } = $props();
+  const { onClose, onNavigate }: Props = $props();
 
-  const titleId = 'fl-notifications-title';
-  let panel = $state<HTMLElement>();
-  const unreadCount = $derived(notificationManager.notifications.length);
-  const noUnreadNotifications = $derived(unreadCount === 0);
+  const headingId = 'fl-notifications-title';
+  let panelEl = $state<HTMLElement | undefined>();
+  let inboundShares = $state<HouseholdInboundShareDto[]>([]);
+  let mounted = true;
 
-  // As in the prototype, the panel takes focus when it opens so the keyboard starts inside it.
-  onMount(() => panel?.focus());
+  const notifications = $derived(notificationManager.notifications);
+  const unreadTotal = $derived(notifications.length);
+  const isEmpty = $derived(unreadTotal === 0);
 
-  let alive = true;
-  onDestroy(() => {
-    alive = false;
+  const pendingInviteKey = $derived(
+    notifications
+      .map((entry) => householdInviteShareId(entry.data))
+      .filter(Boolean)
+      .join(','),
+  );
+
+  const createOwnershipGuard = () => {
+    const isSessionValid = authManager.captureSession();
+    return () => mounted && isSessionValid();
+  };
+
+  $effect(() => {
+    panelEl?.focus();
+    return () => {
+      mounted = false;
+    };
   });
-  const capturePanel = () => {
-    const isCurrentSession = authManager.captureSession();
-    return () => alive && isCurrentSession();
-  };
 
-  const markAsRead = async (id: string) => {
-    const isCurrent = capturePanel();
-    try {
-      await notificationManager.markAsRead(id);
-    } catch (error) {
-      if (isCurrent()) {
-        handleError(error, $t('errors.failed_to_update_notification_status'));
-      }
+  $effect(() => {
+    if (!pendingInviteKey) {
+      return;
     }
-  };
+    void untrack(async () => {
+      const stillOwned = createOwnershipGuard();
+      try {
+        const fetched = (await getHouseholdShares()) ?? [];
+        if (stillOwned()) {
+          inboundShares = fetched;
+        }
+      } catch {
+        // Leave notifications as standard rows if share lookup fails.
+      }
+    });
+  });
 
-  const markAllAsRead = async () => {
-    const isCurrent = capturePanel();
-    try {
-      await notificationManager.markAllAsRead();
-      if (isCurrent()) {
-        toastManager.info($t('marked_all_as_read'));
-      }
-    } catch (error) {
-      if (isCurrent()) {
-        handleError(error, $t('errors.failed_to_update_notification_status'));
-      }
+  const parseNotificationPayload = (raw: unknown): Record<string, unknown> | null => {
+    if (!raw) {
+      return null;
     }
+    if (typeof raw === 'string') {
+      return JSON.parse(raw) as Record<string, unknown>;
+    }
+    return typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
   };
 
-  const handleNotificationAction = async (notification: NotificationDto) => {
-    switch (notification.type) {
+  const navigateForNotification = async (entry: NotificationDto) => {
+    switch (entry.type) {
       case NotificationType.AlbumInvite:
       case NotificationType.AlbumUpdate: {
-        if (!notification.data) {
+        if (typeof entry.data !== 'string') {
           return;
         }
-
-        if (typeof notification.data !== 'string') {
-          return;
+        const payload = JSON.parse(entry.data) as { albumId?: string } | null;
+        if (payload?.albumId) {
+          await goto(Route.viewAlbum({ id: payload.albumId }));
         }
-
-        const data = JSON.parse(notification.data);
-        if (data?.albumId) {
-          await goto(Route.viewAlbum({ id: data.albumId }));
-        }
-
         break;
       }
 
-      // FL-83 (AL-30b): items shared with you one by one open under Sharing › Shared with you.
       case NotificationType.ItemShare: {
         await goto(`${Route.sharing()}?section=shared-with-you`);
         break;
@@ -108,52 +110,44 @@
         break;
       }
 
-      // FL-55: a mention or a reply opens the space's own viewer on the item, or the space's activity
-      // panel for a comment on the space itself.
       case NotificationType.SharedSpaceMention:
       case NotificationType.SharedSpaceReply: {
-        if (typeof notification.data !== 'string') {
+        if (typeof entry.data !== 'string') {
           return;
         }
-        const data = JSON.parse(notification.data);
-        if (!data?.albumId) {
+        const payload = JSON.parse(entry.data) as { albumId?: string; assetId?: string } | null;
+        if (!payload?.albumId) {
           return;
         }
-        await goto(
-          data.assetId
-            ? Route.viewSharedSpaceAsset({ spaceId: data.albumId, assetId: data.assetId })
-            : `${Route.viewSharedSpace({ id: data.albumId })}?panel=activity`,
-        );
+        const destination = payload.assetId
+          ? Route.viewSharedSpaceAsset({ spaceId: payload.albumId, assetId: payload.assetId })
+          : `${Route.viewSharedSpace({ id: payload.albumId })}?panel=activity`;
+        await goto(destination);
         break;
       }
 
-      // FL-657: a library data snapshot that didn't finish opens Backup › On this server, with its retry.
       case NotificationType.BackupFailed: {
-        const data: unknown = notification.data;
-        const kind = data && typeof data === 'object' ? (data as { kind?: unknown }).kind : undefined;
-        if (kind === 'library-snapshot-failed') {
+        const payload = entry.data && typeof entry.data === 'object' ? (entry.data as { kind?: unknown }) : undefined;
+        if (payload?.kind === 'library-snapshot-failed') {
           await goto(backupPageUrl('local'));
         }
         break;
       }
 
-      // The Immich import's report of originals that came across without a file opens Missing media.
-      // FL-2027: every legacy contact notice sent to the owner or the contact (invited, claim, reminder,
-      // refused, released, ...) opens Legacy contact, where both act on it. The admin notice has no kind.
       case NotificationType.SystemMessage: {
-        const data = typeof notification.data === 'string' ? JSON.parse(notification.data) : notification.data;
-        if (data?.kind === 'immich-import-lost-originals') {
+        const payload = parseNotificationPayload(entry.data);
+        const kind = payload?.kind;
+        if (kind === 'immich-import-lost-originals') {
           await goto(Route.missingMediaUtility());
-        } else if (typeof data?.kind === 'string' && data.kind.startsWith('legacy-')) {
+        } else if (typeof kind === 'string' && kind.startsWith('legacy-')) {
           await goto(commandCenterUrl('privacy', 'legacy-contact'));
         }
         break;
       }
 
-      // FL-2116: a notice that names a page of this app opens it (a website inquiry opens Clients › Inquiries).
       case NotificationType.Custom: {
-        const data = typeof notification.data === 'string' ? JSON.parse(notification.data) : notification.data;
-        const link: unknown = data?.link;
+        const payload = parseNotificationPayload(entry.data);
+        const link = payload?.link;
         if (typeof link === 'string' && /^\/(?![/\\])/.test(link)) {
           await goto(withBase(link));
         }
@@ -166,67 +160,63 @@
     }
   };
 
-  /** The prototype's per-row dismiss (SystemPanels.jsx `notif-dismiss`, September 24 "Small actions"). */
-  const dismiss = async (notification: NotificationDto) => {
-    const isCurrent = capturePanel();
+  const markSingleRead = async (id: string) => {
+    const stillOwned = createOwnershipGuard();
     try {
-      await notificationManager.dismiss(notification.id);
+      await notificationManager.markAsRead(id);
     } catch (error) {
-      if (isCurrent()) {
+      if (stillOwned()) {
+        handleError(error, $t('errors.failed_to_update_notification_status'));
+      }
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const stillOwned = createOwnershipGuard();
+    try {
+      await notificationManager.markAllAsRead();
+      if (stillOwned()) {
+        toastManager.info($t('marked_all_as_read'));
+      }
+    } catch (error) {
+      if (stillOwned()) {
+        handleError(error, $t('errors.failed_to_update_notification_status'));
+      }
+    }
+  };
+
+  const dismissNotification = async (entry: NotificationDto) => {
+    const stillOwned = createOwnershipGuard();
+    try {
+      await notificationManager.dismiss(entry.id);
+    } catch (error) {
+      if (stillOwned()) {
         handleError(error, $t('errors.frameleaf_notification_dismiss_failed'));
       }
     }
   };
 
-  /**
-   * FL-998: an invitation from another household is answered here, with Accept and Decline. The
-   * shares are read only when such a notification is listed, and a share already answered elsewhere
-   * falls back to the plain row.
-   */
-  let householdShares = $state<HouseholdInboundShareDto[]>([]);
-  const householdInviteIds = $derived(
-    notificationManager.notifications
-      .map((notification) => householdInviteShareId(notification.data))
-      .filter(Boolean)
-      .join(','),
-  );
-  $effect(() => {
-    if (!householdInviteIds) {
-      return;
-    }
-    void untrack(async () => {
-      const isCurrent = capturePanel();
-      try {
-        const shares = (await getHouseholdShares()) ?? [];
-        if (isCurrent()) {
-          householdShares = shares;
-        }
-      } catch {
-        // The row stays an ordinary notification, and Sharing still lists the invitation.
-      }
-    });
-  });
-  const openHouseholdShare = (notification: NotificationDto) => {
-    const id = householdInviteShareId(notification.data);
-    return id ? householdShares.find((share) => share.id === id && share.state === 'invited') : undefined;
-  };
-  const afterHouseholdAnswer = async (notification: NotificationDto, share: HouseholdInboundShareDto) => {
-    householdShares = householdShares.filter(({ id }) => id !== share.id);
-    await dismiss(notification);
+  const findPendingShare = (entry: NotificationDto) => {
+    const shareId = householdInviteShareId(entry.data);
+    return shareId ? inboundShares.find((item) => item.id === shareId && item.state === 'invited') : undefined;
   };
 
-  // The prototype's `open`: mark it read, go to its target, close the panel.
-  const onclick = async (notification: NotificationDto) => {
-    const isCurrent = capturePanel();
-    await markAsRead(notification.id);
-    if (!isCurrent()) {
+  const handleHouseholdAnswered = async (entry: NotificationDto, share: HouseholdInboundShareDto) => {
+    inboundShares = inboundShares.filter((item) => item.id !== share.id);
+    await dismissNotification(entry);
+  };
+
+  const handleOpenNotification = async (entry: NotificationDto) => {
+    const stillOwned = createOwnershipGuard();
+    await markSingleRead(entry.id);
+    if (!stillOwned()) {
       return;
     }
     try {
-      await handleNotificationAction(notification);
+      await navigateForNotification(entry);
       onNavigate?.();
     } catch (error) {
-      if (isCurrent()) {
+      if (stillOwned()) {
         handleError(error, $t('errors.something_went_wrong'));
       }
     }
@@ -234,18 +224,18 @@
 </script>
 
 <div
-  bind:this={panel}
+  bind:this={panelEl}
   id="notification-panel"
   class="fl-notif-panel"
   role="dialog"
-  aria-labelledby={titleId}
+  aria-labelledby={headingId}
   tabindex="-1"
   use:focusTrap
 >
   <header class="fl-notif-head">
-    <h2 id={titleId}>{$t('notifications')}</h2>
-    {#if !noUnreadNotifications}
-      <button type="button" class="fl-text-button" onclick={() => markAllAsRead()}>{$t('mark_all_as_read')}</button>
+    <h2 id={headingId}>{$t('notifications')}</h2>
+    {#if !isEmpty}
+      <button type="button" class="fl-text-button" onclick={handleMarkAllRead}>{$t('mark_all_as_read')}</button>
     {/if}
     {#if onClose}
       <button type="button" class="fl-icon-button" aria-label={$t('frameleaf_notifications_close')} onclick={onClose}>
@@ -255,7 +245,7 @@
   </header>
 
   <div class="fl-notif-body">
-    {#if noUnreadNotifications}
+    {#if isEmpty}
       <EmptyState
         compact
         icon={mdiBellOutline}
@@ -264,24 +254,24 @@
       />
     {:else}
       <ul class="fl-notif-list">
-        {#each notificationManager.notifications as notification (notification.id)}
-          {@const householdShare = openHouseholdShare(notification)}
+        {#each notifications as entry (entry.id)}
+          {@const pendingShare = findPendingShare(entry)}
           <li animate:motionFlip={{ duration: 400 }}>
-            {#if householdShare}
+            {#if pendingShare}
               <HouseholdInvitation
-                share={householdShare}
-                createdAt={notification.createdAt}
-                onAnswered={() => afterHouseholdAnswer(notification, householdShare)}
+                share={pendingShare}
+                createdAt={entry.createdAt}
+                onAnswered={() => handleHouseholdAnswered(entry, pendingShare)}
               />
             {:else}
-              <NotificationItem {notification} {onclick} />
+              <NotificationItem notification={entry} onclick={handleOpenNotification} />
             {/if}
             <button
               type="button"
               class="fl-icon-button fl-notif-dismiss"
-              aria-label={$t('frameleaf_notifications_dismiss', { values: { title: notification.title } })}
+              aria-label={$t('frameleaf_notifications_dismiss', { values: { title: entry.title } })}
               title={$t('dismiss')}
-              onclick={() => void dismiss(notification)}
+              onclick={() => void dismissNotification(entry)}
             >
               <Icon icon={mdiClose} size="14" aria-hidden="true" />
             </button>
@@ -292,14 +282,13 @@
   </div>
 
   <footer class="fl-notif-foot">
-    {unreadCount > 0
-      ? $t('frameleaf_notifications_unread_count', { values: { count: unreadCount } })
+    {unreadTotal > 0
+      ? $t('frameleaf_notifications_unread_count', { values: { count: unreadTotal } })
       : $t('frameleaf_notifications_nothing_unread')}
   </footer>
 </div>
 
 <style>
-  /* Placed by the top bar's anchor (FL-30); on phones it becomes the prototype's bottom sheet. */
   .fl-notif-panel {
     position: relative;
     display: flex;
@@ -375,7 +364,6 @@
     color: var(--fl-text);
   }
   .fl-notif-body {
-    /* prototype system.css `.notif-empty` */
     --fl-empty-compact-padding: 36px var(--fl-space-6);
     min-height: 0;
     overflow: auto;
@@ -388,7 +376,6 @@
     padding: var(--fl-space-2);
     list-style: none;
   }
-  /* Per-notification dismiss: bottom-right of the row, revealed on hover or focus (system.css). */
   .fl-notif-list li {
     position: relative;
   }
@@ -398,7 +385,6 @@
     bottom: 6px;
     width: 26px;
     height: 26px;
-    /* Its own size, not the global touch-target floor, so it never covers the row's text. */
     min-width: 26px;
     min-height: 26px;
     opacity: 0;
@@ -412,7 +398,6 @@
       opacity: 1;
     }
   }
-  /* Phones: the prototype's bottom sheet. */
   @media (max-width: 700px) {
     .fl-notif-panel {
       position: fixed;

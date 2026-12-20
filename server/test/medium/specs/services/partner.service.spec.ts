@@ -15,140 +15,140 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  const services = newMediumService(PartnerService, {
-    database: db || defaultDatabase,
-    // a library with a PIN or locked items is shared only from an unlocked session, read from the real tables
+const createPartnerHarness = (db: Kysely<DB> = sharedDb) => {
+  const harness = newMediumService(PartnerService, {
+    database: db,
+    // Locked-media and PIN checks consult live tables to enforce unlocked sessions on share
     real: [AccessRepository, AssetRepository, PartnerOriginRepository, PartnerRepository, UserRepository],
-    // FL-54: removing a partner tells both people's open pages; FL-228: and pushes the access change;
-    // FL-326: a new partnership queues its backfill
+    // Partner lifecycle emits websocket/event updates (FL-54, FL-228) and queues backfill jobs (FL-326)
     mock: [EventRepository, JobRepository, LoggingRepository, WebsocketRepository],
   });
-  services.ctx.getMock(EventRepository).emit.mockResolvedValue();
-  services.ctx.getMock(JobRepository).queue.mockResolvedValue();
-  return services;
+  harness.ctx.getMock(EventRepository).emit.mockResolvedValue();
+  harness.ctx.getMock(JobRepository).queue.mockResolvedValue();
+  return harness;
+};
+
+const createTwoUsers = async (ctx: ReturnType<typeof createPartnerHarness>['ctx']) => {
+  const { user: owner } = await ctx.newUser();
+  const { user: recipient } = await ctx.newUser();
+  return { owner, recipient };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(PartnerService.name, () => {
   describe('create', () => {
-    it('should share with a new partner', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
+    it('establishes a partnership with another user', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
 
-      await expect(sut.create(factory.auth({ user }), { sharedWithId: partner.id })).resolves.toEqual(
-        expect.objectContaining({ id: partner.id }),
+      await expect(sut.create(factory.auth({ user: owner }), { sharedWithId: recipient.id })).resolves.toEqual(
+        expect.objectContaining({ id: recipient.id }),
       );
     });
 
-    it('starts copying the library to the new partner, with no settings to choose (FL-326)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      const auth = factory.auth({ user });
+    it('queues initial library backfill without legacy share toggles (FL-326)', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
 
-      const response = await sut.create(auth, { sharedWithId: partner.id });
-      expect(response).not.toHaveProperty('shareLocation');
-      expect(response).not.toHaveProperty('inTimeline');
-      await expect(ctx.get(PartnerOriginRepository).getBackfill(user.id, partner.id)).resolves.toMatchObject({
+      const created = await sut.create(factory.auth({ user: owner }), { sharedWithId: recipient.id });
+
+      expect(created).not.toHaveProperty('shareLocation');
+      expect(created).not.toHaveProperty('inTimeline');
+      await expect(ctx.get(PartnerOriginRepository).getBackfill(owner.id, recipient.id)).resolves.toMatchObject({
         state: 'pending',
       });
       expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
         name: JobName.PartnerBackfill,
-        data: { sharedById: user.id, sharedWithId: partner.id },
+        data: { sharedById: owner.id, sharedWithId: recipient.id },
       });
     });
 
-    it('should not share with a partner that is already shared with', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: user.id, sharedWithId: partner.id });
+    it('rejects creating a duplicate partnership', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: recipient.id });
 
-      await expect(sut.create(factory.auth({ user }), { sharedWithId: partner.id })).rejects.toThrow(
+      await expect(sut.create(factory.auth({ user: owner }), { sharedWithId: recipient.id })).rejects.toThrow(
         'Partner already exists',
       );
     });
 
-    it('should not share with an unknown user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+    it('rejects sharing with a non-existent user id', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { user: owner } = await ctx.newUser();
 
-      await expect(sut.create(factory.auth({ user }), { sharedWithId: newUuid() })).rejects.toThrow('Invalid user');
+      await expect(sut.create(factory.auth({ user: owner }), { sharedWithId: newUuid() })).rejects.toThrow(
+        'Invalid user',
+      );
     });
   });
 
   describe('search', () => {
-    it('should return partners shared by the user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: user.id, sharedWithId: partner.id });
+    it('lists outgoing partners for SharedBy direction', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: recipient.id });
 
-      await expect(sut.search(factory.auth({ user }), { direction: PartnerDirection.SharedBy })).resolves.toEqual([
-        expect.objectContaining({ id: partner.id }),
-      ]);
+      await expect(
+        sut.search(factory.auth({ user: owner }), { direction: PartnerDirection.SharedBy }),
+      ).resolves.toEqual([expect.objectContaining({ id: recipient.id })]);
     });
 
-    it('should return partners that share with the user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
+    it('lists incoming partners for SharedWith direction', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
+      await ctx.newPartner({ sharedById: recipient.id, sharedWithId: owner.id });
 
-      await expect(sut.search(factory.auth({ user }), { direction: PartnerDirection.SharedWith })).resolves.toEqual([
-        expect.objectContaining({ id: partner.id }),
-      ]);
+      await expect(
+        sut.search(factory.auth({ user: owner }), { direction: PartnerDirection.SharedWith }),
+      ).resolves.toEqual([expect.objectContaining({ id: recipient.id })]);
     });
   });
 
   describe('update', () => {
-    it('should update a partner', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
+    it('updates settings on an incoming partner relationship', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
+      await ctx.newPartner({ sharedById: recipient.id, sharedWithId: owner.id });
 
-      await expect(sut.update(factory.auth({ user }), partner.id, {})).resolves.toEqual(
-        expect.objectContaining({ id: partner.id }),
+      await expect(sut.update(factory.auth({ user: owner }), recipient.id, {})).resolves.toEqual(
+        expect.objectContaining({ id: recipient.id }),
       );
     });
 
-    it('should not update a partner that did not share with the user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: partner.id, sharedWithId: other.id });
+    it('denies updating a partner who shares only with a third user', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
+      const { user: bystander } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: recipient.id, sharedWithId: bystander.id });
 
-      await expect(sut.update(factory.auth({ user }), partner.id, {})).rejects.toThrow(
+      await expect(sut.update(factory.auth({ user: owner }), recipient.id, {})).rejects.toThrow(
         'Not found or no partner.update access',
       );
     });
   });
 
   describe('remove', () => {
-    it('should remove a partner', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: user.id, sharedWithId: partner.id });
+    it('deletes an active partnership and removes it from search results', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { owner, recipient } = await createTwoUsers(ctx);
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: recipient.id });
 
-      await expect(sut.remove(factory.auth({ user }), partner.id)).resolves.toBeUndefined();
-      await expect(sut.search(factory.auth({ user }), { direction: PartnerDirection.SharedBy })).resolves.toEqual([]);
+      const auth = factory.auth({ user: owner });
+      await expect(sut.remove(auth, recipient.id)).resolves.toBeUndefined();
+      await expect(sut.search(auth, { direction: PartnerDirection.SharedBy })).resolves.toEqual([]);
     });
 
-    it('should throw when the partner does not exist', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+    it('throws when attempting to remove a non-existent partnership', async () => {
+      const { sut, ctx } = createPartnerHarness();
+      const { user: owner } = await ctx.newUser();
 
-      await expect(sut.remove(factory.auth({ user }), newUuid())).rejects.toThrow('Partner not found');
+      await expect(sut.remove(factory.auth({ user: owner }), newUuid())).rejects.toThrow('Partner not found');
     });
   });
 });

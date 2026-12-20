@@ -10,8 +10,8 @@ import { dateAccuracyOf, formatApproximateDate, groupDayAccuracy } from '$lib/fr
 import type { CollageState } from '$lib/frameleaf/collage-rows';
 import {
   ViewportProximity,
-  isInOrNearViewport as isInOrNearViewportUtil,
-  isInViewport as isInViewportUtil,
+  isInOrNearViewport as isProximityNearby,
+  isInViewport as isProximityVisible,
 } from '$lib/managers/timeline-manager/internal/intersection-support.svelte';
 import { locale } from '$lib/stores/preferences.store';
 import { CancellableTask } from '$lib/utils/cancellable-task';
@@ -23,9 +23,9 @@ import {
   fromISODateTimeUTCToObject,
   fromTimelinePlainDate,
   fromTimelinePlainYearMonth,
-  getTimes,
   getOrderingDate,
   getTimelineGroupDay,
+  getTimes,
 } from '$lib/utils/timeline-util';
 import { GroupInsertionCache } from './group-insertion-cache.svelte';
 import { leaveFlow } from './internal/flow-support.svelte';
@@ -36,93 +36,73 @@ import type { AssetDescriptor, Direction, FlowItem, MoveAsset, TimelineAsset, Ti
 import { ViewerAsset } from './viewer-asset.svelte';
 
 export class TimelineMonth {
-  #viewportProximity: ViewportProximity = $state(ViewportProximity.FarFromViewport);
-  isLoaded: boolean = $state(false);
-  timelineDays: TimelineDay[] = $state([]);
   readonly timelineManager: TimelineManager;
+  readonly yearMonth: TimelinePageKey;
+  /** Short month label for the scrubber (e.g. "Oct 2026"). */
+  readonly title: string;
+  /** Full month heading for loading placeholders (e.g. "October 2026"). */
+  readonly heading: string;
+  readonly calendarPage?: TimeBucketsResponseDto;
 
-  #height: number = $state(0);
-  #top: number = $state(0);
-
-  #initialCount: number = 0;
-  #sortOrder: AssetOrder = AssetOrder.Desc;
-  #dateType: TimeBucketDateType = TimeBucketDateType.Taken;
-  percent: number = $state(0);
+  isLoaded = $state(false);
+  isHeightActual = $state(false);
+  percent = $state(0);
+  timelineDays: TimelineDay[] = $state([]);
+  loader: CancellableTask | undefined;
+  #initialCount = 0;
 
   assetsCount: number = $derived(
-    this.isLoaded
-      ? this.timelineDays.reduce((accumulator, g) => accumulator + g.viewerAssets.length, 0)
-      : this.#initialCount,
+    this.isLoaded ? this.timelineDays.reduce((total, day) => total + day.viewerAssets.length, 0) : this.#initialCount,
   );
-  loader: CancellableTask | undefined;
-  isHeightActual: boolean = $state(false);
 
-  /** The short form ("Oct 2026"), for the scrubber. */
-  readonly title: string;
-  /** The long form ("October 2026"), for the loading placeholder's heading. */
-  readonly heading: string;
-  readonly yearMonth: TimelinePageKey;
-
-  /*
-   * FL-143: in All (and Years when not shown as cards) and the Browse and Work grids, a group's rows
-   * run on from one month bucket into the next, as the prototype lays the whole group out as one
-   * flow. `internal/flow-support.svelte.ts` owns these.
-   */
-  /** The month this one's rows run on from: the month before it, once both are loaded. */
+  // Cross-month flow state managed by `internal/flow-support.svelte.ts`.
   flowLinkedTo: TimelineMonth | undefined = undefined;
-  /** The unfinished last row of this month's flow; the next month carries it on when it runs on. */
   flowTail: FlowItem[] = [];
-  /** Comfortable's collage where this month's flow leaves off, for the month that carries its tail. */
   flowCollage: CollageState | undefined = undefined;
-  /** The collage state this month was last laid out from, so a change there lays it out again. */
   flowCollageFrom: CollageState | undefined = undefined;
-  /** Whether this month lays its unfinished last row out itself (nothing runs on from it). */
   flowClosed = true;
-  /**
-   * A hold: while set, this month hands exactly this many of its last tiles to the next month and
-   * closes the rest itself, so a change here does not move the next month's rows on screen.
-   */
   flowHandOff: number | undefined = undefined;
-  /** When this month was first laid out as part of a flow; see `FLOW_SETTLE_MS`. */
   flowShownAt: number | undefined = undefined;
-  /** Earlier months' tiles laid out at the start of this month's rows, and drawn with this month. */
   flowCarried: FlowItem[] = $state.raw([]);
-  /** The size of this month's rows, under its group header or gap. */
   flowContentWidth = $state(0);
   flowContentHeight = $state(0);
 
-  /**
-   * FL-1410: set on the pages of the one group that holds the photos whose date cannot be right, which
-   * waits at the end of a dated timeline. Each page is read from the month its photos claim
-   * (`calendarPage.timeBucket`, `datesToCheck=only`). It is not a calendar month; its photos keep the
-   * wrong dates they claim.
-   */
+  /** Marks synthetic pages belonging to the trailing "Dates to check" bucket. */
   toCheck = false;
+
+  #viewportProximity: ViewportProximity = $state(ViewportProximity.FarFromViewport);
+  #height = $state(0);
+  #top = $state(0);
+  #sortOrder: AssetOrder;
+  #dateType: TimeBucketDateType;
+  #indexHint = -1;
+  #initializingGeometry = false;
 
   constructor(
     timelineManager: TimelineManager,
-    /** FL-1452: a page of the dates to check brings its own place in the group (`page`). */
     yearMonth: TimelinePageKey,
     initialCount: number,
     loaded: boolean,
     order: AssetOrder = AssetOrder.Desc,
     dateType: TimeBucketDateType = TimeBucketDateType.Taken,
-    /** A page of a flat order (S-15) is not a calendar month and has no title. */
     title?: string,
-    readonly calendarPage?: TimeBucketsResponseDto,
+    calendarPage?: TimeBucketsResponseDto,
   ) {
     this.timelineManager = timelineManager;
     this.#initialCount = initialCount;
     this.#sortOrder = order;
     this.#dateType = dateType;
+    this.calendarPage = calendarPage;
 
-    this.yearMonth = {
-      year: yearMonth.year,
-      month: yearMonth.month,
-      ...((yearMonth.page ?? calendarPage?.page) !== undefined && { page: yearMonth.page ?? calendarPage?.page }),
-    };
-    this.title = title ?? formatTimelineMonthTitle(fromTimelinePlainYearMonth(yearMonth));
-    this.heading = title ?? formatTimelineMonthHeading(fromTimelinePlainYearMonth(yearMonth));
+    const resolvedPage = yearMonth.page ?? calendarPage?.page;
+    this.yearMonth =
+      resolvedPage === undefined
+        ? { year: yearMonth.year, month: yearMonth.month }
+        : { year: yearMonth.year, month: yearMonth.month, page: resolvedPage };
+
+    const plainYearMonth = fromTimelinePlainYearMonth(yearMonth);
+    this.title = title ?? formatTimelineMonthTitle(plainYearMonth);
+    this.heading = title ?? formatTimelineMonthHeading(plainYearMonth);
 
     this.loader = new CancellableTask(
       () => {
@@ -132,52 +112,177 @@ export class TimelineMonth {
         this.timelineDays = [];
         this.isLoaded = false;
       },
-      this.#handleLoadError,
+      (error: unknown) => {
+        handleError(error, get(t)('errors.failed_to_load_assets'));
+      },
     );
-    if (loaded) {
-      this.isLoaded = true;
-    }
+
+    this.isLoaded = loaded;
   }
 
-  set viewportProximity(newValue: ViewportProximity) {
-    const old = this.#viewportProximity;
-    if (old === newValue) {
+  get viewId(): string {
+    const { year, month, page } = this.yearMonth;
+    return page === undefined ? `${year}-${month}` : `${year}-${month}-${page}`;
+  }
+
+  get #index(): number {
+    const months = this.timelineManager.months;
+    if (months[this.#indexHint] !== this) {
+      this.#indexHint = months.indexOf(this);
+    }
+    return this.#indexHint;
+  }
+
+  set viewportProximity(proximity: ViewportProximity) {
+    if (this.#viewportProximity === proximity) {
       return;
     }
-    this.#viewportProximity = newValue;
-    if (isInOrNearViewportUtil(newValue)) {
+    this.#viewportProximity = proximity;
+    if (isProximityNearby(proximity)) {
       void this.timelineManager.loadTimelineMonth(this.yearMonth);
     } else {
       this.cancel();
     }
   }
 
-  get isInOrNearViewport() {
-    return isInOrNearViewportUtil(this.#viewportProximity);
+  get isInOrNearViewport(): boolean {
+    return isProximityNearby(this.#viewportProximity);
   }
 
-  get isInViewport() {
-    return isInViewportUtil(this.#viewportProximity);
+  get isInViewport(): boolean {
+    return isProximityVisible(this.#viewportProximity);
   }
 
-  get lastTimelineDay() {
+  get lastTimelineDay(): TimelineDay | undefined {
     return this.timelineDays.at(-1);
   }
 
-  getFirstAsset() {
+  get top(): number {
+    return this.#top + this.timelineManager.topSectionHeight;
+  }
+
+  get height(): number {
+    return this.#height;
+  }
+
+  set height(nextHeight: number) {
+    if (this.#height === nextHeight) {
+      return;
+    }
+
+    const manager = this.timelineManager;
+    const index = this.#index;
+    const delta = nextHeight - this.#height;
+    this.#height = nextHeight;
+
+    if (index === -1 || this.#initializingGeometry) {
+      return;
+    }
+
+    if (manager.isHeightBatched) {
+      manager.markHeightBatchDirty();
+      return;
+    }
+
+    const prevMonth = manager.months[index - 1];
+    if (prevMonth) {
+      const alignedTop = prevMonth.#top + prevMonth.#height;
+      if (this.#top !== alignedTop) {
+        this.#top = alignedTop;
+      }
+    }
+
+    if (delta === 0) {
+      return;
+    }
+
+    for (let cursor = index + 1; cursor < manager.months.length; cursor++) {
+      const following = manager.months[cursor];
+      following.#top += delta;
+    }
+
+    const intersection = manager.viewportTopMonthIntersection;
+    if (!intersection || manager.flowHoldsScroll || manager.isAtStart) {
+      return;
+    }
+
+    const anchorMonth = intersection.month;
+    const anchorIndex = anchorMonth ? manager.months.indexOf(anchorMonth) : -1;
+    if (!anchorMonth || anchorIndex < 0 || index > anchorIndex) {
+      return;
+    }
+
+    if (index < anchorIndex || intersection.monthBottomViewportRatio < 1) {
+      manager.scrollBy(delta);
+    } else if (index === anchorIndex) {
+      manager.scrollTo(this.top + nextHeight * intersection.viewportTopRatioInMonth);
+    }
+  }
+
+  /** Whether this month opens a visual section header under the current grouping mode. */
+  get startsGroup(): boolean {
+    const { grouping, months } = this.timelineManager;
+    if (this.toCheck) {
+      const index = this.#index;
+      return index <= 0 || !months[index - 1].toCheck;
+    }
+    if (grouping === 'days') {
+      return true;
+    }
+    const index = this.#index;
+    if (index <= 0) {
+      return true;
+    }
+    const previous = months[index - 1].yearMonth;
+    if (grouping === 'months') {
+      return previous.year !== this.yearMonth.year || previous.month !== this.yearMonth.month;
+    }
+    return grouping === 'years' && previous.year !== this.yearMonth.year;
+  }
+
+  /** Space above this month's first row: either a group header or the inter-month seam gap. */
+  get groupHeaderHeight(): number {
+    const manager = this.timelineManager;
+    if (this.startsGroup) {
+      return manager.headerHeight;
+    }
+    return manager.continuousGroups && !manager.cells ? manager.justifiedLayoutOptions.spacing : manager.gap;
+  }
+
+  initializeGeometry(index: number, top: number): void {
+    this.#indexHint = index;
+    this.#top = top;
+    this.#initializingGeometry = true;
+    try {
+      updateGeometry(this.timelineManager, this, { invalidateHeight: false });
+    } finally {
+      this.#initializingGeometry = false;
+    }
+  }
+
+  /** Updates cached list index and cumulative top in a single pass after batched height updates. */
+  syncPosition(index: number, top: number): void {
+    this.#indexHint = index;
+    if (this.#top !== top) {
+      this.#top = top;
+    }
+  }
+
+  getFirstAsset(): TimelineAsset | undefined {
     return this.timelineDays[0]?.getFirstAsset();
   }
 
-  getAssets() {
-    return this.timelineDays.flatMap((day) => day.getAssets());
+  getAssets(): TimelineAsset[] {
+    const collected: TimelineAsset[] = [];
+    for (const day of this.timelineDays) {
+      collected.push(...day.getAssets());
+    }
+    return collected;
   }
 
-  sortTimelineDays() {
-    if (this.#sortOrder === AssetOrder.Asc) {
-      return this.timelineDays.sort((a, b) => a.day - b.day);
-    }
-
-    return this.timelineDays.sort((a, b) => b.day - a.day);
+  sortTimelineDays(): TimelineDay[] {
+    const ascending = this.#sortOrder === AssetOrder.Asc;
+    return this.timelineDays.sort((a, b) => (ascending ? a.day - b.day : b.day - a.day));
   }
 
   runAssetCallback(ids: Set<string>, callback: (asset: TimelineAsset) => void | { remove?: boolean }) {
@@ -189,316 +294,176 @@ export class TimelineMonth {
         changedGeometry: false,
       };
     }
-    const { timelineDays } = this;
-    let combinedChangedGeometry = false;
-    const idsToProcess = new Set(ids);
-    const idsProcessed = new Set<string>();
-    const combinedMoveAssets: MoveAsset[][] = [];
-    let index = timelineDays.length;
-    while (index--) {
-      if (idsToProcess.size === 0) {
-        break;
-      }
 
-      const group = timelineDays[index];
-      const { moveAssets, processedIds, changedGeometry } = group.runAssetCallback(ids, callback);
-      if (moveAssets.length > 0) {
-        combinedMoveAssets.push(moveAssets);
+    const remainingIds = new Set(ids);
+    const processedIds = new Set<string>();
+    const moved: MoveAsset[] = [];
+    let changedGeometry = false;
+
+    for (let i = this.timelineDays.length - 1; i >= 0 && remainingIds.size > 0; i--) {
+      const day = this.timelineDays[i];
+      const dayResult = day.runAssetCallback(ids, callback);
+      if (dayResult.moveAssets.length > 0) {
+        moved.push(...dayResult.moveAssets);
       }
-      for (const id of processedIds) {
-        idsToProcess.delete(id);
-        idsProcessed.add(id);
+      for (const id of dayResult.processedIds) {
+        remainingIds.delete(id);
+        processedIds.add(id);
       }
-      combinedChangedGeometry ||= changedGeometry;
-      if (group.viewerAssets.length === 0) {
-        timelineDays.splice(index, 1);
-        combinedChangedGeometry = true;
+      if (dayResult.changedGeometry) {
+        changedGeometry = true;
+      }
+      if (day.viewerAssets.length === 0) {
+        this.timelineDays.splice(i, 1);
+        changedGeometry = true;
       }
     }
+
     return {
-      moveAssets: combinedMoveAssets.flat(),
-      unprocessedIds: idsToProcess,
-      processedIds: idsProcessed,
-      changedGeometry: combinedChangedGeometry,
+      moveAssets: moved,
+      unprocessedIds: remainingIds,
+      processedIds,
+      changedGeometry,
     };
   }
 
-  /** `skipIds`: assets the month already holds, left out rather than added twice. */
-  addAssets(bucketAssets: TimeBucketAssetResponseDto, preSorted: boolean, skipIds?: ReadonlySet<string>) {
-    const addContext = new GroupInsertionCache();
-    for (const timelineAsset of bucketTimelineAssets(bucketAssets)) {
-      if (skipIds?.has(timelineAsset.id) || this.timelineManager.isExcluded(timelineAsset)) {
+  /** Inserts assets from a columnar bucket response, skipping any IDs already held or excluded. */
+  addAssets(
+    bucketAssets: TimeBucketAssetResponseDto,
+    preSorted: boolean,
+    skipIds?: ReadonlySet<string>,
+  ): TimelineAsset[] {
+    const cache = new GroupInsertionCache();
+    for (const asset of bucketTimelineAssets(bucketAssets)) {
+      if (skipIds?.has(asset.id) || this.timelineManager.isExcluded(asset)) {
         continue;
       }
-
-      this.addTimelineAsset(timelineAsset, addContext);
-    }
-    if (preSorted) {
-      return addContext.unprocessedAssets;
+      this.addTimelineAsset(asset, cache);
     }
 
-    for (const group of addContext.existingTimelineDays) {
-      group.sortAssets(this.#sortOrder);
+    if (!preSorted) {
+      cache.sort(this, this.#sortOrder);
     }
 
-    if (addContext.newTimelineDays.size > 0) {
-      this.sortTimelineDays();
-    }
-
-    addContext.sort(this, this.#sortOrder);
-
-    return addContext.unprocessedAssets;
+    return cache.unprocessedAssets;
   }
 
-  /**
-   * One page of a flat order (S-15): every asset in one group, in exactly the order the server sent
-   * them. Nothing is regrouped by date or re-sorted. The dates to check (FL-1410) are one such group,
-   * under this month's title.
-   */
-  addOrderedAssets(bucketAssets: TimeBucketAssetResponseDto) {
-    let timelineDay = this.timelineDays[0];
-    if (!timelineDay) {
-      timelineDay = new TimelineDay(this, 0, 1, this.toCheck ? this.title : '', this.#dateType);
-      this.timelineDays.push(timelineDay);
+  /** Appends all assets into a single day group preserving exact server order (flat orders & dates-to-check). */
+  addOrderedAssets(bucketAssets: TimeBucketAssetResponseDto): void {
+    let day = this.timelineDays[0];
+    if (!day) {
+      day = new TimelineDay(this, 0, 1, this.toCheck ? this.title : '', this.#dateType);
+      this.timelineDays.push(day);
     }
-    for (const timelineAsset of bucketTimelineAssets(bucketAssets)) {
-      if (!this.timelineManager.isExcluded(timelineAsset)) {
-        timelineDay.viewerAssets.push(new ViewerAsset(timelineAsset));
+
+    for (const asset of bucketTimelineAssets(bucketAssets)) {
+      if (!this.timelineManager.isExcluded(asset)) {
+        day.viewerAssets.push(new ViewerAsset(asset));
       }
     }
   }
 
-  addTimelineAsset(timelineAsset: TimelineAsset, addContext: GroupInsertionCache) {
-    const dateTime = getOrderingDate(timelineAsset, this.#dateType);
-
+  addTimelineAsset(timelineAsset: TimelineAsset, addContext: GroupInsertionCache): void {
+    const orderingDate = getOrderingDate(timelineAsset, this.#dateType);
     const { year, month } = this.yearMonth;
-    if (month !== dateTime.month || year !== dateTime.year) {
+
+    if (orderingDate.year !== year || orderingDate.month !== month) {
       addContext.unprocessedAssets.push(timelineAsset);
       return;
     }
 
-    // FL-936: a year or a decade is its own group, keyed apart from the real 1 January
     const groupDay = getTimelineGroupDay(timelineAsset, this.#dateType);
-    const groupDate = groupDay === dateTime.day ? dateTime : { year, month, day: groupDay };
-    let timelineDay = addContext.getTimelineDay(groupDate) || this.findTimelineDayByDay(groupDay);
-    if (timelineDay) {
-      addContext.setTimelineDay(timelineDay, groupDate);
+    const lookupDate = groupDay === orderingDate.day ? orderingDate : { year, month, day: groupDay };
+
+    let day = addContext.getTimelineDay(lookupDate) ?? this.findTimelineDayByDay(groupDay);
+    if (day) {
+      addContext.setTimelineDay(day, lookupDate);
     } else {
       const accuracy = groupDayAccuracy(groupDay);
       const groupTitle = accuracy
         ? (formatApproximateDate(year, accuracy, get(locale), { heading: true }) ?? '')
-        : formatGroupTitle(fromTimelinePlainDate(dateTime));
-      timelineDay = new TimelineDay(this, this.timelineDays.length, groupDay, groupTitle, this.#dateType);
-      this.timelineDays.push(timelineDay);
-      addContext.setTimelineDay(timelineDay, groupDate);
-      addContext.newTimelineDays.add(timelineDay);
+        : formatGroupTitle(fromTimelinePlainDate(orderingDate));
+      day = new TimelineDay(this, this.timelineDays.length, groupDay, groupTitle, this.#dateType);
+      this.timelineDays.push(day);
+      addContext.setTimelineDay(day, lookupDate);
+      addContext.newTimelineDays.add(day);
     }
 
-    const viewerAsset = new ViewerAsset(timelineAsset);
-    timelineDay.viewerAssets.push(viewerAsset);
-    addContext.changedTimelineDays.add(timelineDay);
+    day.viewerAssets.push(new ViewerAsset(timelineAsset));
+    addContext.changedTimelineDays.add(day);
   }
 
-  get viewId() {
-    const { year, month, page } = this.yearMonth;
-    return year + '-' + month + (page === undefined ? '' : `-${page}`);
-  }
-
-  #initializingGeometry = false;
-
-  initializeGeometry(index: number, top: number) {
-    this.#indexHint = index;
-    this.#top = top;
-    this.#initializingGeometry = true;
-    try {
-      updateGeometry(this.timelineManager, this, { invalidateHeight: false });
-    } finally {
-      this.#initializingGeometry = false;
-    }
-  }
-
-  /** Sync cached index and cumulative top in a single O(M) pass after batched height updates. */
-  syncPosition(index: number, top: number) {
-    this.#indexHint = index;
-    if (this.#top !== top) {
-      this.#top = top;
-    }
-  }
-
-  set height(height: number) {
-    if (this.#height === height) {
-      return;
-    }
-    const timelineManager = this.timelineManager;
-    const index = this.#index;
-    const heightDelta = height - this.#height;
-    this.#height = height;
-    // A month a refresh replaced is no longer laid out: moving the current months by it would shift them.
-    if (index === -1 || this.#initializingGeometry) {
-      return;
-    }
-    if (timelineManager.isHeightBatched) {
-      timelineManager.markHeightBatchDirty();
-      return;
-    }
-    const previousTimelineMonth = timelineManager.months[index - 1];
-    if (previousTimelineMonth) {
-      const newTop = previousTimelineMonth.#top + previousTimelineMonth.#height;
-      if (this.#top !== newTop) {
-        this.#top = newTop;
+  findTimelineDayForAsset(asset: TimelineAsset): TimelineDay | undefined {
+    for (const day of this.timelineDays) {
+      if (day.viewerAssets.some((entry) => entry.id === asset.id)) {
+        return day;
       }
     }
-    if (heightDelta === 0) {
-      return;
-    }
-    for (let cursor = index + 1; cursor < timelineManager.months.length; cursor++) {
-      const timelineMonth = this.timelineManager.months[cursor];
-      const newTop = timelineMonth.#top + heightDelta;
-      if (timelineMonth.#top !== newTop) {
-        timelineMonth.#top = newTop;
-      }
-    }
-    // A flow change (FL-143) keeps the scroll position itself: it knows which part of the month moved.
-    if (!timelineManager.viewportTopMonthIntersection || timelineManager.flowHoldsScroll || timelineManager.isAtStart) {
-      return;
-    }
-    const { month, monthBottomViewportRatio, viewportTopRatioInMonth } = timelineManager.viewportTopMonthIntersection;
-    const currentIndex = month ? timelineManager.months.indexOf(month) : -1;
-    if (!month || currentIndex < 0 || index > currentIndex) {
-      return;
-    }
-    if (index < currentIndex || monthBottomViewportRatio < 1) {
-      timelineManager.scrollBy(heightDelta);
-    } else if (index === currentIndex) {
-      const scrollTo = this.top + height * viewportTopRatioInMonth;
-      timelineManager.scrollTo(scrollTo);
-    }
+    return undefined;
   }
 
-  get height() {
-    return this.#height;
+  findTimelineDayByDay(dayNumber: number): TimelineDay | undefined {
+    return this.timelineDays.find((day) => day.day === dayNumber);
   }
 
-  #indexHint = -1;
-
-  /** Where this month is in the manager's months, found once and checked on every read. */
-  get #index(): number {
-    const months = this.timelineManager.months;
-    if (months[this.#indexHint] !== this) {
-      this.#indexHint = months.indexOf(this);
-    }
-    return this.#indexHint;
-  }
-
-  /**
-   * Whether this month opens a display group: every month when grouping by month, the newest loaded
-   * month of each year when grouping by year (in the display order), the first month for "all".
-   * Day grouping draws a header per day instead.
-   */
-  get startsGroup(): boolean {
-    const { grouping, months } = this.timelineManager;
-    // FL-1410: the dates to check are a group of their own, whatever the grouping; its pages are one
-    // group with one header (FL-1452)
-    if (this.toCheck) {
-      const at = this.#index;
-      return at <= 0 || !months[at - 1].toCheck;
-    }
-    if (grouping === 'days') {
-      return true;
-    }
-    const index = this.#index;
-    if (index <= 0) {
-      return true;
-    }
-    if (grouping === 'months') {
-      const previous = months[index - 1].yearMonth;
-      return previous.year !== this.yearMonth.year || previous.month !== this.yearMonth.month;
-    }
-    return grouping === 'years' && months[index - 1].yearMonth.year !== this.yearMonth.year;
-  }
-
-  /**
-   * The space above this month's rows: a group header, or the gap between months of one group. When
-   * a group's rows run on across months (All, and Years when not shown as cards; FL-143) that gap is
-   * the row gap, so a month boundary inside the group leaves no seam.
-   */
-  get groupHeaderHeight(): number {
-    const manager = this.timelineManager;
-    if (this.startsGroup) {
-      return manager.headerHeight;
-    }
-    return manager.continuousGroups && !manager.cells ? manager.justifiedLayoutOptions.spacing : manager.gap;
-  }
-
-  get top(): number {
-    return this.#top + this.timelineManager.topSectionHeight;
-  }
-
-  #handleLoadError(error: unknown) {
-    const _$t = get(t);
-    handleError(error, _$t('errors.failed_to_load_assets'));
-  }
-
-  findTimelineDayForAsset(asset: TimelineAsset) {
-    for (const group of this.timelineDays) {
-      if (group.viewerAssets.some((viewerAsset) => viewerAsset.id === asset.id)) {
-        return group;
-      }
-    }
-  }
-
-  findTimelineDayByDay(day: number) {
-    return this.timelineDays.find((group) => group.day === day);
-  }
-
-  findAssetAbsolutePosition(assetId: string) {
+  findAssetAbsolutePosition(assetId: string): { top: number; height: number } | undefined {
     this.timelineManager.clearDeferredLayout(this);
-    for (const group of this.timelineDays) {
-      const viewerAsset = group.viewerAssets.find((viewAsset) => viewAsset.id === assetId);
-      if (viewerAsset) {
-        if (!viewerAsset.position) {
-          console.warn('No position for asset');
-          return;
-        }
-        return {
-          top: this.top + group.top + viewerAsset.position.top + this.groupHeaderHeight,
-          height: viewerAsset.position.height,
-        };
+    for (const day of this.timelineDays) {
+      const entry = day.viewerAssets.find((candidate) => candidate.id === assetId);
+      if (!entry) {
+        continue;
       }
+      if (!entry.position) {
+        console.warn('No position for asset');
+        return undefined;
+      }
+      return {
+        top: this.top + day.top + entry.position.top + this.groupHeaderHeight,
+        height: entry.position.height,
+      };
     }
+    return undefined;
   }
 
-  *assetsIterator(options?: { startTimelineDay?: TimelineDay; startAsset?: TimelineAsset; direction?: Direction }) {
+  *assetsIterator(options?: {
+    startTimelineDay?: TimelineDay;
+    startAsset?: TimelineAsset;
+    direction?: Direction;
+  }): Generator<TimelineAsset> {
     const direction = options?.direction ?? 'earlier';
-    let { startAsset } = options ?? {};
-    const isEarlier = direction === 'earlier';
-    let groupIndex = options?.startTimelineDay
+    const forward = direction === 'earlier';
+    let startAsset = options?.startAsset;
+    let dayIndex = options?.startTimelineDay
       ? this.timelineDays.indexOf(options.startTimelineDay)
-      : isEarlier
+      : forward
         ? 0
         : this.timelineDays.length - 1;
 
-    while (groupIndex >= 0 && groupIndex < this.timelineDays.length) {
-      const group = this.timelineDays[groupIndex];
-      yield* group.assetsIterator({ startAsset, direction });
+    const step = forward ? 1 : -1;
+    while (dayIndex >= 0 && dayIndex < this.timelineDays.length) {
+      yield* this.timelineDays[dayIndex].assetsIterator({ startAsset, direction });
       startAsset = undefined;
-      groupIndex += isEarlier ? 1 : -1;
+      dayIndex += step;
     }
   }
 
-  findAssetById(assetDescriptor: AssetDescriptor) {
-    for (const asset of this.assetsIterator()) {
-      if (asset.id === assetDescriptor.id) {
-        return asset;
+  findAssetById(assetDescriptor: AssetDescriptor): TimelineAsset | undefined {
+    const targetId = assetDescriptor.id;
+    for (const day of this.timelineDays) {
+      for (const entry of day.viewerAssets) {
+        if (entry.asset.id === targetId) {
+          return entry.asset;
+        }
       }
     }
+    return undefined;
   }
 
-  cancel() {
+  cancel(): void {
     this.loader?.cancel();
   }
 
-  releaseAssets() {
+  releaseAssets(): void {
     if (this.loader?.loading) {
       return;
     }
@@ -512,70 +477,75 @@ export class TimelineMonth {
   }
 }
 
-/** The time bucket's columnar response as timeline assets, in the order the server sent them. */
+/** Yields timeline assets unpacked from a columnar time-bucket API payload in server order. */
 export function* bucketTimelineAssets(bucketAssets: TimeBucketAssetResponseDto): Generator<TimelineAsset> {
-  for (let i = 0; i < bucketAssets.id.length; i++) {
+  const count = bucketAssets.id.length;
+  for (let i = 0; i < count; i++) {
+    const id = bucketAssets.id[i];
+    const isImage = bucketAssets.isImage[i];
     const { localDateTime, fileCreatedAt } = getTimes(bucketAssets.fileCreatedAt[i], bucketAssets.localOffsetHours[i]);
+    const stackTuple = bucketAssets.stack?.[i];
 
-    const timelineAsset: TimelineAsset = {
-      city: bucketAssets.city?.[i] ?? null,
-      country: bucketAssets.country?.[i] ?? null,
-      duration: bucketAssets.duration[i],
-      id: bucketAssets.id[i],
-      visibility: bucketAssets.visibility[i],
-      lockReason: bucketAssets.lockReason?.[i] ?? null,
-      isFavorite: bucketAssets.isFavorite[i],
-      isImage: bucketAssets.isImage[i],
-      isTrashed: bucketAssets.isTrashed[i],
-      isVideo: !bucketAssets.isImage[i],
-      livePhotoVideoId: bucketAssets.livePhotoVideoId[i],
+    const asset: TimelineAsset = {
+      id,
+      ownerId: bucketAssets.ownerId[i],
+      ratio: bucketAssets.ratio[i],
+      thumbhash: bucketAssets.thumbhash[i],
       localDateTime,
       createdAt: fromISODateTimeUTCToObject(bucketAssets.createdAt[i]),
       fileCreatedAt,
-      ownerId: bucketAssets.ownerId[i],
+      visibility: bucketAssets.visibility[i],
+      lockReason: bucketAssets.lockReason?.[i] ?? null,
+      isFavorite: bucketAssets.isFavorite[i],
+      isTrashed: bucketAssets.isTrashed[i],
+      isImage,
+      isVideo: !isImage,
+      isOffline: bucketAssets.isOffline?.[i] ?? false,
+      duration: bucketAssets.duration[i],
       projectionType: bucketAssets.projectionType[i],
-      ratio: bucketAssets.ratio[i],
-      stack: bucketAssets.stack?.at(i)
+      livePhotoVideoId: bucketAssets.livePhotoVideoId[i],
+      city: bucketAssets.city?.[i] ?? null,
+      country: bucketAssets.country?.[i] ?? null,
+      people: null,
+      rating: bucketAssets.rating?.[i] ?? null,
+      originalFileName: bucketAssets.originalFileName?.[i] ?? null,
+      stack: stackTuple
         ? {
-            id: bucketAssets.stack[i]![0],
-            primaryAssetId: bucketAssets.id[i],
-            assetCount: Number.parseInt(bucketAssets.stack[i]![1]),
+            id: stackTuple[0],
+            primaryAssetId: id,
+            assetCount: Math.trunc(Number(stackTuple[1])),
           }
         : null,
-      thumbhash: bucketAssets.thumbhash[i],
-      people: null, // People are not included in the bucket assets
-      rating: bucketAssets.rating?.[i] ?? null,
-      isOffline: bucketAssets.isOffline?.[i] ?? false,
-      originalFileName: bucketAssets.originalFileName?.[i] ?? null,
     };
 
-    const latitude = bucketAssets.latitude?.[i];
-    const longitude = bucketAssets.longitude?.[i];
-    if (latitude !== undefined && latitude !== null && longitude !== undefined && longitude !== null) {
-      timelineAsset.latitude = latitude;
-      timelineAsset.longitude = longitude;
+    const lat = bucketAssets.latitude?.[i];
+    const lng = bucketAssets.longitude?.[i];
+    if (lat !== undefined && lat !== null && lng !== undefined && lng !== null) {
+      asset.latitude = lat;
+      asset.longitude = lng;
     }
-    // FL-1838: an album made from a folder that shows each photo once: the versions behind this one
+
     const versionCount = bucketAssets.versionCount?.[i];
     if (versionCount && versionCount > 1) {
-      timelineAsset.versionCount = versionCount;
+      asset.versionCount = versionCount;
     }
-    // FL-936: the column is null on nearly every page, and then nothing is added to the asset
-    const dateAccuracy = bucketAssets.dateAccuracy?.[i];
-    if (dateAccuracy) {
-      timelineAsset.dateAccuracy = dateAccuracyOf(dateAccuracy);
+
+    const accuracy = bucketAssets.dateAccuracy?.[i];
+    if (accuracy) {
+      asset.dateAccuracy = dateAccuracyOf(accuracy);
     }
-    // FL-804: the column is null on pages with no AI credentials, and absent when metadata is withheld
+
     const aiContent = bucketAssets.aiContent?.[i];
     if (aiContent) {
-      timelineAsset.aiContent = aiContent;
+      asset.aiContent = aiContent;
     }
-    // The list view's columns (S-15), where the source sends them.
+
     if (bucketAssets.width) {
-      timelineAsset.width = bucketAssets.width[i] ?? null;
-      timelineAsset.height = bucketAssets.height?.[i] ?? null;
-      timelineAsset.fileSizeInByte = bucketAssets.fileSizeInByte?.[i] ?? null;
+      asset.width = bucketAssets.width[i] ?? null;
+      asset.height = bucketAssets.height?.[i] ?? null;
+      asset.fileSizeInByte = bucketAssets.fileSizeInByte?.[i] ?? null;
     }
-    yield timelineAsset;
+
+    yield asset;
   }
 }

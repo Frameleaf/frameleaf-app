@@ -12,14 +12,12 @@ import {
   DatabaseExtension,
   FrameleafEnvironment,
   FrameleafWorker,
-  ImmichTelemetry,
   LogFormat,
   LogLevel,
   RequestHeader,
 } from 'src/enum.js';
 import { AppReleaseConfig, parseAppReleases, parseHelpLinks } from 'src/utils/app-releases.js';
 import { parseBasePath } from 'src/utils/base-path.js';
-import { EnvAlias, deprecatedEnvWarning, describeEnvName, resolveEnvAliases } from 'src/utils/env-aliases.js';
 import { MetricsEnvSchema } from 'src/utils/environment-schema.js';
 import { parseWorkerSelection } from 'src/utils/environment-values.js';
 import { parseTrustedLanCidrs } from 'src/utils/frameleaf-cloud.js';
@@ -38,9 +36,7 @@ export interface EnvData {
   configFile?: string;
   logLevel?: LogLevel;
   logFormat?: LogFormat;
-  /** FRAMELEAF_LOG_REQUESTS: API request lines at `log` level (true) or `debug` (false). */
   logRequests: boolean;
-  /** FL-962: FRAMELEAF_BASE_PATH, the sub-path a reverse proxy serves Frameleaf under (`/frameleaf`), or `''`. */
   basePath: string;
   logRetentionDays: number;
 
@@ -75,9 +71,7 @@ export interface EnvData {
   };
 
   versionCheck: {
-    /** Frameleaf Cloud release feed, asked first. */
     url: string;
-    /** Frameleaf's GitHub releases, asked only when the feed cannot answer. */
     fallbackUrl: string;
   };
 
@@ -93,7 +87,6 @@ export interface EnvData {
       admin2: string;
       cities500: string;
       naturalEarthCountriesPath: string;
-      /** FL-987: GeoNames' country list, read for each country's geonameId. */
       countries: string;
       landmarks: string;
       landmarkIcons: string;
@@ -111,32 +104,19 @@ export interface EnvData {
 
   metrics: { enabled: boolean; port: number; token?: string };
 
-  telemetry: {
-    apiPort: number;
-    microservicesPort: number;
-    metrics: Set<ImmichTelemetry>;
-  };
-
   storage: {
     ignoreMountCheckErrors: boolean;
     mediaLocation?: string;
-    /** Directories administrators may select Google Photos imports from (FL-65). */
     importRoots: string[];
-    /** FL-1477: where the built-in Imports folder is on the host, for display only (Manager sets it). */
     importsHostPath?: string | null;
-    /** Library Care recovery locations (FL-69). Searched and read only; never linked in place. */
     recoveryRoots?: RecoveryRootConfig[];
   };
 
   workers: FrameleafWorker[];
 
-  /** FL-291: the stop budget (FRAMELEAF_SHUTDOWN_GRACE_SECONDS, FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS). */
   shutdown: {
-    /** Running jobs and in-flight requests get this long to finish. */
     graceMs: number;
-    /** The supervisor kills what is left and exits. */
     deadlineMs: number;
-    /** Each worker exits by then, whatever its teardown is doing. */
     workerDeadlineMs: number;
   };
 
@@ -147,143 +127,124 @@ export interface EnvData {
     };
   };
 
-  /** Signed release destinations of this installation's apps (FL-82). */
   appReleases: AppReleaseConfig;
 
-  /** FL-408: the Studio render worker bundled with the machine-learning container. */
   studioWorker: {
     enabled: boolean;
-    /** Where the enrolment is written for the machine-learning container to read. */
     trustDir: string;
   };
 
-  /** FL-159: Frameleaf Cloud deployment configuration. `url` null means not configured. */
   frameleafCloud: {
     url: string | null;
-    /** FL-293: the push gateway's address (`FRAMELEAF_PUSH_URL`), or null: discovery's, else push is off. */
     pushUrl: string | null;
     identityDir: string | null;
-    /** FL-155: single-use headless link token, or null. */
     linkToken: string | null;
-    /** FL-154: the edge worker's direct listener. */
     edge: { port: number; bind: string; secret: string | null; acmeDirectoryUrl: string | null };
-    /** FL-158: this server's home-network address, or null. */
     localUrl: string | null;
-    /** FL-154: networks treated as home besides RFC 1918 and ULA. */
     trustedLanCidrs: string[];
-    /** Integration builds only: the extra licence JWKS file (`FRAMELEAF_LICENSE_EXTRA_JWKS_FILE`), or null. */
     licenseExtraJwksFile: string | null;
-    /** FL-926: Cloud push needs a plan (`FRAMELEAF_CLOUD_PUSH_REQUIRES_PLAN`, off by default), pending FL-908. */
     pushRequiresPlan?: boolean;
   };
 
   noColor: boolean;
   nodeVersion?: string;
-
-  /** FL-294: deprecated IMMICH_ names this environment uses, each with its FRAMELEAF_ name. */
-  deprecatedEnv: Array<Pick<EnvAlias, 'legacy' | 'current'>>;
 }
 
-const resolveHelmetFile = (helmetFile: 'true' | 'false' | string | undefined) => {
-  if (helmetFile === 'false') {
-    return;
+const FALSY_FLAG = /^(?:false|0|no|off)$/i;
+const TRUTHY_FLAG = /^(?:true|1|yes|on)$/i;
+
+const loadHelmetOptions = (setting: 'true' | 'false' | string | undefined): HelmetOptions | undefined => {
+  if (setting === 'false') {
+    return undefined;
   }
 
-  // on unless turned off: helmet.json is written to work on a plain HTTP home server too
-  helmetFile = !helmetFile || helmetFile === 'true' ? join(import.meta.dirname, '..', '..', 'helmet.json') : helmetFile;
+  const targetPath = !setting || setting === 'true' ? join(import.meta.dirname, '..', '..', 'helmet.json') : setting;
 
   try {
-    return JSON.parse(readFileSync(helmetFile).toString()) as HelmetOptions;
+    return JSON.parse(readFileSync(targetPath).toString()) as HelmetOptions;
   } catch (error) {
-    throw new Error(`Failed to read helmet file: ${helmetFile}`, { cause: error });
+    throw new Error(`Failed to read helmet file: ${targetPath}`, { cause: error });
   }
 };
 
-const parseLogRetentionDays = (value: string | undefined) => {
-  const days = value?.trim() ? Number(value) : 7;
-  if (!Number.isSafeInteger(days) || days < 1 || days > 30) {
+const resolveLogRetentionDays = (rawValue: string | undefined): number => {
+  const parsed = rawValue?.trim() ? Number(rawValue) : 7;
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 30) {
     throw new Error('FRAMELEAF_LOG_RETENTION_DAYS must be an integer between 1 and 30');
   }
-  return days;
+  return parsed;
 };
 
-/** Validates the environment once and maps it to the server's settings. */
-const getEnv = (): EnvData => {
-  // FL-294: deprecated IMMICH_ names are resolved to their FRAMELEAF_ names before validation, and a
-  // pair set to two different values refuses to start
-  const { env: resolvedEnv, deprecated: deprecatedEnv } = resolveEnvAliases(process.env);
-  const parseResult = EnvSchema.safeParse(resolvedEnv);
-  if (!parseResult.success) {
-    const messages = ['Invalid environment variables: '];
-    for (const issue of parseResult.error.issues) {
-      const path = describeEnvName(issue.path.join('.'), deprecatedEnv);
-      messages.push(`  - [${path}] ${issue.message}`);
+const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, '');
+
+const buildEnvSnapshot = (): EnvData => {
+  const parsedEnv = EnvSchema.safeParse(process.env);
+  if (!parsedEnv.success) {
+    const lines = ['Invalid environment variables: '];
+    for (const issue of parsedEnv.error.issues) {
+      lines.push(`  - [${issue.path.join('.')}] ${issue.message}`);
     }
-    throw new Error(messages.join('\n'));
+    throw new Error(lines.join('\n'));
   }
-  const dto = parseResult.data;
-  const metricsEnv = MetricsEnvSchema.safeParse(resolvedEnv);
-  if (!metricsEnv.success) {
-    throw new Error(
-      `Invalid metrics environment variables: ${metricsEnv.error.issues.map(({ path }) => path.join('.')).join(', ')}`,
-    );
+
+  const parsedMetrics = MetricsEnvSchema.safeParse(process.env);
+  if (!parsedMetrics.success) {
+    const invalidFields = parsedMetrics.error.issues.map(({ path }) => path.join('.')).join(', ');
+    throw new Error(`Invalid metrics environment variables: ${invalidFields}`);
   }
-  const helpLinks = parseHelpLinks(dto);
 
-  const workers = parseWorkerSelection(dto);
+  const values = parsedEnv.data;
+  const metrics = parsedMetrics.data;
+  const helpLinks = parseHelpLinks(values);
+  const workers = parseWorkerSelection(values);
 
-  const environment = dto.FRAMELEAF_ENV || FrameleafEnvironment.Production;
-  const buildFolder = dto.FRAMELEAF_BUILD_DATA || '/build';
-  const folders = {
-    geodata: join(buildFolder, 'geodata'),
-    web: join(buildFolder, 'www'),
-  };
+  const environment = values.FRAMELEAF_ENV || FrameleafEnvironment.Production;
+  const buildDataRoot = values.FRAMELEAF_BUILD_DATA || '/build';
+  const geodataRoot = join(buildDataRoot, 'geodata');
+  const webRoot = join(buildDataRoot, 'www');
 
-  const databaseConnection: DatabaseConnectionParams = dto.DB_URL
-    ? { connectionType: 'url', url: dto.DB_URL }
+  const dbConnection: DatabaseConnectionParams = values.DB_URL
+    ? { connectionType: 'url', url: values.DB_URL }
     : {
         connectionType: 'parts',
-        host: dto.DB_HOSTNAME || 'database',
-        port: dto.DB_PORT || 5432,
-        username: dto.DB_USERNAME || 'postgres',
-        password: dto.DB_PASSWORD || 'postgres',
-        database: dto.DB_DATABASE_NAME || 'frameleaf',
-        ssl: dto.DB_SSL_MODE || undefined,
+        host: values.DB_HOSTNAME || 'database',
+        port: values.DB_PORT || 5432,
+        username: values.DB_USERNAME || 'postgres',
+        password: values.DB_PASSWORD || 'postgres',
+        database: values.DB_DATABASE_NAME || 'frameleaf',
+        ssl: values.DB_SSL_MODE || undefined,
       };
 
-  const vectorExtension = DatabaseExtension.Vector;
-
-  const shutdownGraceMs = (dto.FRAMELEAF_SHUTDOWN_GRACE_SECONDS ?? DEFAULT_SHUTDOWN_GRACE_SECONDS) * 1000;
-  const shutdownDeadlineMs = (dto.FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS ?? DEFAULT_SHUTDOWN_DEADLINE_SECONDS) * 1000;
+  const graceMs = (values.FRAMELEAF_SHUTDOWN_GRACE_SECONDS ?? DEFAULT_SHUTDOWN_GRACE_SECONDS) * 1000;
+  const deadlineMs = (values.FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS ?? DEFAULT_SHUTDOWN_DEADLINE_SECONDS) * 1000;
 
   return {
-    host: dto.FRAMELEAF_HOST,
-    port: dto.FRAMELEAF_PORT || 2283,
-    shutdown: {
-      graceMs: shutdownGraceMs,
-      deadlineMs: shutdownDeadlineMs,
-      workerDeadlineMs: getWorkerDeadlineMs(shutdownGraceMs, shutdownDeadlineMs),
-    },
+    host: values.FRAMELEAF_HOST,
+    port: values.FRAMELEAF_PORT || 2283,
     environment,
-    configFile: dto.FRAMELEAF_CONFIG_FILE,
-    logLevel: dto.FRAMELEAF_LOG_LEVEL,
-    logFormat: dto.FRAMELEAF_LOG_FORMAT || LogFormat.Console,
-    // Read directly, not through EnvSchema: its keys are a response enum the native apps decode strictly.
-    logRetentionDays: parseLogRetentionDays(process.env.FRAMELEAF_LOG_RETENTION_DAYS),
-    logRequests: !/^(?:false|0|no|off)$/i.test(process.env.FRAMELEAF_LOG_REQUESTS?.trim() ?? ''),
+    configFile: values.FRAMELEAF_CONFIG_FILE,
+    logLevel: values.FRAMELEAF_LOG_LEVEL,
+    logFormat: values.FRAMELEAF_LOG_FORMAT || LogFormat.Console,
+    logRetentionDays: resolveLogRetentionDays(process.env.FRAMELEAF_LOG_RETENTION_DAYS),
+    logRequests: !FALSY_FLAG.test(process.env.FRAMELEAF_LOG_REQUESTS?.trim() ?? ''),
     basePath: parseBasePath(process.env.FRAMELEAF_BASE_PATH),
 
+    shutdown: {
+      graceMs,
+      deadlineMs,
+      workerDeadlineMs: getWorkerDeadlineMs(graceMs, deadlineMs),
+    },
+
     buildMetadata: {
-      build: dto.FRAMELEAF_BUILD,
-      buildUrl: dto.FRAMELEAF_BUILD_URL,
-      buildImage: dto.FRAMELEAF_BUILD_IMAGE,
-      buildImageUrl: dto.FRAMELEAF_BUILD_IMAGE_URL,
-      repository: dto.FRAMELEAF_REPOSITORY,
-      repositoryUrl: dto.FRAMELEAF_REPOSITORY_URL,
-      sourceRef: dto.FRAMELEAF_SOURCE_REF,
-      sourceCommit: dto.FRAMELEAF_SOURCE_COMMIT,
-      sourceUrl: dto.FRAMELEAF_SOURCE_COMMIT_URL,
-      // FL-135: validated https help destinations, `FRAMELEAF_*` first (see `parseHelpLinks`)
+      build: values.FRAMELEAF_BUILD,
+      buildUrl: values.FRAMELEAF_BUILD_URL,
+      buildImage: values.FRAMELEAF_BUILD_IMAGE,
+      buildImageUrl: values.FRAMELEAF_BUILD_IMAGE_URL,
+      repository: values.FRAMELEAF_REPOSITORY,
+      repositoryUrl: values.FRAMELEAF_REPOSITORY_URL,
+      sourceRef: values.FRAMELEAF_SOURCE_REF,
+      sourceCommit: values.FRAMELEAF_SOURCE_COMMIT,
+      sourceUrl: values.FRAMELEAF_SOURCE_COMMIT_URL,
       thirdPartySourceUrl: helpLinks.sourceUrl,
       thirdPartyBugFeatureUrl: helpLinks.bugFeatureUrl,
       thirdPartyDocumentationUrl: helpLinks.documentationUrl,
@@ -296,155 +257,129 @@ const getEnv = (): EnvData => {
           mount: true,
           generateId: true,
           setup: (cls, req: Request, res: Response) => {
-            const cid = req.header(RequestHeader.CorrelationId) || cls.get(CLS_ID);
-            cls.set(CLS_ID, cid);
-            res.header(RequestHeader.CorrelationId, cid);
+            const correlationId = req.header(RequestHeader.CorrelationId) || cls.get(CLS_ID);
+            cls.set(CLS_ID, correlationId);
+            res.header(RequestHeader.CorrelationId, correlationId);
           },
         },
       },
     },
 
     database: {
-      config: databaseConnection,
-      skipMigrations: dto.DB_SKIP_MIGRATIONS ?? false,
-      vectorExtension,
+      config: dbConnection,
+      skipMigrations: values.DB_SKIP_MIGRATIONS ?? false,
+      vectorExtension: DatabaseExtension.Vector,
     },
 
     helmet: {
-      config: resolveHelmetFile(dto.FRAMELEAF_HELMET_FILE),
+      config: loadHelmetOptions(values.FRAMELEAF_HELMET_FILE),
     },
 
     versionCheck: {
-      // FL-80 / FL-192: Frameleaf's own release feeds only; no Immich version service, in any environment.
       url: FRAMELEAF_RELEASE_FEED,
       fallbackUrl: FRAMELEAF_RELEASES_API,
     },
 
     network: {
-      trustedProxies: dto.FRAMELEAF_TRUSTED_PROXIES ?? ['linklocal', 'uniquelocal'],
+      trustedProxies: values.FRAMELEAF_TRUSTED_PROXIES ?? ['linklocal', 'uniquelocal'],
     },
 
     resourcePaths: {
-      lockFile: join(buildFolder, 'build-lock.json'),
+      lockFile: join(buildDataRoot, 'build-lock.json'),
       geodata: {
-        dateFile: join(folders.geodata, 'geodata-date.txt'),
-        admin1: join(folders.geodata, 'admin1CodesASCII.txt'),
-        admin2: join(folders.geodata, 'admin2Codes.txt'),
-        cities500: join(folders.geodata, citiesFile),
-        naturalEarthCountriesPath: join(folders.geodata, 'ne_10m_admin_0_countries.geojson'),
-        countries: join(folders.geodata, 'countryInfo.txt'),
-        landmarks: join(folders.geodata, 'landmarks.ndjson.gz'),
-        landmarkIcons: join(folders.geodata, 'landmark-icons'),
+        dateFile: join(geodataRoot, 'geodata-date.txt'),
+        admin1: join(geodataRoot, 'admin1CodesASCII.txt'),
+        admin2: join(geodataRoot, 'admin2Codes.txt'),
+        cities500: join(geodataRoot, citiesFile),
+        naturalEarthCountriesPath: join(geodataRoot, 'ne_10m_admin_0_countries.geojson'),
+        countries: join(geodataRoot, 'countryInfo.txt'),
+        landmarks: join(geodataRoot, 'landmarks.ndjson.gz'),
+        landmarkIcons: join(geodataRoot, 'landmark-icons'),
       },
       web: {
-        root: folders.web,
-        indexHtml: join(folders.web, 'index.html'),
+        root: webRoot,
+        indexHtml: join(webRoot, 'index.html'),
       },
-      corePlugin: join(buildFolder, 'plugins', 'immich-plugin-core'),
+      corePlugin: join(buildDataRoot, 'plugins', 'frameleaf-plugin-core'),
     },
 
     setup: {
-      allow: dto.FRAMELEAF_ALLOW_SETUP ?? true,
+      allow: values.FRAMELEAF_ALLOW_SETUP ?? true,
     },
 
-    appReleases: parseAppReleases(dto),
+    appReleases: parseAppReleases(values),
 
     studioWorker: {
-      enabled: dto.FRAMELEAF_STUDIO_WORKER ?? true,
-      trustDir: dto.FRAMELEAF_STUDIO_WORKER_TRUST_DIR ?? '/run/frameleaf/studio-worker',
+      enabled: values.FRAMELEAF_STUDIO_WORKER ?? true,
+      trustDir: values.FRAMELEAF_STUDIO_WORKER_TRUST_DIR ?? '/run/frameleaf/studio-worker',
     },
 
     frameleafCloud: {
-      url: dto.FRAMELEAF_CLOUD_URL.replace(/\/+$/, ''),
-      pushUrl: dto.FRAMELEAF_PUSH_URL ? dto.FRAMELEAF_PUSH_URL.replace(/\/+$/, '') : null,
-      identityDir: dto.FRAMELEAF_IDENTITY_DIR ?? null,
-      linkToken: dto.FRAMELEAF_LINK_TOKEN ?? null,
+      url: stripTrailingSlashes(values.FRAMELEAF_CLOUD_URL),
+      pushUrl: values.FRAMELEAF_PUSH_URL ? stripTrailingSlashes(values.FRAMELEAF_PUSH_URL) : null,
+      identityDir: values.FRAMELEAF_IDENTITY_DIR ?? null,
+      linkToken: values.FRAMELEAF_LINK_TOKEN ?? null,
       edge: {
-        port: dto.FRAMELEAF_EDGE_PORT ?? 2443,
-        bind: dto.FRAMELEAF_EDGE_BIND ?? '0.0.0.0',
-        secret: dto.FRAMELEAF_EDGE_SECRET ?? null,
-        acmeDirectoryUrl: dto.FRAMELEAF_ACME_DIRECTORY_URL ?? null,
+        port: values.FRAMELEAF_EDGE_PORT ?? 2443,
+        bind: values.FRAMELEAF_EDGE_BIND ?? '0.0.0.0',
+        secret: values.FRAMELEAF_EDGE_SECRET ?? null,
+        acmeDirectoryUrl: values.FRAMELEAF_ACME_DIRECTORY_URL ?? null,
       },
-      localUrl: dto.FRAMELEAF_LOCAL_URL ? new URL(dto.FRAMELEAF_LOCAL_URL).origin : null,
-      trustedLanCidrs: parseTrustedLanCidrs(dto.FRAMELEAF_TRUSTED_LAN_CIDRS),
-      licenseExtraJwksFile: dto.FRAMELEAF_LICENSE_EXTRA_JWKS_FILE?.trim() || null,
-      // Read directly: every EnvSchema key is published as a response enum, and a new value breaks native apps.
-      pushRequiresPlan: /^(?:true|1|yes|on)$/i.test(process.env.FRAMELEAF_CLOUD_PUSH_REQUIRES_PLAN?.trim() ?? ''),
+      localUrl: values.FRAMELEAF_LOCAL_URL ? new URL(values.FRAMELEAF_LOCAL_URL).origin : null,
+      trustedLanCidrs: parseTrustedLanCidrs(values.FRAMELEAF_TRUSTED_LAN_CIDRS),
+      licenseExtraJwksFile: values.FRAMELEAF_LICENSE_EXTRA_JWKS_FILE?.trim() || null,
+      pushRequiresPlan: TRUTHY_FLAG.test(process.env.FRAMELEAF_CLOUD_PUSH_REQUIRES_PLAN?.trim() ?? ''),
     },
 
     storage: {
-      ignoreMountCheckErrors: !!dto.FRAMELEAF_IGNORE_MOUNT_CHECK_ERRORS,
-      mediaLocation: dto.FRAMELEAF_MEDIA_LOCATION,
-      importRoots: dto.FRAMELEAF_IMPORT_ROOTS,
-      // Read directly: every EnvSchema key is published as a response enum, and a new value breaks native apps.
+      ignoreMountCheckErrors: Boolean(values.FRAMELEAF_IGNORE_MOUNT_CHECK_ERRORS),
+      mediaLocation: values.FRAMELEAF_MEDIA_LOCATION,
+      importRoots: values.FRAMELEAF_IMPORT_ROOTS,
       importsHostPath: process.env.FRAMELEAF_IMPORTS_HOST_PATH?.trim() || null,
-      recoveryRoots: parseRecoveryRoots(dto.FRAMELEAF_RECOVERY_ROOTS),
+      recoveryRoots: parseRecoveryRoots(values.FRAMELEAF_RECOVERY_ROOTS),
     },
 
     metrics: {
-      enabled: metricsEnv.data.FRAMELEAF_METRICS_ENABLED ?? false,
-      port: metricsEnv.data.FRAMELEAF_METRICS_PORT ?? 8081,
-      token: metricsEnv.data.FRAMELEAF_METRICS_TOKEN,
-    },
-
-    telemetry: {
-      apiPort: dto.IMMICH_API_METRICS_PORT || 8081,
-      microservicesPort: dto.IMMICH_MICROSERVICES_METRICS_PORT || 8082,
-      // Legacy telemetry settings cannot enable collection or export in this fork.
-      metrics: new Set<ImmichTelemetry>(),
+      enabled: metrics.FRAMELEAF_METRICS_ENABLED ?? false,
+      port: metrics.FRAMELEAF_METRICS_PORT ?? 8081,
+      token: metrics.FRAMELEAF_METRICS_TOKEN,
     },
 
     workers,
 
     plugins: {
       external: {
-        allow: dto.FRAMELEAF_ALLOW_EXTERNAL_PLUGINS ?? false,
-        installFolder: dto.FRAMELEAF_PLUGINS_INSTALL_FOLDER,
+        allow: values.FRAMELEAF_ALLOW_EXTERNAL_PLUGINS ?? false,
+        installFolder: values.FRAMELEAF_PLUGINS_INSTALL_FOLDER,
       },
     },
 
-    noColor: !!dto.NO_COLOR,
-
-    deprecatedEnv,
+    noColor: Boolean(values.NO_COLOR),
   };
 };
 
-let cached: EnvData | undefined;
+let cachedEnvData: EnvData | undefined;
 
 @Injectable()
 export class ConfigRepository {
   constructor(@Inject(IWorker) @Optional() private worker?: FrameleafWorker) {}
 
-  getEnv() {
-    if (!cached) {
-      cached = getEnv();
-    }
-
-    return cached;
+  getEnv(): EnvData {
+    cachedEnvData ??= buildEnvSnapshot();
+    return cachedEnvData;
   }
 
-  isDev() {
+  isDev(): boolean {
     return this.getEnv().environment === FrameleafEnvironment.Development;
   }
 
-  isProduction() {
+  isProduction(): boolean {
     return this.getEnv().environment === FrameleafEnvironment.Production;
   }
 
-  getWorker() {
+  getWorker(): FrameleafWorker | undefined {
     return this.worker;
   }
 }
 
-export const clearEnvCache = () => (cached = undefined);
-
-/**
- * FL-294: the one startup warning naming the deprecated IMMICH_ variables in use and their FRAMELEAF_
- * names. The supervisor calls it once; its workers resolve the same environment without repeating it.
- */
-export const warnDeprecatedEnv = (warn: (message: string) => void = console.warn) => {
-  const warning = deprecatedEnvWarning(new ConfigRepository().getEnv().deprecatedEnv);
-  if (warning) {
-    warn(warning);
-  }
-};
+export const clearEnvCache = () => (cachedEnvData = undefined);

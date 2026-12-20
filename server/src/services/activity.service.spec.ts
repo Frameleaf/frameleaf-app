@@ -1,356 +1,31 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { ReactionType } from 'src/dtos/activity.dto.js';
+import * as activityDto from 'src/dtos/activity.dto.js';
 import { AlbumKind, AlbumUserRole } from 'src/enum.js';
-import { ActivityService } from 'src/services/activity.service.js';
-import { ActivityFactory } from 'test/factories/activity.factory.js';
+import * as activityServiceMod from 'src/services/activity.service.js';
+import * as activityFactoryMod from 'test/factories/activity.factory.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
 import { getForActivity, getForAlbum } from 'test/mappers.js';
-import { newUuid, newUuids } from 'test/small.factory.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
-
-describe(ActivityService.name, () => {
-  let sut: ActivityService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(ActivityService));
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('getAll', () => {
-    it('should get all', async () => {
-      const [albumId, assetId, userId] = newUuids();
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.search.mockResolvedValue([]);
-
-      await expect(sut.getAll(AuthFactory.create({ id: userId }), { assetId, albumId })).resolves.toEqual([]);
-
-      expect(mocks.activity.search).toHaveBeenCalledWith({
-        assetId,
-        albumId,
-        isLiked: undefined,
-        othersRulesViewerId: userId,
-      });
-    });
-
-    it('should filter by type=like', async () => {
-      const [albumId, assetId, userId] = newUuids();
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.search.mockResolvedValue([]);
-
-      await expect(
-        sut.getAll(AuthFactory.create({ id: userId }), { assetId, albumId, type: ReactionType.LIKE }),
-      ).resolves.toEqual([]);
-
-      expect(mocks.activity.search).toHaveBeenCalledWith({
-        assetId,
-        albumId,
-        isLiked: true,
-        othersRulesViewerId: userId,
-      });
-    });
-
-    it('should filter by type=comment', async () => {
-      const [albumId, assetId] = newUuids();
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.search.mockResolvedValue([]);
-
-      const auth = AuthFactory.create();
-      await expect(sut.getAll(auth, { assetId, albumId, type: ReactionType.COMMENT })).resolves.toEqual([]);
-
-      expect(mocks.activity.search).toHaveBeenCalledWith({
-        assetId,
-        albumId,
-        isLiked: false,
-        othersRulesViewerId: auth.user.id,
-      });
-    });
-
-    it('should hide private NSFW asset activities when requested', async () => {
-      const [albumId, assetId, userId] = newUuids();
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.search.mockResolvedValue([]);
-
-      await expect(
-        sut.getAll({ ...AuthFactory.create({ id: userId }), hideNsfwAssets: true }, { assetId, albumId }),
-      ).resolves.toEqual([]);
-
-      expect(mocks.activity.search).toHaveBeenCalledWith({
-        assetId,
-        albumId,
-        isLiked: undefined,
-        excludeNsfw: true,
-        othersRulesViewerId: userId,
-      });
-    });
-
-    it('names the viewer as the only Locked owner in an elevated session, and nobody otherwise', async () => {
-      const [albumId, userId] = newUuids();
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.search.mockResolvedValue([]);
-
-      const elevated = AuthFactory.from({ id: userId }).session({ hasElevatedPermission: true }).build();
-      await sut.getAll(elevated, { albumId });
-      expect(mocks.activity.search).toHaveBeenCalledWith(expect.objectContaining({ albumId, lockedOwnerId: userId }));
-
-      mocks.activity.search.mockClear();
-      await sut.getAll(AuthFactory.from({ id: userId }).session().build(), { albumId });
-      expect(mocks.activity.search.mock.calls[0][0]).not.toHaveProperty('lockedOwnerId');
-    });
-  });
-
-  describe('Locked reactions', () => {
-    it('counts a Locked item only for its elevated owner', async () => {
-      const [albumId, userId] = newUuids();
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.getStatistics.mockResolvedValue({ comments: 0, likes: 0 });
-
-      const elevated = AuthFactory.from({ id: userId }).session({ hasElevatedPermission: true }).build();
-      await sut.getStatistics(elevated, { albumId });
-
-      expect(mocks.activity.getStatistics).toHaveBeenCalledWith({
-        albumId,
-        assetId: undefined,
-        lockedOwnerId: userId,
-        revealLockedOwnerId: userId,
-        othersRulesViewerId: userId,
-      });
-    });
-
-    it("keeps Locked items in view for the duplicate-like check of the caller's own reactions", async () => {
-      const [albumId, assetId, userId] = newUuids();
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
-      mocks.album.getAssetIds.mockResolvedValue(new Set([assetId]));
-      mocks.activity.search.mockResolvedValue([]);
-      mocks.activity.create.mockResolvedValue(
-        getForActivity(ActivityFactory.create({ userId, albumId, assetId, isLiked: true })),
-      );
-
-      await sut.create(AuthFactory.create({ id: userId }), { albumId, assetId, type: ReactionType.LIKE });
-
-      expect(mocks.activity.search).toHaveBeenCalledWith(
-        expect.objectContaining({ userId, assetId, albumId, isLiked: true, includeLocked: true }),
-      );
-    });
-  });
-
-  describe('getStatistics', () => {
-    it('should get the comment and like count', async () => {
-      const [albumId, assetId] = newUuids();
-
-      mocks.activity.getStatistics.mockResolvedValue({ comments: 1, likes: 3 });
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-
-      await expect(sut.getStatistics(AuthFactory.create(), { assetId, albumId })).resolves.toEqual({
-        comments: 1,
-        likes: 3,
-      });
-    });
-
-    it('should hide private NSFW asset statistics when requested', async () => {
-      const [albumId, assetId] = newUuids();
-
-      mocks.activity.getStatistics.mockResolvedValue({ comments: 0, likes: 0 });
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-
-      const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
-      await expect(sut.getStatistics(auth, { assetId, albumId })).resolves.toEqual({
-        comments: 0,
-        likes: 0,
-      });
-
-      expect(mocks.activity.getStatistics).toHaveBeenCalledWith({
-        albumId,
-        assetId,
-        excludeNsfw: true,
-        othersRulesViewerId: auth.user.id,
-      });
-    });
-  });
-
-  describe('addComment', () => {
-    /** The item the reaction names is readable by the caller and is in the album. */
-    const assetInAlbum = (assetId: string) => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
-      mocks.album.getAssetIds.mockResolvedValue(new Set([assetId]));
-    };
-
-    it('should require access to the album', async () => {
-      const [albumId, assetId] = newUuids();
-
-      await expect(
-        sut.create(AuthFactory.create(), { albumId, assetId, type: ReactionType.COMMENT, comment: 'comment' }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('should create a comment', async () => {
-      const [albumId, assetId, userId] = newUuids();
-      const activity = ActivityFactory.create({ albumId, assetId, userId });
-
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      assetInAlbum(assetId);
-      mocks.activity.create.mockResolvedValue(getForActivity(activity));
-
-      await sut.create(AuthFactory.create({ id: userId }), {
-        albumId,
-        assetId,
-        type: ReactionType.COMMENT,
-        comment: 'comment',
-      });
-
-      expect(mocks.activity.create).toHaveBeenCalledWith({
-        userId: activity.userId,
-        albumId: activity.albumId,
-        assetId: activity.assetId,
-        comment: 'comment',
-        isLiked: false,
-      });
-    });
-
-    it('should require asset read access before creating hidden-mode asset activity', async () => {
-      const [albumId, assetId, userId] = newUuids();
-      const activity = ActivityFactory.create({ albumId, assetId, userId });
-
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      assetInAlbum(assetId);
-      mocks.activity.create.mockResolvedValue(getForActivity(activity));
-
-      await sut.create(
-        { ...AuthFactory.create({ id: userId }), hideNsfwAssets: true },
-        {
-          albumId,
-          assetId,
-          type: ReactionType.COMMENT,
-          comment: 'comment',
-        },
-      );
-
-      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(userId, new Set([assetId]), undefined, true);
-      expect(mocks.activity.create).toHaveBeenCalledWith({
-        userId,
-        albumId,
-        assetId,
-        comment: 'comment',
-        isLiked: false,
-      });
-    });
-
-    it('refuses a reaction on an item a caller who hides content cannot read', async () => {
-      const [albumId, assetId, userId] = newUuids();
-
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
-      mocks.album.getAssetIds.mockResolvedValue(new Set([assetId]));
-
-      await expect(
-        sut.create(
-          { ...AuthFactory.create({ id: userId }), hideNsfwAssets: true },
-          { albumId, assetId, type: ReactionType.COMMENT, comment: 'hi' },
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(userId, new Set([assetId]), undefined, true);
-      expect(mocks.activity.create).not.toHaveBeenCalled();
-    });
-
-    it('refuses a reaction on an item that is not in the album', async () => {
-      const [albumId, assetId, userId] = newUuids();
-
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.search.mockResolvedValue([]);
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
-      mocks.album.getAssetIds.mockResolvedValue(new Set());
-
-      await expect(
-        sut.create(AuthFactory.create({ id: userId }), { albumId, assetId, type: ReactionType.LIKE }),
-      ).rejects.toThrow('Asset is not in the album');
-
-      expect(mocks.album.getAssetIds).toHaveBeenCalledWith(albumId, [assetId]);
-      expect(mocks.activity.create).not.toHaveBeenCalled();
-    });
-
-    it('should fail because activity is disabled for the album', async () => {
-      const [albumId, assetId] = newUuids();
-      const activity = ActivityFactory.create({ albumId, assetId });
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.activity.create.mockResolvedValue(getForActivity(activity));
-
-      await expect(
-        sut.create(AuthFactory.create(), { albumId, assetId, type: ReactionType.COMMENT, comment: 'comment' }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('should create a like', async () => {
-      const [albumId, assetId, userId] = newUuids();
-      const activity = ActivityFactory.create({ userId, albumId, assetId, isLiked: true });
-
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      assetInAlbum(assetId);
-      mocks.activity.create.mockResolvedValue(getForActivity(activity));
-      mocks.activity.search.mockResolvedValue([]);
-
-      await sut.create(AuthFactory.create({ id: userId }), { albumId, assetId, type: ReactionType.LIKE });
-
-      expect(mocks.activity.create).toHaveBeenCalledWith({ userId: activity.userId, albumId, assetId, isLiked: true });
-    });
-
-    it('should skip if like exists', async () => {
-      const [albumId, assetId] = newUuids();
-      const activity = ActivityFactory.create({ albumId, assetId, isLiked: true });
-
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
-      mocks.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
-      assetInAlbum(assetId);
-      mocks.activity.search.mockResolvedValue([getForActivity(activity)]);
-
-      await sut.create(AuthFactory.create(), { albumId, assetId, type: ReactionType.LIKE });
-
-      expect(mocks.activity.create).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('delete', () => {
-    it('should require access', async () => {
-      await expect(sut.delete(AuthFactory.create(), newUuid())).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.activity.delete).not.toHaveBeenCalled();
-    });
-
-    it('should let the activity owner delete a comment', async () => {
-      const activity = ActivityFactory.create();
-
-      mocks.access.activity.checkOwnerAccess.mockResolvedValue(new Set([activity.id]));
-      mocks.activity.getById.mockResolvedValue(getForActivity(activity));
-      mocks.activity.delete.mockResolvedValue();
-
-      await sut.delete(AuthFactory.create(), activity.id);
-
-      expect(mocks.activity.delete).toHaveBeenCalledWith(activity.id);
-    });
-
-    it('should let the album owner delete a comment', async () => {
-      const activity = ActivityFactory.create();
-
-      mocks.access.activity.checkAlbumOwnerAccess.mockResolvedValue(new Set([activity.id]));
-      mocks.activity.getById.mockResolvedValue(getForActivity(activity));
-      mocks.activity.delete.mockResolvedValue();
-
-      await sut.delete(AuthFactory.create(), activity.id);
-
-      expect(mocks.activity.delete).toHaveBeenCalledWith(activity.id);
-    });
-
+import * as smallFactoryMod from 'test/small.factory.js';
+import { type ServiceMocks, newTestService } from 'test/utils.js';
+
+const { ReactionType } = activityDto;
+const { ActivityService } = activityServiceMod;
+const { ActivityFactory } = activityFactoryMod;
+const { AuthFactory } = authFactoryMod;
+const { newUuid, newUuids } = smallFactoryMod;
+describe('ActivityService', runActivityServiceSpecs);
+function runActivityServiceSpecs() {
+  let sut!: InstanceType<typeof ActivityService>;
+  let mocks!: ServiceMocks;
+  beforeEach(resetActivityMocks);
+  function resetActivityMocks() {
+    const harness = newTestService(ActivityService);
+    sut = harness.sut;
+    mocks = harness.mocks;
+  }
+  describe('delete', runDeleteSpaceSpecs);
+  function runDeleteSpaceSpecs() {
     describe('in a shared space (FL-55)', () => {
       it('removes a comment together with its replies', async () => {
         const auth = AuthFactory.create();
@@ -384,5 +59,346 @@ describe(ActivityService.name, () => {
         expect(mocks.activity.delete).not.toHaveBeenCalled();
       });
     });
-  });
-});
+  }
+
+  const ctx = () => ({ service: sut, deps: mocks });
+  registerActivityGroup('getAll', buildActivityGetAllCases(ctx));
+  registerActivityGroup('locked item handling', buildActivityLockedCases(ctx));
+  registerActivityGroup('getStatistics', buildActivityStatsCases(ctx));
+  registerActivityGroup('create', buildActivityCreateCases(ctx));
+  registerActivityGroup('delete (permissions)', buildActivityDeleteCases(ctx));
+}
+
+type ActivityCtx = () => { service: InstanceType<typeof ActivityService>; deps: ServiceMocks };
+type SpecEntry = [string, () => unknown];
+
+function registerActivityGroup(title: string, entries: SpecEntry[]) {
+  describe(title, registerEntries);
+  function registerEntries() {
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+  }
+}
+
+function grantAlbumRead(deps: ServiceMocks, albumId: string) {
+  deps.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
+}
+
+function grantReactionTarget(deps: ServiceMocks, albumId: string, assetId: string) {
+  deps.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
+  deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+  deps.album.getAssetIds.mockResolvedValue(new Set([assetId]));
+}
+
+function buildActivityGetAllCases(ctx: ActivityCtx): SpecEntry[] {
+  const reactionModes = [
+    { label: 'all reaction types', type: undefined, expectedIsLiked: undefined },
+    { label: 'likes only', type: ReactionType.LIKE, expectedIsLiked: true },
+    { label: 'comments only', type: ReactionType.COMMENT, expectedIsLiked: false },
+  ] as const;
+  return [
+    [
+      'instantiates cleanly',
+      () => {
+        expect(ctx().service).toBeDefined();
+      },
+    ],
+    ...reactionModes.map(({ label, type, expectedIsLiked }): SpecEntry => [
+      `queries ${label} for an accessible album`,
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, viewerId] = newUuids();
+        const principal = AuthFactory.create({ id: viewerId });
+        grantAlbumRead(deps, albumId);
+        deps.activity.search.mockResolvedValue([]);
+        const result = await service.getAll(principal, { albumId, assetId, ...(type ? { type } : {}) });
+        expect(result).toEqual([]);
+        expect(deps.activity.search).toHaveBeenCalledWith({
+          assetId,
+          albumId,
+          isLiked: expectedIsLiked,
+          othersRulesViewerId: viewerId,
+        });
+      },
+    ]),
+    [
+      'excludes NSFW asset reactions when the caller hides NSFW content',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, viewerId] = newUuids();
+        const principal = { ...AuthFactory.create({ id: viewerId }), hideNsfwAssets: true };
+        grantAlbumRead(deps, albumId);
+        deps.activity.search.mockResolvedValue([]);
+        await expect(service.getAll(principal, { albumId, assetId })).resolves.toEqual([]);
+        expect(deps.activity.search).toHaveBeenCalledWith({
+          assetId,
+          albumId,
+          isLiked: undefined,
+          excludeNsfw: true,
+          othersRulesViewerId: viewerId,
+        });
+      },
+    ],
+    [
+      'passes lockedOwnerId only for elevated sessions',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, viewerId] = newUuids();
+        grantAlbumRead(deps, albumId);
+        deps.activity.search.mockResolvedValue([]);
+        const elevatedAuth = AuthFactory.from({ id: viewerId }).session({ hasElevatedPermission: true }).build();
+        await service.getAll(elevatedAuth, { albumId });
+        expect(deps.activity.search).toHaveBeenCalledWith(
+          expect.objectContaining({ albumId, lockedOwnerId: viewerId }),
+        );
+        deps.activity.search.mockClear();
+        const standardAuth = AuthFactory.from({ id: viewerId }).session().build();
+        await service.getAll(standardAuth, { albumId });
+        expect(deps.activity.search.mock.calls[0][0]).not.toHaveProperty('lockedOwnerId');
+      },
+    ],
+  ];
+}
+
+function buildActivityLockedCases(ctx: ActivityCtx): SpecEntry[] {
+  return [
+    [
+      'includes locked counts only for the elevated owner',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, viewerId] = newUuids();
+        grantAlbumRead(deps, albumId);
+        deps.activity.getStatistics.mockResolvedValue({ comments: 0, likes: 0 });
+        const elevatedAuth = AuthFactory.from({ id: viewerId }).session({ hasElevatedPermission: true }).build();
+        await service.getStatistics(elevatedAuth, { albumId });
+        expect(deps.activity.getStatistics).toHaveBeenCalledWith({
+          albumId,
+          assetId: undefined,
+          lockedOwnerId: viewerId,
+          revealLockedOwnerId: viewerId,
+          othersRulesViewerId: viewerId,
+        });
+      },
+    ],
+    [
+      'includes locked items during duplicate-like detection for the caller',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, viewerId] = newUuids();
+        grantReactionTarget(deps, albumId, assetId);
+        deps.activity.search.mockResolvedValue([]);
+        deps.activity.create.mockResolvedValue(
+          getForActivity(ActivityFactory.create({ userId: viewerId, albumId, assetId, isLiked: true })),
+        );
+        await service.create(AuthFactory.create({ id: viewerId }), { albumId, assetId, type: ReactionType.LIKE });
+        expect(deps.activity.search).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: viewerId, assetId, albumId, isLiked: true, includeLocked: true }),
+        );
+      },
+    ],
+  ];
+}
+
+function buildActivityStatsCases(ctx: ActivityCtx): SpecEntry[] {
+  return [
+    [
+      'returns aggregated comment and like totals',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId] = newUuids();
+        grantAlbumRead(deps, albumId);
+        deps.activity.getStatistics.mockResolvedValue({ comments: 1, likes: 3 });
+        await expect(service.getStatistics(AuthFactory.create(), { albumId, assetId })).resolves.toEqual({
+          comments: 1,
+          likes: 3,
+        });
+      },
+    ],
+    [
+      'passes excludeNsfw when the caller hides NSFW assets',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId] = newUuids();
+        const principal = { ...AuthFactory.create(), hideNsfwAssets: true };
+        grantAlbumRead(deps, albumId);
+        deps.activity.getStatistics.mockResolvedValue({ comments: 0, likes: 0 });
+        await expect(service.getStatistics(principal, { albumId, assetId })).resolves.toEqual({
+          comments: 0,
+          likes: 0,
+        });
+        expect(deps.activity.getStatistics).toHaveBeenCalledWith({
+          albumId,
+          assetId,
+          excludeNsfw: true,
+          othersRulesViewerId: principal.user.id,
+        });
+      },
+    ],
+  ];
+}
+
+function buildActivityCreateCases(ctx: ActivityCtx): SpecEntry[] {
+  return [
+    [
+      'rejects callers without create access on the album',
+      async () => {
+        const { service } = ctx();
+        const [albumId, assetId] = newUuids();
+        await expect(
+          service.create(AuthFactory.create(), { albumId, assetId, type: ReactionType.COMMENT, comment: 'hello' }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      },
+    ],
+    [
+      'rejects reactions when album activity is disabled even if readable',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId] = newUuids();
+        const record = ActivityFactory.create({ albumId, assetId });
+        grantAlbumRead(deps, albumId);
+        deps.activity.create.mockResolvedValue(getForActivity(record));
+        await expect(
+          service.create(AuthFactory.create(), { albumId, assetId, type: ReactionType.COMMENT, comment: 'hello' }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      },
+    ],
+    [
+      'persists a new comment reaction',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, authorId] = newUuids();
+        const record = ActivityFactory.create({ albumId, assetId, userId: authorId });
+        grantReactionTarget(deps, albumId, assetId);
+        deps.activity.create.mockResolvedValue(getForActivity(record));
+        await service.create(AuthFactory.create({ id: authorId }), {
+          albumId,
+          assetId,
+          type: ReactionType.COMMENT,
+          comment: 'great shot',
+        });
+        expect(deps.activity.create).toHaveBeenCalledWith({
+          userId: authorId,
+          albumId,
+          assetId,
+          comment: 'great shot',
+          isLiked: false,
+        });
+      },
+    ],
+    [
+      'checks hidden-mode asset read access before persisting a comment',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, authorId] = newUuids();
+        const record = ActivityFactory.create({ albumId, assetId, userId: authorId });
+        const principal = { ...AuthFactory.create({ id: authorId }), hideNsfwAssets: true };
+        grantReactionTarget(deps, albumId, assetId);
+        deps.activity.create.mockResolvedValue(getForActivity(record));
+        await service.create(principal, { albumId, assetId, type: ReactionType.COMMENT, comment: 'visible item' });
+        expect(deps.access.asset.checkOwnerAccess).toHaveBeenCalledWith(authorId, new Set([assetId]), undefined, true);
+        expect(deps.activity.create).toHaveBeenCalledWith({
+          userId: authorId,
+          albumId,
+          assetId,
+          comment: 'visible item',
+          isLiked: false,
+        });
+      },
+    ],
+    [
+      'blocks reactions on assets hidden from the caller',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, authorId] = newUuids();
+        const principal = { ...AuthFactory.create({ id: authorId }), hideNsfwAssets: true };
+        deps.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+        deps.album.getAssetIds.mockResolvedValue(new Set([assetId]));
+        await expect(
+          service.create(principal, { albumId, assetId, type: ReactionType.COMMENT, comment: 'blocked' }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.access.asset.checkOwnerAccess).toHaveBeenCalledWith(authorId, new Set([assetId]), undefined, true);
+        expect(deps.activity.create).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'blocks reactions targeting an asset outside the album',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, authorId] = newUuids();
+        deps.access.activity.checkCreateAccess.mockResolvedValue(new Set([albumId]));
+        deps.activity.search.mockResolvedValue([]);
+        deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+        deps.album.getAssetIds.mockResolvedValue(new Set());
+        await expect(
+          service.create(AuthFactory.create({ id: authorId }), { albumId, assetId, type: ReactionType.LIKE }),
+        ).rejects.toThrow('Asset is not in the album');
+        expect(deps.album.getAssetIds).toHaveBeenCalledWith(albumId, [assetId]);
+        expect(deps.activity.create).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'persists a new like when none exists yet',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId, authorId] = newUuids();
+        const record = ActivityFactory.create({ userId: authorId, albumId, assetId, isLiked: true });
+        grantReactionTarget(deps, albumId, assetId);
+        deps.activity.search.mockResolvedValue([]);
+        deps.activity.create.mockResolvedValue(getForActivity(record));
+        await service.create(AuthFactory.create({ id: authorId }), { albumId, assetId, type: ReactionType.LIKE });
+        expect(deps.activity.create).toHaveBeenCalledWith({ userId: authorId, albumId, assetId, isLiked: true });
+      },
+    ],
+    [
+      'returns the existing like without inserting a duplicate',
+      async () => {
+        const { service, deps } = ctx();
+        const [albumId, assetId] = newUuids();
+        const existing = ActivityFactory.create({ albumId, assetId, isLiked: true });
+        grantAlbumRead(deps, albumId);
+        grantReactionTarget(deps, albumId, assetId);
+        deps.activity.search.mockResolvedValue([getForActivity(existing)]);
+        await service.create(AuthFactory.create(), { albumId, assetId, type: ReactionType.LIKE });
+        expect(deps.activity.create).not.toHaveBeenCalled();
+      },
+    ],
+  ];
+}
+
+function buildActivityDeleteCases(ctx: ActivityCtx): SpecEntry[] {
+  const owners = [
+    {
+      role: 'activity owner',
+      grant: (deps: ServiceMocks, id: string) => deps.access.activity.checkOwnerAccess.mockResolvedValue(new Set([id])),
+    },
+    {
+      role: 'album owner',
+      grant: (deps: ServiceMocks, id: string) =>
+        deps.access.activity.checkAlbumOwnerAccess.mockResolvedValue(new Set([id])),
+    },
+  ];
+  return [
+    [
+      'rejects deletion when caller lacks activity or album ownership',
+      async () => {
+        const { service, deps } = ctx();
+        await expect(service.delete(AuthFactory.create(), newUuid())).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.activity.delete).not.toHaveBeenCalled();
+      },
+    ],
+    ...owners.map(({ role, grant }): SpecEntry => [
+      `allows the ${role} to remove a comment`,
+      async () => {
+        const { service, deps } = ctx();
+        const record = ActivityFactory.create();
+        grant(deps, record.id);
+        deps.activity.getById.mockResolvedValue(getForActivity(record));
+        deps.activity.delete.mockResolvedValue();
+        await service.delete(AuthFactory.create(), record.id);
+        expect(deps.activity.delete).toHaveBeenCalledWith(record.id);
+      },
+    ]),
+  ];
+}

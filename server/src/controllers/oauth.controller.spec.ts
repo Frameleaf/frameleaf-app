@@ -5,108 +5,128 @@ import { mediumFactory } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(OAuthController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(AuthService);
+function createOAuthHarness() {
+  const authService = mockBaseService(AuthService);
+  let context: ControllerContext;
+
+  const init = async () => {
+    context = await controllerSetup(OAuthController, [{ provide: AuthService, useValue: authService }]);
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    authService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+
+  return { authService, client, dispose, init, reset };
+}
+
+describe('OAuthController', () => {
+  const harness = createOAuthHarness();
 
   beforeAll(async () => {
-    ctx = await controllerSetup(OAuthController, [{ provide: AuthService, useValue: service }]);
-    return () => ctx.close();
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
-  describe('GET /oauth/frameleaf-mobile-redirect (FL-131)', () => {
-    it('forwards the callback to the Frameleaf app without authentication', async () => {
-      service.getFrameleafMobileRedirect.mockReturnValue('frameleaf-auth:///oauth-callback?code=abc&state=xyz');
+  describe('GET /oauth/frameleaf-mobile-redirect', () => {
+    it('redirects unauthenticated mobile callback requests to the Frameleaf URI scheme', async () => {
+      const targetRedirect = 'frameleaf-auth:///oauth-callback?code=abc&state=xyz';
+      harness.authService.getFrameleafMobileRedirect.mockReturnValue(targetRedirect);
 
-      const { status, headers } = await request(ctx.getHttpServer()).get(
-        '/oauth/frameleaf-mobile-redirect?code=abc&state=xyz',
-      );
+      const response = await harness.client().get('/oauth/frameleaf-mobile-redirect?code=abc&state=xyz');
 
-      expect(status).toBe(307);
-      expect(headers.location).toBe('frameleaf-auth:///oauth-callback?code=abc&state=xyz');
-      expect(service.getFrameleafMobileRedirect).toHaveBeenCalledWith(
+      expect(response.status).toBe(307);
+      expect(response.headers.location).toBe(targetRedirect);
+      expect(harness.authService.getFrameleafMobileRedirect).toHaveBeenCalledWith(
         expect.stringContaining('/oauth/frameleaf-mobile-redirect?code=abc&state=xyz'),
       );
     });
   });
 
   describe('POST /oauth/authorize', () => {
-    it('should require a redirect uri', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/oauth/authorize').send({});
+    it('rejects requests missing redirectUri without invoking authorize', async () => {
+      const response = await harness.client().post('/oauth/authorize').send({});
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
         factory.responses.validationError([
           { path: ['redirectUri'], message: 'Invalid input: expected string, received undefined' },
         ]),
       );
-      expect(service.authorize).not.toHaveBeenCalled();
+      expect(harness.authService.authorize).not.toHaveBeenCalled();
     });
   });
 
   describe('POST /oauth/callback', () => {
-    it('rejects a non-boolean cookie preference before authentication', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('rejects non-boolean rememberMe values before executing callback', async () => {
+      const response = await harness
+        .client()
         .post('/oauth/callback')
         .send({ url: 'https://example.test/auth/login?code=test', rememberMe: 'false' });
-      expect(status).toBe(400);
-      expect(service.callback).not.toHaveBeenCalled();
+
+      expect(response.status).toBe(400);
+      expect(harness.authService.callback).not.toHaveBeenCalled();
     });
 
-    it.each([undefined, true, false])('sets callback cookie persistence for rememberMe=%s', async (rememberMe) => {
-      service.callback.mockResolvedValue(mediumFactory.loginResponse());
-      const { status, headers } = await request(ctx.getHttpServer())
-        .post('/oauth/callback')
-        .send({ url: 'https://example.test/auth/login?code=test', rememberMe });
+    it.each([undefined, true, false])(
+      'clears PKCE cookies and applies session cookie persistence when rememberMe is %s',
+      async (rememberMe) => {
+        harness.authService.callback.mockResolvedValue(mediumFactory.loginResponse());
 
-      expect(status).toBe(201);
-      const cookies = headers['set-cookie'];
-      expect(cookies).toHaveLength(5);
-      expect(cookies[0]).toContain('immich_oauth_state=;');
-      expect(cookies[1]).toContain('immich_oauth_code_verifier=;');
-      for (const cookie of cookies.slice(2)) {
-        expect(cookie.includes('Max-Age=34560000')).toBe(rememberMe !== false);
-        expect(cookie.includes('Expires=')).toBe(rememberMe !== false);
-        expect(cookie.includes('HttpOnly')).toBe(!cookie.startsWith('immich_is_authenticated='));
-        expect(cookie).toContain('SameSite=Lax');
-        expect(cookie).toContain('Path=/');
-      }
-    });
+        const response = await harness
+          .client()
+          .post('/oauth/callback')
+          .send({ url: 'https://example.test/auth/login?code=test', rememberMe });
 
-    it('should require a url', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/oauth/callback').send({});
+        expect(response.status).toBe(201);
+        const setCookieHeaders = response.headers['set-cookie'];
+        expect(setCookieHeaders).toHaveLength(5);
+        expect(setCookieHeaders[0]).toContain('frameleaf_oauth_state=;');
+        expect(setCookieHeaders[1]).toContain('frameleaf_oauth_code_verifier=;');
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['url'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
-    });
+        const shouldPersist = rememberMe !== false;
+        for (const authCookie of setCookieHeaders.slice(2)) {
+          expect(authCookie.includes('Max-Age=34560000')).toBe(shouldPersist);
+          expect(authCookie.includes('Expires=')).toBe(shouldPersist);
+          expect(authCookie.includes('HttpOnly')).toBe(!authCookie.startsWith('frameleaf_is_authenticated='));
+          expect(authCookie).toContain('SameSite=Lax');
+          expect(authCookie).toContain('Path=/');
+        }
+      },
+    );
 
-    it('should not allow an empty url', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/oauth/callback').send({ url: '' });
+    it.each([
+      {
+        label: 'missing url',
+        payload: {},
+        message: 'Invalid input: expected string, received undefined',
+      },
+      {
+        label: 'empty url',
+        payload: { url: '' },
+        message: 'Too small: expected string to have >=1 characters',
+      },
+    ])('rejects callback payload with $label', async ({ payload, message }) => {
+      const response = await harness.client().post('/oauth/callback').send(payload);
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['url'], message: 'Too small: expected string to have >=1 characters' },
-        ]),
-      );
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(factory.responses.validationError([{ path: ['url'], message }]));
     });
   });
 
   describe('POST /oauth/backchannel-logout', () => {
-    it('should require a logout token', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/oauth/backchannel-logout').send({});
+    it('rejects requests omitting logout_token', async () => {
+      const response = await harness.client().post('/oauth/backchannel-logout').send({});
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
         factory.responses.validationError([
           { path: ['logout_token'], message: 'Invalid input: expected string, received undefined' },
         ]),

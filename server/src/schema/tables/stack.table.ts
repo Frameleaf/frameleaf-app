@@ -1,52 +1,46 @@
-import {
-  AfterDeleteTrigger,
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { stack_delete_audit } from 'src/schema/functions.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
+import * as fn from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('stack')
-@UpdatedAtTrigger('stack_updatedAt')
-@AfterDeleteTrigger({
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: stack_delete_audit,
+  function: fn.stack_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
-@TimelineChangeTrigger('stack_timeline_change')
+};
+
+/** Frameleaf 1.4.0 schema definition for manual and automatic burst asset stacks. */
+@sql.Table({ name: 'stack' })
+@schema.UpdatedAtTrigger('stack_updatedAt')
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@schema.TimelineChangeTrigger('stack_timeline_change')
 export class StackTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateIdColumn()
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn()
+  updateId!: sql.Generated<string>;
 
-  //TODO: Add constraint to ensure primary asset exists in the assets array
-  @ForeignKeyColumn(() => AssetTable, { nullable: false, unique: true })
+  /** Lead asset displayed as the stack cover; unique across all stacks. */
+  @sql.ForeignKeyColumn(() => AssetTable, { nullable: false, unique: true })
   primaryAssetId!: string;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   ownerId!: string;
 
-  /** FL-953: made by automatic burst stacking, so turning that off removes it and unstacking it is remembered. */
-  @Column({ type: 'boolean', default: false })
-  isAutomatic!: Generated<boolean>;
+  /** Marks stacks created by automatic burst grouping so preferences and unstacking stay tracked (FL-953). */
+  @sql.Column({ type: 'boolean', default: false })
+  isAutomatic!: sql.Generated<boolean>;
 
-  /** FL-953: the pick rule that chose the primary; null once the owner picks the top photo themselves. */
-  @Column({ type: 'smallint', nullable: true })
+  /** Cover-selection heuristic version for automatic stacks; null once manually overridden (FL-953). */
+  @sql.Column({ type: 'smallint', nullable: true })
   autoVersion!: number | null;
 }

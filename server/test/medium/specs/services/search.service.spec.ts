@@ -28,130 +28,875 @@ import { SearchService } from 'src/services/search.service.js';
 import { upsertTags } from 'src/utils/tag.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
-import { getActiveForkKyselyDB as getKyselyDB } from 'test/utils.js';
+import { getActiveForkKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(SearchService, {
-    database: db || defaultDatabase,
+const createSearchHarness = (database?: Kysely<DB>) =>
+  newMediumService(SearchService, {
+    database: database ?? sharedDb,
     real: [
       AccessRepository,
       AssetRepository,
       ConfigRepository,
       DatabaseRepository,
       MapRepository,
-      SearchRepository,
       PartnerRepository,
       PersonRepository,
+      SearchRepository,
       SystemMetadataRepository,
       TagRepository,
     ],
     mock: [LoggingRepository],
   });
+
+type SearchHarnessCtx = ReturnType<typeof createSearchHarness>['ctx'];
+type SearchAuth = Parameters<SearchService['searchMetadata']>[0];
+type SearchMetadataRequest = Parameters<SearchService['searchMetadata']>[1];
+
+const querySortedAssetIds = async (
+  service: SearchService,
+  auth: SearchAuth,
+  request: SearchMetadataRequest,
+): Promise<string[]> => {
+  const result = await service.searchMetadata(auth, request);
+  return result.assets.items.map((item) => item.id).toSorted();
 };
 
-const idsForFilter = async (sut: SearchService, userId: string, imageEnrichment: ImageEnrichmentFilter) => {
-  const response = await sut.searchMetadata(factory.auth({ user: { id: userId } }), { imageEnrichment });
-  return response.assets.items.map(({ id }) => id);
+const queryIdsByEnrichment = async (
+  service: SearchService,
+  ownerId: string,
+  enrichment: ImageEnrichmentFilter,
+): Promise<string[]> => {
+  const result = await service.searchMetadata(factory.auth({ user: { id: ownerId } }), {
+    imageEnrichment: enrichment,
+  });
+  return result.assets.items.map((item) => item.id);
 };
 
-const nsfwMetadata = (isNsfw: boolean, review?: { action: string; isNsfw: boolean }) => ({
+const buildNsfwEnrichment = (flagged: boolean, review?: { action: string; isNsfw: boolean }) => ({
   nsfwDetection: {
     status: 'success',
-    result: { isNsfw, score: isNsfw ? 0.95 : 0.05, labels: { explicit: isNsfw ? 0.95 : 0.05 } },
-    ...(review && { review }),
+    result: {
+      isNsfw: flagged,
+      score: flagged ? 0.95 : 0.05,
+      labels: { explicit: flagged ? 0.95 : 0.05 },
+    },
+    ...(review ? { review } : {}),
   },
 });
 
+const buildHiddenRule = (
+  ownerId: string,
+  overrides: Partial<Pick<HiddenContentFilter, 'tagIds' | 'personIds' | 'petIds' | 'includeNsfw'>> = {},
+): HiddenContentFilter => ({
+  userId: ownerId,
+  includeNsfw: overrides.includeNsfw ?? true,
+  tagIds: overrides.tagIds ?? [],
+  personIds: overrides.personIds ?? [],
+  petIds: overrides.petIds ?? [],
+  scope: 'owned',
+});
+
+const createAssetWithExif = async (
+  ctx: SearchHarnessCtx,
+  assetDto: Parameters<SearchHarnessCtx['newAsset']>[0],
+  exifFields: Omit<Parameters<SearchHarnessCtx['newExif']>[0], 'assetId'>,
+) => {
+  const { asset } = await ctx.newAsset(assetDto);
+  await ctx.newExif({ assetId: asset.id, ...exifFields });
+  return asset;
+};
+
+const recordBestPhotoScore = (assetId: string, ownerId: string, score: number) =>
+  sharedDb
+    .insertInto('asset_best_photo_score')
+    .values({ assetId, ownerId, score, scoreVersion: 1, computedAt: new Date() })
+    .execute();
+
+const utcMidnight = (isoDate: string) => new Date(`${isoDate}T00:00:00.000Z`);
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getActiveForkKyselyDB();
 });
 
 describe(SearchService.name, () => {
-  it('should work', () => {
-    const { sut } = setup();
+  it('constructs the search service with medium test repositories', () => {
+    const { sut } = createSearchHarness();
     expect(sut).toBeDefined();
   });
 
-  describe('landmarks (FL-353)', () => {
-    const park = { id: 'Q181185', name: 'Disneyland', kind: 'theme_park', latitude: 33.8121, longitude: -117.919 };
-    const tower = { id: 'Q243', name: 'Eiffel Tower', kind: 'tower', latitude: 48.8584, longitude: 2.2945 };
-    // A wide area around the park, and a lesser monument within reach of every photo of the tower.
-    const resort = {
+  describe('large asset and random asset queries', () => {
+    it('returns large assets ordered from largest byte size to smallest', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      const byteSizes = [12_334, 599, 123_456];
+      const created = [];
+      for (const fileSizeInByte of byteSizes) {
+        created.push(await createAssetWithExif(ctx, { ownerId: user.id }, { fileSizeInByte }));
+      }
+
+      const viewerAuth = factory.auth({ user: { id: user.id } });
+      await expect(sut.searchLargeAssets(viewerAuth, {})).resolves.toEqual([
+        expect.objectContaining({ id: created[2].id }),
+        expect.objectContaining({ id: created[0].id }),
+        expect.objectContaining({ id: created[1].id }),
+      ]);
+    });
+
+    it('omits locked items from random sampling in a standard session', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+
+      const results = await sut.searchRandom(factory.auth({ user: { id: user.id } }), {});
+      expect(results).toHaveLength(0);
+    });
+  });
+
+  describe('search suggestions', () => {
+    it('excludes blank EXIF strings while retaining null when includeNull is enabled', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      await createAssetWithExif(ctx, { ownerId: user.id }, { make: 'Canon' });
+      await createAssetWithExif(ctx, { ownerId: user.id }, { make: '' });
+
+      const values = await sut.getSearchSuggestions(factory.auth({ user: { id: user.id } }), {
+        type: SearchSuggestionType.CAMERA_MAKE,
+        includeNull: true,
+      });
+
+      expect(values).toEqual(['Canon', null]);
+    });
+  });
+
+  describe('stacking and session visibility filters', () => {
+    it('omits all members of a stack when withStacked is false', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      const { asset: lead } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: member } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: standalone } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newStack({ ownerId: user.id }, [lead.id, member.id]);
+
+      const page = await sut.searchMetadata(factory.auth({ user: { id: user.id } }), { withStacked: false });
+      expect(page.assets.items).toHaveLength(1);
+      expect(page.assets.items[0].id).toBe(standalone.id);
+    });
+
+    describe('locked visibility handling with withStacked disabled', () => {
+      it('hides locked items during an ordinary session', async () => {
+        const { sut, ctx } = createSearchHarness();
+        const { user } = await ctx.newUser();
+
+        await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+
+        const page = await sut.searchMetadata(factory.auth({ user: { id: user.id } }), { withStacked: false });
+        expect(page.assets.items).toHaveLength(0);
+      });
+
+      it('exposes locked items during an elevated session', async () => {
+        const { sut, ctx } = createSearchHarness();
+        const { user } = await ctx.newUser();
+
+        await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+
+        const elevatedAuth = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
+        const page = await sut.searchMetadata(elevatedAuth, { withStacked: false });
+        expect(page.assets.items).toHaveLength(1);
+      });
+    });
+  });
+
+  describe('album scope authorization', () => {
+    it('includes media from an album shared directly with the requester', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user: recipient } = await ctx.newUser();
+      const { user: owner } = await ctx.newUser();
+
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
+      const { album } = await ctx.newAlbum({ ownerId: owner.id });
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+      await ctx.newAlbumUser({ albumId: album.id, userId: recipient.id, role: AlbumUserRole.Editor });
+
+      const page = await sut.searchMetadata(factory.auth({ user: { id: recipient.id } }), { albumIds: [album.id] });
+      expect(page.assets.items).toHaveLength(1);
+    });
+
+    it('rejects queries for an unshared partner album even when partner sharing is active', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user: viewer } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+
+      await ctx.newPartner({ sharedById: partner.id, sharedWithId: viewer.id });
+
+      const { asset } = await ctx.newAsset({ ownerId: partner.id });
+      const { album } = await ctx.newAlbum({ ownerId: partner.id });
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+
+      await expect(
+        sut.searchMetadata(factory.auth({ user: { id: viewer.id } }), { albumIds: [album.id] }),
+      ).rejects.toThrow('Not found or no album.read access');
+    });
+  });
+
+  describe('statistics and person filtering', () => {
+    it('counts assets associated with the requested personGroupId', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const { person } = await ctx.newPerson({ ownerId: user.id });
+      await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+
+      const stats = await sut.searchStatistics(factory.auth({ user: { id: user.id } }), {
+        personIds: [person.personGroupId],
+      });
+      expect(stats).toEqual({ total: 1 });
+    });
+
+    it('returns a zero total when no media contains the requested person', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const { person } = await ctx.newPerson({ ownerId: user.id });
+
+      const stats = await sut.searchStatistics(factory.auth({ user: { id: user.id } }), {
+        personIds: [person.personGroupId],
+      });
+      expect(stats).toEqual({ total: 0 });
+    });
+
+    it('never counts a partner locked asset when querying locked statistics in an elevated session', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user: viewer } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+
+      await ctx.newPartner({ sharedById: partner.id, sharedWithId: viewer.id });
+      await ctx.newAsset({ ownerId: partner.id, visibility: AssetVisibility.Locked });
+
+      const elevatedAuth = factory.auth({ user: { id: viewer.id }, session: { hasElevatedPermission: true } });
+      const stats = await sut.searchStatistics(elevatedAuth, { visibility: AssetVisibility.Locked });
+      expect(stats).toEqual({ total: 0 });
+    });
+  });
+
+  describe('partner locked asset isolation', () => {
+    const seedPartnerFixture = async (ctx: SearchHarnessCtx) => {
+      const { user: viewer } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: partner.id, sharedWithId: viewer.id });
+
+      const viewerLocked = await createAssetWithExif(
+        ctx,
+        { ownerId: viewer.id, visibility: AssetVisibility.Locked },
+        { fileSizeInByte: 1000 },
+      );
+      const partnerPublic = await createAssetWithExif(ctx, { ownerId: partner.id }, { fileSizeInByte: 1000 });
+      const partnerLocked = await createAssetWithExif(
+        ctx,
+        { ownerId: partner.id, visibility: AssetVisibility.Locked },
+        { fileSizeInByte: 1000 },
+      );
+
+      const elevatedAuth = factory.auth({ user: { id: viewer.id }, session: { hasElevatedPermission: true } });
+      return { viewer, partner, viewerLocked, partnerPublic, partnerLocked, elevatedAuth };
+    };
+
+    it('returns only the requester locked item in an elevated metadata query and omits partner rows', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { elevatedAuth, viewerLocked, partnerPublic, partnerLocked } = await seedPartnerFixture(ctx);
+
+      const page = await sut.searchMetadata(elevatedAuth, {});
+      const returnedIds = page.assets.items.map((item) => item.id);
+
+      // FL-326: partner rows are never searched directly; shared items arrive as copies in the viewer library.
+      expect(returnedIds).toEqual([viewerLocked.id]);
+      expect(returnedIds).not.toContain(partnerPublic.id);
+      expect(returnedIds).not.toContain(partnerLocked.id);
+    });
+
+    it('excludes partner locked items from elevated statistics, random sampling, and large asset results', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { elevatedAuth, partnerLocked } = await seedPartnerFixture(ctx);
+
+      await expect(sut.searchStatistics(elevatedAuth, {})).resolves.toEqual({ total: 1 });
+
+      const sampled = await sut.searchRandom(elevatedAuth, { size: 50 });
+      expect(sampled.map((item) => item.id)).not.toContain(partnerLocked.id);
+
+      const largest = await sut.searchLargeAssets(elevatedAuth, { size: 50 });
+      expect(largest.map((item) => item.id)).not.toContain(partnerLocked.id);
+    });
+
+    it('never exposes partner locked items even inside a shared album', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { viewer, partner, elevatedAuth, partnerPublic, partnerLocked } = await seedPartnerFixture(ctx);
+
+      const { album } = await ctx.newAlbum({ ownerId: partner.id });
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: partnerPublic.id });
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: partnerLocked.id });
+      await ctx.newAlbumUser({ albumId: album.id, userId: viewer.id, role: AlbumUserRole.Editor });
+
+      const albumResults = await sut.searchMetadata(elevatedAuth, { albumIds: [album.id] });
+      expect(albumResults.assets.items.map((item) => item.id)).toEqual([partnerPublic.id]);
+
+      const lockedAlbumResults = await sut.searchMetadata(elevatedAuth, {
+        albumIds: [album.id],
+        visibility: AssetVisibility.Locked,
+      });
+      expect(lockedAlbumResults.assets.items).toEqual([]);
+    });
+  });
+
+  describe('structured pagination, privacy, and enrichment', () => {
+    it('paginates structured metadata queries while enforcing privacy and enrichment filters consistently', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const { user: otherUser } = await ctx.newUser();
+
+      const smaller = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id, type: AssetType.Image },
+        { fileSizeInByte: 1 },
+      );
+      const larger = await createAssetWithExif(ctx, { ownerId: user.id, type: AssetType.Image }, { fileSizeInByte: 2 });
+      const { asset: flaggedNsfw } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
+      await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+      await ctx.newAsset({ ownerId: user.id, type: AssetType.Image, visibility: AssetVisibility.Locked });
+      await ctx.newAsset({ ownerId: otherUser.id, type: AssetType.Image });
+
+      await ctx.newMetadata({
+        assetId: flaggedNsfw.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true),
+      });
+
+      const filteredAuth = { ...factory.auth({ user }), hideNsfwAssets: true };
+      const imageFilter = { type: { eq: AssetType.Image } };
+      const ascBySize = { field: SearchOrderField.FileSizeInBytes, direction: AssetOrder.Asc };
+
+      const firstPage = await sut.searchMetadata(filteredAuth, {
+        filter: imageFilter,
+        orderBy: ascBySize,
+        size: 1,
+      });
+      expect(firstPage.assets.items.map((item) => item.id)).toEqual([smaller.id]);
+      expect(firstPage.assets.nextCursor).toEqual(expect.any(String));
+
+      const secondPage = await sut.searchMetadata(filteredAuth, {
+        filter: imageFilter,
+        orderBy: ascBySize,
+        size: 1,
+        cursor: firstPage.assets.nextCursor!,
+      });
+      expect(secondPage.assets.items.map((item) => item.id)).toEqual([larger.id]);
+      expect(secondPage.assets.nextCursor).toBeNull();
+
+      await expect(sut.searchStatistics(filteredAuth, { filter: imageFilter })).resolves.toEqual({ total: 2 });
+
+      const randomSample = await sut.searchRandom(filteredAuth, { filter: imageFilter });
+      expect(randomSample.map((item) => item.id).toSorted()).toEqual([smaller.id, larger.id].toSorted());
+
+      const nsfwOnly = await sut.searchMetadata(factory.auth({ user }), {
+        filter: imageFilter,
+        imageEnrichment: ImageEnrichmentFilter.Nsfw,
+      });
+      expect(nsfwOnly.assets.items.map((item) => item.id)).toEqual([flaggedNsfw.id]);
+    });
+  });
+
+  describe('NSFW hiding and suppressed content controls', () => {
+    it('evaluates private ML review state rather than visible tags when hiding NSFW results', async () => {
+      const { sut, ctx } = createSearchHarness(await getActiveForkKyselyDB());
+      const { user } = await ctx.newUser();
+
+      const { asset: cleanAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: unreviewedFlagged } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: reviewedSafe } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: reviewedFlagged } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: taggedOnly } = await ctx.newAsset({ ownerId: user.id });
+
+      await ctx.newMetadata({
+        assetId: unreviewedFlagged.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true),
+      });
+      await ctx.newMetadata({
+        assetId: reviewedSafe.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true, { action: 'marked-safe', isNsfw: false }),
+      });
+      await ctx.newMetadata({
+        assetId: reviewedFlagged.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(false, { action: 'marked-nsfw', isNsfw: true }),
+      });
+
+      const [nsfwTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['nsfw'] });
+      await ctx.newTagAsset({ tagIds: [nsfwTag.id], assetIds: [taggedOnly.id] });
+
+      const hidingAuth = { ...factory.auth({ user: { id: user.id } }), hideNsfwAssets: true };
+      const hiddenResult = await sut.searchMetadata(hidingAuth, {});
+      const visibleIds = hiddenResult.assets.items.map((item) => item.id);
+
+      expect(visibleIds).toEqual(expect.arrayContaining([cleanAsset.id, reviewedSafe.id, taggedOnly.id]));
+      expect(visibleIds).not.toContain(unreviewedFlagged.id);
+      expect(visibleIds).not.toContain(reviewedFlagged.id);
+
+      const unfilteredResult = await sut.searchMetadata(factory.auth({ user: { id: user.id } }), {});
+      expect(unfilteredResult.assets.items.map((item) => item.id)).toEqual(
+        expect.arrayContaining([unreviewedFlagged.id, reviewedFlagged.id]),
+      );
+    });
+
+    it('isolates tag, person, and NSFW suppressed media under suppressedOnly across query shapes', async () => {
+      const { sut, ctx } = createSearchHarness(await getActiveForkKyselyDB());
+      const { user } = await ctx.newUser();
+
+      const { asset: normalAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: byTag } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: byPerson } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: byNsfw } = await ctx.newAsset({ ownerId: user.id });
+
+      const [medicalTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['medical'] });
+      await ctx.newTagAsset({ tagIds: [medicalTag.id], assetIds: [byTag.id] });
+
+      const { person: hiddenPerson } = await ctx.newPerson({ ownerId: user.id, name: 'Private Person' });
+      await ctx.newAssetFace({ assetId: byPerson.id, personGroupId: hiddenPerson.personGroupId });
+
+      await ctx.newMetadata({
+        assetId: byNsfw.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true),
+      });
+
+      const suppressionRule = buildHiddenRule(user.id, {
+        tagIds: [medicalTag.id],
+        personIds: [hiddenPerson.personGroupId],
+      });
+      const standardHiddenAuth = {
+        ...factory.auth({ user: { id: user.id } }),
+        hideNsfwAssets: true,
+        hiddenContent: suppressionRule,
+      };
+      const elevatedSuppressedAuth = {
+        ...factory.auth({ user: { id: user.id } }),
+        session: { id: factory.uuid(), hasElevatedPermission: true },
+        suppressedContent: suppressionRule,
+      };
+
+      for (const queryShape of [{}, { filter: {} }] as const) {
+        const normalPage = await sut.searchMetadata(standardHiddenAuth, queryShape);
+        expect(normalPage.assets.items.map((item) => item.id)).toEqual([normalAsset.id]);
+
+        const suppressedPage = await sut.searchMetadata(elevatedSuppressedAuth, {
+          ...queryShape,
+          suppressedOnly: true,
+        });
+        const suppressedIds = suppressedPage.assets.items.map((item) => item.id);
+        expect(suppressedIds).toEqual(expect.arrayContaining([byTag.id, byPerson.id, byNsfw.id]));
+        expect(suppressedIds).not.toEqual(expect.arrayContaining([normalAsset.id]));
+
+        await expect(
+          sut.searchStatistics(elevatedSuppressedAuth, { ...queryShape, suppressedOnly: true }),
+        ).resolves.toEqual({ total: 3 });
+      }
+    });
+  });
+
+  describe('ML image enrichment filters', () => {
+    it('classifies NSFW review outcomes, review tags, and enrichment job failures', async () => {
+      const { sut, ctx } = createSearchHarness(await getActiveForkKyselyDB());
+      const { user } = await ctx.newUser();
+
+      const { asset: pendingNsfw } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: confirmedNsfw } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: clearedSafe } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: manuallyTaggedReview } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: failedDescription } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: failedClassifier } = await ctx.newAsset({ ownerId: user.id });
+
+      await ctx.newMetadata({
+        assetId: pendingNsfw.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true),
+      });
+      await ctx.newMetadata({
+        assetId: confirmedNsfw.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true, { action: 'accepted', isNsfw: true }),
+      });
+      await ctx.newMetadata({
+        assetId: clearedSafe.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: buildNsfwEnrichment(true, { action: 'marked-safe', isNsfw: false }),
+      });
+      await ctx.newMetadata({
+        assetId: failedDescription.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: { description: { status: 'failed', error: 'model unavailable' } },
+      });
+      await ctx.newMetadata({
+        assetId: failedClassifier.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: { nsfwDetection: { status: 'failed', error: 'classifier unavailable' } },
+      });
+
+      const [reviewQueueTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['nsfw_review'] });
+      await ctx.newTagAsset({ tagIds: [reviewQueueTag.id], assetIds: [manuallyTaggedReview.id] });
+
+      const nsfwIds = await queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.Nsfw);
+      expect(nsfwIds).toEqual(expect.arrayContaining([pendingNsfw.id, confirmedNsfw.id]));
+      expect(nsfwIds).not.toEqual(expect.arrayContaining([clearedSafe.id]));
+
+      await expect(queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.NsfwReview)).resolves.toEqual(
+        expect.arrayContaining([pendingNsfw.id, manuallyTaggedReview.id]),
+      );
+      await expect(queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.NsfwReviewed)).resolves.toEqual(
+        expect.arrayContaining([confirmedNsfw.id, clearedSafe.id]),
+      );
+
+      const overridden = await queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.NsfwOverridden);
+      expect(overridden).toEqual(expect.arrayContaining([clearedSafe.id]));
+      expect(overridden).not.toContain(confirmedNsfw.id);
+      expect(overridden).not.toContain(pendingNsfw.id);
+
+      await expect(queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.ImageDescriptionFailed)).resolves.toEqual(
+        expect.arrayContaining([failedDescription.id]),
+      );
+      await expect(queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.NsfwDetectionFailed)).resolves.toEqual(
+        expect.arrayContaining([failedClassifier.id]),
+      );
+    });
+
+    it('finds still images lacking completed enrichment outputs while excluding videos', async () => {
+      const { sut, ctx } = createSearchHarness(await getActiveForkKyselyDB());
+      const { user } = await ctx.newUser();
+
+      const { asset: unenriched } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: describedOnly } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: classifiedOnly } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: clip } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+
+      await ctx.newMetadata({
+        assetId: describedOnly.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: { description: { status: 'success' } },
+      });
+      await ctx.newMetadata({
+        assetId: classifiedOnly.id,
+        key: AssetMetadataKey.MlEnrichment,
+        value: { nsfwDetection: { status: 'success' } },
+      });
+
+      const withoutDescription = await queryIdsByEnrichment(
+        sut,
+        user.id,
+        ImageEnrichmentFilter.MissingImageDescription,
+      );
+      expect(withoutDescription).toEqual(expect.arrayContaining([unenriched.id, classifiedOnly.id]));
+      expect(withoutDescription).not.toContain(describedOnly.id);
+      expect(withoutDescription).not.toContain(clip.id);
+
+      const withoutNsfw = await queryIdsByEnrichment(sut, user.id, ImageEnrichmentFilter.MissingNsfwDetection);
+      expect(withoutNsfw).toEqual(expect.arrayContaining([unenriched.id, describedOnly.id]));
+      expect(withoutNsfw).not.toContain(classifiedOnly.id);
+      expect(withoutNsfw).not.toContain(clip.id);
+    });
+  });
+
+  describe('Explore privacy thresholds and hydration safety (FL-137)', () => {
+    it.each(['another owner', 'Locked', 'hidden', 'archived', 'trashed', 'video'] as const)(
+      'prevents %s media from satisfying the Explore city threshold',
+      async (disqualifiedKind) => {
+        const { sut, ctx } = createSearchHarness();
+        const { user } = await ctx.newUser();
+        const { user: otherUser } = await ctx.newUser();
+
+        const qualifyingIds: string[] = [];
+        for (let idx = 0; idx < 4; idx++) {
+          const item = await createAssetWithExif(
+            ctx,
+            { ownerId: user.id, type: AssetType.Image },
+            { city: 'Private threshold' },
+          );
+          qualifyingIds.push(item.id);
+        }
+
+        const visibilityByKind =
+          disqualifiedKind === 'Locked'
+            ? AssetVisibility.Locked
+            : disqualifiedKind === 'archived'
+              ? AssetVisibility.Archive
+              : AssetVisibility.Timeline;
+
+        const disqualified = await createAssetWithExif(
+          ctx,
+          {
+            ownerId: disqualifiedKind === 'another owner' ? otherUser.id : user.id,
+            type: disqualifiedKind === 'video' ? AssetType.Video : AssetType.Image,
+            visibility: visibilityByKind,
+          },
+          { city: 'Private threshold' },
+        );
+
+        if (disqualifiedKind === 'trashed') {
+          await ctx.softDeleteAsset(disqualified.id);
+        }
+
+        const [privateTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['Private'] });
+        if (disqualifiedKind === 'hidden') {
+          await ctx.newTagAsset({ tagIds: [privateTag.id], assetIds: [disqualified.id] });
+        }
+
+        const viewerAuth = {
+          ...factory.auth({ user }),
+          hiddenContent: buildHiddenRule(user.id, { tagIds: [privateTag.id] }),
+        };
+
+        const fetchCitySection = async () =>
+          (await sut.getExploreData(viewerAuth)).find((section) => section.fieldName === 'exifInfo.city');
+
+        await expect(fetchCitySection()).resolves.toEqual({ fieldName: 'exifInfo.city', items: [] });
+
+        const fifthVisible = await createAssetWithExif(
+          ctx,
+          { ownerId: user.id, type: AssetType.Image },
+          { city: 'Private threshold' },
+        );
+        qualifyingIds.push(fifthVisible.id);
+
+        const citySection = await fetchCitySection();
+        expect(citySection?.items).toHaveLength(1);
+        expect(citySection?.items[0].value).toBe('Private threshold');
+        expect(qualifyingIds).toContain(citySection?.items[0].data.id);
+
+        await ctx.newMetadata({
+          assetId: fifthVisible.id,
+          key: AssetMetadataKey.MlEnrichment,
+          value: buildNsfwEnrichment(true),
+        });
+        await expect(fetchCitySection()).resolves.toEqual({ fieldName: 'exifInfo.city', items: [] });
+      },
+    );
+
+    it.each([
+      ['exifInfo.city', 'Locked'],
+      ['exifInfo.city', 'suppressed'],
+      ['createdAt', 'Locked'],
+      ['createdAt', 'suppressed'],
+    ] as const)(
+      'drops a %s cover item that becomes %s between selection and hydration',
+      async (sectionField, privacyChange) => {
+        const { sut, ctx } = createSearchHarness();
+        const { user } = await ctx.newUser();
+
+        for (let idx = 0; idx < 5; idx++) {
+          await createAssetWithExif(ctx, { ownerId: user.id, type: AssetType.Image }, { city: 'Hydration privacy' });
+        }
+
+        const [privateTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['Private'] });
+        const viewerAuth = {
+          ...factory.auth({ user }),
+          hiddenContent: buildHiddenRule(user.id, { tagIds: [privateTag.id] }),
+        };
+
+        const baseline = await sut.getExploreData(viewerAuth);
+        expect(baseline.find((section) => section.fieldName === 'exifInfo.city')?.items).toHaveLength(1);
+        expect(baseline.find((section) => section.fieldName === 'createdAt')?.items).toHaveLength(5);
+
+        const assetRepo = ctx.get(AssetRepository);
+        const originalHydrate = assetRepo.getByIdsWithAllRelationsButStacks.bind(assetRepo);
+        let targetAssetId = '';
+        const expectedBatchSize = sectionField === 'exifInfo.city' ? 1 : 5;
+
+        // City and recent sections hydrate concurrently; match by batch cardinality to mutate the target cover in flight.
+        const hydrateSpy = vi
+          .spyOn(assetRepo, 'getByIdsWithAllRelationsButStacks')
+          .mockImplementation(async (...args) => {
+            if (!targetAssetId && args[0].length === expectedBatchSize) {
+              targetAssetId = args[0][0];
+              expect(targetAssetId).toBeDefined();
+              if (privacyChange === 'Locked') {
+                await assetRepo.lock([targetAssetId], AssetLockReason.Marked, user.id);
+              } else {
+                await ctx.newTagAsset({ tagIds: [privateTag.id], assetIds: [targetAssetId] });
+              }
+            }
+            return originalHydrate(...args);
+          });
+
+        const afterMutation = await sut.getExploreData(viewerAuth);
+        hydrateSpy.mockRestore();
+
+        expect(targetAssetId).not.toBe('');
+        const targetItems = afterMutation.find((section) => section.fieldName === sectionField)?.items ?? [];
+        expect(targetItems).toHaveLength(sectionField === 'exifInfo.city' ? 0 : 4);
+        expect(targetItems.map((entry) => entry.data.id)).not.toContain(targetAssetId);
+
+        // An elevated owner session without suppression still sees the item in Explore.
+        const unlockedView = await sut.getExploreData(factory.auth({ user, session: { hasElevatedPermission: true } }));
+        expect(
+          unlockedView.find((section) => section.fieldName === 'createdAt')?.items.map((entry) => entry.data.id),
+        ).toContain(targetAssetId);
+      },
+    );
+  });
+
+  describe('city counts and photo city listing (FL-51)', () => {
+    it('counts visible timeline photos and videos per city while listing only photo cities', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const { user: otherUser } = await ctx.newUser();
+
+      const seedCityMedia = (city: string, assetDto: Parameters<SearchHarnessCtx['newAsset']>[0]) =>
+        createAssetWithExif(ctx, assetDto, { city, latitude: 48.85, longitude: 2.35 });
+
+      await seedCityMedia('Paris', { ownerId: user.id, type: AssetType.Image });
+      await seedCityMedia('Paris', { ownerId: user.id, type: AssetType.Video });
+      await seedCityMedia('Paris', { ownerId: user.id, visibility: AssetVisibility.Locked });
+      await seedCityMedia('Rome', { ownerId: user.id });
+      await seedCityMedia('Rome', { ownerId: user.id, deletedAt: new Date() });
+      await seedCityMedia('Rome', { ownerId: user.id, visibility: AssetVisibility.Archive });
+      await seedCityMedia('Secret', { ownerId: user.id, visibility: AssetVisibility.Locked });
+      await seedCityMedia('Lisbon', { ownerId: user.id, type: AssetType.Video });
+      await seedCityMedia('Paris', { ownerId: otherUser.id });
+
+      const viewerAuth = factory.auth({ user: { id: user.id } });
+      await expect(sut.getCityAssetCounts(viewerAuth)).resolves.toEqual([
+        { city: 'Lisbon', count: 1 },
+        { city: 'Paris', count: 2 },
+        { city: 'Rome', count: 1 },
+      ]);
+
+      // Places listing surfaces photo cities only, omitting the video-only Lisbon entry.
+      const listedAssets = await sut.getAssetsByCity(viewerAuth);
+      expect(listedAssets.map((entry) => entry.exifInfo?.city)).toEqual(['Paris', 'Rome']);
+    });
+  });
+
+  describe('landmark discovery, covers, and filtering (FL-353)', () => {
+    const disneyland = {
+      id: 'Q181185',
+      name: 'Disneyland',
+      kind: 'theme_park',
+      latitude: 33.8121,
+      longitude: -117.919,
+    };
+    const eiffelTower = {
+      id: 'Q243',
+      name: 'Eiffel Tower',
+      kind: 'tower',
+      latitude: 48.8584,
+      longitude: 2.2945,
+    };
+    // Enclosing area around the theme park and a lower-ranked monument overlapping the tower.
+    const disneyResort = {
       id: 'Q1229066',
       name: 'Disneyland Resort',
       kind: 'resort',
       latitude: 33.809,
       longitude: -117.9195,
     };
-    const plaque = { id: 'Q999001', name: 'Tower plaque', kind: 'monument', latitude: 48.8584, longitude: 2.2945 };
-    const inPark = { latitude: 33.8121, longitude: -117.919, city: 'Anaheim', state: 'California', country: 'USA' };
-    const atTower = { latitude: 48.8584, longitude: 2.2945, city: 'Paris', state: null, country: 'France' };
+    const towerPlaque = {
+      id: 'Q999001',
+      name: 'Tower plaque',
+      kind: 'monument',
+      latitude: 48.8584,
+      longitude: 2.2945,
+    };
+    const anaheimSpot = {
+      latitude: 33.8121,
+      longitude: -117.919,
+      city: 'Anaheim',
+      state: 'California',
+      country: 'USA',
+    };
+    const parisSpot = {
+      latitude: 48.8584,
+      longitude: 2.2945,
+      city: 'Paris',
+      state: null,
+      country: 'France',
+    };
 
     beforeEach(async () => {
-      await defaultDatabase.deleteFrom('landmark').execute();
-      await defaultDatabase
+      await sharedDb.deleteFrom('landmark').execute();
+      await sharedDb
         .insertInto('landmark')
         .values([
-          ...[park, tower].map((place) => ({ ...place, radiusM: 500, rank: 50 })),
-          { ...resort, radiusM: 2000, rank: 30 },
-          { ...plaque, radiusM: 500, rank: 10 },
+          { ...disneyland, radiusM: 500, rank: 50 },
+          { ...eiffelTower, radiusM: 500, rank: 50 },
+          { ...disneyResort, radiusM: 2000, rank: 30 },
+          { ...towerPlaque, radiusM: 500, rank: 10 },
         ])
         .execute();
     });
 
-    it('lists the places the viewer has media at, and only their own visible media', async () => {
-      const { sut, ctx } = setup();
+    it('lists visited landmarks for only the caller visible media and deduplicates shared covers', async () => {
+      const { sut, ctx } = createSearchHarness();
       const { user } = await ctx.newUser();
-      const { user: stranger } = await ctx.newUser();
-      const at = async (ownerId: string, exif: object, asset: object = {}) => {
-        const { asset: created } = await ctx.newAsset({ ownerId, ...asset });
-        await ctx.newExif({ assetId: created.id, ...exif });
-        return created;
-      };
-      const earlier = await at(user.id, inPark, { localDateTime: new Date('2024-06-03T10:00:00Z') });
-      const latest = await at(user.id, inPark, { localDateTime: new Date('2024-06-05T10:00:00Z') });
-      const paris = await at(user.id, atTower, { localDateTime: new Date('2023-01-01T10:00:00Z') });
-      await at(user.id, inPark, { deletedAt: new Date() });
-      await at(user.id, inPark, { visibility: AssetVisibility.Locked });
-      await at(user.id, inPark, { visibility: AssetVisibility.Archive });
-      await at(stranger.id, inPark);
-      await at(user.id, { latitude: 40, longitude: -100 });
+      const { user: otherUser } = await ctx.newUser();
 
-      // The resort is listed as the wide area it is; the plaque never is, because the tower is always the
-      // better label for the same photo.
+      const earlierPark = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id, localDateTime: new Date('2024-06-03T10:00:00Z') },
+        anaheimSpot,
+      );
+      const latestPark = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id, localDateTime: new Date('2024-06-05T10:00:00Z') },
+        anaheimSpot,
+      );
+      const parisPhoto = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id, localDateTime: new Date('2023-01-01T10:00:00Z') },
+        parisSpot,
+      );
+
+      // Excluded items: trashed, locked, archived, another user's media, and an unmapped coordinate.
+      await createAssetWithExif(ctx, { ownerId: user.id, deletedAt: new Date() }, anaheimSpot);
+      await createAssetWithExif(ctx, { ownerId: user.id, visibility: AssetVisibility.Locked }, anaheimSpot);
+      await createAssetWithExif(ctx, { ownerId: user.id, visibility: AssetVisibility.Archive }, anaheimSpot);
+      await createAssetWithExif(ctx, { ownerId: otherUser.id }, anaheimSpot);
+      await createAssetWithExif(ctx, { ownerId: user.id }, { latitude: 40, longitude: -100 });
+
+      // Resort retains its broad footprint; plaque is suppressed because the tower always outranks it.
       await expect(sut.getVisitedLandmarks(factory.auth({ user }))).resolves.toEqual([
         {
-          ...resort,
+          ...disneyResort,
           radiusM: 2000,
           assetCount: 2,
           firstTakenAt: '2024-06-03T10:00:00.000Z',
           lastTakenAt: '2024-06-05T10:00:00.000Z',
-          coverAssetId: latest.id,
+          coverAssetId: latestPark.id,
           city: 'Anaheim',
           state: 'California',
           country: 'USA',
         },
         {
-          ...park,
+          ...disneyland,
           radiusM: 500,
           assetCount: 2,
           firstTakenAt: '2024-06-03T10:00:00.000Z',
           lastTakenAt: '2024-06-05T10:00:00.000Z',
-          // the resort already shows the latest photo, so the park, which shares it, takes its next best
-          coverAssetId: earlier.id,
+          // Since the resort claimed latestPark, the overlapping park selects its next candidate.
+          coverAssetId: earlierPark.id,
           city: 'Anaheim',
           state: 'California',
           country: 'USA',
         },
         {
-          ...tower,
+          ...eiffelTower,
           radiusM: 500,
           assetCount: 1,
           firstTakenAt: '2023-01-01T10:00:00.000Z',
           lastTakenAt: '2023-01-01T10:00:00.000Z',
-          coverAssetId: paris.id,
+          coverAssetId: parisPhoto.id,
           city: 'Paris',
           state: null,
           country: 'France',
@@ -159,964 +904,263 @@ describe(SearchService.name, () => {
       ]);
     });
 
-    describe('cover (FL-395)', () => {
-      const scored = (assetId: string, ownerId: string, score: number) =>
-        defaultDatabase
-          .insertInto('asset_best_photo_score')
-          .values({ assetId, ownerId, score, scoreVersion: 1, computedAt: new Date() })
-          .execute();
-      const coverOf = async (sut: SearchService, user: { id: string }, landmarkId: string) =>
-        (await sut.getVisitedLandmarks(factory.auth({ user }))).find(({ id }) => id === landmarkId)?.coverAssetId;
+    describe('cover photo selection (FL-395)', () => {
+      const fetchCoverId = async (service: SearchService, ownerId: string, landmarkId: string) =>
+        (await service.getVisitedLandmarks(factory.auth({ user: { id: ownerId } }))).find(
+          (place) => place.id === landmarkId,
+        )?.coverAssetId;
 
-      it("is the place's best photo, even when it is outside the library-wide top 60", async () => {
-        const { sut, ctx } = setup();
+      it('chooses the highest-scored photo at the landmark even when outside the global top 60', async () => {
+        const { sut, ctx } = createSearchHarness();
         const { user } = await ctx.newUser();
-        const at = async (exif: object, asset: object = {}, score?: number) => {
-          const { asset: created } = await ctx.newAsset({ ownerId: user.id, width: 4000, height: 3000, ...asset });
-          await ctx.newExif({ assetId: created.id, ...exif });
+
+        const seedScoredPhoto = async (
+          exif: Omit<Parameters<SearchHarnessCtx['newExif']>[0], 'assetId'>,
+          assetOverrides: Omit<Parameters<SearchHarnessCtx['newAsset']>[0], 'ownerId'> = {},
+          score?: number,
+        ) => {
+          const created = await createAssetWithExif(
+            ctx,
+            { ownerId: user.id, width: 4000, height: 3000, ...assetOverrides },
+            exif,
+          );
           if (score !== undefined) {
-            await scored(created.id, user.id, score);
+            await recordBestPhotoScore(created.id, user.id, score);
           }
           return created;
         };
-        // The library's best photos are all elsewhere.
-        for (let i = 0; i < 61; i++) {
-          await at({ latitude: 40, longitude: -100 }, {}, 0.9);
-        }
-        const best = await at(atTower, { localDateTime: new Date('2023-01-01T10:00:00Z') }, 0.4);
-        await at(atTower, { localDateTime: new Date('2023-01-02T10:00:00Z') }, 0.2);
-        // The latest photo there, unscored: it was the cover before FL-395.
-        await at(atTower, { localDateTime: new Date('2023-01-03T10:00:00Z') });
 
-        const top = await new BestPhotosRepository(defaultDatabase).getBestPhotos({
+        for (let idx = 0; idx < 61; idx++) {
+          await seedScoredPhoto({ latitude: 40, longitude: -100 }, {}, 0.9);
+        }
+
+        const topLocal = await seedScoredPhoto(parisSpot, { localDateTime: new Date('2023-01-01T10:00:00Z') }, 0.4);
+        await seedScoredPhoto(parisSpot, { localDateTime: new Date('2023-01-02T10:00:00Z') }, 0.2);
+        // Unscored newest photo should lose to the scored candidate.
+        await seedScoredPhoto(parisSpot, { localDateTime: new Date('2023-01-03T10:00:00Z') });
+
+        const globalTop = await new BestPhotosRepository(sharedDb).getBestPhotos({
           ownerId: user.id,
           limit: 60,
           page: 1,
         });
-        expect(top.items.map(({ id }) => id)).not.toContain(best.id);
-        await expect(coverOf(sut, user, tower.id)).resolves.toBe(best.id);
+        expect(globalTop.items.map((item) => item.id)).not.toContain(topLocal.id);
+        await expect(fetchCoverId(sut, user.id, eiffelTower.id)).resolves.toBe(topLocal.id);
       });
 
-      it('prefers a landscape photo to a better portrait one', async () => {
-        const { sut, ctx } = setup();
-        const { user } = await ctx.newUser();
-        const { asset: portrait } = await ctx.newAsset({ ownerId: user.id, width: 3000, height: 4000 });
-        const { asset: landscape } = await ctx.newAsset({ ownerId: user.id, width: 4000, height: 3000 });
-        for (const asset of [portrait, landscape]) {
-          await ctx.newExif({ assetId: asset.id, ...atTower });
-        }
-        await scored(portrait.id, user.id, 0.9);
-        await scored(landscape.id, user.id, 0.6);
-
-        await expect(coverOf(sut, user, tower.id)).resolves.toBe(landscape.id);
-      });
-
-      it.each(['archived', 'hidden', 'trashed'] as const)('is never an %s photo', async (excluded) => {
-        const { sut, ctx } = setup();
-        const { user } = await ctx.newUser();
-        const { asset: shown } = await ctx.newAsset({ ownerId: user.id, width: 4000, height: 3000 });
-        const { asset: excludedAsset } = await ctx.newAsset({
-          ownerId: user.id,
-          width: 4000,
-          height: 3000,
-          visibility:
-            excluded === 'archived'
-              ? AssetVisibility.Archive
-              : excluded === 'hidden'
-                ? AssetVisibility.Hidden
-                : AssetVisibility.Timeline,
-          deletedAt: excluded === 'trashed' ? new Date() : null,
-        });
-        for (const asset of [shown, excludedAsset]) {
-          await ctx.newExif({ assetId: asset.id, ...atTower });
-        }
-        await scored(shown.id, user.id, 0.3);
-        await scored(excludedAsset.id, user.id, 0.99);
-
-        await expect(coverOf(sut, user, tower.id)).resolves.toBe(shown.id);
-      });
-    });
-
-    it('names the best label for a photo first: the famous spot, then lesser ones, then the area around it', async () => {
-      const { ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: paris } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: paris.id, ...atTower });
-      const { asset: disney } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: disney.id, ...inPark });
-      const names = async (assetId: string) =>
-        (await ctx.get(SearchRepository).getAssetLandmarks(assetId)).map(({ name }) => name);
-
-      await expect(names(paris.id)).resolves.toEqual(['Eiffel Tower', 'Tower plaque']);
-      await expect(names(disney.id)).resolves.toEqual(['Disneyland', 'Disneyland Resort']);
-    });
-
-    it('filters a search to, or away from, landmarks', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: disney } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: disney.id, ...inPark });
-      const { asset: paris } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: paris.id, ...atTower });
-      const { asset: elsewhere } = await ctx.newAsset({ ownerId: user.id });
-      const auth = factory.auth({ user });
-      const ids = async (filter: object) =>
-        (await sut.searchMetadata(auth, { filter })).assets.items.map(({ id }) => id).sort();
-
-      await expect(ids({ landmarkIds: { any: ['Q181185'] } })).resolves.toEqual([disney.id]);
-      await expect(ids({ landmarkIds: { any: ['Q181185', 'Q243'] } })).resolves.toEqual([disney.id, paris.id].sort());
-      await expect(ids({ landmarkIds: { none: ['Q243'] } })).resolves.toEqual([disney.id, elsewhere.id].sort());
-    });
-  });
-
-  it.each(['another owner', 'Locked', 'hidden', 'archived', 'trashed', 'video'] as const)(
-    'does not let %s media satisfy the Explore city threshold (FL-137)',
-    async (excluded) => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: stranger } = await ctx.newUser();
-      const visibleIds = [];
-      for (let i = 0; i < 4; i++) {
-        const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
-        await ctx.newExif({ assetId: asset.id, city: 'Private threshold' });
-        visibleIds.push(asset.id);
-      }
-      const { asset: privateAsset } = await ctx.newAsset({
-        ownerId: excluded === 'another owner' ? stranger.id : user.id,
-        type: excluded === 'video' ? AssetType.Video : AssetType.Image,
-        visibility:
-          excluded === 'Locked'
-            ? AssetVisibility.Locked
-            : excluded === 'archived'
-              ? AssetVisibility.Archive
-              : AssetVisibility.Timeline,
-      });
-      await ctx.newExif({ assetId: privateAsset.id, city: 'Private threshold' });
-      if (excluded === 'trashed') await ctx.softDeleteAsset(privateAsset.id);
-      const [tag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['Private'] });
-      if (excluded === 'hidden') await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [privateAsset.id] });
-      const auth = {
-        ...factory.auth({ user }),
-        hiddenContent: {
-          userId: user.id,
-          includeNsfw: true,
-          tagIds: [tag.id],
-          personIds: [],
-          petIds: [],
-          scope: 'owned' as const,
-        },
-      };
-      const cities = async () =>
-        (await sut.getExploreData(auth)).find(({ fieldName }) => fieldName === 'exifInfo.city');
-      await expect(cities()).resolves.toEqual({ fieldName: 'exifInfo.city', items: [] });
-
-      const { asset: fifth } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
-      await ctx.newExif({ assetId: fifth.id, city: 'Private threshold' });
-      visibleIds.push(fifth.id);
-      const qualifying = await cities();
-      expect(qualifying?.items).toHaveLength(1);
-      expect(qualifying?.items[0].value).toBe('Private threshold');
-      expect(visibleIds).toContain(qualifying?.items[0].data.id);
-
-      await ctx.newMetadata({ assetId: fifth.id, key: AssetMetadataKey.MlEnrichment, value: nsfwMetadata(true) });
-      await expect(cities()).resolves.toEqual({ fieldName: 'exifInfo.city', items: [] });
-    },
-  );
-
-  it.each([
-    ['exifInfo.city', 'Locked'],
-    ['exifInfo.city', 'suppressed'],
-    ['createdAt', 'Locked'],
-    ['createdAt', 'suppressed'],
-  ] as const)('omits a %s cover made %s between selection and hydration (FL-137)', async (fieldName, privacy) => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    for (let i = 0; i < 5; i++) {
-      const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
-      await ctx.newExif({ assetId: asset.id, city: 'Hydration privacy' });
-    }
-    const [tag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['Private'] });
-    const auth = {
-      ...factory.auth({ user }),
-      hiddenContent: {
-        userId: user.id,
-        includeNsfw: true,
-        tagIds: [tag.id],
-        personIds: [],
-        petIds: [],
-        scope: 'owned' as const,
-      },
-    };
-    const before = await sut.getExploreData(auth);
-    expect(before.find((field) => field.fieldName === 'exifInfo.city')?.items).toHaveLength(1);
-    expect(before.find((field) => field.fieldName === 'createdAt')?.items).toHaveLength(5);
-
-    const repository = ctx.get(AssetRepository);
-    const hydrate = repository.getByIdsWithAllRelationsButStacks.bind(repository);
-    let protectedId = '';
-    // the two sections hydrate side by side, in no fixed order: the city section's call carries its one
-    // cover, the recent section's all five
-    const intercept = vi.spyOn(repository, 'getByIdsWithAllRelationsButStacks').mockImplementation(async (...args) => {
-      if (!protectedId && args[0].length === (fieldName === 'exifInfo.city' ? 1 : 5)) {
-        protectedId = args[0][0];
-        expect(protectedId).toBeDefined();
-        if (privacy === 'Locked') {
-          await repository.lock([protectedId], AssetLockReason.Marked, user.id);
-        } else {
-          await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [protectedId] });
-        }
-      }
-      return hydrate(...args);
-    });
-    const response = await sut.getExploreData(auth);
-    intercept.mockRestore();
-    expect(protectedId).not.toBe('');
-    expect(response.find((field) => field.fieldName === fieldName)?.items).toHaveLength(
-      fieldName === 'exifInfo.city' ? 0 : 4,
-    );
-    expect(response.find((field) => field.fieldName === fieldName)?.items.map(({ data }) => data.id)).not.toContain(
-      protectedId,
-    );
-    // The owner's unlocked read still reveals the same item under the ordinary Explore policy.
-    const unlocked = await sut.getExploreData(factory.auth({ user, session: { hasElevatedPermission: true } }));
-    expect(unlocked.find((field) => field.fieldName === 'createdAt')?.items.map(({ data }) => data.id)).toContain(
-      protectedId,
-    );
-  });
-
-  it('should return assets', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-
-    const assets = [];
-    const sizes = [12_334, 599, 123_456];
-
-    for (let i = 0; i < sizes.length; i++) {
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, fileSizeInByte: sizes[i] });
-      assets.push(asset);
-    }
-
-    const auth = factory.auth({ user: { id: user.id } });
-
-    await expect(sut.searchLargeAssets(auth, {})).resolves.toEqual([
-      expect.objectContaining({ id: assets[2].id }),
-      expect.objectContaining({ id: assets[0].id }),
-      expect.objectContaining({ id: assets[1].id }),
-    ]);
-  });
-
-  it('paginates structured search and applies fork privacy and enrichment to every structured query', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    const { user: stranger } = await ctx.newUser();
-    const { asset: first } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
-    const { asset: second } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
-    const { asset: hidden } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Image });
-    await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
-    await ctx.newAsset({ ownerId: user.id, type: AssetType.Image, visibility: AssetVisibility.Locked });
-    await ctx.newAsset({ ownerId: stranger.id, type: AssetType.Image });
-    await ctx.newExif({ assetId: first.id, fileSizeInByte: 1 });
-    await ctx.newExif({ assetId: second.id, fileSizeInByte: 2 });
-    await ctx.newMetadata({ assetId: hidden.id, key: AssetMetadataKey.MlEnrichment, value: nsfwMetadata(true) });
-    const auth = { ...factory.auth({ user }), hideNsfwAssets: true };
-    const filter = { type: { eq: AssetType.Image } };
-    const orderBy = { field: SearchOrderField.FileSizeInBytes, direction: AssetOrder.Asc };
-    const page1 = await sut.searchMetadata(auth, { filter, orderBy, size: 1 });
-    expect(page1.assets.items.map(({ id }) => id)).toEqual([first.id]);
-    expect(page1.assets.nextCursor).toEqual(expect.any(String));
-    const page2 = await sut.searchMetadata(auth, { filter, orderBy, size: 1, cursor: page1.assets.nextCursor! });
-    expect(page2.assets.items.map(({ id }) => id)).toEqual([second.id]);
-    expect(page2.assets.nextCursor).toBeNull();
-    await expect(sut.searchStatistics(auth, { filter })).resolves.toEqual({ total: 2 });
-    const random = await sut.searchRandom(auth, { filter });
-    expect(random.map(({ id }) => id).sort()).toEqual([first.id, second.id].sort());
-    const enriched = await sut.searchMetadata(factory.auth({ user }), {
-      filter,
-      imageEnrichment: ImageEnrichmentFilter.Nsfw,
-    });
-    expect(enriched.assets.items.map(({ id }) => id)).toEqual([hidden.id]);
-  });
-
-  describe('searchStatistics', () => {
-    it('should return statistics when filtering by personIds', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const { person } = await ctx.newPerson({ ownerId: user.id });
-      await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
-
-      const auth = factory.auth({ user: { id: user.id } });
-
-      const result = await sut.searchStatistics(auth, { personIds: [person.personGroupId] });
-
-      expect(result).toEqual({ total: 1 });
-    });
-
-    it('should return zero when no assets match the personIds filter', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { person } = await ctx.newPerson({ ownerId: user.id });
-
-      const auth = factory.auth({ user: { id: user.id } });
-
-      const result = await sut.searchStatistics(auth, { personIds: [person.personGroupId] });
-
-      expect(result).toEqual({ total: 0 });
-    });
-
-    it('should not return locked assets of partner in elevated session', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-
-      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
-
-      await ctx.newAsset({ ownerId: partner.id, visibility: AssetVisibility.Locked });
-
-      const auth = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-
-      const result = await sut.searchStatistics(auth, { visibility: AssetVisibility.Locked });
-
-      expect(result).toEqual({ total: 0 });
-    });
-  });
-
-  describe("a partner's Locked media", () => {
-    const partnerLibrary = async (ctx: ReturnType<typeof setup>['ctx']) => {
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
-
-      const { asset: ownLocked } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
-      const { asset: partnerTimeline } = await ctx.newAsset({ ownerId: partner.id });
-      const { asset: partnerLocked } = await ctx.newAsset({ ownerId: partner.id, visibility: AssetVisibility.Locked });
-      for (const { id } of [ownLocked, partnerTimeline, partnerLocked]) {
-        await ctx.newExif({ assetId: id, fileSizeInByte: 1000 });
-      }
-
-      const elevated = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-      return { user, partner, ownLocked, partnerTimeline, partnerLocked, elevated };
-    };
-
-    it('never comes back from an elevated metadata search, while the viewer keeps their own', async () => {
-      const { sut, ctx } = setup();
-      const { elevated, ownLocked, partnerTimeline, partnerLocked } = await partnerLibrary(ctx);
-
-      const response = await sut.searchMetadata(elevated, {});
-      const ids = response.assets.items.map(({ id }) => id);
-
-      // FL-326: a partner's own rows are never searched, Locked or not; their items arrive as copies
-      expect(ids).toEqual([ownLocked.id]);
-      expect(ids).not.toContain(partnerTimeline.id);
-      expect(ids).not.toContain(partnerLocked.id);
-    });
-
-    it('is not counted, sampled or listed by size in an elevated session', async () => {
-      const { sut, ctx } = setup();
-      const { elevated, partnerLocked } = await partnerLibrary(ctx);
-
-      await expect(sut.searchStatistics(elevated, {})).resolves.toEqual({ total: 1 });
-
-      const random = await sut.searchRandom(elevated, { size: 50 });
-      expect(random.map(({ id }) => id)).not.toContain(partnerLocked.id);
-
-      const large = await sut.searchLargeAssets(elevated, { size: 50 });
-      expect(large.map(({ id }) => id)).not.toContain(partnerLocked.id);
-    });
-
-    it('does not come back even when the partner shares the album it sits in', async () => {
-      const { sut, ctx } = setup();
-      const { user, partner, elevated, partnerTimeline, partnerLocked } = await partnerLibrary(ctx);
-      const { album } = await ctx.newAlbum({ ownerId: partner.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: partnerTimeline.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: partnerLocked.id });
-      await ctx.newAlbumUser({ albumId: album.id, userId: user.id, role: AlbumUserRole.Editor });
-
-      const everything = await sut.searchMetadata(elevated, { albumIds: [album.id] });
-      expect(everything.assets.items.map(({ id }) => id)).toEqual([partnerTimeline.id]);
-
-      const lockedOnly = await sut.searchMetadata(elevated, {
-        albumIds: [album.id],
-        visibility: AssetVisibility.Locked,
-      });
-      expect(lockedOnly.assets.items).toEqual([]);
-    });
-  });
-
-  describe('withStacked option', () => {
-    it('should exclude stacked assets when withStacked is false', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-
-      const { asset: primaryAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: stackedAsset } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: unstackedAsset } = await ctx.newAsset({ ownerId: user.id });
-
-      await ctx.newStack({ ownerId: user.id }, [primaryAsset.id, stackedAsset.id]);
-
-      const auth = factory.auth({ user: { id: user.id } });
-
-      const response = await sut.searchMetadata(auth, { withStacked: false });
-
-      expect(response.assets.items.length).toBe(1);
-      expect(response.assets.items[0].id).toBe(unstackedAsset.id);
-    });
-
-    describe('visibility', () => {
-      it('should filter out locked assets in a default session', async () => {
-        const { sut, ctx } = setup();
+      it('favors a landscape candidate over a higher-scoring portrait candidate', async () => {
+        const { sut, ctx } = createSearchHarness();
         const { user } = await ctx.newUser();
 
-        await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
-
-        const auth = factory.auth({ user: { id: user.id } });
-
-        const response = await sut.searchMetadata(auth, { withStacked: false });
-
-        expect(response.assets.items.length).toBe(0);
-      });
-
-      it('should return locked assets in an elevated session', async () => {
-        const { sut, ctx } = setup();
-        const { user } = await ctx.newUser();
-
-        await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
-
-        const auth = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-
-        const response = await sut.searchMetadata(auth, { withStacked: false });
-
-        expect(response.assets.items.length).toBe(1);
-      });
-    });
-  });
-
-  describe('albumIds option', () => {
-    it('should return assets from shared album', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-
-      const { asset } = await ctx.newAsset({ ownerId: otherUser.id });
-      const { album } = await ctx.newAlbum({ ownerId: otherUser.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-      await ctx.newAlbumUser({ albumId: album.id, userId: user.id, role: AlbumUserRole.Editor });
-
-      const auth = factory.auth({ user: { id: user.id } });
-
-      const response = await sut.searchMetadata(auth, { albumIds: [album.id] });
-
-      expect(response.assets.items.length).toBe(1);
-    });
-
-    it('should not return assets for album, a user is not in, when partner sharing is enabled', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-
-      await ctx.newPartner({ sharedById: otherUser.id, sharedWithId: user.id });
-
-      const { asset } = await ctx.newAsset({ ownerId: otherUser.id });
-      const { album } = await ctx.newAlbum({ ownerId: otherUser.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-
-      const auth = factory.auth({ user: { id: user.id } });
-
-      await expect(sut.searchMetadata(auth, { albumIds: [album.id] })).rejects.toThrow(
-        'Not found or no album.read access',
-      );
-    });
-  });
-
-  describe('personCategoryIds filter (FL-874)', () => {
-    it("matches items showing someone in the viewer's own categories, with any, all, none and or branches", async () => {
-      const { sut, ctx } = setup();
-      const people = ctx.get(PersonRepository);
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const { person: mum } = await ctx.newPerson({ ownerId: user.id, name: 'Mum' });
-      const { person: boss } = await ctx.newPerson({ ownerId: user.id, name: 'Boss' });
-      const { person: stranger } = await ctx.newPerson({ ownerId: user.id, name: '' });
-
-      const { asset: withMum } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: withBoss } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: withBoth } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: withStranger } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
-      const { asset: nobody } = await ctx.newAsset({ ownerId: user.id });
-      for (const [assetId, personGroupId] of [
-        [withMum.id, mum.personGroupId],
-        [withBoss.id, boss.personGroupId],
-        [withBoth.id, mum.personGroupId],
-        [withBoth.id, boss.personGroupId],
-        [withStranger.id, stranger.personGroupId],
-      ]) {
-        await ctx.newAssetFace({ assetId, personGroupId });
-      }
-
-      const family = await people.createCategory({ ownerId: user.id, name: 'Family', color: null });
-      const work = await people.createCategory({ ownerId: user.id, name: 'Work', color: null });
-      await people.setPersonCategories({ ownerId: user.id, personGroupId: mum.personGroupId }, [family.id]);
-      await people.setPersonCategories({ ownerId: user.id, personGroupId: boss.personGroupId }, [work.id]);
-      // another account's category, even one with the same person in it, is never the viewer's
-      const { person: othersMum } = await ctx.newPerson({ ownerId: other.id, personGroupId: mum.personGroupId });
-      const othersFamily = await people.createCategory({ ownerId: other.id, name: 'Family', color: null });
-      await people.setPersonCategories({ ownerId: other.id, personGroupId: othersMum.personGroupId }, [
-        othersFamily.id,
-      ]);
-
-      const auth = factory.auth({ user: { id: user.id } });
-      const ids = async (filter: object) => {
-        const response = await sut.searchMetadata(auth, { filter, size: 100 });
-        return response.assets.items.map(({ id }) => id).toSorted();
-      };
-
-      await expect(ids({ personCategoryIds: { any: [family.id] } })).resolves.toEqual(
-        [withMum.id, withBoth.id].toSorted(),
-      );
-      await expect(ids({ personCategoryIds: { any: [family.id, work.id] } })).resolves.toEqual(
-        [withMum.id, withBoss.id, withBoth.id].toSorted(),
-      );
-      await expect(ids({ personCategoryIds: { all: [family.id, work.id] } })).resolves.toEqual([withBoth.id]);
-      await expect(ids({ personCategoryIds: { none: [family.id] } })).resolves.toEqual(
-        [withBoss.id, withStranger.id, nobody.id].toSorted(),
-      );
-      await expect(
-        ids({ or: [{ personCategoryIds: { any: [work.id] } }, { isFavorite: { eq: true } }] }),
-      ).resolves.toEqual([withBoss.id, withBoth.id, withStranger.id].toSorted());
-      await expect(ids({ personCategoryIds: { any: [othersFamily.id] } })).resolves.toEqual([]);
-    });
-  });
-
-  describe('namedPlaceIds filter (FL-949)', () => {
-    it("matches items taken inside the viewer's own places, a partner's shared copy among them, with any, all, none and or branches", async () => {
-      const { sut, ctx } = setup();
-      const map = ctx.get(MapRepository);
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      const { user: stranger } = await ctx.newUser();
-      const at = async (ownerId: string, latitude: number | null, longitude: number | null, isFavorite = false) => {
-        const { asset } = await ctx.newAsset({ ownerId, isFavorite });
-        await ctx.newExif({ assetId: asset.id, latitude, longitude });
-        return asset.id;
-      };
-      // Home reaches 200 m, the garden 60 m from a centre 111 m north of home's
-      const inHouse = await at(user.id, 51.0502, -114.0701);
-      const inGarden = await at(user.id, 51.0508, -114.07);
-      // what a partner shares arrives as the viewer's own copy (FL-326), with where it was taken
-      const partnerAtHome = await at(user.id, 51.0501, -114.0699);
-      await at(partner.id, 51.0501, -114.0699);
-      const downtown = await at(user.id, 51.0443, -114.0631, true);
-      const noLocation = await at(user.id, null, null);
-      // just outside: 250 m north of home's centre
-      const nextDoor = await at(user.id, 51.05225, -114.07);
-      await at(stranger.id, 51.05, -114.07);
-
-      const place = { latitude: 51.05, longitude: -114.07, radiusMeters: 200 };
-      const home = await map.createUserPlace({ ...place, ownerId: user.id, name: 'Home' });
-      const garden = await map.createUserPlace({
-        ownerId: user.id,
-        name: 'Garden',
-        latitude: 51.051,
-        longitude: -114.07,
-        radiusMeters: 60,
-      });
-      // the partner's own name for the same spot is never the viewer's
-      const partnersHome = await map.createUserPlace({ ...place, ownerId: partner.id, name: 'Home' });
-
-      const auth = factory.auth({ user: { id: user.id } });
-      const ids = async (filter: object) => {
-        const response = await sut.searchMetadata(auth, { filter, size: 100 });
-        return response.assets.items.map(({ id }) => id).toSorted();
-      };
-
-      await expect(ids({ namedPlaceIds: { any: [home.id] } })).resolves.toEqual(
-        [inHouse, inGarden, partnerAtHome].toSorted(),
-      );
-      await expect(ids({ namedPlaceIds: { any: [garden.id] } })).resolves.toEqual([inGarden]);
-      await expect(ids({ namedPlaceIds: { all: [home.id, garden.id] } })).resolves.toEqual([inGarden]);
-      await expect(ids({ namedPlaceIds: { none: [home.id] } })).resolves.toEqual(
-        [downtown, noLocation, nextDoor].toSorted(),
-      );
-      await expect(
-        ids({ or: [{ namedPlaceIds: { any: [garden.id] } }, { isFavorite: { eq: true } }] }),
-      ).resolves.toEqual([inGarden, downtown].toSorted());
-      await expect(ids({ namedPlaceIds: { any: [partnersHome.id] } })).resolves.toEqual([]);
-
-      // removing the place takes it out of search at once; the photos keep where they were taken
-      await map.deleteUserPlace(user.id, home.id);
-      await expect(ids({ namedPlaceIds: { any: [home.id] } })).resolves.toEqual([]);
-      await expect(ids({ namedPlaceIds: { any: [garden.id] } })).resolves.toEqual([inGarden]);
-    });
-  });
-
-  describe('albumCount filter (FL-976)', () => {
-    it('counts only the non-deleted albums the viewer owns or is a member of, in every branch', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const { asset: inTwoOwn } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: ownAndShared } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: ownAndDeleted } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: ownAndForeign } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: inNone } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
-
-      const { album: first } = await ctx.newAlbum({ ownerId: user.id });
-      const { album: second } = await ctx.newAlbum({ ownerId: user.id });
-      const { album: deleted } = await ctx.newAlbum({ ownerId: user.id, deletedAt: new Date() });
-      const { album: sharedWithMe } = await ctx.newAlbum({ ownerId: other.id });
-      await ctx.newAlbumUser({ albumId: sharedWithMe.id, userId: user.id, role: AlbumUserRole.Viewer });
-      const { album: foreign } = await ctx.newAlbum({ ownerId: other.id });
-
-      for (const [albumId, assetId] of [
-        [first.id, inTwoOwn.id],
-        [second.id, inTwoOwn.id],
-        [first.id, ownAndShared.id],
-        [sharedWithMe.id, ownAndShared.id],
-        [first.id, ownAndDeleted.id],
-        [deleted.id, ownAndDeleted.id],
-        [first.id, ownAndForeign.id],
-        [foreign.id, ownAndForeign.id],
-      ]) {
-        await ctx.newAlbumAsset({ albumId, assetId });
-      }
-
-      const auth = factory.auth({ user: { id: user.id } });
-      const ids = async (filter: object) => {
-        const response = await sut.searchMetadata(auth, { filter, size: 100 });
-        return response.assets.items.map(({ id }) => id).toSorted();
-      };
-
-      await expect(ids({ albumCount: { gt: 1 } })).resolves.toEqual([inTwoOwn.id, ownAndShared.id].toSorted());
-      await expect(ids({ albumCount: { eq: 1 } })).resolves.toEqual([ownAndDeleted.id, ownAndForeign.id].toSorted());
-      await expect(
-        ids({ or: [{ albumCount: { eq: 0 }, isFavorite: { eq: true } }, { albumCount: { gte: 2 } }] }),
-      ).resolves.toEqual([inTwoOwn.id, ownAndShared.id, inNone.id].toSorted());
-    });
-  });
-
-  describe('NSFW privacy hiding', () => {
-    it('should use private review state, not visible tags, when hiding search results', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
-      const { user } = await ctx.newUser();
-
-      const { asset: visible } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: unreviewedNsfw } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: markedSafe } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: markedNsfw } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: tagOnly } = await ctx.newAsset({ ownerId: user.id });
-
-      await ctx.newMetadata({
-        assetId: unreviewedNsfw.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: nsfwMetadata(true),
-      });
-      await ctx.newMetadata({
-        assetId: markedSafe.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: nsfwMetadata(true, { action: 'marked-safe', isNsfw: false }),
-      });
-      await ctx.newMetadata({
-        assetId: markedNsfw.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: nsfwMetadata(false, { action: 'marked-nsfw', isNsfw: true }),
-      });
-
-      const [visibleNsfwTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['nsfw'] });
-      await ctx.newTagAsset({ tagIds: [visibleNsfwTag.id], assetIds: [tagOnly.id] });
-
-      const hiddenAuth = { ...factory.auth({ user: { id: user.id } }), hideNsfwAssets: true };
-      const hiddenResponse = await sut.searchMetadata(hiddenAuth, {});
-      const hiddenIds = hiddenResponse.assets.items.map(({ id }) => id);
-
-      expect(hiddenIds).toEqual(expect.arrayContaining([visible.id, markedSafe.id, tagOnly.id]));
-      expect(hiddenIds).not.toContain(unreviewedNsfw.id);
-      expect(hiddenIds).not.toContain(markedNsfw.id);
-
-      const unlockedResponse = await sut.searchMetadata(factory.auth({ user: { id: user.id } }), {});
-      expect(unlockedResponse.assets.items.map(({ id }) => id)).toEqual(
-        expect.arrayContaining([unreviewedNsfw.id, markedNsfw.id]),
-      );
-    });
-
-    it('should return only configured tag, person, and NSFW assets when suppressedOnly is requested', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
-      const { user } = await ctx.newUser();
-
-      const { asset: visible } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: tagSuppressed } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: faceSuppressed } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: nsfwSuppressed } = await ctx.newAsset({ ownerId: user.id });
-
-      const [tag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['medical'] });
-      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [tagSuppressed.id] });
-
-      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Private Person' });
-      await ctx.newAssetFace({ assetId: faceSuppressed.id, personGroupId: person.personGroupId });
-
-      await ctx.newMetadata({
-        assetId: nsfwSuppressed.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: nsfwMetadata(true),
-      });
-
-      const suppressedContent: HiddenContentFilter = {
-        userId: user.id,
-        includeNsfw: true,
-        tagIds: [tag.id],
-        personIds: [person.personGroupId],
-        petIds: [],
-        scope: 'owned',
-      };
-      const hiddenAuth = {
-        ...factory.auth({ user: { id: user.id } }),
-        hideNsfwAssets: true,
-        hiddenContent: suppressedContent,
-      };
-      const elevatedAuth = {
-        ...factory.auth({ user: { id: user.id } }),
-        session: { id: factory.uuid(), hasElevatedPermission: true },
-        suppressedContent,
-      };
-
-      for (const shape of [{}, { filter: {} }]) {
-        const hiddenResponse = await sut.searchMetadata(hiddenAuth, shape);
-        expect(hiddenResponse.assets.items.map(({ id }) => id)).toEqual([visible.id]);
-
-        const suppressedResponse = await sut.searchMetadata(elevatedAuth, { ...shape, suppressedOnly: true });
-        expect(suppressedResponse.assets.items.map(({ id }) => id)).toEqual(
-          expect.arrayContaining([tagSuppressed.id, faceSuppressed.id, nsfwSuppressed.id]),
+        const portraitShot = await createAssetWithExif(ctx, { ownerId: user.id, width: 3000, height: 4000 }, parisSpot);
+        const landscapeShot = await createAssetWithExif(
+          ctx,
+          { ownerId: user.id, width: 4000, height: 3000 },
+          parisSpot,
         );
-        expect(suppressedResponse.assets.items.map(({ id }) => id)).not.toEqual(expect.arrayContaining([visible.id]));
+        await recordBestPhotoScore(portraitShot.id, user.id, 0.9);
+        await recordBestPhotoScore(landscapeShot.id, user.id, 0.6);
 
-        await expect(sut.searchStatistics(elevatedAuth, { ...shape, suppressedOnly: true })).resolves.toEqual({
-          total: 3,
-        });
-      }
+        await expect(fetchCoverId(sut, user.id, eiffelTower.id)).resolves.toBe(landscapeShot.id);
+      });
+
+      it.each(['archived', 'hidden', 'trashed'] as const)(
+        'never selects an %s photo as a landmark cover',
+        async (excludedState) => {
+          const { sut, ctx } = createSearchHarness();
+          const { user } = await ctx.newUser();
+
+          const visibleShot = await createAssetWithExif(
+            ctx,
+            { ownerId: user.id, width: 4000, height: 3000 },
+            parisSpot,
+          );
+          const excludedShot = await createAssetWithExif(
+            ctx,
+            {
+              ownerId: user.id,
+              width: 4000,
+              height: 3000,
+              visibility:
+                excludedState === 'archived'
+                  ? AssetVisibility.Archive
+                  : excludedState === 'hidden'
+                    ? AssetVisibility.Hidden
+                    : AssetVisibility.Timeline,
+              deletedAt: excludedState === 'trashed' ? new Date() : null,
+            },
+            parisSpot,
+          );
+          await recordBestPhotoScore(visibleShot.id, user.id, 0.3);
+          await recordBestPhotoScore(excludedShot.id, user.id, 0.99);
+
+          await expect(fetchCoverId(sut, user.id, eiffelTower.id)).resolves.toBe(visibleShot.id);
+        },
+      );
+    });
+
+    it('orders per-asset landmarks from highest-ranked point of interest to secondary or enclosing areas', async () => {
+      const { ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      const towerAsset = await createAssetWithExif(ctx, { ownerId: user.id }, parisSpot);
+      const parkAsset = await createAssetWithExif(ctx, { ownerId: user.id }, anaheimSpot);
+      const searchRepo = ctx.get(SearchRepository);
+
+      const landmarkNames = async (assetId: string) =>
+        (await searchRepo.getAssetLandmarks(assetId)).map((entry) => entry.name);
+
+      await expect(landmarkNames(towerAsset.id)).resolves.toEqual(['Eiffel Tower', 'Tower plaque']);
+      await expect(landmarkNames(parkAsset.id)).resolves.toEqual(['Disneyland', 'Disneyland Resort']);
+    });
+
+    it('supports inclusive and exclusive landmarkIds metadata filters', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+
+      const parkAsset = await createAssetWithExif(ctx, { ownerId: user.id }, anaheimSpot);
+      const towerAsset = await createAssetWithExif(ctx, { ownerId: user.id }, parisSpot);
+      const { asset: unlocatedAsset } = await ctx.newAsset({ ownerId: user.id });
+      const viewerAuth = factory.auth({ user });
+
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { landmarkIds: { any: ['Q181185'] } } }),
+      ).resolves.toEqual([parkAsset.id]);
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { landmarkIds: { any: ['Q181185', 'Q243'] } } }),
+      ).resolves.toEqual([parkAsset.id, towerAsset.id].toSorted());
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { landmarkIds: { none: ['Q243'] } } }),
+      ).resolves.toEqual([parkAsset.id, unlocatedAsset.id].toSorted());
     });
   });
 
-  describe('imageEnrichment option', () => {
-    it('should filter NSFW review states and enrichment failures', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
+  describe('search palette predicates (FL-49)', () => {
+    it('evaluates case-insensitive camera and lens contains/not-contains predicates and counts', async () => {
+      const { sut, ctx } = createSearchHarness();
       const { user } = await ctx.newUser();
 
-      const { asset: unreviewedNsfw } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: acceptedNsfw } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: overriddenSafe } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: reviewTagged } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: descriptionFailed } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: nsfwFailed } = await ctx.newAsset({ ownerId: user.id });
+      const sonyShot = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id },
+        { make: 'SONY', model: 'ILCE-7M4', lensModel: 'FE 24-70mm F2.8 GM II' },
+      );
+      const canonShot = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id },
+        { make: 'Canon', model: 'EOS R5', lensModel: 'RF 15-35mm' },
+      );
+      const viewerAuth = factory.auth({ user });
 
-      await ctx.newMetadata({
-        assetId: unreviewedNsfw.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: {
-          nsfwDetection: {
-            status: 'success',
-            result: { isNsfw: true, score: 0.95, labels: { explicit: 0.95 } },
-          },
-        },
-      });
-      await ctx.newMetadata({
-        assetId: acceptedNsfw.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: {
-          nsfwDetection: {
-            status: 'success',
-            result: { isNsfw: true, score: 0.95, labels: { explicit: 0.95 } },
-            review: { action: 'accepted', isNsfw: true },
-          },
-        },
-      });
-      await ctx.newMetadata({
-        assetId: overriddenSafe.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: {
-          nsfwDetection: {
-            status: 'success',
-            result: { isNsfw: true, score: 0.95, labels: { explicit: 0.95 } },
-            review: { action: 'marked-safe', isNsfw: false },
-          },
-        },
-      });
-      await ctx.newMetadata({
-        assetId: descriptionFailed.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: {
-          description: { status: 'failed', error: 'model unavailable' },
-        },
-      });
-      await ctx.newMetadata({
-        assetId: nsfwFailed.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: {
-          nsfwDetection: { status: 'failed', error: 'classifier unavailable' },
-        },
-      });
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { make: { like: 'son' } } })).resolves.toEqual([
+        sonyShot.id,
+      ]);
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { model: { like: 'r5' } } })).resolves.toEqual([
+        canonShot.id,
+      ]);
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { lensModel: { like: '24-70' } } })).resolves.toEqual(
+        [sonyShot.id],
+      );
 
-      const [reviewTag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['nsfw_review'] });
-      await ctx.newTagAsset({ tagIds: [reviewTag.id], assetIds: [reviewTagged.id] });
-
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.Nsfw)).resolves.toEqual(
-        expect.arrayContaining([unreviewedNsfw.id, acceptedNsfw.id]),
+      const { asset: withoutExif } = await ctx.newAsset({ ownerId: user.id });
+      // Assets lacking EXIF metadata are preserved by negative substring filters.
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { lensModel: { notLike: '24-70' } } }),
+      ).resolves.toEqual([canonShot.id, withoutExif.id].toSorted());
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { make: { notLike: 'son' } } })).resolves.toEqual(
+        [canonShot.id, withoutExif.id].toSorted(),
       );
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.Nsfw)).resolves.not.toEqual(
-        expect.arrayContaining([overriddenSafe.id]),
-      );
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.NsfwReview)).resolves.toEqual(
-        expect.arrayContaining([unreviewedNsfw.id, reviewTagged.id]),
-      );
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.NsfwReviewed)).resolves.toEqual(
-        expect.arrayContaining([acceptedNsfw.id, overriddenSafe.id]),
-      );
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.NsfwOverridden)).resolves.toEqual(
-        expect.arrayContaining([overriddenSafe.id]),
-      );
-      // each on its own: not.arrayContaining([a, b]) would pass with one of them listed
-      const overriddenIds = await idsForFilter(sut, user.id, ImageEnrichmentFilter.NsfwOverridden);
-      expect(overriddenIds).not.toContain(acceptedNsfw.id);
-      expect(overriddenIds).not.toContain(unreviewedNsfw.id);
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.ImageDescriptionFailed)).resolves.toEqual(
-        expect.arrayContaining([descriptionFailed.id]),
-      );
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.NsfwDetectionFailed)).resolves.toEqual(
-        expect.arrayContaining([nsfwFailed.id]),
-      );
+      await expect(sut.searchStatistics(viewerAuth, { filter: { make: { like: 'o' } } })).resolves.toEqual({
+        total: 2,
+      });
     });
 
-    it('should filter image assets missing successful enrichment results', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
+    it('detects panoramas by projection or extension and screenshots by filename or camera-less PNG (FL-349)', async () => {
+      const { sut, ctx } = createSearchHarness();
       const { user } = await ctx.newUser();
 
-      const { asset: missingBoth } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: descriptionDone } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: nsfwDone } = await ctx.newAsset({ ownerId: user.id });
-      const { asset: video } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
-
-      await ctx.newMetadata({
-        assetId: descriptionDone.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: { description: { status: 'success' } },
-      });
-      await ctx.newMetadata({
-        assetId: nsfwDone.id,
-        key: AssetMetadataKey.MlEnrichment,
-        value: { nsfwDetection: { status: 'success' } },
-      });
-
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.MissingImageDescription)).resolves.toEqual(
-        expect.arrayContaining([missingBoth.id, nsfwDone.id]),
-      );
-      // each on its own: not.arrayContaining([a, b]) would pass with one of them listed
-      const missingDescriptionIds = await idsForFilter(sut, user.id, ImageEnrichmentFilter.MissingImageDescription);
-      expect(missingDescriptionIds).not.toContain(descriptionDone.id);
-      expect(missingDescriptionIds).not.toContain(video.id);
-      await expect(idsForFilter(sut, user.id, ImageEnrichmentFilter.MissingNsfwDetection)).resolves.toEqual(
-        expect.arrayContaining([missingBoth.id, descriptionDone.id]),
-      );
-      // each on its own: not.arrayContaining([a, b]) would pass with one of them listed
-      const missingNsfwIds = await idsForFilter(sut, user.id, ImageEnrichmentFilter.MissingNsfwDetection);
-      expect(missingNsfwIds).not.toContain(nsfwDone.id);
-      expect(missingNsfwIds).not.toContain(video.id);
-    });
-  });
-
-  describe('FL-49 search palette conditions', () => {
-    it('matches cameras and lenses by "contains", included or excluded', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { asset: sony } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: sony.id, make: 'SONY', model: 'ILCE-7M4', lensModel: 'FE 24-70mm F2.8 GM II' });
-      const { asset: canon } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: canon.id, make: 'Canon', model: 'EOS R5', lensModel: 'RF 15-35mm' });
-      const auth = factory.auth({ user });
-      const ids = async (filter: object) =>
-        (await sut.searchMetadata(auth, { filter })).assets.items.map(({ id }) => id).sort();
-
-      await expect(ids({ make: { like: 'son' } })).resolves.toEqual([sony.id]);
-      await expect(ids({ model: { like: 'r5' } })).resolves.toEqual([canon.id]);
-      await expect(ids({ lensModel: { like: '24-70' } })).resolves.toEqual([sony.id]);
-      const { asset: noExif } = await ctx.newAsset({ ownerId: user.id });
-      // A photo with no lens does not contain "24-70", so an exclusion keeps it
-      await expect(ids({ lensModel: { notLike: '24-70' } })).resolves.toEqual([canon.id, noExif.id].sort());
-      await expect(ids({ make: { notLike: 'son' } })).resolves.toEqual([canon.id, noExif.id].sort());
-      await expect(sut.searchStatistics(auth, { filter: { make: { like: 'o' } } })).resolves.toEqual({ total: 2 });
-    });
-
-    it('finds panoramas by projection and screenshots by name or a camera-less PNG (FL-349)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const still = async (
+      const seedStill = async (
         originalFileName: string,
         exif: { projectionType?: string; make?: string; model?: string },
       ) => {
-        const { asset } = await ctx.newAsset({ ownerId: user.id, originalFileName });
-        await ctx.newExif({ assetId: asset.id, make: null, ...exif });
-        return asset.id;
+        const created = await createAssetWithExif(ctx, { ownerId: user.id, originalFileName }, { make: null, ...exif });
+        return created.id;
       };
-      const sphere = await still('PANO_0001.jpg', { projectionType: 'EQUIRECTANGULAR' });
-      const sweep = await still('PANO_0002.jpg', { projectionType: 'CYLINDRICAL' });
-      const insta = await still('IMG_0003.insp', {});
-      const android = await still('Screenshot_20260101-101010_Maps.jpg', {});
-      const mac = await still('Screen Shot 2026-01-01 at 10.10.10.png', { make: 'Apple' });
-      const ios = await still('IMG_0004.PNG', {});
-      const photo = await still('IMG_0005.HEIC', { make: 'Apple', model: 'iPhone 17 Pro' });
-      const cameraPng = await still('DSC_0006.png', { make: 'NIKON', model: 'Z 8' });
-      const { asset: video } = await ctx.newAsset({
-        ownerId: user.id,
-        originalFileName: 'Screen Recording 2026.mov',
-        type: AssetType.Video,
-      });
-      await ctx.newExif({ assetId: video.id, projectionType: 'EQUIRECTANGULAR' });
-      const auth = factory.auth({ user });
-      const ids = async (filter: object) =>
-        (await sut.searchMetadata(auth, { filter })).assets.items.map(({ id }) => id).sort();
 
-      await expect(ids({ isPanorama: { eq: true } })).resolves.toEqual([sphere, sweep, insta].sort());
-      await expect(ids({ isScreenshot: { eq: true } })).resolves.toEqual([android, mac, ios].sort());
-      await expect(ids({ isScreenshot: { eq: false } })).resolves.toEqual(
-        [sphere, sweep, insta, photo, cameraPng, video.id].sort(),
+      const equirectPano = await seedStill('PANO_0001.jpg', { projectionType: 'EQUIRECTANGULAR' });
+      const cylindricalPano = await seedStill('PANO_0002.jpg', { projectionType: 'CYLINDRICAL' });
+      const instaPano = await seedStill('IMG_0003.insp', {});
+      const androidShot = await seedStill('Screenshot_20260101-101010_Maps.jpg', {});
+      const macShot = await seedStill('Screen Shot 2026-01-01 at 10.10.10.png', { make: 'Apple' });
+      const iosPng = await seedStill('IMG_0004.PNG', {});
+      const standardPhoto = await seedStill('IMG_0005.HEIC', { make: 'Apple', model: 'iPhone 17 Pro' });
+      const nikonPng = await seedStill('DSC_0006.png', { make: 'NIKON', model: 'Z 8' });
+
+      const screenVideo = await createAssetWithExif(
+        ctx,
+        { ownerId: user.id, originalFileName: 'Screen Recording 2026.mov', type: AssetType.Video },
+        { projectionType: 'EQUIRECTANGULAR' },
       );
-      await expect(ids({ isPanorama: { eq: false }, isScreenshot: { eq: false } })).resolves.toEqual(
-        [photo, cameraPng, video.id].sort(),
+
+      const viewerAuth = factory.auth({ user });
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { isPanorama: { eq: true } } })).resolves.toEqual(
+        [equirectPano, cylindricalPano, instaPano].toSorted(),
       );
-      await expect(ids({ or: [{ isPanorama: { eq: true } }, { isScreenshot: { eq: true } }] })).resolves.toEqual(
-        [sphere, sweep, insta, android, mac, ios].sort(),
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { isScreenshot: { eq: true } } })).resolves.toEqual(
+        [androidShot, macShot, iosPng].toSorted(),
       );
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { isScreenshot: { eq: false } } })).resolves.toEqual(
+        [equirectPano, cylindricalPano, instaPano, standardPhoto, nikonPng, screenVideo.id].toSorted(),
+      );
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { isPanorama: { eq: false }, isScreenshot: { eq: false } } }),
+      ).resolves.toEqual([standardPhoto, nikonPng, screenVideo.id].toSorted());
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, {
+          filter: { or: [{ isPanorama: { eq: true } }, { isScreenshot: { eq: true } }] },
+        }),
+      ).resolves.toEqual([equirectPano, cylindricalPano, instaPano, androidShot, macShot, iosPng].toSorted());
     });
 
-    it('filters and counts capture kinds (FL-1284)', async () => {
-      const { sut, ctx } = setup();
+    it('filters by capture mediaKinds, bridges scanned panorama/screenshot flags, and aggregates facets (FL-1284)', async () => {
+      const { sut, ctx } = createSearchHarness();
       const { user } = await ctx.newUser();
-      const item = async (mediaKinds: string[] | null, originalFileName = 'IMG_0001.HEIC') => {
-        const { asset } = await ctx.newAsset({ ownerId: user.id, originalFileName });
-        await ctx.newExif({ assetId: asset.id, mediaKinds });
-        return asset.id;
+
+      const seedMediaKind = async (mediaKinds: string[] | null, originalFileName = 'IMG_0001.HEIC') => {
+        const created = await createAssetWithExif(ctx, { ownerId: user.id, originalFileName }, { mediaKinds });
+        return created.id;
       };
-      const slowMo = await item(['slow-motion']);
-      const portraitSelfie = await item(['portrait', 'selfie']);
-      const pano = await item(['panorama']);
-      const screenshot = await item(['screenshot'], 'IMG_0002.HEIC');
-      const plain = await item([]);
-      const unscanned = await item(null);
-      const auth = factory.auth({ user });
-      const ids = async (filter: object) =>
-        (await sut.searchMetadata(auth, { filter })).assets.items.map(({ id }) => id).sort();
 
-      await expect(ids({ mediaKinds: { any: ['portrait', 'slow-motion'] } })).resolves.toEqual(
-        [slowMo, portraitSelfie].sort(),
-      );
-      await expect(ids({ mediaKinds: { all: ['portrait', 'selfie'] } })).resolves.toEqual([portraitSelfie]);
-      await expect(ids({ mediaKinds: { none: ['slow-motion', 'panorama', 'screenshot'] } })).resolves.toEqual(
-        [portraitSelfie, plain, unscanned].sort(),
-      );
-      // the panorama and screenshot filters also take what the metadata scan read
-      await expect(ids({ isPanorama: { eq: true } })).resolves.toEqual([pano]);
-      await expect(ids({ isScreenshot: { eq: true } })).resolves.toEqual([screenshot]);
+      const slowMotion = await seedMediaKind(['slow-motion']);
+      const portraitSelfie = await seedMediaKind(['portrait', 'selfie']);
+      const scannedPano = await seedMediaKind(['panorama']);
+      const scannedScreenshot = await seedMediaKind(['screenshot'], 'IMG_0002.HEIC');
+      const emptyKinds = await seedMediaKind([]);
+      const nullKinds = await seedMediaKind(null);
+      const viewerAuth = factory.auth({ user });
 
-      const facets = await sut.searchFacets(auth, { facets: [SearchFacetField.MediaKinds] });
-      expect(facets.facets[0].counts).toEqual(
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { mediaKinds: { any: ['portrait', 'slow-motion'] } } }),
+      ).resolves.toEqual([slowMotion, portraitSelfie].toSorted());
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, { filter: { mediaKinds: { all: ['portrait', 'selfie'] } } }),
+      ).resolves.toEqual([portraitSelfie]);
+      await expect(
+        querySortedAssetIds(sut, viewerAuth, {
+          filter: { mediaKinds: { none: ['slow-motion', 'panorama', 'screenshot'] } },
+        }),
+      ).resolves.toEqual([portraitSelfie, emptyKinds, nullKinds].toSorted());
+
+      // Boolean panorama/screenshot shortcuts also recognize scanned mediaKinds entries.
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { isPanorama: { eq: true } } })).resolves.toEqual([
+        scannedPano,
+      ]);
+      await expect(querySortedAssetIds(sut, viewerAuth, { filter: { isScreenshot: { eq: true } } })).resolves.toEqual([
+        scannedScreenshot,
+      ]);
+
+      const facetResult = await sut.searchFacets(viewerAuth, { facets: [SearchFacetField.MediaKinds] });
+      expect(facetResult.facets[0].counts).toEqual(
         expect.arrayContaining([
           { value: 'slow-motion', count: 1 },
           { value: 'portrait', count: 1 },
@@ -1125,147 +1169,286 @@ describe(SearchService.name, () => {
           { value: 'screenshot', count: 1 },
         ]),
       );
-      expect(facets.facets[0].counts).toHaveLength(5);
+      expect(facetResult.facets[0].counts).toHaveLength(5);
     });
 
-    it('narrows by the local capture date, which is what the histogram buckets by', async () => {
-      const { sut, ctx } = setup();
+    it('aligns localDateTime filtering with monthly histogram buckets separately from UTC takenAt', async () => {
+      const { sut, ctx } = createSearchHarness();
       const { user } = await ctx.newUser();
-      // 23:30 on July 31 where it was taken, already August 1 in UTC
-      const { asset: lateJuly } = await ctx.newAsset({
+
+      // Captured at 23:30 local on July 31, crossing into August 1 in UTC.
+      const { asset: boundaryJuly } = await ctx.newAsset({
         ownerId: user.id,
         fileCreatedAt: new Date('2026-08-01T05:30:00.000Z'),
         localDateTime: new Date('2026-07-31T23:30:00.000Z'),
       });
-      const { asset: august } = await ctx.newAsset({
+      const { asset: midAugust } = await ctx.newAsset({
         ownerId: user.id,
         fileCreatedAt: new Date('2026-08-12T10:00:00.000Z'),
         localDateTime: new Date('2026-08-12T12:00:00.000Z'),
       });
-      const auth = factory.auth({ user });
-      const localDateTime = { gte: new Date('2026-08-01T00:00:00.000Z'), lt: new Date('2026-09-01T00:00:00.000Z') };
 
-      const result = await sut.searchMetadata(auth, { filter: { localDateTime } });
-      expect(result.assets.items.map(({ id }) => id)).toEqual([august.id]);
-      const histogram = await sut.searchHistogram(auth, { filter: { localDateTime }, granularity: 'month' as never });
+      const viewerAuth = factory.auth({ user });
+      const augustRange = {
+        gte: new Date('2026-08-01T00:00:00.000Z'),
+        lt: new Date('2026-09-01T00:00:00.000Z'),
+      };
+
+      const localFiltered = await sut.searchMetadata(viewerAuth, { filter: { localDateTime: augustRange } });
+      expect(localFiltered.assets.items.map((item) => item.id)).toEqual([midAugust.id]);
+
+      const histogram = await sut.searchHistogram(viewerAuth, {
+        filter: { localDateTime: augustRange },
+        granularity: 'month' as never,
+      });
       expect(histogram.total).toBe(1);
-      const byUtc = await sut.searchMetadata(auth, { filter: { takenAt: localDateTime } });
-      expect(byUtc.assets.items.map(({ id }) => id).sort()).toEqual([lateJuly.id, august.id].sort());
+
+      const utcFiltered = await sut.searchMetadata(viewerAuth, { filter: { takenAt: augustRange } });
+      expect(utcFiltered.assets.items.map((item) => item.id).toSorted()).toEqual(
+        [boundaryJuly.id, midAugust.id].toSorted(),
+      );
     });
 
-    it('FL-936: a photo dated to a year or a decade is in every range that overlaps it, and in its decade', async () => {
-      const { sut, ctx } = setup();
+    it('matches year- and decade-accurate photos across overlapping date windows and takenDecade (FL-936)', async () => {
+      const { sut, ctx } = createSearchHarness();
       const { user } = await ctx.newUser();
-      const at = async (iso: string, dateAccuracy?: 'year' | 'decade') => {
-        const { asset } = await ctx.newAsset({
-          ownerId: user.id,
-          fileCreatedAt: new Date(iso),
-          localDateTime: new Date(iso),
-          ...(dateAccuracy && { dateAccuracy }),
-        });
-        await ctx.newExif({ assetId: asset.id, make: 'Epson' });
-        return asset.id;
+
+      const seedDatedScan = async (isoTimestamp: string, dateAccuracy?: 'year' | 'decade') => {
+        const created = await createAssetWithExif(
+          ctx,
+          {
+            ownerId: user.id,
+            fileCreatedAt: new Date(isoTimestamp),
+            localDateTime: new Date(isoTimestamp),
+            ...(dateAccuracy ? { dateAccuracy } : {}),
+          },
+          { make: 'Epson' },
+        );
+        return created.id;
       };
-      const seventies = await at('1970-01-01T00:00:00.000Z', 'decade');
-      const in1975 = await at('1975-01-01T00:00:00.000Z', 'year');
-      const in1969 = await at('1969-01-01T00:00:00.000Z', 'year');
-      const july1976 = await at('1976-07-04T12:00:00.000Z');
-      const march1982 = await at('1982-03-01T12:00:00.000Z');
-      const auth = factory.auth({ user });
-      const found = async (dto: Parameters<typeof sut.searchMetadata>[1]) =>
-        (await sut.searchMetadata(auth, dto)).assets.items.map(({ id }) => id).sort();
-      const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
-      // the summer of 1975 is inside the year 1975 and the 1970s; no photo is dated in it
-      const summer = { gte: day('1975-06-01'), lt: day('1975-09-01') };
-      expect(await found({ filter: { takenAt: summer } })).toEqual([seventies, in1975].sort());
-      expect(await found({ filter: { localDateTime: summer } })).toEqual([seventies, in1975].sort());
-      expect(await found({ takenAfter: summer.gte, takenBefore: summer.lt })).toEqual([seventies, in1975].sort());
-      // 1976: the decade and the photo of that July, not the year before
-      expect(await found({ filter: { takenAt: { gte: day('1976-01-01'), lt: day('1977-01-01') } } })).toEqual(
-        [seventies, july1976].sort(),
-      );
-      // a year or a decade ends when the next one starts
-      expect(await found({ filter: { takenAt: { gte: day('1980-01-01') } } })).toEqual([march1982]);
-      expect(await found({ filter: { takenAt: { gt: new Date('1979-12-31T23:59:59.999Z') } } })).toEqual([march1982]);
-      expect(await found({ filter: { takenAt: { gte: new Date('1979-12-31T23:59:59.000Z') } } })).toEqual(
-        [seventies, march1982].sort(),
-      );
-      // and does not begin before its first day
-      expect(await found({ filter: { takenAt: { lt: day('1970-01-01') } } })).toEqual([in1969]);
+      const decade1970s = await seedDatedScan('1970-01-01T00:00:00.000Z', 'decade');
+      const year1975 = await seedDatedScan('1975-01-01T00:00:00.000Z', 'year');
+      const year1969 = await seedDatedScan('1969-01-01T00:00:00.000Z', 'year');
+      const exactJuly1976 = await seedDatedScan('1976-07-04T12:00:00.000Z');
+      const exactMarch1982 = await seedDatedScan('1982-03-01T12:00:00.000Z');
 
-      expect(await found({ filter: { takenDecade: { eq: 1970 } } })).toEqual([seventies, in1975, july1976].sort());
-      expect(await found({ filter: { takenDecade: { eq: 1960 } } })).toEqual([in1969]);
-      expect(await found({ filter: { takenDecade: { eq: 1990 } } })).toEqual([]);
+      const viewerAuth = factory.auth({ user });
+      const searchIds = (request: SearchMetadataRequest) => querySortedAssetIds(sut, viewerAuth, request);
+
+      // Summer 1975 overlaps both the year 1975 and the 1970s decade despite no exact timestamp inside it.
+      const summer1975 = { gte: utcMidnight('1975-06-01'), lt: utcMidnight('1975-09-01') };
+      await expect(searchIds({ filter: { takenAt: summer1975 } })).resolves.toEqual([decade1970s, year1975].toSorted());
+      await expect(searchIds({ filter: { localDateTime: summer1975 } })).resolves.toEqual(
+        [decade1970s, year1975].toSorted(),
+      );
+      await expect(searchIds({ takenAfter: summer1975.gte, takenBefore: summer1975.lt })).resolves.toEqual(
+        [decade1970s, year1975].toSorted(),
+      );
+
+      // Calendar year 1976 overlaps the 1970s decade and exactJuly1976, excluding year1975.
+      await expect(
+        searchIds({ filter: { takenAt: { gte: utcMidnight('1976-01-01'), lt: utcMidnight('1977-01-01') } } }),
+      ).resolves.toEqual([decade1970s, exactJuly1976].toSorted());
+
+      // Upper boundary checks: the 1970s decade ends right before 1980-01-01T00:00:00.000Z.
+      await expect(searchIds({ filter: { takenAt: { gte: utcMidnight('1980-01-01') } } })).resolves.toEqual([
+        exactMarch1982,
+      ]);
+      await expect(searchIds({ filter: { takenAt: { gt: new Date('1979-12-31T23:59:59.999Z') } } })).resolves.toEqual([
+        exactMarch1982,
+      ]);
+      await expect(searchIds({ filter: { takenAt: { gte: new Date('1979-12-31T23:59:59.000Z') } } })).resolves.toEqual(
+        [decade1970s, exactMarch1982].toSorted(),
+      );
+
+      // Lower boundary check: the 1970s decade does not start before 1970-01-01.
+      await expect(searchIds({ filter: { takenAt: { lt: utcMidnight('1970-01-01') } } })).resolves.toEqual([year1969]);
+
+      await expect(searchIds({ filter: { takenDecade: { eq: 1970 } } })).resolves.toEqual(
+        [decade1970s, year1975, exactJuly1976].toSorted(),
+      );
+      await expect(searchIds({ filter: { takenDecade: { eq: 1960 } } })).resolves.toEqual([year1969]);
+      await expect(searchIds({ filter: { takenDecade: { eq: 1990 } } })).resolves.toEqual([]);
     });
   });
 
-  describe('getSearchSuggestions', () => {
-    it('should filter out empty search suggestions', async () => {
-      const { sut, ctx } = setup();
+  describe('relational structured filters', () => {
+    it('evaluates personCategoryIds with any, all, none, or branches and scopes strictly to caller categories (FL-874)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const personRepo = ctx.get(PersonRepository);
       const { user } = await ctx.newUser();
+      const { user: otherUser } = await ctx.newUser();
 
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+      const { person: mum } = await ctx.newPerson({ ownerId: user.id, name: 'Mum' });
+      const { person: boss } = await ctx.newPerson({ ownerId: user.id, name: 'Boss' });
+      const { person: unnamed } = await ctx.newPerson({ ownerId: user.id, name: '' });
 
-      const { asset: assetWithEmptyMake } = await ctx.newAsset({ ownerId: user.id });
-      await ctx.newExif({ assetId: assetWithEmptyMake.id, make: '' });
+      const { asset: mumOnly } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: bossOnly } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: mumAndBoss } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: unnamedFav } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
+      const { asset: noFaces } = await ctx.newAsset({ ownerId: user.id });
 
-      const auth = factory.auth({ user: { id: user.id } });
-      const suggestions = await sut.getSearchSuggestions(auth, {
-        type: SearchSuggestionType.CAMERA_MAKE,
-        includeNull: true,
+      const faceLinks: Array<[string, string]> = [
+        [mumOnly.id, mum.personGroupId],
+        [bossOnly.id, boss.personGroupId],
+        [mumAndBoss.id, mum.personGroupId],
+        [mumAndBoss.id, boss.personGroupId],
+        [unnamedFav.id, unnamed.personGroupId],
+      ];
+      for (const [assetId, personGroupId] of faceLinks) {
+        await ctx.newAssetFace({ assetId, personGroupId });
+      }
+
+      const familyCat = await personRepo.createCategory({ ownerId: user.id, name: 'Family', color: null });
+      const workCat = await personRepo.createCategory({ ownerId: user.id, name: 'Work', color: null });
+      await personRepo.setPersonCategories({ ownerId: user.id, personGroupId: mum.personGroupId }, [familyCat.id]);
+      await personRepo.setPersonCategories({ ownerId: user.id, personGroupId: boss.personGroupId }, [workCat.id]);
+
+      // Another account's category sharing the same personGroupId must never match the caller's query.
+      const { person: foreignMum } = await ctx.newPerson({
+        ownerId: otherUser.id,
+        personGroupId: mum.personGroupId,
+      });
+      const foreignFamilyCat = await personRepo.createCategory({ ownerId: otherUser.id, name: 'Family', color: null });
+      await personRepo.setPersonCategories({ ownerId: otherUser.id, personGroupId: foreignMum.personGroupId }, [
+        foreignFamilyCat.id,
+      ]);
+
+      const viewerAuth = factory.auth({ user: { id: user.id } });
+      const filterIds = (filter: object) => querySortedAssetIds(sut, viewerAuth, { filter, size: 100 });
+
+      await expect(filterIds({ personCategoryIds: { any: [familyCat.id] } })).resolves.toEqual(
+        [mumOnly.id, mumAndBoss.id].toSorted(),
+      );
+      await expect(filterIds({ personCategoryIds: { any: [familyCat.id, workCat.id] } })).resolves.toEqual(
+        [mumOnly.id, bossOnly.id, mumAndBoss.id].toSorted(),
+      );
+      await expect(filterIds({ personCategoryIds: { all: [familyCat.id, workCat.id] } })).resolves.toEqual([
+        mumAndBoss.id,
+      ]);
+      await expect(filterIds({ personCategoryIds: { none: [familyCat.id] } })).resolves.toEqual(
+        [bossOnly.id, unnamedFav.id, noFaces.id].toSorted(),
+      );
+      await expect(
+        filterIds({ or: [{ personCategoryIds: { any: [workCat.id] } }, { isFavorite: { eq: true } }] }),
+      ).resolves.toEqual([bossOnly.id, mumAndBoss.id, unnamedFav.id].toSorted());
+      await expect(filterIds({ personCategoryIds: { any: [foreignFamilyCat.id] } })).resolves.toEqual([]);
+    });
+
+    it('evaluates namedPlaceIds with any, all, none, or branches, isolation, and immediate deletion effect (FL-949)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const mapRepo = ctx.get(MapRepository);
+      const { user } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+      const { user: otherUser } = await ctx.newUser();
+
+      const seedPoint = async (
+        ownerId: string,
+        latitude: number | null,
+        longitude: number | null,
+        isFavorite = false,
+      ) => {
+        const created = await createAssetWithExif(ctx, { ownerId, isFavorite }, { latitude, longitude });
+        return created.id;
+      };
+
+      // Home covers a 200 m radius; Garden covers a 60 m radius centered 111 m north of Home.
+      const insideHome = await seedPoint(user.id, 51.0502, -114.0701);
+      const insideGarden = await seedPoint(user.id, 51.0508, -114.07);
+      // Partner-shared media arrives as an owned copy retaining capture coordinates (FL-326).
+      const copiedFromPartner = await seedPoint(user.id, 51.0501, -114.0699);
+      await seedPoint(partner.id, 51.0501, -114.0699);
+      const downtownFav = await seedPoint(user.id, 51.0443, -114.0631, true);
+      const unlocated = await seedPoint(user.id, null, null);
+      // 250 m north of Home: outside the 200 m radius.
+      const outsideHome = await seedPoint(user.id, 51.05225, -114.07);
+      await seedPoint(otherUser.id, 51.05, -114.07);
+
+      const baseHomeCoords = { latitude: 51.05, longitude: -114.07, radiusMeters: 200 };
+      const homePlace = await mapRepo.createUserPlace({ ...baseHomeCoords, ownerId: user.id, name: 'Home' });
+      const gardenPlace = await mapRepo.createUserPlace({
+        ownerId: user.id,
+        name: 'Garden',
+        latitude: 51.051,
+        longitude: -114.07,
+        radiusMeters: 60,
+      });
+      const partnerHomePlace = await mapRepo.createUserPlace({
+        ...baseHomeCoords,
+        ownerId: partner.id,
+        name: 'Home',
       });
 
-      expect(suggestions).toEqual(['Canon', null]);
-    });
-  });
+      const viewerAuth = factory.auth({ user: { id: user.id } });
+      const filterIds = (filter: object) => querySortedAssetIds(sut, viewerAuth, { filter, size: 100 });
 
-  describe('searchRandom', () => {
-    it('should filter out locked assets in a default session', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-
-      await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
-
-      const auth = factory.auth({ user: { id: user.id } });
-
-      const response = await sut.searchRandom(auth, {});
-
-      expect(response.length).toBe(0);
-    });
-  });
-
-  describe('getCityAssetCounts (FL-51)', () => {
-    it("counts timeline photos and videos per city and never Locked, trashed or other users' media", async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: stranger } = await ctx.newUser();
-      const inCity = async (city: string, dto: Parameters<typeof ctx.newAsset>[0]) => {
-        const { asset } = await ctx.newAsset(dto);
-        await ctx.newExif({ assetId: asset.id, city, latitude: 48.85, longitude: 2.35 });
-        return asset;
-      };
-
-      await inCity('Paris', { ownerId: user.id, type: AssetType.Image });
-      await inCity('Paris', { ownerId: user.id, type: AssetType.Video });
-      await inCity('Paris', { ownerId: user.id, visibility: AssetVisibility.Locked });
-      await inCity('Rome', { ownerId: user.id });
-      await inCity('Rome', { ownerId: user.id, deletedAt: new Date() });
-      await inCity('Rome', { ownerId: user.id, visibility: AssetVisibility.Archive });
-      await inCity('Secret', { ownerId: user.id, visibility: AssetVisibility.Locked });
-      await inCity('Lisbon', { ownerId: user.id, type: AssetType.Video });
-      await inCity('Paris', { ownerId: stranger.id });
-
-      const counts = await sut.getCityAssetCounts(factory.auth({ user: { id: user.id } }));
-      expect(counts).toEqual([
-        { city: 'Lisbon', count: 1 },
-        { city: 'Paris', count: 2 },
-        { city: 'Rome', count: 1 },
+      await expect(filterIds({ namedPlaceIds: { any: [homePlace.id] } })).resolves.toEqual(
+        [insideHome, insideGarden, copiedFromPartner].toSorted(),
+      );
+      await expect(filterIds({ namedPlaceIds: { any: [gardenPlace.id] } })).resolves.toEqual([insideGarden]);
+      await expect(filterIds({ namedPlaceIds: { all: [homePlace.id, gardenPlace.id] } })).resolves.toEqual([
+        insideGarden,
       ]);
-      // the places list itself shows photo cities only, so the video-only city is counted but not listed
-      const listed = await sut.getAssetsByCity(factory.auth({ user: { id: user.id } }));
-      expect(listed.map((asset) => asset.exifInfo?.city)).toEqual(['Paris', 'Rome']);
+      await expect(filterIds({ namedPlaceIds: { none: [homePlace.id] } })).resolves.toEqual(
+        [downtownFav, unlocated, outsideHome].toSorted(),
+      );
+      await expect(
+        filterIds({ or: [{ namedPlaceIds: { any: [gardenPlace.id] } }, { isFavorite: { eq: true } }] }),
+      ).resolves.toEqual([insideGarden, downtownFav].toSorted());
+      await expect(filterIds({ namedPlaceIds: { any: [partnerHomePlace.id] } })).resolves.toEqual([]);
+
+      // Deleting a named place removes it from search immediately without altering photo coordinates.
+      await mapRepo.deleteUserPlace(user.id, homePlace.id);
+      await expect(filterIds({ namedPlaceIds: { any: [homePlace.id] } })).resolves.toEqual([]);
+      await expect(filterIds({ namedPlaceIds: { any: [gardenPlace.id] } })).resolves.toEqual([insideGarden]);
+    });
+
+    it('counts only non-deleted owned or member albums in albumCount across filter branches (FL-976)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const { user: otherUser } = await ctx.newUser();
+
+      const { asset: twoOwnedAlbums } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: ownedPlusShared } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: ownedPlusDeleted } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: ownedPlusForeign } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: zeroAlbumsFav } = await ctx.newAsset({ ownerId: user.id, isFavorite: true });
+
+      const { album: albumAlpha } = await ctx.newAlbum({ ownerId: user.id });
+      const { album: albumBeta } = await ctx.newAlbum({ ownerId: user.id });
+      const { album: deletedAlbum } = await ctx.newAlbum({ ownerId: user.id, deletedAt: new Date() });
+      const { album: sharedAlbum } = await ctx.newAlbum({ ownerId: otherUser.id });
+      await ctx.newAlbumUser({ albumId: sharedAlbum.id, userId: user.id, role: AlbumUserRole.Viewer });
+      const { album: unsharedForeign } = await ctx.newAlbum({ ownerId: otherUser.id });
+
+      const memberships: Array<[string, string]> = [
+        [albumAlpha.id, twoOwnedAlbums.id],
+        [albumBeta.id, twoOwnedAlbums.id],
+        [albumAlpha.id, ownedPlusShared.id],
+        [sharedAlbum.id, ownedPlusShared.id],
+        [albumAlpha.id, ownedPlusDeleted.id],
+        [deletedAlbum.id, ownedPlusDeleted.id],
+        [albumAlpha.id, ownedPlusForeign.id],
+        [unsharedForeign.id, ownedPlusForeign.id],
+      ];
+      for (const [albumId, assetId] of memberships) {
+        await ctx.newAlbumAsset({ albumId, assetId });
+      }
+
+      const viewerAuth = factory.auth({ user: { id: user.id } });
+      const filterIds = (filter: object) => querySortedAssetIds(sut, viewerAuth, { filter, size: 100 });
+
+      await expect(filterIds({ albumCount: { gt: 1 } })).resolves.toEqual(
+        [twoOwnedAlbums.id, ownedPlusShared.id].toSorted(),
+      );
+      await expect(filterIds({ albumCount: { eq: 1 } })).resolves.toEqual(
+        [ownedPlusDeleted.id, ownedPlusForeign.id].toSorted(),
+      );
+      await expect(
+        filterIds({ or: [{ albumCount: { eq: 0 }, isFavorite: { eq: true } }, { albumCount: { gte: 2 } }] }),
+      ).resolves.toEqual([twoOwnedAlbums.id, ownedPlusShared.id, zeroAlbumsFav.id].toSorted());
     });
   });
 });

@@ -1,115 +1,97 @@
-import type { OcrBoundingBox } from '$lib/stores/ocr.svelte';
-import type { Size } from '$lib/utils/container-utils';
-import { getOcrBoundingBoxes } from '$lib/utils/ocr-utils';
+/** OCR bounding box projection tests. */
+import { describe, expect, it } from 'vitest';
+import type { OcrBoundingBox as RawOcrBox } from '$lib/stores/ocr.svelte';
+import type { Size as ViewportSize } from '$lib/utils/container-utils';
+import * as ocrUtils from '$lib/utils/ocr-utils';
 
-describe('getOcrBoundingBoxes', () => {
-  it('should scale normalized coordinates by display dimensions', () => {
-    const ocrData: OcrBoundingBox[] = [
-      {
-        id: 'box1',
-        assetId: 'asset1',
-        x1: 0.1,
-        y1: 0.2,
-        x2: 0.9,
-        y2: 0.2,
-        x3: 0.9,
-        y3: 0.8,
-        x4: 0.1,
-        y4: 0.8,
-        boxScore: 0.95,
-        textScore: 0.9,
-        text: 'hello',
-      },
-    ];
-    const imageSize: Size = { width: 1000, height: 500 };
+function buildQuadBox(
+  corners: readonly [number, number, number, number],
+  meta: Partial<Pick<RawOcrBox, 'id' | 'text' | 'boxScore' | 'textScore'>> = {},
+): RawOcrBox {
+  const [left, top, right, bottom] = corners;
 
-    const boxes = getOcrBoundingBoxes(ocrData, imageSize);
+  return {
+    id: meta.id ?? 'box1',
+    assetId: 'asset1',
+    x1: left,
+    y1: top,
+    x2: right,
+    y2: top,
+    x3: right,
+    y3: bottom,
+    x4: left,
+    y4: bottom,
+    boxScore: meta.boxScore ?? 0.9,
+    textScore: meta.textScore ?? 0.8,
+    text: meta.text ?? 'test',
+  };
+}
 
-    expect(boxes).toHaveLength(1);
-    expect(boxes[0].id).toBe('box1');
-    expect(boxes[0].text).toBe('hello');
-    expect(boxes[0].confidence).toBe(0.9);
-    expect(boxes[0].points).toEqual([
-      { x: 100, y: 100 },
-      { x: 900, y: 100 },
-      { x: 900, y: 400 },
-      { x: 100, y: 400 },
-    ]);
-  });
+function toPointList(pairs: ReadonlyArray<readonly [number, number]>) {
+  return pairs.map(([x, y]) => ({ x, y }));
+}
 
-  it('should map full-image box to full display area', () => {
-    const ocrData: OcrBoundingBox[] = [
-      {
-        id: 'box1',
-        assetId: 'asset1',
-        x1: 0,
-        y1: 0,
-        x2: 1,
-        y2: 0,
-        x3: 1,
-        y3: 1,
-        x4: 0,
-        y4: 1,
-        boxScore: 0.9,
-        textScore: 0.8,
-        text: 'test',
-      },
-    ];
-    const imageSize: Size = { width: 600, height: 400 };
+function scalesNormalizedCoordinates() {
+  const raw = [buildQuadBox([0.1, 0.2, 0.9, 0.8], { boxScore: 0.95, textScore: 0.9, text: 'hello' })];
+  const viewport: ViewportSize = { width: 1000, height: 500 };
 
-    const boxes = getOcrBoundingBoxes(ocrData, imageSize);
+  const projected = ocrUtils.getOcrBoundingBoxes(raw, viewport);
 
-    expect(boxes[0].points).toEqual([
-      { x: 0, y: 0 },
-      { x: 600, y: 0 },
-      { x: 600, y: 400 },
-      { x: 0, y: 400 },
-    ]);
-  });
+  const expectedEntry = {
+    id: 'box1',
+    text: 'hello',
+    confidence: 0.9,
+    points: toPointList([
+      [100, 100],
+      [900, 100],
+      [900, 400],
+      [100, 400],
+    ]),
+  };
 
-  it('should return empty array for empty input', () => {
-    expect(getOcrBoundingBoxes([], { width: 800, height: 600 })).toEqual([]);
-  });
+  expect(projected).toHaveLength(1);
+  expect(projected[0]).toMatchObject(expectedEntry);
+}
 
-  it('should handle multiple boxes', () => {
-    const ocrData: OcrBoundingBox[] = [
-      {
-        id: 'a',
-        assetId: 'asset1',
-        x1: 0,
-        y1: 0,
-        x2: 0.5,
-        y2: 0,
-        x3: 0.5,
-        y3: 0.5,
-        x4: 0,
-        y4: 0.5,
-        boxScore: 0.9,
-        textScore: 0.8,
-        text: 'first',
-      },
-      {
-        id: 'b',
-        assetId: 'asset1',
-        x1: 0.5,
-        y1: 0.5,
-        x2: 1,
-        y2: 0.5,
-        x3: 1,
-        y3: 1,
-        x4: 0.5,
-        y4: 1,
-        boxScore: 0.9,
-        textScore: 0.7,
-        text: 'second',
-      },
-    ];
-    const imageSize: Size = { width: 200, height: 200 };
+function projectsFullFrameQuad() {
+  const projected = ocrUtils.getOcrBoundingBoxes([buildQuadBox([0, 0, 1, 1])], { width: 600, height: 400 });
 
-    const boxes = getOcrBoundingBoxes(ocrData, imageSize);
+  expect(projected[0].points).toEqual(
+    toPointList([
+      [0, 0],
+      [600, 0],
+      [600, 400],
+      [0, 400],
+    ]),
+  );
+}
 
-    expect(boxes).toHaveLength(2);
-    expect(boxes[0].text).toBe('first');
-    expect(boxes[1].text).toBe('second');
-  });
-});
+function handlesEmptyInput() {
+  const emptyViewport: ViewportSize = { width: 800, height: 600 };
+
+  expect(ocrUtils.getOcrBoundingBoxes([], emptyViewport)).toEqual([]);
+}
+
+function preservesMultipleRegions() {
+  const projected = ocrUtils.getOcrBoundingBoxes(
+    [
+      buildQuadBox([0, 0, 0.5, 0.5], { id: 'a', text: 'first' }),
+      buildQuadBox([0.5, 0.5, 1, 1], { id: 'b', textScore: 0.7, text: 'second' }),
+    ],
+    { width: 200, height: 200 },
+  );
+
+  expect(projected.map((item) => item.text)).toEqual(['first', 'second']);
+}
+
+function ocrProjectionSuite() {
+  it('scales normalized box vertices to display pixels and forwards metadata', scalesNormalizedCoordinates);
+
+  it('projects a unit-square box across the entire display rectangle', projectsFullFrameQuad);
+
+  it('returns an empty list when no OCR boxes are provided', handlesEmptyInput);
+
+  it('preserves order and text across multiple OCR regions', preservesMultipleRegions);
+}
+
+describe('OCR bounding box projection', ocrProjectionSuite);

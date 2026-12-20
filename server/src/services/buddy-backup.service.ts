@@ -58,7 +58,6 @@ import {
   writeBuddyFile,
 } from 'src/utils/buddy-backup-vault.js';
 import { getDiskUsage } from 'src/utils/disk-usage.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import {
   advanceExecutionProgress,
   assertExecutionActive,
@@ -177,7 +176,7 @@ export class BuddyBackupService {
       ...new Set([StorageCore.getMediaLocation(), ...libraries.flatMap((library) => library.importPaths)]),
     ];
     const identity = await realpath(dirname(this.repository.root()));
-    const configurationFile = readAliasedEnv('FRAMELEAF_CONFIG_FILE');
+    const configurationFile = process.env.FRAMELEAF_CONFIG_FILE || undefined;
     const configuration = [
       ...new Set(
         [...dto.configurationFiles, ...(configurationFile ? [configurationFile] : [])].map((path) => resolve(path)),
@@ -255,7 +254,7 @@ export class BuddyBackupService {
           'Choose a dedicated hosting directory outside the photo library and all external libraries.',
         );
     }
-    const configurationFile = readAliasedEnv('FRAMELEAF_CONFIG_FILE');
+    const configurationFile = process.env.FRAMELEAF_CONFIG_FILE || undefined;
     dto.configurationFiles = [
       ...new Set(
         [...dto.configurationFiles, ...(configurationFile ? [configurationFile] : [])].map((path) => resolve(path)),
@@ -615,7 +614,7 @@ export class BuddyBackupService {
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
-    const intervalMs = readAliasedEnv('FRAMELEAF_ENV') === 'testing' ? 2000 : 30_000;
+    const intervalMs = process.env.FRAMELEAF_ENV === 'testing' ? 2000 : 30_000;
     this.timer = setInterval(() => this.tick(), intervalMs);
     this.tick();
   }

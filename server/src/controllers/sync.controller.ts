@@ -9,13 +9,28 @@ import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { GlobalExceptionFilter } from 'src/middleware/global-exception.filter.js';
 import { SyncService } from 'src/services/sync.service.js';
 
+const filterLegacySyncAcks = (entries: SyncAckV2Dto[]): SyncAckDto[] => {
+  const legacyEntries: SyncAckDto[] = [];
+  for (const entry of entries) {
+    const parsed = SyncAckDto.schema.safeParse(entry);
+    if (parsed.success) {
+      legacyEntries.push(parsed.data);
+    }
+  }
+  return legacyEntries;
+};
+
 @ApiTags(ApiTag.Sync)
 @Controller('sync')
 export class SyncController {
   constructor(
-    private service: SyncService,
-    private errorService: GlobalExceptionFilter,
+    private readonly syncService: SyncService,
+    private readonly exceptionFilter: GlobalExceptionFilter,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Delta Stream
+  // ---------------------------------------------------------------------------
 
   @Post('stream')
   @Authenticated({ permission: Permission.SyncStream })
@@ -27,18 +42,26 @@ export class SyncController {
       'Retrieve a JSON lines streamed response of changes for synchronization. This endpoint is used by the mobile app to efficiently stay up to date with changes.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  async getSyncStream(@Auth() auth: AuthDto, @Req() req: Request, @Res() res: Response, @Body() dto: SyncStreamDto) {
+  async getSyncStream(
+    @Auth() auth: AuthDto,
+    @Req() req: Request,
+    @Res() res: Response,
+    @Body() body: SyncStreamDto,
+  ): Promise<void> {
     try {
-      await this.service.stream(auth, res, dto);
-    } catch (error: Error | any) {
-      this.errorService.handleError(req, res, error);
-      // Lines were already sent, so no error response can follow: end the connection, or the client waits on an idle
-      // stream until its own timeout (ten minutes on iPhone) before it retries.
+      await this.syncService.stream(auth, res, body);
+    } catch (error: unknown) {
+      this.exceptionFilter.handleError(req, res, error as Error);
+      // Terminate an already-flushed stream so mobile clients fail fast and retry instead of hanging.
       if (res.headersSent && !res.destroyed) {
         res.destroy();
       }
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Checkpoint Acknowledgements
+  // ---------------------------------------------------------------------------
 
   @Get('ack')
   @Authenticated({ permission: Permission.SyncCheckpointRead })
@@ -49,11 +72,8 @@ export class SyncController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   async getSyncAck(@Auth() auth: AuthDto): Promise<SyncAckDto[]> {
-    const acks = await this.service.getAcks(auth);
-    return acks.flatMap((ack) => {
-      const result = SyncAckDto.schema.safeParse(ack);
-      return result.success ? [result.data] : [];
-    });
+    const allAcks = await this.syncService.getAcks(auth);
+    return filterLegacySyncAcks(allAcks);
   }
 
   @Get('ack/v2')
@@ -65,7 +85,7 @@ export class SyncController {
     history: new HistoryBuilder().added('v2'),
   })
   getSyncAckV2(@Auth() auth: AuthDto): Promise<SyncAckV2Dto[]> {
-    return this.service.getAcks(auth);
+    return this.syncService.getAcks(auth);
   }
 
   @Post('ack')
@@ -77,8 +97,8 @@ export class SyncController {
       'Send a list of synchronization acknowledgements to confirm that the latest changes have been received.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  sendSyncAck(@Auth() auth: AuthDto, @Body() dto: SyncAckSetDto) {
-    return this.service.setAcks(auth, dto);
+  sendSyncAck(@Auth() auth: AuthDto, @Body() body: SyncAckSetDto) {
+    return this.syncService.setAcks(auth, body);
   }
 
   @Delete('ack')
@@ -89,7 +109,7 @@ export class SyncController {
     description: 'Delete specific synchronization acknowledgments.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteSyncAck(@Auth() auth: AuthDto, @Body() dto: SyncAckDeleteDto): Promise<void> {
-    return this.service.deleteAcks(auth, dto);
+  deleteSyncAck(@Auth() auth: AuthDto, @Body() body: SyncAckDeleteDto): Promise<void> {
+    return this.syncService.deleteAcks(auth, body);
   }
 }

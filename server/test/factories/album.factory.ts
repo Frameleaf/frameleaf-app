@@ -1,93 +1,98 @@
-import { Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
+import type { AlbumTable } from 'src/schema/tables/album.table.js';
+import type { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
+import type { AlbumLike, AlbumUserLike, AssetLike, FactoryBuilder, UserLike } from 'test/factories/types.js';
 import { AlbumKind, AlbumUserRole, AssetOrder, LibraryScope } from 'src/enum.js';
-import { AlbumTable } from 'src/schema/tables/album.table.js';
-import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { AlbumUserFactory } from 'test/factories/album-user.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { build } from 'test/factories/builder.factory.js';
-import { AlbumLike, AlbumUserLike, AssetLike, FactoryBuilder, UserLike } from 'test/factories/types.js';
 import { UserFactory } from 'test/factories/user.factory.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createAlbumRow(overrides: AlbumLike): Selectable<AlbumTable> {
+  return {
+    id: newUuid(),
+    parentId: null,
+    albumThumbnailAssetId: null,
+    albumName: 'My Album',
+    description: 'Album description',
+    kind: AlbumKind.Album,
+    libraryScope: LibraryScope.Personal,
+    order: AssetOrder.Desc,
+    sortOrder: null,
+    icon: null,
+    color: null,
+    isActivityEnabled: false,
+    isLocked: false,
+    isCustomOrder: false,
+    holdsScans: false,
+    editorsCanEditDetails: true,
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    deletedAt: null,
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class AlbumFactory {
-  #owner!: UserFactory;
-  #sharedLinks: Selectable<SharedLinkTable>[] = [];
-  #albumUsers: AlbumUserFactory[] = [];
-  #assets: AssetFactory[] = [];
+  readonly #row: Selectable<AlbumTable>;
+  #ownerFactory!: UserFactory;
+  #links: Selectable<SharedLinkTable>[] = [];
+  #members: AlbumUserFactory[] = [];
+  #items: AssetFactory[] = [];
 
-  private constructor(private readonly value: Selectable<AlbumTable>) {}
-
-  static create(dto: AlbumLike = {}) {
-    return AlbumFactory.from(dto).build();
+  private constructor(row: Selectable<AlbumTable>) {
+    this.#row = row;
   }
 
-  static from(dto: AlbumLike = {}) {
-    return new AlbumFactory({
-      id: newUuid(),
-      albumName: 'My Album',
-      libraryScope: LibraryScope.Personal,
-      albumThumbnailAssetId: null,
-      createdAt: newDate(),
-      deletedAt: null,
-      description: 'Album description',
-      isActivityEnabled: false,
-      isLocked: false,
-      order: AssetOrder.Desc,
-      isCustomOrder: false,
-      holdsScans: false,
-      editorsCanEditDetails: true,
-      parentId: null,
-      icon: null,
-      color: null,
-      sortOrder: null,
-      kind: AlbumKind.Album,
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      ...dto,
-    }).owner();
+  static from(overrides: AlbumLike = {}): AlbumFactory {
+    return new AlbumFactory(createAlbumRow(overrides)).owner();
   }
 
-  owner(dto: UserLike = {}, builder?: FactoryBuilder<UserFactory>) {
-    this.#owner = build(UserFactory.from(dto), builder);
-    const userId = this.#owner.build().id;
-    this.#albumUsers = this.#albumUsers.filter((factory) => {
-      const member = factory.build();
-      return member.role !== AlbumUserRole.Owner && member.userId !== userId;
+  static create(overrides: AlbumLike = {}) {
+    return AlbumFactory.from(overrides).build();
+  }
+
+  owner(overrides: UserLike = {}, configure?: FactoryBuilder<UserFactory>): this {
+    this.#ownerFactory = build(UserFactory.from(overrides), configure);
+    const ownerId = this.#ownerFactory.build().id;
+
+    this.#members = this.#members.filter((entry) => {
+      const built = entry.build();
+      return built.role !== AlbumUserRole.Owner && built.userId !== ownerId;
     });
-    this.albumUser({ userId, role: AlbumUserRole.Owner });
+
+    this.albumUser({ userId: ownerId, role: AlbumUserRole.Owner });
     return this;
   }
 
-  sharedLinks() {
-    this.#sharedLinks = [];
+  sharedLinks(): this {
+    this.#links = [];
     return this;
   }
 
-  albumUser(dto: AlbumUserLike = {}, builder?: FactoryBuilder<AlbumUserFactory>) {
-    const albumUser = build(AlbumUserFactory.from({ albumId: this.value.id, ...dto }), builder);
-    this.#albumUsers.push(albumUser);
+  albumUser(overrides: AlbumUserLike = {}, configure?: FactoryBuilder<AlbumUserFactory>): this {
+    const member = build(AlbumUserFactory.from({ albumId: this.#row.id, ...overrides }), configure);
+    this.#members.push(member);
     return this;
   }
 
-  asset(dto: AssetLike = {}, builder?: FactoryBuilder<AssetFactory>) {
-    const asset = build(AssetFactory.from(dto), builder);
-
-    // use album owner by default
-    if (!dto.ownerId) {
-      asset.owner(this.#owner.build());
+  asset(overrides: AssetLike = {}, configure?: FactoryBuilder<AssetFactory>): this {
+    const assetFactory = build(AssetFactory.from(overrides), configure);
+    if (!overrides.ownerId) {
+      assetFactory.owner(this.#ownerFactory.build());
     }
-
-    this.#assets.push(asset);
-
+    this.#items.push(assetFactory);
     return this;
   }
 
   build() {
     return {
-      ...this.value,
-      assets: this.#assets.map((asset) => asset.build()),
-      albumUsers: this.#albumUsers.map((albumUser) => albumUser.build()),
-      sharedLinks: this.#sharedLinks,
+      ...this.#row,
+      assets: this.#items.map((item) => item.build()),
+      albumUsers: this.#members.map((member) => member.build()),
+      sharedLinks: this.#links,
     };
   }
 }

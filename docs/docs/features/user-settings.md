@@ -1,44 +1,33 @@
-# User Settings
+# Account and User Settings
 
-Frameleaf gives each user the ability to manage their own settings. This includes being able to update their profile, toggle certain feature, generate API keys, manage the logged in devices, a view of account usage statistics, and more.
+Every Frameleaf account has its own settings panel for personalizing profile details, controlling sidebar tools, creating scoped API keys, reviewing active sessions, and managing Locked privacy rules.
 
-To open your settings:
+To open your settings, click your avatar in the upper-right corner and select **Account settings**, or select **Settings** directly in the sidebar.
 
-1. Select your avatar in the top right corner of the screen.
-2. Choose **Account settings**, or open **Settings** from the sidebar.
+Personal preferences (profile, Frameleaf account linking, download defaults, and **Tools & sidebar**) live under **Your preferences**, while security controls (password, Locked folder PIN, API keys, OAuth sign-in provider, signed-in devices, and Locked tags & people) live under **Access & security**.
 
-**Your preferences** holds your profile, your Frameleaf account, downloads and **Tools & sidebar**. Password, Locked folder PIN, API keys, sign-in provider, signed-in devices and Locked tags & people are under **Access & security**.
+## Personal account controls
 
----
+All changes in these sections apply exclusively to your own account:
 
-## Your account
+- **Your profile** — upload or remove an avatar image, pick the fallback avatar color, and update your display name or email address. Uploading an unsupported image leaves your previous avatar unchanged.
+- **Password** — enter your current password and confirm your new one. **Sign out my other devices** stays enabled by default while keeping your current session active.
+- **Locked folder PIN** — set, rotate, or clear the six-digit PIN guarding your Locked view. **Forgot your PIN?** resets it after verifying your account password (if password login is disabled on your server, ask your administrator for help).
+- **API keys** — create keys scoped to specific permissions or full access, rename or update permissions later, rotate credentials, or revoke keys. New and rotated secrets appear only once, and rotating invalidates the previous secret immediately.
+- **Sign-in provider (OAuth)** — link or unlink your account with the server's configured OAuth provider and jump to the provider's account portal when configured.
+- **Signed-in devices** — audit active logins and sign out individual devices or every session other than the current one.
+- **Frameleaf account** — link or unlink your Frameleaf Cloud account whenever the administrator has enabled the integration; local sign-in remains available otherwise.
+- **Supporter status** — activate or remove a personal supporter key; administrators also manage the server support key as a separate action here.
 
-Everything in this part of the settings changes only your own account.
+## Locked tags, people, and pets
 
-- **Your profile**: upload or remove a profile photo, choose the avatar color shown when there is no photo, and change your display name and email. A photo the server cannot use leaves your current avatar in place.
-- **Password**: enter your current password and the new one twice. **Sign out my other devices** is on by default; this device stays signed in.
-- **Locked folder PIN**: create, change or clear the six-digit PIN that protects your Locked photos and videos. **Forgot your PIN?** clears it with your account password; when password sign-in is turned off, ask your administrator.
-- **API keys**: create a key with only the permissions an application needs (or full access), edit its name and permissions, rotate it or delete it. A new or rotated key is shown once; the old value of a rotated key stops working at once.
-- **Sign-in provider** (OAuth): connect or disconnect your account from the server's sign-in provider, and open the provider's account page when your administrator configured one.
-- **Signed-in devices**: see where your account is signed in, sign out one device or every device except this one.
-- **Frameleaf account**: link or unlink your Frameleaf account when your administrator has configured the service. You can keep signing in locally when it is not configured.
-- **Supporter status**: activate or remove personal supporter status with its key. Administrators also register or remove the server support key here, as a separate action.
+Configure which tags, people, and pets stay automatically hidden in Locked, and choose whether rules apply only to your own media or to every item visible to you. Existing rules stay concealed until you unlock with your PIN, and edits can be saved only during an unlocked session:
 
-## Locked tags & people
+- Locking a parent tag automatically covers every nested child tag, indicated inline in the list.
+- If a referenced tag, person, or pet is later removed, its rule stays listed as unavailable rather than silently unlocking anything until you explicitly remove the rule.
+- If another tab or device modifies your rules while you are editing, Frameleaf preserves your unsaved edits on screen and prompts you to reload the latest rules before saving—without blocking unrelated settings changes.
+- If your Locked session times out before saving, pending rule changes are discarded and you must unlock again.
 
-Choose which tags, people and pets stay Locked, and whether the rules cover only your own photos and videos or everything you can see. Nothing about the rules is shown until you unlock with your PIN, and they can only be changed while your session is unlocked.
-
-- A tag inside a Locked tag is Locked too, and the list says so.
-- A tag, person or pet that no longer exists stays in your rules, marked unavailable, until you remove it. Saving another change never unlocks it.
-- If the rules were changed in another tab or on another device since you opened them, your changes are kept on screen and saving waits until you reload the latest rules. Changes to your other settings in the meantime do not get in the way.
-- If your session locks before you save, your changes are dropped and you are asked to unlock again.
-
----
-
-:::tip Reset Password
-The admin can reset a user password through the [User Management](/administration/user-management.mdx) screen.
-:::
-
-:::tip Reset Admin Password
-The admin password can be reset using a [Server Command](/administration/server-commands.md)
+:::tip[Password resets]
+Administrators can reset a user's password via [User Management](/administration/user-management.mdx), or recover an administrator password using a [Server Command](/administration/server-commands.md).
 :::

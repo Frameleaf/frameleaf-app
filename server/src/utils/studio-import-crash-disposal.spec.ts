@@ -29,7 +29,7 @@ beforeEach(() => {
   controls.drop.mockResolvedValue(undefined);
   controls.adminClose.mockResolvedValue(undefined);
   controls.connect.mockReturnValue({ unsafe: controls.drop, end: controls.adminClose });
-  vi.stubEnv('IMMICH_TEST_POSTGRES_URL', 'postgres://postgres@localhost/frameleaf');
+  vi.stubEnv('FRAMELEAF_TEST_POSTGRES_URL', 'postgres://postgres@localhost/frameleaf');
 });
 afterEach(() => vi.unstubAllEnvs());
 

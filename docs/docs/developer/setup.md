@@ -1,95 +1,77 @@
 ---
+title: Local Setup
+description: Configure mise, Docker Compose, Node.js, and VS Code for local Frameleaf development.
 sidebar_position: 2
 ---
 
-# Setup
+# Local Development Setup
 
-:::warning
-Make sure to read the [`CONTRIBUTING.md`](https://github.com/Frameleaf/frameleaf-app/blob/main/CONTRIBUTING.md) before you dive into the code.
+:::warning Read contributor guidelines first
+Review [`CONTRIBUTING.md`](https://github.com/Frameleaf/frameleaf-app/blob/main/CONTRIBUTING.md) before opening a pull request.
 :::
 
-:::note
-If there's a feature you're planning to work on, just give us a heads up in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) so we can:
-
-1. Let you know if it's something we would accept into Frameleaf
-2. Provide any guidance on how something like that would ideally be implemented
-3. Ensure nobody is already working on that issue/feature so we don't duplicate effort
-
-Thanks for being interested in contributing 😊
+:::note Coordinate larger changes early
+Before building a sizable feature, open a thread in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) so maintainers can confirm scope alignment, suggest architecture direction, and avoid overlapping work.
 :::
 
-## Environment
+## Development Stack Overview {#environment}
 
-### Services
+### Included Services {#services}
 
-This environment includes the services below. Additional details are available in each service's README.
+A single Docker Compose command orchestrates the full local development environment (see each directory's README for component-specific details):
 
-- Server - [`/server`](https://github.com/Frameleaf/frameleaf-app/tree/main/server)
-- Web app - [`/web`](https://github.com/Frameleaf/frameleaf-app/tree/main/web)
-- Machine learning - [`/machine-learning`](https://github.com/Frameleaf/frameleaf-app/tree/main/machine-learning)
-- PostgreSQL 19 with pgvector 0.8.7 and HNSW development database with exposed port `5432` so you can use any database client to access it
+- **Server:** [`/server`](https://github.com/Frameleaf/frameleaf-app/tree/main/server)
+- **Web client:** [`/web`](https://github.com/Frameleaf/frameleaf-app/tree/main/web)
+- **Machine learning:** [`/machine-learning`](https://github.com/Frameleaf/frameleaf-app/tree/main/machine-learning)
+- **Database:** PostgreSQL 19 with `pgvector` `0.8.7` and HNSW indexing exposed on port `5432` for local SQL clients
 
-All the services are packaged to run with a single Docker Compose command.
-
-:::tip mise
-[mise](https://mise.jdx.dev) is used throughout the project to manage tool versions and run tasks. [Install mise](https://mise.jdx.dev/installing-mise.html), then from the repo root run `mise trust` and `mise install` to get all required tools. Tasks for each service can be run from the repo root using `mise //namespace:task` (e.g. `mise //server:lint`). To list all available tasks, run `mise tasks ls --all`.
+:::tip Toolchain and task runner (`mise`)
+Frameleaf pins runtime versions and workspace tasks with [mise](https://mise.jdx.dev). After [installing mise](https://mise.jdx.dev/installing-mise.html), run `mise trust` and `mise install` from the repository root. Invoke package tasks as `mise //<namespace>:<task>` (for example `mise //server:lint`), or inspect everything available via `mise tasks ls --all`.
 :::
 
-### Server and web apps
+### Running Server and Web Locally {#server-and-web-apps}
 
-1. Clone the project repo.
-2. Run `cp docker/example.env docker/.env`.
-3. Edit `docker/.env` to provide values for the required variable `UPLOAD_LOCATION`.
-4. Install dependencies - `mise x -- pnpm i`
-5. From the root directory, run:
+1. Clone `https://github.com/Frameleaf/frameleaf-app.git`.
+2. Copy the sample environment file: `cp docker/example.env docker/.env`.
+3. Set `UPLOAD_LOCATION` inside `docker/.env` to a writable local directory.
+4. Install workspace packages: `mise x -- pnpm i`.
+5. Launch the hot-reloading development stack from the repository root:
 
-```bash title="Start development server"
+```bash title="Boot full dev stack"
 mise dev
 ```
 
-5. Access the dev instance in your browser at http://localhost:3000.
+6. Open `http://localhost:3000` in your browser (or `http://<your-machine-ip>:3000` from another device on your LAN, which also proxies API calls).
 
-All the services will be started with hot-reloading enabled for a quick feedback loop.
+Note that the web dev container runs as UID `1000`; ensure your mounted directories allow read/write access for that UID.
 
-You can access the web from `http://your-machine-ip:3000` or `http://localhost:3000` and point an API client at `http://your-machine-ip:3000`
+#### Developing the Web App Against a Remote Server {#connect-web-to-a-remote-backend}
 
-**Notes:**
-
-- The "web" development container runs with uid 1000. If that uid does not have read/write permissions on the mounted volumes, you may encounter errors
-
-#### Connect web to a remote backend
-
-If you only want to do web development connected to an existing, remote backend, run from the repo root:
+To work solely on the SvelteKit frontend without running local backend containers, point `FRAMELEAF_SERVER_URL` at an existing server:
 
 ```bash
 FRAMELEAF_SERVER_URL=https://photos.example.com/ mise //web:start
 ```
 
-This will install all dependencies (including the SDK) and start the dev server in one step.
-
-If you're using PowerShell on Windows you may need to set the env var separately like so:
+On Windows PowerShell:
 
 ```powershell
 $env:FRAMELEAF_SERVER_URL = "https://photos.example.com/"
 mise //web:start
 ```
 
-#### `@frameleaf/ui`
+#### Editing `@frameleaf/ui` {#frameleafui}
 
-The UI lives in `packages/ui/dist/` as the local `@frameleaf/ui` workspace package. Edit its Svelte, JavaScript or CSS files directly and restart the web development server. No sibling checkout, npm download, alias or separate UI build is required. Preserve the included license and the Frameleaf accessibility fixes.
+The shared UI component package lives directly in `packages/ui/dist/` as the local `@frameleaf/ui` workspace dependency. Edit its Svelte, JavaScript, or CSS files in place and restart the web dev server—no external npm fetch or separate build step is needed. Always preserve its license notices and Frameleaf accessibility fixes.
 
-### Mobile apps
+### Native Mobile Clients {#mobile-apps}
 
-Frameleaf's native iOS and Android apps are developed in their own repositories, so there is no mobile app to build here. Point a development build of the Frameleaf app at a development server at `http://your-machine-ip:3000`. The API the apps use is described in the [native app API guide](./native-app-api.md).
+Frameleaf's native iOS and Android apps reside in separate repositories. To test a mobile development build against your local stack, point the app at `http://<your-machine-ip>:3000` and review the [Native App API guide](./native-app-api.md).
 
-## IDE setup
+## Editor Configuration {#ide-setup}
 
-### Lint / format extensions
+### Visual Studio Code {#vscode}
 
-Setting these in the IDE give a better developer experience, auto-formatting code on save, and providing instant feedback on lint issues.
+Install the workspace-recommended extensions listed in `.vscode/extensions.json`: **Prettier**, **ESLint**, and **Svelte**.
 
-### VSCode
-
-Install the `Prettier`, `ESLint` and `Svelte` extensions. These extensions are listed in the `extensions.json` file under `.vscode/` and should appear as workspace recommendations.
-
-The settings we use are checked in as workspace settings in [`.vscode/settings.json`](https://github.com/Frameleaf/frameleaf-app/blob/main/.vscode/settings.json) and apply automatically when you open the repository. They format on save with Prettier, ESLint and the Svelte extension, and nest spec and mock files under their source files.
+The checked-in [`.vscode/settings.json`](https://github.com/Frameleaf/frameleaf-app/blob/main/.vscode/settings.json) configures format-on-save across TypeScript, Svelte, and CSS and nests unit tests and mocks alongside their source modules automatically.

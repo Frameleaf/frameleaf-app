@@ -1,24 +1,27 @@
 <script lang="ts">
-  /** Shown while the server restarts; the page reloads itself when the server is back. */
+  import { t } from 'svelte-i18n';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
-  import { t } from 'svelte-i18n';
 
-  type Props = {
+  interface Props {
     onClose: () => void;
-  };
+  }
 
-  const { onClose }: Props = $props();
+  let { onClose }: Props = $props();
 
   let open = $state(true);
 </script>
 
+<!-- Displays restart status while the server comes back online and triggers a reload. -->
 <Dialog bind:open title={$t('server_restarting_title')} closeLabel={$t('close')} onClosed={onClose}>
-  <p><Spinner size="lg" decorative /> {$t('server_restarting_description')}</p>
+  <p class="restart-status">
+    <Spinner size="lg" decorative />
+    {$t('server_restarting_description')}
+  </p>
 </Dialog>
 
 <style>
-  p {
+  .restart-status {
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);

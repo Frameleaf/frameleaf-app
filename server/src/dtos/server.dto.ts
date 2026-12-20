@@ -5,13 +5,31 @@ import { ExtraModel, HistoryBuilder } from 'src/decorators.js';
 import { FrameleafViaSchema, LoginPageMessageFormatSchema, UserVisibilitySchema } from 'src/dtos/config.dto.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
+// ============================================================================
+// Shared Constants & Field Builders
+// ============================================================================
+
+const IDENTITY_NONCE_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
+
+const LAN_PROOF_FORMAT =
+  'A compact JWS (RFC 7515) signed EdDSA (Ed25519, RFC 8037). Protected header: `{"alg":"EdDSA","typ":"frameleaf-lan-identity+jwt","kid":"<kid>"}`. ' +
+  'Payload segment: base64url of the UTF-8 string `frameleaf-lan-identity-v1|<instanceId>|<nonce>|<iat>|<origin>` (pipe-separated, not JSON; `iat` in Unix seconds; `origin` is `<scheme>://<host>[:port]`, lowercase, as the request arrived). ' +
+  'Signature: Ed25519 over the ASCII bytes `<header segment>.<payload segment>`. ' +
+  'The app checks `typ`, that `kid` is a pinned key and the signature verifies with it, that the nonce is the one it sent, that `instanceId` is the server it expects, and that `origin` equals the address it dialled. ' +
+  'Origin rule: one server answers on many origins at once (LAN addresses, the relay hostname, custom hostnames, a direct internet address) and one `identityKeys` set covers them all; `origin` is the origin this request actually arrived on: through Frameleaf remote access, the scheme and host the edge worker vouched for; otherwise the Host header as received and the connection scheme. `X-Forwarded-*` headers from any other peer are ignored. The app accepts the proof only when `origin` exactly equals the origin it dialled. ' +
+  'This proves the host holds the private key; it is not channel binding: a live man-in-the-middle on plain http can still relay, so apps should prefer https or the relay when available.';
+
+const nonNegativeInt = (description: string) => z.int().min(0).describe(description);
+const optionalString = (description: string) => z.string().optional().describe(description);
+const featureFlag = (description: string) => z.boolean().describe(description);
+
+// ============================================================================
+// Ping & Cryptographic Server Identity Schemas
+// ============================================================================
+
 const ServerPingResponseSchema = z
   .object({
     res: z.string().meta({ example: 'pong' }),
-    // FL-229 (NAPI-005): `id` is this server's Frameleaf Cloud instance id while linked, or a
-    // locally-generated id that stays stable across restarts otherwise - either way, one value an
-    // app can compare across requests to confirm it reached the same server, on every route
-    // (LAN, direct, relay), without needing to be signed in.
     id: z
       .string()
       .describe("This server's identity: the Frameleaf Cloud instance id while linked, else a stable local id")
@@ -24,8 +42,6 @@ const ServerPingResponseSchema = z
         'Whether LAN discovery is enabled; a host-network Docker companion must withdraw its announcement when false',
       ),
     name: z.string().describe("The server's display name (the admin-set server name, or a default)"),
-    // FL-292 (NAPI-012): what an app needs to offer setting this server up, and nothing about users
-    // or content; the setup code itself is never here
     setup: z
       .enum(['needed', 'complete'])
       .describe(
@@ -37,7 +53,6 @@ const ServerPingResponseSchema = z
   })
   .meta({ id: 'ServerPingResponse' });
 
-// FL-430: this server's identity keys and the home-network proof that an address answers for it.
 const IdentityJwkSchema = z
   .object({
     kty: z.literal('OKP'),
@@ -82,20 +97,12 @@ const ServerIdentityChallengeSchema = z
   .object({
     nonce: z
       .string()
-      .regex(/^[A-Za-z0-9_-]{22,128}$/)
+      .regex(IDENTITY_NONCE_PATTERN)
       .describe(
         'A fresh random value from the app, used once: 16-96 random bytes as 22-128 base64url characters (no padding)',
       ),
   })
   .meta({ id: 'ServerIdentityChallengeDto' });
-
-const LAN_PROOF_FORMAT =
-  'A compact JWS (RFC 7515) signed EdDSA (Ed25519, RFC 8037). Protected header: `{"alg":"EdDSA","typ":"frameleaf-lan-identity+jwt","kid":"<kid>"}`. ' +
-  'Payload segment: base64url of the UTF-8 string `frameleaf-lan-identity-v1|<instanceId>|<nonce>|<iat>|<origin>` (pipe-separated, not JSON; `iat` in Unix seconds; `origin` is `<scheme>://<host>[:port]`, lowercase, as the request arrived). ' +
-  'Signature: Ed25519 over the ASCII bytes `<header segment>.<payload segment>`. ' +
-  'The app checks `typ`, that `kid` is a pinned key and the signature verifies with it, that the nonce is the one it sent, that `instanceId` is the server it expects, and that `origin` equals the address it dialled. ' +
-  'Origin rule: one server answers on many origins at once (LAN addresses, the relay hostname, custom hostnames, a direct internet address) and one `identityKeys` set covers them all; `origin` is the origin this request actually arrived on: through Frameleaf remote access, the scheme and host the edge worker vouched for; otherwise the Host header as received and the connection scheme. `X-Forwarded-*` headers from any other peer are ignored. The app accepts the proof only when `origin` exactly equals the origin it dialled. ' +
-  'This proves the host holds the private key; it is not channel binding: a live man-in-the-middle on plain http can still relay, so apps should prefer https or the relay when available.';
 
 const ServerIdentityChallengeResponseSchema = z
   .object({
@@ -107,48 +114,47 @@ const ServerIdentityChallengeResponseSchema = z
       ),
     iat: z.int().describe('When the proof was signed, Unix seconds'),
     proof: z.string().describe(`Signed by the current identity key. ${LAN_PROOF_FORMAT}`),
-    retiringProof: z
-      .string()
-      .optional()
-      .describe(
-        'The same payload signed by the key the last rotation replaced, only while that key is still kept, so an app that pinned it keeps working until it learns the new key from a trusted path',
-      ),
+    retiringProof: optionalString(
+      'The same payload signed by the key the last rotation replaced, only while that key is still kept, so an app that pinned it keeps working until it learns the new key from a trusted path',
+    ),
   })
   .meta({ id: 'ServerIdentityChallengeResponseDto' });
+
+// ============================================================================
+// Server Info, Releases, Storage & Usage Schemas
+// ============================================================================
 
 const ServerAboutResponseSchema = z
   .object({
     version: z.string().describe('Server version'),
     versionUrl: z.string().describe('URL to version information'),
-    repository: z.string().optional().describe('Repository name'),
-    repositoryUrl: z.string().optional().describe('Repository URL'),
-    sourceRef: z.string().optional().describe('Source reference (branch/tag)'),
-    sourceCommit: z.string().optional().describe('Source commit hash'),
-    sourceUrl: z.string().optional().describe('Source URL'),
-    build: z.string().optional().describe('Build identifier'),
-    buildUrl: z.string().optional().describe('Build URL'),
-    buildImage: z.string().optional().describe('Build image name'),
-    buildImageUrl: z.string().optional().describe('Build image URL'),
-    nodejs: z.string().optional().describe('Node.js version'),
-    ffmpeg: z.string().optional().describe('FFmpeg version'),
-    imagemagick: z.string().optional().describe('ImageMagick version'),
-    libvips: z.string().optional().describe('libvips version'),
-    libraw: z.string().optional().describe('LibRaw/dcraw_emu version'),
-    exiftool: z.string().optional().describe('ExifTool version'),
+    repository: optionalString('Repository name'),
+    repositoryUrl: optionalString('Repository URL'),
+    sourceRef: optionalString('Source reference (branch/tag)'),
+    sourceCommit: optionalString('Source commit hash'),
+    sourceUrl: optionalString('Source URL'),
+    build: optionalString('Build identifier'),
+    buildUrl: optionalString('Build URL'),
+    buildImage: optionalString('Build image name'),
+    buildImageUrl: optionalString('Build image URL'),
+    nodejs: optionalString('Node.js version'),
+    ffmpeg: optionalString('FFmpeg version'),
+    imagemagick: optionalString('ImageMagick version'),
+    libvips: optionalString('libvips version'),
+    libraw: optionalString('LibRaw/dcraw_emu version'),
+    exiftool: optionalString('ExifTool version'),
     licensed: z.boolean().describe('Whether the server is licensed'),
-    // FL-426: what an empty `server.timeZone` means, for Settings › Server name & welcome
-    systemTimeZone: z
-      .string()
-      .optional()
-      .describe('Time zone of the computer the server runs on (IANA name); the server uses it when none is chosen'),
-    thirdPartySourceUrl: z.string().optional().describe('Third-party source URL'),
-    thirdPartyBugFeatureUrl: z.string().optional().describe('Third-party bug/feature URL'),
-    thirdPartyDocumentationUrl: z.string().optional().describe('Third-party documentation URL'),
-    thirdPartySupportUrl: z.string().optional().describe('Third-party support URL'),
+    systemTimeZone: optionalString(
+      'Time zone of the computer the server runs on (IANA name); the server uses it when none is chosen',
+    ),
+    thirdPartySourceUrl: optionalString('Third-party source URL'),
+    thirdPartyBugFeatureUrl: optionalString('Third-party bug/feature URL'),
+    thirdPartyDocumentationUrl: optionalString('Third-party documentation URL'),
+    thirdPartySupportUrl: optionalString('Third-party support URL'),
   })
   .meta({ id: 'ServerAboutResponseDto' });
 
-/** Deprecated (FL-1200): the shape `GET server/apk-links` once returned; the route now always answers 404. */
+/** Deprecated shape retained for schema compatibility; the endpoint answers 404. */
 const ServerApkLinksSchema = z
   .object({
     arm64v8a: z.string().describe('APK download link for ARM64 v8a architecture'),
@@ -163,13 +169,13 @@ const ServerAppReleasesResponseSchema = z
     android: z
       .object({
         available: z.boolean().describe('Whether the Android app has a store listing'),
-        storeUrl: z.string().optional().describe('Store listing of the Android app (Google Play by default)'),
+        storeUrl: optionalString('Store listing of the Android app (Google Play by default)'),
       })
       .describe('Android application'),
     ios: z
       .object({
         available: z.boolean().describe('Whether the iOS app has a store listing'),
-        url: z.string().optional().describe('App Store or TestFlight page'),
+        url: optionalString('App Store or TestFlight page'),
       })
       .describe('iOS application'),
   })
@@ -177,10 +183,10 @@ const ServerAppReleasesResponseSchema = z
 
 const ServerStorageBreakdownSchema = z
   .object({
-    originalsBytes: z.int().min(0).describe('Total bytes used by original photos and videos'),
-    encodedVideosBytes: z.int().min(0).describe('Total bytes used by encoded video streams'),
-    thumbnailsBytes: z.int().min(0).describe('Total bytes used by generated thumbnails and previews'),
-    backupsBytes: z.int().min(0).describe('Total bytes used by local database backups'),
+    originalsBytes: nonNegativeInt('Total bytes used by original photos and videos'),
+    encodedVideosBytes: nonNegativeInt('Total bytes used by encoded video streams'),
+    thumbnailsBytes: nonNegativeInt('Total bytes used by generated thumbnails and previews'),
+    backupsBytes: nonNegativeInt('Total bytes used by local database backups'),
   })
   .meta({ id: 'ServerStorageBreakdownDto' });
 
@@ -201,9 +207,9 @@ const ServerStorageResponseSchema = z
 
 const ServerVersionResponseSchema = z
   .object({
-    major: z.int().min(0).describe('Major version number'),
-    minor: z.int().min(0).describe('Minor version number'),
-    patch: z.int().min(0).describe('Patch version number'),
+    major: nonNegativeInt('Major version number'),
+    minor: nonNegativeInt('Minor version number'),
+    patch: nonNegativeInt('Patch version number'),
     prerelease: z
       .int()
       .min(0)
@@ -266,28 +272,47 @@ const ServerMediaTypesResponseSchema = z
   })
   .meta({ id: 'ServerMediaTypesResponseDto' });
 
+// ============================================================================
+// Server Configuration, Capabilities & Feature Flag Schemas
+// ============================================================================
+
+const ServerFrameleafConfigSchema = z
+  .object({
+    via: FrameleafViaSchema.nullable().describe(
+      'How the request arrived; null when the edge worker did not vouch for it',
+    ),
+    cloudConfigured: z
+      .boolean()
+      .describe(
+        'Whether the deployment names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL), so setup can offer to link; nothing is contacted',
+      ),
+    signInAvailable: z.boolean().describe('Whether Sign in with Frameleaf is available (the server is linked)'),
+    signInRequired: z
+      .boolean()
+      .describe('Whether this request arrived through remote access, where a Frameleaf sign-in is required'),
+    publicUrl: z
+      .string()
+      .nullable()
+      .describe('The address Frameleaf Cloud published for this server, while it is linked'),
+  })
+  .describe('Frameleaf remote access and sign-in, for this request')
+  .meta({ id: 'ServerFrameleafConfigDto' });
+
 const ServerConfigSchema = z
   .object({
     oauthButtonText: z.string().describe('OAuth button text'),
     oauthAccountManagementUrl: z.string().describe('OAuth account management URL').optional().default(''),
     loginPageMessage: z.string().describe('Login page message'),
-    // FL-426: an app shows a plain message as typed, and cleans formatted text before showing it
     loginPageMessageFormat: LoginPageMessageFormatSchema,
     serverName: z.string().describe('Server name set by an administrator; empty when none is set'),
-    // always sent; optional in the schema so clients built before FL-1886 keep compiling
-    serverLogo: z
-      .string()
-      .optional()
-      .describe(
-        "The server's own logo as an image data URL, shown in place of the Frameleaf logo; empty when none is set",
-      ),
-    // FL-876: the sign-in page offers "Request an account" only when this is true; optional so older clients compile
+    serverLogo: optionalString(
+      "The server's own logo as an image data URL, shown in place of the Frameleaf logo; empty when none is set",
+    ),
     accountRequests: z
       .boolean()
       .optional()
       .describe('Whether people can ask for an account from the sign-in page (an administrator approves each one)'),
     trashDays: z.int().describe('Number of days before trashed assets are permanently deleted'),
-    // FL-922: so the link form and each person's preferences can show what the administrator set
     sharedLinkDefaultExpiryDays: z
       .int()
       .nullable()
@@ -301,12 +326,9 @@ const ServerConfigSchema = z
       .boolean()
       .describe('Whether first-run setup in progress is for a new server rather than an existing library'),
     externalDomain: z.string().describe('External domain URL'),
-    basePath: z
-      .string()
-      .optional()
-      .describe(
-        'The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root',
-      ),
+    basePath: optionalString(
+      'The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root',
+    ),
     publicUsers: z.boolean().describe('Whether public user registration is enabled'),
     userVisibility: UserVisibilitySchema,
     mapDarkStyleUrl: z.string().describe('Map dark style URL'),
@@ -321,27 +343,7 @@ const ServerConfigSchema = z
       .string()
       .describe('Canonical default for the image-description advanced raw prompt template'),
     minFaces: z.int().describe('People min faces server default'),
-    frameleaf: z
-      .object({
-        via: FrameleafViaSchema.nullable().describe(
-          'How the request arrived; null when the edge worker did not vouch for it',
-        ),
-        cloudConfigured: z
-          .boolean()
-          .describe(
-            'Whether the deployment names a Frameleaf Cloud address (FRAMELEAF_CLOUD_URL), so setup can offer to link; nothing is contacted',
-          ),
-        signInAvailable: z.boolean().describe('Whether Sign in with Frameleaf is available (the server is linked)'),
-        signInRequired: z
-          .boolean()
-          .describe('Whether this request arrived through remote access, where a Frameleaf sign-in is required'),
-        publicUrl: z
-          .string()
-          .nullable()
-          .describe('The address Frameleaf Cloud published for this server, while it is linked'),
-      })
-      .describe('Frameleaf remote access and sign-in, for this request')
-      .meta({ id: 'ServerFrameleafConfigDto' }),
+    frameleaf: ServerFrameleafConfigSchema,
   })
   .meta({ id: 'ServerConfigDto' });
 
@@ -369,54 +371,61 @@ const ImageCapabilitiesSchema = z
       .describe('Known unsupported capabilities; never infer support from the container extension'),
   })
   .meta({ id: 'ImageCapabilitiesDto' });
+
 export type ImageCapabilitiesDto = z.infer<typeof ImageCapabilitiesSchema>;
+
+const ServerJobCapacitySchema = z
+  .object({
+    value: z.int().min(1).max(32).describe('Jobs this server runs at once across all tasks, as in effect now'),
+    fromEnvironment: z
+      .boolean()
+      .describe('Whether FRAMELEAF_JOB_CAPACITY set it, so the job.capacity setting has no effect'),
+  })
+  .optional()
+  .describe('Background work capacity in effect (FL-1265)')
+  .meta({ id: 'ServerJobCapacityDto' });
 
 const ServerFeaturesSchema = z
   .object({
     imageCapabilities: ImageCapabilitiesSchema.optional(),
-    smartSearch: z.boolean().describe('Whether smart search is enabled'),
-    askSearch: z
-      .boolean()
-      .describe('Whether Ask Search (natural-language questions about the library) is enabled and can answer'),
-    assistant: z.boolean().describe('Whether the Library Assistant answers search questions (POST /assistant/ask)'),
-    duplicateDetection: z.boolean().describe('Whether duplicate detection is enabled'),
-    configFile: z.boolean().describe('Whether config file is available'),
-    facialRecognition: z.boolean().describe('Whether facial recognition is enabled'),
-    map: z.boolean().describe('Whether map feature is enabled'),
-    trash: z.boolean().describe('Whether trash feature is enabled'),
-    reverseGeocoding: z.boolean().describe('Whether reverse geocoding is enabled'),
-    importFaces: z.boolean().describe('Whether face import is enabled'),
-    oauth: z.boolean().describe('Whether OAuth is enabled'),
-    oauthAutoLaunch: z.boolean().describe('Whether OAuth auto-launch is enabled'),
-    passwordLogin: z.boolean().describe('Whether password login is enabled'),
-    sidecar: z.boolean().describe('Whether sidecar files are supported'),
-    search: z.boolean().describe('Whether search is enabled'),
-    email: z.boolean().describe('Whether email notifications are enabled'),
-    ocr: z.boolean().describe('Whether OCR is enabled'),
-    imageDescription: z.boolean().describe('Whether image description and tag generation is enabled'),
-    nsfwDetection: z.boolean().describe('Whether NSFW detection is enabled'),
-    videoUnderstanding: z.boolean().describe('Whether videos are read for the people and chapters in them (FL-1044)'),
-    nsfwHiding: z.boolean().describe('Whether NSFW-tagged assets are hidden from non-elevated library views'),
-    physicalDeduplication: z.boolean().describe('Whether physical file deduplication is enabled'),
-    realtimeTranscoding: z.boolean().describe('Whether real-time transcoding is enabled'),
-    frameleafCloud: z.boolean().describe('Whether this server is linked to Frameleaf Cloud (FL-156)'),
-    remoteAccess: z.boolean().describe('Whether the Frameleaf Cloud plan includes remote access (FL-156)'),
-    cloudMl: z.boolean().describe('Whether the Frameleaf Cloud plan includes cloud processing (FL-156)'),
-    cloudBackup: z.boolean().describe('Whether the Frameleaf Cloud plan includes cloud backup (FL-156)'),
-    supporter: z.boolean().describe('Whether this server carries a Frameleaf supporter licence (FL-156)'),
-    prints: z.boolean().describe('Whether prints, photo books and the Clients print store are available (FL-754)'),
-    jobCapacity: z
-      .object({
-        value: z.int().min(1).max(32).describe('Jobs this server runs at once across all tasks, as in effect now'),
-        fromEnvironment: z
-          .boolean()
-          .describe('Whether FRAMELEAF_JOB_CAPACITY set it, so the job.capacity setting has no effect'),
-      })
-      .optional()
-      .describe('Background work capacity in effect (FL-1265)')
-      .meta({ id: 'ServerJobCapacityDto' }),
+    smartSearch: featureFlag('Whether smart search is enabled'),
+    askSearch: featureFlag(
+      'Whether Ask Search (natural-language questions about the library) is enabled and can answer',
+    ),
+    assistant: featureFlag('Whether the Library Assistant answers search questions (POST /assistant/ask)'),
+    duplicateDetection: featureFlag('Whether duplicate detection is enabled'),
+    configFile: featureFlag('Whether config file is available'),
+    facialRecognition: featureFlag('Whether facial recognition is enabled'),
+    map: featureFlag('Whether map feature is enabled'),
+    trash: featureFlag('Whether trash feature is enabled'),
+    reverseGeocoding: featureFlag('Whether reverse geocoding is enabled'),
+    importFaces: featureFlag('Whether face import is enabled'),
+    oauth: featureFlag('Whether OAuth is enabled'),
+    oauthAutoLaunch: featureFlag('Whether OAuth auto-launch is enabled'),
+    passwordLogin: featureFlag('Whether password login is enabled'),
+    sidecar: featureFlag('Whether sidecar files are supported'),
+    search: featureFlag('Whether search is enabled'),
+    email: featureFlag('Whether email notifications are enabled'),
+    ocr: featureFlag('Whether OCR is enabled'),
+    imageDescription: featureFlag('Whether image description and tag generation is enabled'),
+    nsfwDetection: featureFlag('Whether NSFW detection is enabled'),
+    videoUnderstanding: featureFlag('Whether videos are read for the people and chapters in them (FL-1044)'),
+    nsfwHiding: featureFlag('Whether NSFW-tagged assets are hidden from non-elevated library views'),
+    physicalDeduplication: featureFlag('Whether physical file deduplication is enabled'),
+    realtimeTranscoding: featureFlag('Whether real-time transcoding is enabled'),
+    frameleafCloud: featureFlag('Whether this server is linked to Frameleaf Cloud (FL-156)'),
+    remoteAccess: featureFlag('Whether the Frameleaf Cloud plan includes remote access (FL-156)'),
+    cloudMl: featureFlag('Whether the Frameleaf Cloud plan includes cloud processing (FL-156)'),
+    cloudBackup: featureFlag('Whether the Frameleaf Cloud plan includes cloud backup (FL-156)'),
+    supporter: featureFlag('Whether this server carries a Frameleaf supporter licence (FL-156)'),
+    prints: featureFlag('Whether prints, photo books and the Clients print store are available (FL-754)'),
+    jobCapacity: ServerJobCapacitySchema,
   })
   .meta({ id: 'ServerFeaturesDto' });
+
+// ============================================================================
+// Release Notification Event Schema
+// ============================================================================
 
 export enum ReleaseType {
   Major = 'major',
@@ -438,6 +447,10 @@ const ReleaseEventV1Schema = z.object({
   type: ReleaseTypeSchema.nullable(),
 });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
 export class ServerPingResponse extends createZodDto(ServerPingResponseSchema) {}
 export class ServerIdentityResponseDto extends createZodDto(ServerIdentityResponseSchema) {}
 export class ServerIdentityChallengeDto extends createZodDto(ServerIdentityChallengeSchema) {}
@@ -450,14 +463,14 @@ export class ServerStorageResponseDto extends createZodDto(ServerStorageResponse
 
 export class ServerVersionResponseDto extends createZodDto(ServerVersionResponseSchema) {
   static fromSemVer(value: SemVer): z.infer<typeof ServerVersionResponseSchema> {
-    return {
+    const base = {
       major: value.major,
       minor: value.minor,
       patch: value.patch,
       prerelease: typeof value.prerelease[1] === 'number' ? value.prerelease[1] : null,
-      // FL-80: the number alone turns beta.2 into rc.2 in clients; the full identifier keeps it right.
-      ...(value.prerelease.length > 0 && { prereleaseName: value.prerelease.join('.') }),
     };
+
+    return value.prerelease.length > 0 ? { ...base, prereleaseName: value.prerelease.join('.') } : base;
   }
 }
 

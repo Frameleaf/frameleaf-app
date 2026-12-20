@@ -17,7 +17,7 @@ it.each(['import-immich', 'import-library'])('prepares %s offline without starti
     { initializeMediaLocation } as unknown as StorageService,
   );
   const previous = process.argv;
-  process.argv = ['node', 'immich-admin', command, 'preflight'];
+  process.argv = ['node', 'frameleaf-admin', command, 'preflight'];
   try {
     await admin.onModuleInit();
   } finally {

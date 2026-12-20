@@ -1,11 +1,8 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import GoogleSans from '$lib/assets/fonts/GoogleSans/GoogleSans.ttf?url';
 
-// only used during the build to replace the variables from app.html
-export const handle = (async ({ event, resolve }) => {
-  return resolve(event, {
-    transformPageChunk: ({ html }) => {
-      return html.replace('%app.font%', () => GoogleSans);
-    },
-  });
-}) satisfies Handle;
+/** Injects the resolved bundled font asset URL into app.html during prerender/build. */
+export const handle = (({ event, resolve }) =>
+  resolve(event, {
+    transformPageChunk: ({ html }) => html.replace('%app.font%', () => GoogleSans),
+  })) satisfies Handle;

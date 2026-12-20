@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { cleanClass } from '$lib';
   import { Icon, LoadingSpinner } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiPauseCircleOutline, mdiPlayCircleOutline } from '@mdi/js';
   import { Duration } from 'luxon';
   import type { ClassValue } from 'svelte/elements';
+  import { cleanClass } from '$lib';
 
-  interface Props {
+  type VideoThumbnailProps = {
     url: string;
     durationInSeconds?: number;
     enablePlayback?: boolean;
@@ -15,7 +15,7 @@
     playIcon?: string;
     pauseIcon?: string;
     class?: ClassValue;
-  }
+  };
 
   let {
     url,
@@ -26,36 +26,66 @@
     curve = false,
     playIcon = mdiPlayCircleOutline,
     pauseIcon = mdiPauseCircleOutline,
-    class: className,
-  }: Props = $props();
+    class: extraClass,
+  }: VideoThumbnailProps = $props();
 
-  let remainingSeconds = $state(durationInSeconds);
-  let loading = $state(true);
-  let error = $state(false);
-  let player: HTMLVideoElement | undefined = $state();
+  let remainingSec = $state(durationInSeconds);
+  let buffering = $state(true);
+  let failed = $state(false);
+  let videoEl = $state<HTMLVideoElement>();
 
   $effect(() => {
     if (!enablePlayback) {
-      remainingSeconds = durationInSeconds;
+      remainingSec = durationInSeconds;
       return;
     }
-    if (!player) {
+    const element = videoEl;
+    if (!element) {
       return;
     }
-    const video = player;
     return () => {
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
     };
   });
-  const onMouseEnter = () => {
+
+  const formattedRemaining = $derived.by(() => {
+    const duration = Duration.fromObject({ seconds: remainingSec });
+    if (remainingSec < 60) {
+      return duration.toFormat('m:ss');
+    }
+    if (remainingSec < 3600) {
+      return duration.toFormat('mm:ss');
+    }
+    return duration.toFormat('h:mm:ss');
+  });
+
+  const handleVideoPlay = () => {
+    buffering = false;
+    failed = false;
+  };
+
+  const handleVideoError = () => {
+    if (!videoEl?.src) {
+      return;
+    }
+    failed = true;
+    buffering = false;
+  };
+
+  const handleTimeUpdate = (event: Event & { currentTarget: HTMLVideoElement }) => {
+    const left = event.currentTarget.duration - event.currentTarget.currentTime;
+    remainingSec = Math.min(Math.ceil(Number.isNaN(left) ? Infinity : left), durationInSeconds);
+  };
+
+  const handleIconEnter = () => {
     if (playbackOnIconHover) {
       enablePlayback = true;
     }
   };
 
-  const onMouseLeave = () => {
+  const handleIconLeave = () => {
     if (playbackOnIconHover) {
       enablePlayback = false;
     }
@@ -64,58 +94,38 @@
 
 {#if enablePlayback}
   <video
-    bind:this={player}
-    class={cleanClass('h-full w-full object-cover', className)}
+    bind:this={videoEl}
+    class={cleanClass('size-full object-cover', extraClass)}
     class:rounded-xl={curve}
     muted
     autoplay
     loop
     src={url}
-    onplay={() => {
-      loading = false;
-      error = false;
-    }}
-    onerror={() => {
-      if (!player?.src) {
-        // Do not show error when the URL is empty.
-        return;
-      }
-      error = true;
-      loading = false;
-    }}
-    ontimeupdate={({ currentTarget }) => {
-      const remaining = currentTarget.duration - currentTarget.currentTime;
-      remainingSeconds = Math.min(Math.ceil(Number.isNaN(remaining) ? Infinity : remaining), durationInSeconds);
-    }}
+    onplay={handleVideoPlay}
+    onerror={handleVideoError}
+    ontimeupdate={handleTimeUpdate}
   ></video>
 {/if}
 
 <div
   class="@container absolute inset-x-0 top-0 flex place-items-center justify-end gap-1 text-xs font-medium text-white text-shadow-[1px_1px_6px_rgb(0_0_0)]"
 >
-  <!-- FL-1409: no "0:00" on a video whose length isn't known yet. -->
   {#if showTime && durationInSeconds > 0}
     <span class="hidden pt-2 tabular-nums @min-[100px]:inline">
-      {#if remainingSeconds < 60}
-        {Duration.fromObject({ seconds: remainingSeconds }).toFormat('m:ss')}
-      {:else if remainingSeconds < 3600}
-        {Duration.fromObject({ seconds: remainingSeconds }).toFormat('mm:ss')}
-      {:else}
-        {Duration.fromObject({ seconds: remainingSeconds }).toFormat('h:mm:ss')}
-      {/if}
+      {formattedRemaining}
     </span>
   {/if}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <span
     class="pe-2 pt-2 drop-shadow-[1px_1px_6px_rgb(0_0_0)] @max-[99px]:scale-75 @max-[99px]:pe-1 @max-[99px]:pt-1"
-    onmouseenter={onMouseEnter}
-    onmouseleave={onMouseLeave}
+    onmouseenter={handleIconEnter}
+    onmouseleave={handleIconLeave}
   >
     {#if enablePlayback}
-      {#if loading}
+      {#if buffering}
         <LoadingSpinner size="large" />
-      {:else if error}
+      {:else if failed}
         <Icon icon={mdiAlertCircleOutline} size="24" class="text-red-600" />
       {:else}
         <Icon icon={pauseIcon} size="24" />

@@ -3,13 +3,13 @@
   import type { Snippet } from 'svelte';
 
   interface Props {
-    // Optional extra content rendered inside the library rail, below the global
-    // navigation and above the bottom info (storage/server status). Used by album
-    // routes to surface the album tree without replacing the global nav.
+    /** Optional content inserted below primary navigation inside the library rail. */
     children?: Snippet;
   }
 
-  let { children }: Props = $props();
+  const { children }: Props = $props();
 </script>
 
-<LibraryRail>{@render children?.()}</LibraryRail>
+<LibraryRail>
+  {@render children?.()}
+</LibraryRail>

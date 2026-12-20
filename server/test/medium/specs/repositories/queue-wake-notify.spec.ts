@@ -26,7 +26,7 @@ describe('waking deferred jobs', () => {
     const {
       rows: [{ name }],
     } = await sql<{ name: string }>`select current_database() name`.execute(db);
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = `/${name}`;
     listener = postgres(url.href, { max: 1 });
     await listener.listen(QUEUE_CHANNEL, (payload) => {

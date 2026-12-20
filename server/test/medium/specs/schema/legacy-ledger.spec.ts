@@ -9,7 +9,7 @@ import { getKyselyConfig } from 'src/utils/database.js';
 
 // Issue 863: a 1.2.2 database (chain up to 2100000003047) must start on the consolidated baseline.
 it('adopts a 1.2.2 ledger as the baseline and rejects older ones', async () => {
-  const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   endpoint.pathname = '/postgres';
   const admin = postgres(endpoint.href, { max: 1, onnotice: () => {} });
   const name = `legacy_ledger_${randomUUID().replaceAll('-', '')}`;

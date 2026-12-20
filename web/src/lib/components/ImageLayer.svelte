@@ -2,7 +2,7 @@
   import Image from '$lib/components/Image.svelte';
   import type { AdaptiveImageLoader, ImageQuality } from '$lib/utils/adaptive-image-loader.svelte';
 
-  type Props = {
+  type ImageLayerProps = {
     adaptiveImageLoader: AdaptiveImageLoader;
     quality: ImageQuality;
     src: string | undefined;
@@ -13,22 +13,31 @@
     height: string;
   };
 
-  let { adaptiveImageLoader, quality, src, alt = '', role, ref = $bindable(), width, height }: Props = $props();
+  let {
+    adaptiveImageLoader,
+    quality,
+    src,
+    alt = '',
+    role,
+    ref = $bindable(),
+    width,
+    height,
+  }: ImageLayerProps = $props();
 </script>
 
 {#key adaptiveImageLoader}
   <div class="absolute top-0" style:width style:height>
     <Image
       {src}
-      onStart={() => adaptiveImageLoader.onStart(quality)}
-      onLoad={() => adaptiveImageLoader.onLoad(quality)}
-      onError={() => adaptiveImageLoader.onError(quality)}
-      bind:ref
-      class="pointer-events-auto size-full bg-transparent"
       {alt}
       {role}
       draggable={false}
       data-testid={quality}
+      class="pointer-events-auto size-full bg-transparent"
+      onStart={() => adaptiveImageLoader.onStart(quality)}
+      onLoad={() => adaptiveImageLoader.onLoad(quality)}
+      onError={() => adaptiveImageLoader.onError(quality)}
+      bind:ref
     />
   </div>
 {/key}

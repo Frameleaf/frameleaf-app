@@ -1,255 +1,220 @@
-import { LoginResponseDto, getConfig } from '@frameleaf/sdk';
+import { getConfig, LoginResponseDto } from '@frameleaf/sdk';
 import { createUserDto } from 'src/fixtures.js';
 import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-const getSystemConfig = (accessToken: string) => getConfig({ headers: asBearerAuth(accessToken) });
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-const getCredentials = async (accessToken: string) => {
-  const { status, body } = await request(app)
-    .get('/admin/config/credentials')
-    .set('Authorization', `Bearer ${accessToken}`);
-  expect(status).toBe(200);
-  return body as Array<{ name: string; configured: boolean }>;
+const fetchConfig = (token: string) => getConfig({ headers: asBearerAuth(token) });
+
+const fetchCredentials = async (token: string) => {
+  const res = await request(app).get('/admin/config/credentials').set(bearer(token));
+  expect(res.status).toBe(200);
+  return res.body as Array<{ name: string; configured: boolean }>;
 };
 
-const clearCredential = (accessToken: string, name: string) =>
-  request(app).delete(`/admin/config/credentials/${name}`).set('Authorization', `Bearer ${accessToken}`);
+const putCredential = (token: string, key: string, value: string) =>
+  request(app).put(`/admin/config/credentials/${key}`).set(bearer(token)).send({ value });
+
+const removeCredential = (token: string, key: string) =>
+  request(app).delete(`/admin/config/credentials/${key}`).set(bearer(token));
 
 describe('/system-config', () => {
-  let admin: LoginResponseDto;
-  let nonAdmin: LoginResponseDto;
+  let adminAccount: LoginResponseDto;
+  let memberAccount: LoginResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-    admin = await utils.adminSetup();
-    nonAdmin = await utils.userSetup(admin.accessToken, createUserDto.user1);
+    adminAccount = await utils.adminSetup();
+    memberAccount = await utils.userSetup(adminAccount.accessToken, createUserDto.user1);
   });
 
   describe('PUT /system-config', () => {
-    it('should always return the new config', async () => {
-      const config = await getSystemConfig(admin.accessToken);
-      const updatedConfig = { ...config, server: { ...config.server, loginPageMessage: 'Updated login message' } };
+    it('returns the persisted configuration on update and revert', async () => {
+      const baseline = await fetchConfig(adminAccount.accessToken);
+      const modified = { ...baseline, server: { ...baseline.server, loginPageMessage: 'Updated login message' } };
 
-      const response1 = await request(app)
-        .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(updatedConfig);
+      const applyRes = await request(app).put('/system-config').set(bearer(adminAccount.accessToken)).send(modified);
+      expect(applyRes.status).toBe(200);
+      expect(applyRes.body).toEqual(modified);
 
-      expect(response1.status).toBe(200);
-      expect(response1.body).toEqual(updatedConfig);
-
-      const response2 = await request(app)
-        .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(config);
-
-      expect(response2.status).toBe(200);
-      expect(response2.body).toEqual(config);
+      const revertRes = await request(app).put('/system-config').set(bearer(adminAccount.accessToken)).send(baseline);
+      expect(revertRes.status).toBe(200);
+      expect(revertRes.body).toEqual(baseline);
     });
 
-    // FL-80: automatic checks ask only Frameleaf's own releases, so the administrator's choice is kept
-    it('should turn automatic version checks on and off', async () => {
-      const config = await getSystemConfig(admin.accessToken);
-      const enabledConfig = { ...config, newVersionCheck: { ...config.newVersionCheck, enabled: true } };
-      const { status, body } = await request(app)
-        .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(enabledConfig);
+    // FL-80: automatic release checks can be toggled on and off by administrators
+    it('toggles automatic version checks on and off', async () => {
+      const baseline = await fetchConfig(adminAccount.accessToken);
 
-      expect(status).toBe(200);
-      expect(body).toEqual(enabledConfig);
-      expect(await getSystemConfig(admin.accessToken)).toEqual(enabledConfig);
+      const turnedOn = { ...baseline, newVersionCheck: { ...baseline.newVersionCheck, enabled: true } };
+      const onRes = await request(app).put('/system-config').set(bearer(adminAccount.accessToken)).send(turnedOn);
+      expect(onRes.status).toBe(200);
+      expect(onRes.body).toEqual(turnedOn);
+      await expect(fetchConfig(adminAccount.accessToken)).resolves.toEqual(turnedOn);
 
-      const disabledConfig = { ...config, newVersionCheck: { ...config.newVersionCheck, enabled: false } };
-      const disabled = await request(app)
-        .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(disabledConfig);
-      expect(disabled.status).toBe(200);
-      expect(disabled.body).toEqual(disabledConfig);
+      const turnedOff = { ...baseline, newVersionCheck: { ...baseline.newVersionCheck, enabled: false } };
+      const offRes = await request(app).put('/system-config').set(bearer(adminAccount.accessToken)).send(turnedOff);
+      expect(offRes.status).toBe(200);
+      expect(offRes.body).toEqual(turnedOff);
     });
 
-    // FL-71: the update-check frequency is a saved setting with the prototype's two choices
-    it('should save the update-check frequency and refuse one the server does not offer', async () => {
-      const config = await getSystemConfig(admin.accessToken);
-      expect(config.newVersionCheck.frequency).toBe('daily');
+    // FL-71: update-check frequency supports daily/weekly and rejects unsupported intervals
+    it('persists valid update-check frequencies and rejects unknown ones', async () => {
+      const baseline = await fetchConfig(adminAccount.accessToken);
+      expect(baseline.newVersionCheck.frequency).toBe('daily');
 
-      const weekly = { ...config, newVersionCheck: { ...config.newVersionCheck, frequency: 'weekly' } };
-      const saved = await request(app)
-        .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(weekly);
+      const weeklyConfig = { ...baseline, newVersionCheck: { ...baseline.newVersionCheck, frequency: 'weekly' } };
+      const saved = await request(app).put('/system-config').set(bearer(adminAccount.accessToken)).send(weeklyConfig);
       expect(saved.status).toBe(200);
-      expect(await getSystemConfig(admin.accessToken)).toEqual(weekly);
+      await expect(fetchConfig(adminAccount.accessToken)).resolves.toEqual(weeklyConfig);
 
-      const hourly = { ...config, newVersionCheck: { ...config.newVersionCheck, frequency: 'hourly' } };
-      const refused = await request(app)
+      const invalidConfig = { ...baseline, newVersionCheck: { ...baseline.newVersionCheck, frequency: 'hourly' } };
+      const rejected = await request(app)
         .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(hourly);
-      expect(refused.status).toBe(400);
+        .set(bearer(adminAccount.accessToken))
+        .send(invalidConfig);
+      expect(rejected.status).toBe(400);
     });
 
-    it('should reject an invalid config entry', async () => {
-      const { status, body } = await request(app)
+    it('rejects an invalid storage template expression', async () => {
+      const current = await fetchConfig(adminAccount.accessToken);
+      const res = await request(app)
         .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminAccount.accessToken))
         .send({
-          ...(await getSystemConfig(admin.accessToken)),
+          ...current,
           storageTemplate: { enabled: true, hashVerificationEnabled: true, template: '{{foo}}' },
         });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest(expect.stringContaining('Invalid storage template')));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest(expect.stringContaining('Invalid storage template')));
     });
 
-    it('should reject a stale settings revision without overwriting another administrator', async () => {
-      const secondAdmin = await utils.userSetup(admin.accessToken, {
+    it('rejects stale revision writes on /admin/config/revision without clobbering newer updates', async () => {
+      const peerAdmin = await utils.userSetup(adminAccount.accessToken, {
         email: 'settings-second-admin@example.com',
         name: 'Second administrator',
         password: 'password',
         isAdmin: true,
       });
-      const baseline = await request(app)
-        .get('/admin/config/revision')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(baseline.status).toBe(200);
 
-      const saved = await request(app)
+      const snapshot = await request(app).get('/admin/config/revision').set(bearer(adminAccount.accessToken));
+      expect(snapshot.status).toBe(200);
+
+      const firstWrite = await request(app)
         .put('/admin/config/revision')
-        .set('Authorization', `Bearer ${secondAdmin.accessToken}`)
+        .set(bearer(peerAdmin.accessToken))
         .send({
           config: {
-            ...baseline.body.config,
-            trash: { ...baseline.body.config.trash, days: baseline.body.config.trash.days + 1 },
+            ...snapshot.body.config,
+            trash: { ...snapshot.body.config.trash, days: snapshot.body.config.trash.days + 1 },
           },
-          expectedRevision: baseline.body.revision,
+          expectedRevision: snapshot.body.revision,
         });
-      expect(saved.status).toBe(200);
-      expect(saved.body.revision).not.toBe(baseline.body.revision);
+      expect(firstWrite.status).toBe(200);
+      expect(firstWrite.body.revision).not.toBe(snapshot.body.revision);
 
-      const stale = await request(app)
+      const staleWrite = await request(app)
         .put('/admin/config/revision')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .set(bearer(adminAccount.accessToken))
         .send({
           config: {
-            ...baseline.body.config,
-            trash: { ...baseline.body.config.trash, days: baseline.body.config.trash.days + 2 },
+            ...snapshot.body.config,
+            trash: { ...snapshot.body.config.trash, days: snapshot.body.config.trash.days + 2 },
           },
-          expectedRevision: baseline.body.revision,
+          expectedRevision: snapshot.body.revision,
         });
-      expect(stale.status).toBe(409);
+      expect(staleWrite.status).toBe(409);
 
-      const current = await request(app)
-        .get('/admin/config/revision')
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(current.status).toBe(200);
-      expect(current.body.revision).toBe(saved.body.revision);
-      expect(current.body.config.trash.days).toBe(saved.body.config.trash.days);
+      const latest = await request(app).get('/admin/config/revision').set(bearer(adminAccount.accessToken));
+      expect(latest.status).toBe(200);
+      expect(latest.body.revision).toBe(firstWrite.body.revision);
+      expect(latest.body.config.trash.days).toBe(firstWrite.body.config.trash.days);
     });
   });
 
-  describe('/admin/config/credentials', () => {
-    const secret = 'fl67-write-only-client-secret';
+  describe('/admin/config/credentials (FL-67)', () => {
+    const credentialName = 'oauth-client-secret';
+    const secretValue = 'fl67-write-only-client-secret';
 
-    // FL-67: the credentials list says which secrets are stored, never their values
-    it('should list every credential with its stored state', async () => {
-      await clearCredential(admin.accessToken, 'oauth-client-secret');
-      const body = await getCredentials(admin.accessToken);
-      expect(body).toEqual(
+    it('lists all managed credentials with their configured status only', async () => {
+      await removeCredential(adminAccount.accessToken, credentialName);
+      const list = await fetchCredentials(adminAccount.accessToken);
+      expect(list).toHaveLength(3);
+      expect(list).toEqual(
         expect.arrayContaining([
           { name: 'smtp-password', configured: false },
-          { name: 'oauth-client-secret', configured: false },
+          { name: credentialName, configured: false },
           { name: 'cloud-backup-s3-secret-key', configured: false },
         ]),
       );
-      // FL-177: Sign in with Frameleaf has no client secret; it authenticates with the server's key.
-      // FL-160: the cloud backup bucket key is not configuration (a 0600 file or memory only).
-      expect(body).toHaveLength(3);
     });
 
-    // FL-67: a stored secret is write-only: the configuration only reports that it is configured
-    it('should store a credential without ever returning its value', async () => {
-      const { status, body } = await request(app)
-        .put('/admin/config/credentials/oauth-client-secret')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ value: secret });
-      expect(status).toBe(200);
-      expect(body).toEqual({ name: 'oauth-client-secret', configured: true });
+    it('stores a write-only credential without exposing its plaintext anywhere', async () => {
+      const res = await putCredential(adminAccount.accessToken, credentialName, secretValue);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ name: credentialName, configured: true });
 
-      expect(await getCredentials(admin.accessToken)).toContainEqual({ name: 'oauth-client-secret', configured: true });
+      expect(await fetchCredentials(adminAccount.accessToken)).toContainEqual({
+        name: credentialName,
+        configured: true,
+      });
 
-      const config = await request(app).get('/system-config').set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(config.status).toBe(200);
-      expect(config.body.oauth).toMatchObject({ clientSecret: '', clientSecretConfigured: true });
-      expect(JSON.stringify(config.body)).not.toContain(secret);
-
-      const adminConfig = await request(app).get('/admin/config').set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(JSON.stringify(adminConfig.body)).not.toContain(secret);
+      const [sysConfigRes, adminConfigRes] = await Promise.all([
+        request(app).get('/system-config').set(bearer(adminAccount.accessToken)),
+        request(app).get('/admin/config').set(bearer(adminAccount.accessToken)),
+      ]);
+      expect(sysConfigRes.status).toBe(200);
+      expect(sysConfigRes.body.oauth).toMatchObject({ clientSecret: '', clientSecretConfigured: true });
+      expect(JSON.stringify(sysConfigRes.body)).not.toContain(secretValue);
+      expect(JSON.stringify(adminConfigRes.body)).not.toContain(secretValue);
     });
 
-    // FL-67: a configuration saved from a redacted draft keeps the stored secret
-    it('should keep the stored credential when a redacted configuration is saved back', async () => {
-      await request(app)
-        .put('/admin/config/credentials/oauth-client-secret')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ value: secret });
-      const config = await getSystemConfig(admin.accessToken);
+    it('preserves stored credentials when saving back a redacted configuration', async () => {
+      await putCredential(adminAccount.accessToken, credentialName, secretValue);
+      const redacted = await fetchConfig(adminAccount.accessToken);
 
-      const { status, body } = await request(app)
-        .put('/system-config')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send(config);
-      expect(status).toBe(200);
-      expect(body.oauth).toMatchObject({ clientSecret: '', clientSecretConfigured: true });
-      expect(await getCredentials(admin.accessToken)).toContainEqual({ name: 'oauth-client-secret', configured: true });
+      const saved = await request(app).put('/system-config').set(bearer(adminAccount.accessToken)).send(redacted);
+      expect(saved.status).toBe(200);
+      expect(saved.body.oauth).toMatchObject({ clientSecret: '', clientSecretConfigured: true });
+      expect(await fetchCredentials(adminAccount.accessToken)).toContainEqual({
+        name: credentialName,
+        configured: true,
+      });
     });
 
-    // FL-67: clearing a credential removes the stored value
-    it('should clear a credential', async () => {
-      await request(app)
-        .put('/admin/config/credentials/oauth-client-secret')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ value: secret });
+    it('clears a stored credential via DELETE', async () => {
+      await putCredential(adminAccount.accessToken, credentialName, secretValue);
 
-      const { status, body } = await clearCredential(admin.accessToken, 'oauth-client-secret');
-      expect(status).toBe(200);
-      expect(body).toEqual({ name: 'oauth-client-secret', configured: false });
+      const cleared = await removeCredential(adminAccount.accessToken, credentialName);
+      expect(cleared.status).toBe(200);
+      expect(cleared.body).toEqual({ name: credentialName, configured: false });
 
-      expect(await getCredentials(admin.accessToken)).toContainEqual({
-        name: 'oauth-client-secret',
+      expect(await fetchCredentials(adminAccount.accessToken)).toContainEqual({
+        name: credentialName,
         configured: false,
       });
-      const config = await getSystemConfig(admin.accessToken);
-      expect(config.oauth).toMatchObject({ clientSecret: '', clientSecretConfigured: false });
+      const current = await fetchConfig(adminAccount.accessToken);
+      expect(current.oauth).toMatchObject({ clientSecret: '', clientSecretConfigured: false });
     });
 
-    // FL-67: a blank value is not a way to clear a credential
-    it('should reject a blank value', async () => {
-      const { status } = await request(app)
-        .put('/admin/config/credentials/oauth-client-secret')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ value: ' '.repeat(3) });
-      expect(status).toBe(400);
+    it('rejects whitespace-only credential values', async () => {
+      const res = await putCredential(adminAccount.accessToken, credentialName, '   ');
+      expect(res.status).toBe(400);
     });
 
-    // FL-67: only administrators can list, replace or clear server credentials
-    it('should refuse a non-admin', async () => {
-      const auth = { Authorization: `Bearer ${nonAdmin.accessToken}` };
-      const list = await request(app).get('/admin/config/credentials').set(auth);
-      expect(list.status).toBe(403);
-
-      const put = await request(app)
-        .put('/admin/config/credentials/oauth-client-secret')
-        .set(auth)
-        .send({ value: secret });
-      expect(put.status).toBe(403);
-
-      const del = await request(app).delete('/admin/config/credentials/oauth-client-secret').set(auth);
-      expect(del.status).toBe(403);
+    it('forbids non-admin accounts from reading or mutating credentials', async () => {
+      const [getRes, putRes, delRes] = await Promise.all([
+        request(app).get('/admin/config/credentials').set(bearer(memberAccount.accessToken)),
+        putCredential(memberAccount.accessToken, credentialName, secretValue),
+        removeCredential(memberAccount.accessToken, credentialName),
+      ]);
+      expect(getRes.status).toBe(403);
+      expect(putRes.status).toBe(403);
+      expect(delRes.status).toBe(403);
     });
   });
 });

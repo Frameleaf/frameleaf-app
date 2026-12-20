@@ -1,7 +1,6 @@
-packages/sdk/fetch-client.ts -diff -merge
-packages/sdk/fetch-client.ts linguist-generated=true
-
-*.sh text eol=lf
+# Frameleaf Git attribute rules
+packages/sdk/fetch-client.ts -diff -merge linguist-generated=true
+*.sh eol=lf text
 
 # FL-1285: vendored LUTs stay byte for byte as published (their SHA-256 is checked)
 server/resources/color-luts/*.cube -text -diff

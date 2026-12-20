@@ -3,29 +3,24 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob, CronTime } from 'cron';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 
-type CronBase = {
+interface CronJobIdentifier {
   name: string;
   start?: boolean;
-};
+}
 
-export type CronCreate = CronBase & {
+export type CronCreate = CronJobIdentifier & {
   expression: string;
   onTick: () => void;
 };
 
-export type CronUpdate = CronBase & {
+export type CronUpdate = CronJobIdentifier & {
   expression?: string;
 };
 
 @Injectable()
 export class CronRepository {
-  /**
-   * FL-426: the zone every schedule runs in, the one chosen in Server name & welcome
-   * (`server.timeZone`); unset is the computer's own clock, as before.
-   */
-  private timeZone?: string;
-  /** The schedules made here, which follow a new time zone. */
-  private readonly names = new Set<string>();
+  private activeTimeZone?: string;
+  private readonly registeredJobs = new Set<string>();
 
   constructor(
     private schedulerRegistry: SchedulerRegistry,
@@ -40,12 +35,12 @@ export class CronRepository {
       onTick,
       start,
       unrefTimeout: true,
-      timeZone: this.timeZone,
+      timeZone: this.activeTimeZone,
     });
 
     try {
       this.schedulerRegistry.addCronJob(name, job);
-      this.names.add(name);
+      this.registeredJobs.add(name);
     } catch (error) {
       void job.stop();
       throw error;
@@ -54,38 +49,38 @@ export class CronRepository {
 
   update({ name, expression, start }: CronUpdate): void {
     const job = this.schedulerRegistry.getCronJob(name);
+
     if (expression) {
-      job.setTime(new CronTime(expression, this.timeZone));
+      job.setTime(new CronTime(expression, this.activeTimeZone));
     }
-    if (start !== undefined) {
-      if (start) {
-        job.start();
-      } else {
-        void job.stop();
-      }
+
+    if (start === true) {
+      job.start();
+    } else if (start === false) {
+      void job.stop();
     }
   }
 
-  /**
-   * FL-426: run every schedule made here in `zone` from now on, each keeping its own expression and
-   * whether it is running. An empty zone is the computer's own clock.
-   */
   setTimeZone(zone: string): void {
-    const next = zone || undefined;
-    if (next === this.timeZone) {
+    const normalized = zone || undefined;
+    if (normalized === this.activeTimeZone) {
       return;
     }
-    this.timeZone = next;
-    for (const name of this.names) {
-      if (!this.schedulerRegistry.doesExist('cron', name)) {
+
+    this.activeTimeZone = normalized;
+
+    for (const jobName of this.registeredJobs) {
+      if (!this.schedulerRegistry.doesExist('cron', jobName)) {
         continue;
       }
-      const job = this.schedulerRegistry.getCronJob(name);
-      const { source } = job.cronTime;
-      if (typeof source === 'string') {
-        job.setTime(new CronTime(source, next));
+
+      const job = this.schedulerRegistry.getCronJob(jobName);
+      const sourceExpression = job.cronTime.source;
+      if (typeof sourceExpression === 'string') {
+        job.setTime(new CronTime(sourceExpression, normalized));
       }
     }
-    this.logger.log(`Schedules follow ${next ?? "the computer's own time zone"}`);
+
+    this.logger.log(`Schedules follow ${normalized ?? "the computer's own time zone"}`);
   }
 }

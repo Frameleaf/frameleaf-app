@@ -13,7 +13,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.ClusterGroups)
 @Controller('cluster-groups')
 export class ClusterGroupController {
-  constructor(private service: ClusterGroupService) {}
+  constructor(private readonly clusterGroupService: ClusterGroupService) {}
+
+  // =========================================================================
+  // Incoming Invitations for the Current User
+  // =========================================================================
 
   @Get('requests')
   @Authenticated({ permission: Permission.ClusterGroupRequestRead })
@@ -23,7 +27,7 @@ export class ClusterGroupController {
     history: new HistoryBuilder().added('v3.2.0'),
   })
   getClusterGroupRequests(@Auth() auth: AuthDto): Promise<ClusterGroupRequestResponseDto[]> {
-    return this.service.getRequests(auth);
+    return this.clusterGroupService.getRequests(auth);
   }
 
   @Post('requests/:id/accept')
@@ -34,8 +38,8 @@ export class ClusterGroupController {
     description: 'Join the cluster group the request was created for.',
     history: new HistoryBuilder().added('v3.2.0'),
   })
-  acceptClusterGroupRequest(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.acceptRequest(auth, id);
+  acceptClusterGroupRequest(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.clusterGroupService.acceptRequest(auth, params.id);
   }
 
   @Delete('requests/:id')
@@ -46,9 +50,13 @@ export class ClusterGroupController {
     description: 'Delete a pending request to join a cluster group.',
     history: new HistoryBuilder().added('v3.2.0'),
   })
-  deleteClusterGroupRequest(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.deleteRequest(auth, id);
+  deleteClusterGroupRequest(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.clusterGroupService.deleteRequest(auth, params.id);
   }
+
+  // =========================================================================
+  // Group Membership, Outgoing Invitations & Re-Clustering
+  // =========================================================================
 
   @Get(':id/requests')
   @Authenticated({ permission: Permission.ClusterGroupRequestRead })
@@ -59,20 +67,9 @@ export class ClusterGroupController {
   })
   getClusterGroupRequestsForGroup(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
+    @Param() params: UUIDParamDto,
   ): Promise<ClusterGroupRequestResponseDto[]> {
-    return this.service.getRequestsForGroup(auth, id);
-  }
-
-  @Get(':id/users')
-  @Authenticated({ permission: Permission.ClusterGroupRead })
-  @Endpoint({
-    summary: 'Retrieve the users of a cluster group',
-    description: 'Retrieve the users that are a member of the cluster group.',
-    history: new HistoryBuilder().added('v3.2.0'),
-  })
-  getClusterGroupUsers(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserResponseDto[]> {
-    return this.service.getUsers(auth, id);
+    return this.clusterGroupService.getRequestsForGroup(auth, params.id);
   }
 
   @Put(':id/requests')
@@ -84,13 +81,24 @@ export class ClusterGroupController {
   })
   async createClusterGroupRequest(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: ClusterGroupRequestCreateDto,
-    @Res({ passthrough: true }) res: Response,
+    @Param() params: UUIDParamDto,
+    @Body() payload: ClusterGroupRequestCreateDto,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<ClusterGroupRequestResponseDto> {
-    const { duplicate, value } = await this.service.createRequest(auth, id, dto);
-    res.status(duplicate ? HttpStatus.OK : HttpStatus.CREATED);
-    return value;
+    const outcome = await this.clusterGroupService.createRequest(auth, params.id, payload);
+    response.status(outcome.duplicate ? HttpStatus.OK : HttpStatus.CREATED);
+    return outcome.value;
+  }
+
+  @Get(':id/users')
+  @Authenticated({ permission: Permission.ClusterGroupRead })
+  @Endpoint({
+    summary: 'Retrieve the users of a cluster group',
+    description: 'Retrieve the users that are a member of the cluster group.',
+    history: new HistoryBuilder().added('v3.2.0'),
+  })
+  getClusterGroupUsers(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<UserResponseDto[]> {
+    return this.clusterGroupService.getUsers(auth, params.id);
   }
 
   @Post(':id/regenerate-people')
@@ -101,8 +109,8 @@ export class ClusterGroupController {
     description: 'Forcefully re-run facial recognition for all faces of users in this group.',
     history: new HistoryBuilder().added('v3.2.0'),
   })
-  clusterGroupRegeneratePeople(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.regeneratePeople(auth, id);
+  clusterGroupRegeneratePeople(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.clusterGroupService.regeneratePeople(auth, params.id);
   }
 
   @Post(':id/leave')
@@ -113,7 +121,7 @@ export class ClusterGroupController {
     description: 'Move the current user into a new cluster group of their own.',
     history: new HistoryBuilder().added('v3.2.0'),
   })
-  leaveClusterGroup(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.leave(auth, id);
+  leaveClusterGroup(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.clusterGroupService.leave(auth, params.id);
   }
 }

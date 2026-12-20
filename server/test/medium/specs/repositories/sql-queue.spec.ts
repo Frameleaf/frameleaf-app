@@ -461,7 +461,7 @@ describe('PostgreSQL queue', () => {
     const {
       rows: [database],
     } = await sql<{ name: string }>`select current_database() name`.execute(db);
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = `/${database.name}`;
     const listener = postgres(url.href, { max: 1, connect_timeout: 5 });
     let wake = Promise.withResolvers<void>();
@@ -1212,7 +1212,7 @@ describe('PostgreSQL queue', () => {
     const {
       rows: [database],
     } = await sql<{ name: string }>`select current_database() name`.execute(db);
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = `/${database.name}`;
     const executionClient = postgres(url.href, {
       max: 2,

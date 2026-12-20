@@ -54,7 +54,10 @@ beforeAll(async () => {
     ...env,
     database: {
       ...env.database,
-      config: { connectionType: 'url', url: canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name) },
+      config: {
+        connectionType: 'url',
+        url: canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name),
+      },
     },
   });
   admission = new RateLimitRepository(config);

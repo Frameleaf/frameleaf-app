@@ -7,47 +7,53 @@
   import { modalManager } from '@frameleaf/ui';
   import { onDestroy } from 'svelte';
 
-  let modal = $state<{
+  const ACK_STORAGE_KEY = 'appVersion';
+
+  interface ActiveAnnouncement {
     onClose: Promise<void>;
     close: () => Promise<void>;
-  }>();
+  }
 
-  let generation = 0;
+  let activeModal = $state<ActiveAnnouncement | undefined>(undefined);
+  let sequence = 0;
+
   onDestroy(() => {
-    generation++;
+    sequence += 1;
   });
 
-  const onReleaseEvent = async (release: ReleaseEventV1) => {
-    if (!release.isAvailable || !authManager.authenticated || !authManager.user.isAdmin) {
+  const shouldAnnounce = (event: ReleaseEventV1, releaseLabel: string): boolean => {
+    if (!event.isAvailable || !authManager.authenticated || !authManager.user.isAdmin) {
+      return false;
+    }
+    if (!event.type || event.type === ReleaseType.Patch || event.type === ReleaseType.Prepatch) {
+      return false;
+    }
+    return localStorage.getItem(ACK_STORAGE_KEY) !== releaseLabel;
+  };
+
+  const handleReleaseEvent = async (event: ReleaseEventV1) => {
+    const releaseVersion = semverToName(event.releaseVersion);
+    if (!shouldAnnounce(event, releaseVersion)) {
       return;
     }
 
-    const releaseVersion = semverToName(release.releaseVersion);
-    const serverVersion = semverToName(release.serverVersion);
+    const serverVersion = semverToName(event.serverVersion);
+    const ticket = ++sequence;
+    const isSameSession = authManager.captureSession();
 
-    if (
-      !release.type ||
-      release.type === ReleaseType.Patch ||
-      release.type === ReleaseType.Prepatch ||
-      localStorage.getItem('appVersion') === releaseVersion
-    ) {
-      return;
-    }
-
-    const owner = ++generation;
-    const isCurrentSession = authManager.captureSession();
     try {
-      await modal?.close();
-      if (owner !== generation || !isCurrentSession()) {
+      await activeModal?.close();
+      if (ticket !== sequence || !isSameSession()) {
         return;
       }
 
-      modal = modalManager.open(VersionAnnouncementModal, { serverVersion, releaseVersion });
+      const nextModal = modalManager.open(VersionAnnouncementModal, { serverVersion, releaseVersion });
+      activeModal = nextModal;
 
-      void modal.onClose
+      void nextModal.onClose
         .then(() => {
-          if (owner === generation && isCurrentSession()) {
-            localStorage.setItem('appVersion', releaseVersion);
+          if (ticket === sequence && isSameSession()) {
+            localStorage.setItem(ACK_STORAGE_KEY, releaseVersion);
           }
         })
         .catch((error) => console.error('Error [VersionAnnouncementBox]:', error));
@@ -57,4 +63,4 @@
   };
 </script>
 
-<OnEvents {onReleaseEvent} />
+<OnEvents onReleaseEvent={handleReleaseEvent} />

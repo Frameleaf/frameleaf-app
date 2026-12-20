@@ -3,91 +3,85 @@ import { navigating } from '$app/state';
 import { SessionStorageKey } from '$lib/constants';
 import { handlePromiseError } from '$lib/utils';
 
-interface Options {
-  /**
-   * This must be kept the same in all subpages of this route for the scroll memory clearer to work.
-   */
+interface ScrollMemoryBaseOptions {
+  /** Shared route prefix used to detect navigation within the same page group. */
   routeStartsWith: string;
-  /**
-   * Function to clear additional data/state before scrolling (ex infinite scroll).
-   */
+  /** Optional hook executed before clearing stored scroll state. */
   beforeClear?: () => void;
 }
 
-interface PageOptions extends Options {
-  /**
-   * Function to save additional data/state before scrolling (ex infinite scroll).
-   */
+interface ScrollMemoryOptions extends ScrollMemoryBaseOptions {
+  /** Optional hook executed before persisting the current scroll offset. */
   beforeSave?: () => void;
-  /**
-   * Function to load additional data/state before scrolling (ex infinite scroll).
-   */
+  /** Optional async loader awaited prior to restoring the saved scroll offset. */
   beforeScroll?: () => Promise<void>;
 }
 
+const readStoredScroll = (): string | null => sessionStorage.getItem(SessionStorageKey.SCROLL_POSITION);
+
+const clearStoredScroll = (beforeClear?: () => void) => {
+  beforeClear?.();
+  sessionStorage.removeItem(SessionStorageKey.SCROLL_POSITION);
+};
+
 /**
- * @param node The scroll slot element, typically from {@link UserPageLayout}
+ * Persists a scroll container's vertical offset when navigating into a child route
+ * and restores it when returning to the parent route.
  */
-export function scrollMemory(
-  node: HTMLElement,
-  { routeStartsWith, beforeSave, beforeClear, beforeScroll }: PageOptions,
-) {
-  let destroyed = false;
-  const unsubscribeNavigating = toStore(() => navigating.to).subscribe((to) => {
-    const existingScroll = sessionStorage.getItem(SessionStorageKey.SCROLL_POSITION);
-    if (to && !existingScroll) {
-      // Save current scroll information when going into a subpage.
-      if (to.url.pathname.startsWith(routeStartsWith)) {
-        beforeSave?.();
-        sessionStorage.setItem(SessionStorageKey.SCROLL_POSITION, node.scrollTop.toString());
-      } else {
-        beforeClear?.();
-        sessionStorage.removeItem(SessionStorageKey.SCROLL_POSITION);
-      }
+export function scrollMemory(node: HTMLElement, options: ScrollMemoryOptions) {
+  const { routeStartsWith, beforeSave, beforeClear, beforeScroll } = options;
+  let disposed = false;
+
+  const unsubscribe = toStore(() => navigating.to).subscribe((destination) => {
+    if (!destination || readStoredScroll()) {
+      return;
+    }
+
+    if (destination.url.pathname.startsWith(routeStartsWith)) {
+      beforeSave?.();
+      sessionStorage.setItem(SessionStorageKey.SCROLL_POSITION, String(node.scrollTop));
+    } else {
+      clearStoredScroll(beforeClear);
     }
   });
 
-  handlePromiseError(
-    (async () => {
-      await beforeScroll?.();
-      if (destroyed) {
-        return;
-      }
+  const restoreScrollPosition = async () => {
+    await beforeScroll?.();
+    if (disposed) {
+      return;
+    }
 
-      const newScroll = sessionStorage.getItem(SessionStorageKey.SCROLL_POSITION);
-      if (newScroll) {
-        node.scroll({
-          top: Number(newScroll),
-          behavior: 'instant',
-        });
-      }
-      beforeClear?.();
-      sessionStorage.removeItem(SessionStorageKey.SCROLL_POSITION);
-    })(),
-  );
+    const savedOffset = readStoredScroll();
+    if (savedOffset) {
+      node.scroll({ top: Number(savedOffset), behavior: 'instant' });
+    }
+    clearStoredScroll(beforeClear);
+  };
+
+  handlePromiseError(restoreScrollPosition());
 
   return {
     destroy() {
-      destroyed = true;
-      unsubscribeNavigating();
+      disposed = true;
+      unsubscribe();
     },
   };
 }
 
-export function scrollMemoryClearer(_node: HTMLElement, { routeStartsWith, beforeClear }: Options) {
-  const unsubscribeNavigating = toStore(() => navigating.to).subscribe((to) => {
-    // Forget scroll position from main page if going somewhere else.
-    if (!to || to.url.pathname.startsWith(routeStartsWith)) {
+/** Clears saved scroll memory when navigating away from a subpage's route group. */
+export function scrollMemoryClearer(_node: HTMLElement, options: ScrollMemoryBaseOptions) {
+  const { routeStartsWith, beforeClear } = options;
+
+  const unsubscribe = toStore(() => navigating.to).subscribe((destination) => {
+    if (!destination || destination.url.pathname.startsWith(routeStartsWith)) {
       return;
     }
-
-    beforeClear?.();
-    sessionStorage.removeItem(SessionStorageKey.SCROLL_POSITION);
+    clearStoredScroll(beforeClear);
   });
 
   return {
     destroy() {
-      unsubscribeNavigating();
+      unsubscribe();
     },
   };
 }

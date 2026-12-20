@@ -4,30 +4,27 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+const createPartnerExifHarness = async (database: Kysely<DB> = sharedDb) => {
+  const sync = new SyncTestContext(database);
+  const recipient = await sync.newSyncAuthUser();
+  return { ...recipient, sync };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-/**
- * FL-326 (spec §4.8): a partner receives their own copies, which arrive through their own asset
- * streams. The partner asset exif stream stays for older clients and sends nothing.
- */
-describe(SyncRequestType.PartnerAssetExifsV1, () => {
-  it("sends nothing of a partner's library, whatever it holds", async () => {
-    const { auth, user, ctx } = await setup();
-    const { user: partner } = await ctx.newUser();
-    await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
-    const { asset } = await ctx.newAsset({ ownerId: partner.id });
-    await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+// FL-326: partner copies sync through the recipient's own asset streams; the legacy partner EXIF stream stays empty.
+describe('PartnerAssetExifsV1 sync stream', () => {
+  it('completes without emitting EXIF records from a partner library', async () => {
+    const { auth, user, sync } = await createPartnerExifHarness();
+    const { user: sharer } = await sync.newUser();
+    await sync.newPartner({ sharedById: sharer.id, sharedWithId: user.id });
+    const { asset } = await sync.newAsset({ ownerId: sharer.id });
+    await sync.newExif({ assetId: asset.id, make: 'Canon' });
 
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.PartnerAssetExifsV1]);
+    await sync.assertSyncIsComplete(auth, [SyncRequestType.PartnerAssetExifsV1]);
   });
 });

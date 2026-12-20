@@ -1,73 +1,81 @@
-import {
-  Check,
-  Column,
-  CreateDateColumn,
-  DeleteDateColumn,
-  ForeignKeyColumn,
-  Index,
-  PrimaryGeneratedColumn,
-  Table,
-  Trigger,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { AlbumKind, AssetOrder, LibraryScope } from 'src/enum.js';
-import { library_scope_enum } from 'src/schema/enums.js';
-import { album_library_scope_refresh, album_parent_cycle_check } from 'src/schema/functions.js';
+import * as enums from 'src/schema/enums.js';
+import * as fn from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
-@Table({ name: 'album' })
-@Trigger({
+const LIBRARY_SCOPE_REFRESH_TRIGGER: sql.TriggerOptions = {
   name: 'album_library_scope_refresh_trigger',
   timing: 'after',
   actions: ['update'],
   scope: 'row',
-  functionName: album_library_scope_refresh.name,
-})
-@UpdatedAtTrigger('album_updatedAt')
-// DB-level cycle guard for the closure tree (migration 2100000000020). The
-// migration fires it on `INSERT OR UPDATE OF "parentId"`; the generator cannot
-// express the column list, but the action set + timing match so the schema is
-// still in sync.
-@Trigger({
+  functionName: fn.album_library_scope_refresh.name,
+};
+
+/** Prevents parent-child hierarchy cycles across nested albums (scoped to `parentId` updates in migration). */
+const PARENT_CYCLE_CHECK_TRIGGER: sql.TriggerOptions = {
   name: 'album_parent_cycle_check_trigger',
   timing: 'before',
   actions: ['insert', 'update'],
   scope: 'row',
-  functionName: album_parent_cycle_check.name,
-})
-// Partial index for FK lookups by parent (created in 1779700000000). The FK
-// auto-index is suppressed (`index: false` below) so this partial one wins.
-@Index({ name: 'album_parentId_idx', columns: ['parentId'], where: '("parentId" IS NOT NULL)' })
-// Partial indexes backing the "siblings in display order" queries (1779900000000).
-@Index({ name: 'album_parent_sort_idx', columns: ['parentId', 'sortOrder'], where: '("parentId" IS NOT NULL)' })
-@Index({ name: 'album_root_sort_idx', columns: ['sortOrder'], where: '("parentId" IS NULL)' })
-// Mirrors the CHECK created in migration 2100000000080. The constraint comparer
-// strips parens before comparing, so the postgres-normalized expression matches.
-@Check({
+  functionName: fn.album_parent_cycle_check.name,
+};
+
+/** Partial index for nested album lookups; replaces the default auto-generated FK index on `parentId`. */
+const PARENT_ID_INDEX: sql.IndexOptions = {
+  name: 'album_parentId_idx',
+  columns: ['parentId'],
+  where: '("parentId" IS NOT NULL)',
+};
+
+const PARENT_SORT_INDEX: sql.IndexOptions = {
+  name: 'album_parent_sort_idx',
+  columns: ['parentId', 'sortOrder'],
+  where: '("parentId" IS NOT NULL)',
+};
+
+const ROOT_SORT_INDEX: sql.IndexOptions = {
+  name: 'album_root_sort_idx',
+  columns: ['sortOrder'],
+  where: '("parentId" IS NULL)',
+};
+
+const COLOR_CHECK: sql.CheckOptions = {
   name: 'album_color_check',
   expression: `color IS NULL OR color = ANY (ARRAY['grey'::text, 'green'::text, 'teal'::text, 'blue'::text, 'purple'::text, 'pink'::text, 'amber'::text, 'red'::text])`,
-})
-@Check({
+};
+
+const KIND_CHECK: sql.CheckOptions = {
   name: 'album_kind_check',
   expression: `kind = ANY (ARRAY['album'::text, 'collection'::text, 'space'::text])`,
-})
-@TimelineChangeTrigger('album_timeline_change')
+};
+
+/** Frameleaf 1.4.0 schema definition for albums, collections, and shared spaces. */
+@sql.Table({ name: 'album' })
+@sql.Trigger(LIBRARY_SCOPE_REFRESH_TRIGGER)
+@schema.UpdatedAtTrigger('album_updatedAt')
+@sql.Trigger(PARENT_CYCLE_CHECK_TRIGGER)
+@sql.Index(PARENT_ID_INDEX)
+@sql.Index(PARENT_SORT_INDEX)
+@sql.Index(ROOT_SORT_INDEX)
+@sql.Check(COLOR_CHECK)
+@sql.Check(KIND_CHECK)
+@schema.TimelineChangeTrigger('album_timeline_change')
 export class AlbumTable {
-  @Column({ enum: library_scope_enum, default: LibraryScope.Personal })
-  libraryScope!: Generated<LibraryScope>;
+  @sql.Column({ enum: enums.library_scope_enum, default: LibraryScope.Personal })
+  libraryScope!: sql.Generated<LibraryScope>;
 
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @Column({ default: 'Untitled Album' })
-  albumName!: Generated<string>;
+  @sql.Column({ type: 'character varying', default: 'Untitled Album' })
+  albumName!: sql.Generated<string>;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @ForeignKeyColumn(() => AssetTable, {
+  @sql.ForeignKeyColumn(() => AssetTable, {
     nullable: true,
     onDelete: 'SET NULL',
     onUpdate: 'CASCADE',
@@ -75,61 +83,60 @@ export class AlbumTable {
   })
   albumThumbnailAssetId!: string | null;
 
-  @ForeignKeyColumn(() => AlbumTable, {
+  /** Parent container reference; auto-FK index suppressed in favor of partial `album_parentId_idx`. */
+  @sql.ForeignKeyColumn(() => AlbumTable, {
     nullable: true,
     onDelete: 'CASCADE',
-    // Auto-FK-index suppressed: the partial `album_parentId_idx` declared on the
-    // class is used instead (see migration 1779700000000).
     index: false,
     comment: 'Parent album ID for nesting (null = top-level)',
   })
   parentId!: string | null;
 
-  @Column({ type: 'character varying', nullable: true, default: null })
+  @sql.Column({ type: 'character varying', nullable: true })
   icon!: string | null;
 
-  /** One of the eight collection colours shared with tags' palette; null = no colour. */
-  @Column({ type: 'text', nullable: true, default: null })
+  /** Optional accent colour from the shared eight-colour collection/tag palette. */
+  @sql.Column({ type: 'text', nullable: true })
   color!: string | null;
 
-  @Column({ type: 'double precision', nullable: true, default: null })
+  @sql.Column({ type: 'double precision', nullable: true })
   sortOrder!: number | null;
 
-  /** album holds photos; collection groups nested albums; space is a shared top-level library. */
-  @Column({ type: 'text', default: AlbumKind.Album })
-  kind!: Generated<AlbumKind>;
+  /** Distinguishes regular albums, nested collections, and shared top-level spaces. */
+  @sql.Column({ type: 'text', default: AlbumKind.Album })
+  kind!: sql.Generated<AlbumKind>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ type: 'text', nullable: true })
+  @sql.Column({ type: 'text', nullable: true })
   description!: string | null;
 
-  @DeleteDateColumn()
-  deletedAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  deletedAt!: sql.Timestamp | null;
 
-  @Column({ type: 'boolean', default: true })
-  isActivityEnabled!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: true })
+  isActivityEnabled!: sql.Generated<boolean>;
 
-  /** A locked album locks its owner's items in it, and every item of theirs added later (migration 1793950000000). */
-  @Column({ type: 'boolean', default: false })
-  isLocked!: Generated<boolean>;
+  /** Locks owned items inside this album and automatically locks future owned additions. */
+  @sql.Column({ type: 'boolean', default: false })
+  isLocked!: sql.Generated<boolean>;
 
-  @Column({ default: AssetOrder.Desc })
-  order!: Generated<AssetOrder>;
+  @sql.Column({ type: 'character varying', default: AssetOrder.Desc })
+  order!: sql.Generated<AssetOrder>;
 
-  /** FL-869: show the album in its members' own order (album_asset.position) instead of by date. */
-  @Column({ type: 'boolean', default: false })
-  isCustomOrder!: Generated<boolean>;
+  /** Orders items by `album_asset.position` rather than capture date when enabled (FL-869). */
+  @sql.Column({ type: 'boolean', default: false })
+  isCustomOrder!: sql.Generated<boolean>;
 
-  /** FL-923: uploads into this album are checked for several prints on one scan, and the uploader is offered a split. */
-  @Column({ type: 'boolean', default: false })
-  holdsScans!: Generated<boolean>;
+  /** Enables multi-print scan detection and split prompts on uploads into this album (FL-923). */
+  @sql.Column({ type: 'boolean', default: false })
+  holdsScans!: sql.Generated<boolean>;
 
-  /** FL-794, spaces only: editors may name people and change the date, place and description of items here. */
-  @Column({ type: 'boolean', default: true })
-  editorsCanEditDetails!: Generated<boolean>;
+  /** Allows space editors to update people, dates, locations, and descriptions (FL-794). */
+  @sql.Column({ type: 'boolean', default: true })
+  editorsCanEditDetails!: sql.Generated<boolean>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

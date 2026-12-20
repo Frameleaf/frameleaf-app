@@ -1,172 +1,167 @@
-import { BadRequestException } from '@nestjs/common';
+import * as nestCommon from '@nestjs/common';
 import { PushEventType } from 'src/enum.js';
 import { PartnerBackfillState } from 'src/repositories/partner-origin.repository.js';
-import { PartnerDirection } from 'src/repositories/partner.repository.js';
+import * as partnerRepoMod from 'src/repositories/partner.repository.js';
 import { PartnerService } from 'src/services/partner.service.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { PartnerFactory } from 'test/factories/partner.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { getForPartner } from 'test/mappers.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as partnerFactoryMod from 'test/factories/partner.factory.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import * as mappersMod from 'test/mappers.js';
 import { ServiceMocks, expectNoSecretsInAccountEvents, newTestService } from 'test/utils.js';
 
-describe(PartnerService.name, () => {
-  let sut: PartnerService;
-  let mocks: ServiceMocks;
+const { BadRequestException } = nestCommon;
+const { PartnerDirection } = partnerRepoMod;
+const { AuthFactory } = authFactoryMod;
+const { PartnerFactory } = partnerFactoryMod;
+const { UserFactory } = userFactoryMod;
+const { getForPartner } = mappersMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(PartnerService));
-    mocks.partnerOrigin.getBackfill.mockResolvedValue(undefined);
-    mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: null });
-    mocks.asset.getStatistics.mockResolvedValue({ IMAGE: 0, VIDEO: 0, AUDIO: 0, OTHER: 0 } as never);
-  });
+const buildUserPair = () => {
+  const owner = UserFactory.create();
+  const peer = UserFactory.create();
+  const outbound = PartnerFactory.from().sharedBy(owner).sharedWith(peer).build();
+  const inbound = PartnerFactory.from().sharedBy(peer).sharedWith(owner).build();
+  return { owner, peer, outbound, inbound };
+};
 
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
+describe('PartnerService', suiteBlock_1);
+function suiteBlock_1() {
+  let service: PartnerService;
+  let deps: ServiceMocks;
 
-  describe('search', () => {
-    it('shows the copy progress of the libraries shared each way (FL-326)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const auth = AuthFactory.create({ id: user1.id });
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser2)]);
-      mocks.partnerOrigin.getBackfill.mockResolvedValue({
-        sharedById: user1.id,
-        sharedWithId: user2.id,
+  const initHarness = () => {
+    const harness = newTestService(PartnerService);
+    service = harness.sut;
+    deps = harness.mocks;
+    deps.partnerOrigin.getBackfill.mockResolvedValue(undefined);
+    deps.user.getForPinCode.mockResolvedValue({ pinCode: null, password: null });
+    deps.asset.getStatistics.mockResolvedValue({ IMAGE: 0, VIDEO: 0, AUDIO: 0, OTHER: 0 } as never);
+  };
+
+  beforeEach(initHarness);
+
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
+
+  describe('listing partners', suiteBlock_3);
+  function suiteBlock_3() {
+    it('attaches backfill copy progress for shared libraries (FL-326)', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.getAll.mockResolvedValue([getForPartner(outbound)]);
+      deps.partnerOrigin.getBackfill.mockResolvedValue({
+        sharedById: owner.id,
+        sharedWithId: peer.id,
         state: PartnerBackfillState.Running,
         cursor: null,
         total: 3200,
         done: 1240,
       });
 
-      const [partner] = await sut.search(auth, { direction: PartnerDirection.SharedBy });
+      const [entry] = await service.search(caller, { direction: PartnerDirection.SharedBy });
 
-      expect(mocks.partnerOrigin.getBackfill).toHaveBeenCalledWith(user1.id, user2.id);
-      expect(partner).toMatchObject({ id: user2.id, backfill: { state: 'running', total: 3200, done: 1240 } });
+      expect(deps.partnerOrigin.getBackfill).toHaveBeenCalledWith(owner.id, peer.id);
+      expect(entry).toMatchObject({ id: peer.id, backfill: { state: 'running', total: 3200, done: 1240 } });
     });
 
-    it('reports no progress for a partnership that was never copied', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1)]);
+    it('returns null backfill when no copy has been started', specCase_4);
+    async function specCase_4() {
+      const { owner, peer, inbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(inbound)]);
 
-      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
         direction: PartnerDirection.SharedWith,
       });
 
-      expect(mocks.partnerOrigin.getBackfill).toHaveBeenCalledWith(user2.id, user1.id);
-      expect(partner.backfill).toBeNull();
+      expect(deps.partnerOrigin.getBackfill).toHaveBeenCalledWith(peer.id, owner.id);
+      expect(entry.backfill).toBeNull();
+    }
+    it.each([
+      { label: 'partners shared by the caller', direction: PartnerDirection.SharedBy },
+      { label: 'partners sharing with the caller', direction: PartnerDirection.SharedWith },
+    ])('lists $label', async ({ direction }) => {
+      const { owner, outbound, inbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.getAll.mockResolvedValue([getForPartner(inbound), getForPartner(outbound)]);
+      await expect(service.search(caller, { direction })).resolves.toBeDefined();
+      expect(deps.partner.getAll).toHaveBeenCalledWith(owner.id);
     });
-
-    it("should return a list of partners with whom I've shared my library", async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
-      const auth = AuthFactory.create({ id: user1.id });
-
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1), getForPartner(sharedWithUser2)]);
-
-      await expect(sut.search(auth, { direction: PartnerDirection.SharedBy })).resolves.toBeDefined();
-      expect(mocks.partner.getAll).toHaveBeenCalledWith(user1.id);
-    });
-
-    it('should return a list of partners who have shared their libraries with me', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
-      const auth = AuthFactory.create({ id: user1.id });
-
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1), getForPartner(sharedWithUser2)]);
-      await expect(sut.search(auth, { direction: PartnerDirection.SharedWith })).resolves.toBeDefined();
-      expect(mocks.partner.getAll).toHaveBeenCalledWith(user1.id);
-    });
-
-    it('tells the receiving partner how many copies they hold, in one count (FL-784)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1)]);
-      mocks.partnerOrigin.countReceivedCopies.mockResolvedValue(new Map([[user2.id, 3461]]));
-
-      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+    it('includes received copy count when requested for SharedWith (FL-784)', specCase_1);
+    async function specCase_1() {
+      const { owner, peer, inbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(inbound)]);
+      deps.partnerOrigin.countReceivedCopies.mockResolvedValue(new Map([[peer.id, 3461]]));
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
         direction: PartnerDirection.SharedWith,
         withReceivedCount: true,
       });
 
-      expect(mocks.partnerOrigin.countReceivedCopies).toHaveBeenCalledExactlyOnceWith(user1.id, [user2.id]);
-      expect(partner.receivedCount).toBe(3461);
-    });
+      expect(deps.partnerOrigin.countReceivedCopies).toHaveBeenCalledExactlyOnceWith(owner.id, [peer.id]);
+      expect(entry.receivedCount).toBe(3461);
+    }
 
-    it('does not count copies unless asked: most screens only list partners (FL-784)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1)]);
+    it('omits received copy counts unless withReceivedCount is enabled (FL-784)', async () => {
+      const { owner, inbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(inbound)]);
 
-      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
         direction: PartnerDirection.SharedWith,
       });
 
-      expect(mocks.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
-      expect(partner).not.toHaveProperty('receivedCount');
+      expect(deps.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
+      expect(entry).not.toHaveProperty('receivedCount');
     });
 
-    it('says nothing about copies to the partner who shares (FL-784)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser2)]);
+    it('never counts received copies for outbound SharedBy listings (FL-784)', async () => {
+      const { owner, outbound } = buildUserPair();
+      deps.partner.getAll.mockResolvedValue([getForPartner(outbound)]);
 
-      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+      const [entry] = await service.search(AuthFactory.create({ id: owner.id }), {
         direction: PartnerDirection.SharedBy,
         withReceivedCount: true,
       });
 
-      expect(mocks.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
-      expect(partner).not.toHaveProperty('receivedCount');
+      expect(deps.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
+      expect(entry).not.toHaveProperty('receivedCount');
     });
-  });
+  }
 
-  describe('scope counts (FL-784)', () => {
-    it('estimates how many items a scope sends and how many of them are Locked, from one count', async () => {
-      const auth = AuthFactory.from().session({ hasElevatedPermission: true }).build();
-      mocks.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
+  describe('scope estimation and retrieval (FL-784)', () => {
+    it('returns both total and locked counts for an elevated session', async () => {
+      const elevated = AuthFactory.from().session({ hasElevatedPermission: true }).build();
+      deps.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
 
-      await expect(sut.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({ count: 3180, lockedCount: 9 });
-      expect(mocks.partner.countInScope).toHaveBeenCalledExactlyOnceWith(auth.user.id, null);
+      await expect(service.estimateScope(elevated, { mode: 'everything' })).resolves.toEqual({
+        count: 3180,
+        lockedCount: 9,
+      });
+      expect(deps.partner.countInScope).toHaveBeenCalledExactlyOnceWith(elevated.user.id, null);
     });
 
-    it('keeps the Locked count from a session that has not entered the PIN', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const auth = AuthFactory.create({ id: user1.id });
-      mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
-      mocks.partner.getScope.mockResolvedValue(void 0);
-      mocks.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
+    it('withholds lockedCount for non-elevated sessions and API keys', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      deps.partner.getScope.mockResolvedValue(undefined);
+      deps.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
 
-      await expect(sut.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({ count: 3180 });
-      await expect(sut.getScope(auth, user2.id)).resolves.not.toHaveProperty('lockedCount');
-      // an API key has no session at all
-      await expect(sut.estimateScope({ ...auth, session: undefined }, { mode: 'everything' })).resolves.toEqual({
+      await expect(service.estimateScope(caller, { mode: 'everything' })).resolves.toEqual({ count: 3180 });
+      await expect(service.getScope(caller, peer.id)).resolves.not.toHaveProperty('lockedCount');
+      await expect(service.estimateScope({ ...caller, session: undefined }, { mode: 'everything' })).resolves.toEqual({
         count: 3180,
       });
     });
 
-    it('reports the Locked count with the saved scope', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
-      mocks.partner.getScope.mockResolvedValue(void 0);
-      mocks.partner.countInScope.mockResolvedValue({ count: 12, locked: 2 });
-      const unlocked = AuthFactory.from({ id: user1.id }).session({ hasElevatedPermission: true }).build();
+    it('includes lockedCount on getScope for an unlocked session', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      deps.partner.getScope.mockResolvedValue(undefined);
+      deps.partner.countInScope.mockResolvedValue({ count: 12, locked: 2 });
+      const unlocked = AuthFactory.from({ id: owner.id }).session({ hasElevatedPermission: true }).build();
 
-      await expect(sut.getScope(unlocked, user2.id)).resolves.toEqual({
+      await expect(service.getScope(unlocked, peer.id)).resolves.toEqual({
         mode: 'everything',
         sinceDate: null,
         albums: [],
@@ -175,403 +170,360 @@ describe(PartnerService.name, () => {
         count: 12,
         lockedCount: 2,
       });
-      expect(mocks.partner.countInScope).toHaveBeenCalledTimes(1);
+      expect(deps.partner.countInScope).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('changing a scope (FL-784)', () => {
+  describe('updateScope elevation checks (FL-784)', () => {
     it.each(['pin', 'locked'] as const)(
-      'is refused from a session without the PIN when the account has %s content',
-      async (kind) => {
-        const user1 = UserFactory.create();
-        const user2 = UserFactory.create();
-        const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-        mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
-        if (kind === 'pin') {
-          mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
+      'rejects scope edits without PIN unlock when the account has %s content',
+      async (protectionKind) => {
+        const { owner, peer, outbound } = buildUserPair();
+        deps.partner.get.mockResolvedValue(getForPartner(outbound));
+        if (protectionKind === 'pin') {
+          deps.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
         } else {
-          mocks.asset.getStatistics.mockResolvedValue({ IMAGE: 1 } as never);
+          deps.asset.getStatistics.mockResolvedValue({ IMAGE: 1 } as never);
         }
 
         await expect(
-          sut.updateScope(AuthFactory.create({ id: user1.id }), user2.id, { mode: 'everything' }),
+          service.updateScope(AuthFactory.create({ id: owner.id }), peer.id, { mode: 'everything' }),
         ).rejects.toThrow('Unlock your session');
-        expect(mocks.partner.setScope).not.toHaveBeenCalled();
-        expect(mocks.partnerOrigin.startBackfill).not.toHaveBeenCalled();
+        expect(deps.partner.setScope).not.toHaveBeenCalled();
+        expect(deps.partnerOrigin.startBackfill).not.toHaveBeenCalled();
       },
     );
 
-    it('is saved from a session unlocked with the PIN', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const auth = AuthFactory.from({ id: user1.id }).session({ hasElevatedPermission: true }).build();
-      mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
-      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
-      mocks.partner.getScope.mockResolvedValue(void 0);
-      mocks.partner.countInScope.mockResolvedValue({ count: 5, locked: 1 });
+    it('persists scope updates from an elevated session', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      const elevated = AuthFactory.from({ id: owner.id }).session({ hasElevatedPermission: true }).build();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      deps.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
+      deps.partner.getScope.mockResolvedValue(undefined);
+      deps.partner.countInScope.mockResolvedValue({ count: 5, locked: 1 });
 
-      await expect(sut.updateScope(auth, user2.id, { mode: 'everything' })).resolves.toMatchObject({
+      await expect(service.updateScope(elevated, peer.id, { mode: 'everything' })).resolves.toMatchObject({
         mode: 'everything',
         count: 5,
         lockedCount: 1,
       });
-      expect(mocks.partner.setScope).toHaveBeenCalledWith({ sharedById: user1.id, sharedWithId: user2.id }, null);
+      expect(deps.partner.setScope).toHaveBeenCalledWith({ sharedById: owner.id, sharedWithId: peer.id }, null);
     });
   });
 
-  describe('a partnership that starts with a scope (FL-784)', () => {
-    const SINCE = { mode: 'chosen', sinceDate: '2020-01-01' } as const;
+  describe('creating a scoped partnership (FL-784)', suiteBlock_5);
+  function suiteBlock_5() {
+    const chosenScope = { mode: 'chosen', sinceDate: '2020-01-01' } as const;
 
-    it('saves the partner and the scope in one step', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(user2);
-      mocks.partner.getScopeLabels.mockResolvedValue({ albums: [], people: [] });
-      mocks.partner.createWithScope.mockResolvedValue(getForPartner(partner));
+    it('atomically creates the partnership and its scope', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(peer);
+      deps.partner.getScopeLabels.mockResolvedValue({ albums: [], people: [] });
+      deps.partner.createWithScope.mockResolvedValue(getForPartner(outbound));
 
       await expect(
-        sut.create(AuthFactory.create({ id: user1.id }), { sharedWithId: user2.id, scope: SINCE }),
+        service.create(AuthFactory.create({ id: owner.id }), { sharedWithId: peer.id, scope: chosenScope }),
       ).resolves.toMatchObject({ scope: { mode: 'chosen', sinceDate: '2020-01-01' } });
 
-      expect(mocks.partner.createWithScope).toHaveBeenCalledExactlyOnceWith(
-        { sharedById: user1.id, sharedWithId: user2.id },
+      expect(deps.partner.createWithScope).toHaveBeenCalledExactlyOnceWith(
+        { sharedById: owner.id, sharedWithId: peer.id },
         { sinceDate: '2020-01-01', albumIds: [], personIds: [], folders: [] },
       );
-      expect(mocks.partner.create).not.toHaveBeenCalled();
-      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+      expect(deps.partner.create).not.toHaveBeenCalled();
+      expect(deps.partner.setScope).not.toHaveBeenCalled();
     });
 
-    it('shares nothing when the scope cannot be saved', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(user2);
-      mocks.partner.getScopeLabels.mockResolvedValue({ albums: [], people: [] });
-      mocks.partner.createWithScope.mockRejectedValue(new Error('scope not saved'));
+    it('leaves no partnership or backfill when saving the scope fails', async () => {
+      const { owner, peer } = buildUserPair();
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(peer);
+      deps.partner.getScopeLabels.mockResolvedValue({ albums: [], people: [] });
+      deps.partner.createWithScope.mockRejectedValue(new Error('scope not saved'));
 
       await expect(
-        sut.create(AuthFactory.create({ id: user1.id }), { sharedWithId: user2.id, scope: SINCE }),
+        service.create(AuthFactory.create({ id: owner.id }), { sharedWithId: peer.id, scope: chosenScope }),
       ).rejects.toThrow('scope not saved');
 
-      // no Everything partnership is left behind, and no copy starts
-      expect(mocks.partner.create).not.toHaveBeenCalled();
-      expect(mocks.partnerOrigin.startBackfill).not.toHaveBeenCalled();
-      expect(mocks.accountEvent.create).not.toHaveBeenCalled();
+      expect(deps.partner.create).not.toHaveBeenCalled();
+      expect(deps.partnerOrigin.startBackfill).not.toHaveBeenCalled();
+      expect(deps.accountEvent.create).not.toHaveBeenCalled();
     });
-  });
+  }
+  describe('creating partnerships', suiteBlock_6);
+  function suiteBlock_6() {
+    it.each(['pin', 'locked'] as const)(
+      'requires elevated session before creating a partnership when account has %s content',
+      async (protectionKind) => {
+        if (protectionKind === 'pin') {
+          deps.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
+        } else {
+          deps.asset.getStatistics.mockResolvedValue({ IMAGE: 1 } as never);
+        }
+        await expect(service.create(AuthFactory.create(), { sharedWithId: UserFactory.create().id })).rejects.toThrow(
+          'Unlock your session',
+        );
+        expect(deps.partner.create).not.toHaveBeenCalled();
+      },
+    );
 
-  it.each(['pin', 'locked'] as const)(
-    'requires elevation before partner backfill when the account has %s content',
-    async (kind) => {
-      if (kind === 'pin') mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
-      else mocks.asset.getStatistics.mockResolvedValue({ IMAGE: 1 } as never);
-      await expect(sut.create(AuthFactory.create(), { sharedWithId: UserFactory.create().id })).rejects.toThrow(
-        'Unlock your session',
-      );
-      expect(mocks.partner.create).not.toHaveBeenCalled();
-    },
-  );
+    it('rejects sharing with the caller own user id', async () => {
+      const self = UserFactory.create();
+      const caller = AuthFactory.create({ id: self.id });
 
-  describe('create', () => {
-    it('refuses to share a library with its own owner', async () => {
-      const user = UserFactory.create();
-      const auth = AuthFactory.create({ id: user.id });
+      await expect(service.create(caller, { sharedWithId: self.id })).rejects.toBeInstanceOf(BadRequestException);
 
-      await expect(sut.create(auth, { sharedWithId: user.id })).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.partner.create).not.toHaveBeenCalled();
-      expect(mocks.job.queue).not.toHaveBeenCalled();
+      expect(deps.partner.create).not.toHaveBeenCalled();
+      expect(deps.job.queue).not.toHaveBeenCalled();
     });
 
-    it('refuses its own owner when the ID is written in upper case', async () => {
-      const user = UserFactory.create();
-      const auth = AuthFactory.create({ id: user.id });
+    it('rejects sharing with the caller own user id regardless of letter case', async () => {
+      const self = UserFactory.create();
+      const caller = AuthFactory.create({ id: self.id });
 
-      await expect(sut.create(auth, { sharedWithId: user.id.toUpperCase() })).rejects.toBeInstanceOf(
+      await expect(service.create(caller, { sharedWithId: self.id.toUpperCase() })).rejects.toBeInstanceOf(
         BadRequestException,
       );
 
-      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(deps.partner.create).not.toHaveBeenCalled();
     });
 
-    it('should create a new partner', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const auth = AuthFactory.create({ id: user1.id });
-
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(user2);
-      mocks.partner.create.mockResolvedValue(getForPartner(partner));
-
-      await expect(sut.create(auth, { sharedWithId: user2.id })).resolves.toBeDefined();
-
-      expect(mocks.partner.create).toHaveBeenCalledWith({
-        sharedById: partner.sharedById,
-        sharedWithId: partner.sharedWithId,
-      });
-      // FL-808: the partner's name only
-      expect(mocks.accountEvent.create).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: user1.id, action: 'partner-added', subject: user2.name }),
+    it('creates a partnership and records an activity entry containing only the partner name', specCase_7);
+    async function specCase_7() {
+      const { owner, peer, outbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(peer);
+      deps.partner.create.mockResolvedValue(getForPartner(outbound));
+      await expect(service.create(caller, { sharedWithId: peer.id })).resolves.toBeDefined();
+      const expectedLink = { sharedById: outbound.sharedById, sharedWithId: outbound.sharedWithId };
+      expect(deps.partner.create).toHaveBeenCalledWith(expectedLink);
+      expect(deps.accountEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: owner.id, action: 'partner-added', subject: peer.name }),
       );
-      expectNoSecretsInAccountEvents(mocks.accountEvent.create, [user2.email]);
-    });
+      expectNoSecretsInAccountEvents(deps.accountEvent.create, [peer.email]);
+    }
+    it('emits an AccessChanged push notification to the newly added partner (FL-228)', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(peer);
+      deps.partner.create.mockResolvedValue(getForPartner(outbound));
 
-    it('tells the partner by push that they gained access (FL-228)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(user2);
-      mocks.partner.create.mockResolvedValue(getForPartner(partner));
+      await service.create(caller, { sharedWithId: peer.id });
 
-      const auth = AuthFactory.create({ id: user1.id });
-      await sut.create(auth, { sharedWithId: user2.id });
-
-      expect(mocks.event.emit).toHaveBeenCalledWith(
+      expect(deps.event.emit).toHaveBeenCalledWith(
         'PushNotify',
         expect.objectContaining({
           type: PushEventType.AccessChanged,
-          userIds: [user2.id],
-          data: { partnerId: user1.id, change: 'partner-added' },
-          systemTemplate: { version: 1, key: 'partner-added', args: { senderName: auth.user.name } },
+          userIds: [peer.id],
+          data: { partnerId: owner.id, change: 'partner-added' },
+          systemTemplate: { version: 1, key: 'partner-added', args: { senderName: caller.user.name } },
         }),
       );
     });
 
-    it('should throw an error when the partner already exists', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const auth = AuthFactory.create({ id: user1.id });
+    it('rejects creating a duplicate partnership', specCase_8);
+    async function specCase_8() {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      await expect(
+        service.create(AuthFactory.create({ id: owner.id }), { sharedWithId: peer.id }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.partner.create).not.toHaveBeenCalled();
+    }
+    it('rejects when sharedWithId does not match an active user', specCase_9);
+    async function specCase_9() {
+      const { owner, peer } = buildUserPair();
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(undefined);
+      await expect(
+        service.create(AuthFactory.create({ id: owner.id }), { sharedWithId: peer.id }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.partner.create).not.toHaveBeenCalled();
+    }
+  }
 
-      mocks.partner.get.mockResolvedValue(getForPartner(partner));
-
-      await expect(sut.create(auth, { sharedWithId: user2.id })).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.partner.create).not.toHaveBeenCalled();
-    });
-
-    it('should throw an error when sharedWithId does not resolve to an existing (non-deleted) user', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const auth = AuthFactory.create({ id: user1.id });
-
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(void 0);
-
-      await expect(sut.create(auth, { sharedWithId: user2.id })).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.partner.create).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Locked encryption (FL-721 Task 8)', () => {
-    const hooks = () =>
-      (sut as unknown as { lockedEncryption: Record<'onPartnershipStarted' | 'onPartnershipEnded', unknown> })
+  describe('Locked encryption lifecycle hooks (FL-721)', () => {
+    const getEncryptionHooks = () =>
+      (service as unknown as { lockedEncryption: Record<'onPartnershipStarted' | 'onPartnershipEnded', unknown> })
         .lockedEncryption as unknown as {
         onPartnershipStarted: (ownerId: string, partnerId: string) => Promise<void>;
         onPartnershipEnded: (ownerId: string, partnerId: string) => Promise<void>;
       };
 
-    it("starting a partnership queues the re-wrap of the owner's encrypted Locked items", async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(user2);
-      mocks.partner.create.mockResolvedValue(getForPartner(partner));
-      const started = vi.spyOn(hooks(), 'onPartnershipStarted').mockResolvedValue();
+    it('invokes onPartnershipStarted when a partnership begins', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(peer);
+      deps.partner.create.mockResolvedValue(getForPartner(outbound));
+      const startedSpy = vi.spyOn(getEncryptionHooks(), 'onPartnershipStarted').mockResolvedValue();
 
-      await sut.create(AuthFactory.create({ id: user1.id }), { sharedWithId: user2.id });
+      await service.create(AuthFactory.create({ id: owner.id }), { sharedWithId: peer.id });
 
-      expect(started).toHaveBeenCalledWith(user1.id, user2.id);
+      expect(startedSpy).toHaveBeenCalledWith(owner.id, peer.id);
     });
 
-    it("ending a partnership removes the partner's entries and grants", async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(getForPartner(partner));
-      const ended = vi.spyOn(hooks(), 'onPartnershipEnded').mockResolvedValue();
+    it('invokes onPartnershipEnded after removing the partnership row', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      const endedSpy = vi.spyOn(getEncryptionHooks(), 'onPartnershipEnded').mockResolvedValue();
 
-      await sut.remove(AuthFactory.create({ id: user1.id }), user2.id);
+      await service.remove(AuthFactory.create({ id: owner.id }), peer.id);
 
-      // after the row is gone, so the re-wrap no longer counts the partner as a recipient
-      expect(mocks.legacyContact.removePartnership.mock.invocationCallOrder[0]).toBeLessThan(
-        ended.mock.invocationCallOrder[0],
+      expect(deps.legacyContact.removePartnership.mock.invocationCallOrder[0]).toBeLessThan(
+        endedSpy.mock.invocationCallOrder[0],
       );
-      expect(ended).toHaveBeenCalledWith(user1.id, user2.id);
+      expect(endedSpy).toHaveBeenCalledWith(owner.id, peer.id);
     });
   });
 
-  describe('child accounts (FL-814)', () => {
-    it('refuses to share a child library with someone who is not a guardian', async () => {
+  describe('child account guardrails (FL-814)', () => {
+    it('forbids a child account from sharing with a non-guardian', async () => {
       const child = UserFactory.create({ accountKind: 'child' });
-      const other = UserFactory.create();
-      mocks.user.isGuardian.mockResolvedValue(false);
+      const stranger = UserFactory.create();
+      deps.user.isGuardian.mockResolvedValue(false);
 
       await expect(
-        sut.create(AuthFactory.create({ id: child.id, accountKind: 'child' }), { sharedWithId: other.id }),
+        service.create(AuthFactory.create({ id: child.id, accountKind: 'child' }), { sharedWithId: stranger.id }),
       ).rejects.toThrow('Child accounts can share their library only with their guardians.');
-      expect(mocks.user.isGuardian).toHaveBeenCalledWith(other.id, child.id);
-      expect(mocks.partner.create).not.toHaveBeenCalled();
+
+      expect(deps.user.isGuardian).toHaveBeenCalledWith(stranger.id, child.id);
+      expect(deps.partner.create).not.toHaveBeenCalled();
     });
 
-    it('lets a child share with a guardian', async () => {
+    it('permits a child account to share with a guardian', async () => {
       const child = UserFactory.create({ accountKind: 'child' });
       const guardian = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(child).sharedWith(guardian).build();
-      mocks.user.isGuardian.mockResolvedValue(true);
-      mocks.partner.get.mockResolvedValue(void 0);
-      mocks.user.get.mockResolvedValue(guardian);
-      mocks.partner.create.mockResolvedValue(getForPartner(partner));
+      const relation = PartnerFactory.from().sharedBy(child).sharedWith(guardian).build();
+      deps.user.isGuardian.mockResolvedValue(true);
+      deps.partner.get.mockResolvedValue(undefined);
+      deps.user.get.mockResolvedValue(guardian);
+      deps.partner.create.mockResolvedValue(getForPartner(relation));
 
       await expect(
-        sut.create(AuthFactory.create({ id: child.id, accountKind: 'child' }), { sharedWithId: guardian.id }),
+        service.create(AuthFactory.create({ id: child.id, accountKind: 'child' }), { sharedWithId: guardian.id }),
       ).resolves.toBeDefined();
-      expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardian.id });
+      expect(deps.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardian.id });
     });
 
-    it('does not let a child stop sharing with a guardian', async () => {
+    it('prevents a child account from removing a guardian partnership', async () => {
       const child = UserFactory.create({ accountKind: 'child' });
       const guardian = UserFactory.create();
-      mocks.partner.get.mockResolvedValue(
+      deps.partner.get.mockResolvedValue(
         getForPartner(PartnerFactory.from().sharedBy(child).sharedWith(guardian).build()),
       );
-      mocks.user.isGuardian.mockResolvedValue(true);
-
-      await expect(sut.remove(AuthFactory.create({ id: child.id, accountKind: 'child' }), guardian.id)).rejects.toThrow(
-        'Sharing with a guardian stays on for a child account.',
-      );
-      expect(mocks.partner.remove).not.toHaveBeenCalled();
-    });
-
-    it('does not let a child narrow what a guardian receives', async () => {
-      const child = UserFactory.create({ accountKind: 'child' });
-      const guardian = UserFactory.create();
-      mocks.partner.get.mockResolvedValue(
-        getForPartner(PartnerFactory.from().sharedBy(child).sharedWith(guardian).build()),
-      );
-      mocks.user.isGuardian.mockResolvedValue(true);
+      deps.user.isGuardian.mockResolvedValue(true);
 
       await expect(
-        sut.updateScope(AuthFactory.create({ id: child.id, accountKind: 'child' }), guardian.id, {
+        service.remove(AuthFactory.create({ id: child.id, accountKind: 'child' }), guardian.id),
+      ).rejects.toThrow('Sharing with a guardian stays on for a child account.');
+      expect(deps.partner.remove).not.toHaveBeenCalled();
+    });
+
+    it('prevents a child account from restricting a guardian scope', async () => {
+      const child = UserFactory.create({ accountKind: 'child' });
+      const guardian = UserFactory.create();
+      deps.partner.get.mockResolvedValue(
+        getForPartner(PartnerFactory.from().sharedBy(child).sharedWith(guardian).build()),
+      );
+      deps.user.isGuardian.mockResolvedValue(true);
+
+      await expect(
+        service.updateScope(AuthFactory.create({ id: child.id, accountKind: 'child' }), guardian.id, {
           albumIds: [],
           peopleIds: [],
           tagIds: [],
         } as never),
       ).rejects.toThrow('Sharing with a guardian stays on for a child account.');
-      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+      expect(deps.partner.setScope).not.toHaveBeenCalled();
     });
 
-    it('leaves an adult free to stop sharing', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      mocks.partner.get.mockResolvedValue(
-        getForPartner(PartnerFactory.from().sharedBy(user1).sharedWith(user2).build()),
-      );
+    it('allows adult accounts to remove partnerships without guardian checks', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
 
-      await sut.remove(AuthFactory.create({ id: user1.id }), user2.id);
-      expect(mocks.user.isGuardian).not.toHaveBeenCalled();
-      expect(mocks.legacyContact.removePartnership).toHaveBeenCalled();
+      await service.remove(AuthFactory.create({ id: owner.id }), peer.id);
+
+      expect(deps.user.isGuardian).not.toHaveBeenCalled();
+      expect(deps.legacyContact.removePartnership).toHaveBeenCalled();
     });
   });
 
-  describe('remove', () => {
-    it('should remove a partner', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      const auth = AuthFactory.create({ id: user1.id });
-
-      mocks.partner.get.mockResolvedValue(getForPartner(partner));
-
-      await sut.remove(auth, user2.id);
-
-      expect(mocks.legacyContact.removePartnership).toHaveBeenCalledWith(user1.id, user2.id);
-      // FL-833: a legacy release behind this partnership is revoked with the row, under the owner lock
-      expect(mocks.legacyContact.withOwnerLock).toHaveBeenCalledWith(user1.id, expect.any(Function));
-      expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(user1.id, user2.id);
-      expect(mocks.legacyContact.revokeReleases.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.legacyContact.removePartnership.mock.invocationCallOrder[0],
+  describe('removing partnerships', suiteBlock_10);
+  function suiteBlock_10() {
+    it('revokes legacy releases under owner lock, removes partnership, and logs activity', specCase_11);
+    async function specCase_11() {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      await service.remove(AuthFactory.create({ id: owner.id }), peer.id);
+      expect(deps.legacyContact.removePartnership).toHaveBeenCalledWith(owner.id, peer.id);
+      expect(deps.legacyContact.withOwnerLock).toHaveBeenCalledWith(owner.id, expect.any(Function));
+      expect(deps.legacyContact.revokeReleases).toHaveBeenCalledWith(owner.id, peer.id);
+      expect(deps.legacyContact.revokeReleases.mock.invocationCallOrder[0]).toBeLessThan(
+        deps.legacyContact.removePartnership.mock.invocationCallOrder[0],
       );
-      expect(mocks.accountEvent.create).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: user1.id, action: 'partner-removed', subject: user2.name }),
+      expect(deps.accountEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: owner.id, action: 'partner-removed', subject: peer.name }),
       );
-      expectNoSecretsInAccountEvents(mocks.accountEvent.create, [user2.email]);
-    });
+      expectNoSecretsInAccountEvents(deps.accountEvent.create, [peer.email]);
+    }
+    it('notifies both accounts over websocket with PartnerRevokeV1 (FL-54)', specCase_3);
+    async function specCase_3() {
+      const { owner, peer, outbound } = buildUserPair();
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
+      await service.remove(AuthFactory.create({ id: owner.id }), peer.id);
 
-    it('tells both people at once so open pages drop what they loaded (FL-54)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(getForPartner(partner));
+      const revokePayload = { sharedById: owner.id, sharedWithId: peer.id };
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('PartnerRevokeV1', peer.id, revokePayload);
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('PartnerRevokeV1', owner.id, revokePayload);
+    }
 
-      await sut.remove(AuthFactory.create({ id: user1.id }), user2.id);
+    it('emits an AccessChanged push notification when revoking a partner (FL-228)', async () => {
+      const { owner, peer, outbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.partner.get.mockResolvedValue(getForPartner(outbound));
 
-      const payload = { sharedById: user1.id, sharedWithId: user2.id };
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('PartnerRevokeV1', user2.id, payload);
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('PartnerRevokeV1', user1.id, payload);
-    });
+      await service.remove(caller, peer.id);
 
-    it('tells the former partner by push that their access ended (FL-228)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
-      mocks.partner.get.mockResolvedValue(getForPartner(partner));
-
-      const auth = AuthFactory.create({ id: user1.id });
-      await sut.remove(auth, user2.id);
-
-      expect(mocks.event.emit).toHaveBeenCalledWith(
+      expect(deps.event.emit).toHaveBeenCalledWith(
         'PushNotify',
         expect.objectContaining({
           type: PushEventType.AccessChanged,
-          userIds: [user2.id],
-          data: { partnerId: user1.id, change: 'partner-removed' },
-          systemTemplate: { version: 1, key: 'partner-removed', args: { senderName: auth.user.name } },
+          userIds: [peer.id],
+          data: { partnerId: owner.id, change: 'partner-removed' },
+          systemTemplate: { version: 1, key: 'partner-removed', args: { senderName: caller.user.name } },
         }),
       );
     });
 
-    it('should throw an error when the partner does not exist', async () => {
-      const user2 = UserFactory.create();
-      const auth = AuthFactory.create();
+    it('rejects removal when the partnership does not exist', specCase_12);
+    async function specCase_12() {
+      const peer = UserFactory.create();
+      deps.partner.get.mockResolvedValue(undefined);
+      await expect(service.remove(AuthFactory.create(), peer.id)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.partner.remove).not.toHaveBeenCalled();
+      expect(deps.websocket.clientSend).not.toHaveBeenCalled();
+    }
+  }
+  describe('updating partner settings', suiteBlock_13);
+  function suiteBlock_13() {
+    it('rejects updates when access check denies permission', specCase_14);
+    async function specCase_14() {
+      const peer = UserFactory.create();
+      await expect(service.update(AuthFactory.create(), peer.id, {})).rejects.toBeInstanceOf(BadRequestException);
+    }
+    it('returns the partner response without deprecated timeline or location flags (FL-326)', specCase_15);
+    async function specCase_15() {
+      const { owner, peer, inbound } = buildUserPair();
+      const caller = AuthFactory.create({ id: owner.id });
+      deps.access.partner.checkUpdateAccess.mockResolvedValue(new Set([peer.id]));
+      deps.partner.get.mockResolvedValue(getForPartner(inbound));
+      const result = await service.update(caller, peer.id, {});
 
-      mocks.partner.get.mockResolvedValue(void 0);
-
-      await expect(sut.remove(auth, user2.id)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.partner.remove).not.toHaveBeenCalled();
-      expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('update', () => {
-    it('should require access', async () => {
-      const user2 = UserFactory.create();
-      const auth = AuthFactory.create();
-
-      await expect(sut.update(auth, user2.id, {})).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('answers the partner without changing anything: a partnership has no settings left (FL-326)', async () => {
-      const user1 = UserFactory.create();
-      const user2 = UserFactory.create();
-      const partner = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
-      const auth = AuthFactory.create({ id: user1.id });
-
-      mocks.access.partner.checkUpdateAccess.mockResolvedValue(new Set([user2.id]));
-      mocks.partner.get.mockResolvedValue(getForPartner(partner));
-
-      const response = await sut.update(auth, user2.id, {});
-      expect(response).toEqual(expect.objectContaining({ id: user2.id }));
-      expect(response).not.toHaveProperty('inTimeline');
-      expect(response).not.toHaveProperty('shareLocation');
-    });
-  });
-});
+      expect(result).toEqual(expect.objectContaining({ id: peer.id }));
+      expect(result).not.toHaveProperty('inTimeline');
+      expect(result).not.toHaveProperty('shareLocation');
+    }
+  }
+}

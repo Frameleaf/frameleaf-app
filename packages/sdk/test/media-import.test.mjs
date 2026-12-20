@@ -4,11 +4,11 @@ import test from "node:test";
 
 const spec = JSON.parse(
   readFileSync(
-    new URL("../../../open-api/immich-openapi-specs.json", import.meta.url),
+    new URL("../../../open-api/frameleaf-openapi.json", import.meta.url),
   ),
 );
 const client = readFileSync(
-  new URL("../src/fetch-client.ts", import.meta.url),
+  new URL("../src/generated/enums.ts", import.meta.url),
   "utf8",
 );
 
@@ -63,11 +63,11 @@ test("media contracts name new enums and keep retained credentials and replay UR
     },
   );
   assert.equal(
-    spec.paths["/media-imports"].post["x-immich-permission"],
+    spec.paths["/media-imports"].post["x-frameleaf-permission"],
     "media-import.create",
   );
   assert.equal(
-    spec.paths["/media-connections"].post["x-immich-permission"],
+    spec.paths["/media-connections"].post["x-frameleaf-permission"],
     "media-connection.write",
   );
 });

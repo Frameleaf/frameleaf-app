@@ -2,22 +2,26 @@ import { faker } from '@faker-js/faker';
 import { AlbumKind, AssetOrder, type AlbumResponseDto } from '@frameleaf/sdk';
 import { Sync } from 'factory.ts';
 
-export const albumFactory = Sync.makeFactory<AlbumResponseDto>({
-  albumName: Sync.each(() => faker.commerce.product()),
+const pastIsoTimestamp = () => faker.date.past().toISOString();
+
+const buildAlbumDefaults = (): Sync.Builder<AlbumResponseDto> => ({
+  id: faker.string.uuid(),
+  kind: AlbumKind.Album,
+  albumName: faker.commerce.product(),
   description: '',
+  order: AssetOrder.Desc,
   albumThumbnailAssetId: null,
-  assetCount: Sync.each((index) => index % 5),
-  createdAt: Sync.each(() => faker.date.past().toISOString()),
-  updatedAt: Sync.each(() => faker.date.past().toISOString()),
-  id: Sync.each(() => faker.string.uuid()),
+  assetCount: Sync.each((sequence) => sequence % 5),
+  albumUsers: [],
+  shared: false,
+  hasSharedLink: false,
+  isActivityEnabled: true,
   parentId: null,
   icon: null,
   color: null,
   sortOrder: null,
-  kind: AlbumKind.Album,
-  shared: false,
-  albumUsers: [],
-  hasSharedLink: false,
-  isActivityEnabled: true,
-  order: AssetOrder.Desc,
+  createdAt: pastIsoTimestamp(),
+  updatedAt: pastIsoTimestamp(),
 });
+
+export const albumFactory = Sync.makeFactory<AlbumResponseDto>(buildAlbumDefaults);

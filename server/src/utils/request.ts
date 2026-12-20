@@ -1,44 +1,44 @@
 import { IncomingHttpHeaders } from 'node:http';
 import { UAParser } from 'ua-parser-js';
 
-/**
- * Decode a hex- or base64-encoded checksum string to a Buffer.
- *
- * Supports both SHA-1 (20 bytes) and SHA-256 (32 bytes) digests; the algorithm
- * is detected solely by encoded-string length:
- * - SHA-1:   20 bytes ⇒ 40 hex chars  | 28 base64 chars (with `=` padding)
- * - SHA-256: 32 bytes ⇒ 64 hex chars  | 44 base64 chars (with `=` padding)
- *
- * Any other length still attempts a hex decode (which yields a shorter Buffer
- * for invalid input) — callers should compare the resulting Buffer by exact
- * byte equality against a stored checksum, so spurious decodes harmlessly fail
- * the equality check.
- */
+const APP_UA_VERSION_PATTERN =
+  /^(?:(?:frameleaf|immich)-(?:android|ios|unknown)\/|Immich_(?:Android|iOS|Unknown)_)(.+)$/;
+const IOS_APP_UA_PATTERN = /^(?:(?:frameleaf|immich)-ios\/|Immich_iOS_)/;
+const ANDROID_APP_UA_PATTERN = /^(?:(?:frameleaf|immich)-android\/|Immich_Android_)/;
+
+const BASE64_SHA1_LENGTH = 28;
+const BASE64_SHA256_LENGTH = 44;
+
 export const fromChecksum = (checksum: string): Buffer => {
-  const isBase64 = checksum.length === 28 || checksum.length === 44;
-  return Buffer.from(checksum, isBase64 ? 'base64' : 'hex');
+  const encoding =
+    checksum.length === BASE64_SHA1_LENGTH || checksum.length === BASE64_SHA256_LENGTH ? 'base64' : 'hex';
+  return Buffer.from(checksum, encoding);
 };
 
-export const fromMaybeArray = <T>(param: T | T[]) => (Array.isArray(param) ? param[0] : param);
+export const fromMaybeArray = <T>(param: T | T[]): T => (Array.isArray(param) ? param[0] : param);
 
-const appUserAgentPattern = /^(?:(?:frameleaf|immich)-(?:android|ios|unknown)\/|Immich_(?:Android|iOS|Unknown)_)(.+)$/;
+export const getAppVersionFromUA = (ua: string): string | null => APP_UA_VERSION_PATTERN.exec(ua)?.[1] ?? null;
 
-export const getAppVersionFromUA = (ua: string) => appUserAgentPattern.exec(ua)?.[1] ?? null;
+const resolveMobileOsFamily = (rawUserAgent: string, parsedOsName: string | undefined): string | undefined => {
+  if (IOS_APP_UA_PATTERN.test(rawUserAgent)) {
+    return 'iOS';
+  }
+  if (ANDROID_APP_UA_PATTERN.test(rawUserAgent)) {
+    return 'Android';
+  }
+  return parsedOsName;
+};
 
 export const getUserAgentDetails = (headers: IncomingHttpHeaders) => {
-  const rawUserAgent = headers['user-agent'] ?? '';
-  const userAgent = UAParser(rawUserAgent);
-  const appVersion = getAppVersionFromUA(rawUserAgent);
+  const rawAgent = headers['user-agent'] ?? '';
+  const parsed = UAParser(rawAgent);
+  const appVersion = getAppVersionFromUA(rawAgent);
 
   return {
-    deviceType: userAgent.browser.name || userAgent.device.type || (headers['devicemodel'] as string) || '',
-    deviceOS: userAgent.os.name || (headers['devicetype'] as string) || '',
+    deviceType: parsed.browser.name || parsed.device.type || (headers['devicemodel'] as string) || '',
+    deviceOS: parsed.os.name || (headers['devicetype'] as string) || '',
     appVersion,
-    browserFamily: userAgent.browser.name,
-    deviceOSFamily: /^(?:(?:frameleaf|immich)-ios\/|Immich_iOS_)/.test(rawUserAgent)
-      ? 'iOS'
-      : /^(?:(?:frameleaf|immich)-android\/|Immich_Android_)/.test(rawUserAgent)
-        ? 'Android'
-        : userAgent.os.name,
+    browserFamily: parsed.browser.name,
+    deviceOSFamily: resolveMobileOsFamily(rawAgent, parsed.os.name),
   };
 };

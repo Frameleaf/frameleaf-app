@@ -1,26 +1,28 @@
 ---
+title: Support Frameleaf
+description: Contribute bug reports, translations, code, or support Frameleaf with a supporter key.
 sidebar_position: 5
 ---
 
 # Support Frameleaf
 
-## Report issues
+## Report Bugs {#report-issues}
 
-By far the easiest way to help make Frameleaf better is to use it and report issues and bugs. Found a bug? [Open an issue on GitHub][github-issue].
+Using Frameleaf and reporting reproducible bugs is one of the highest-impact ways to improve reliability. If something breaks, [submit an issue on GitHub][fl-issues].
 
-## Translations
+## Contribute Translations {#translations}
 
-Help translate Frameleaf by opening a pull request with changes to the language files in the [Frameleaf repository][github-repo]. For more information, see the [Translations](/developer/translations) section.
+Help keep Frameleaf accessible in every supported language by submitting pull requests against the localization files in the [Frameleaf repository][fl-repo]. Review the [Translations guide](/developer/translations) for formatting and coverage requirements.
 
-## Development
+## Development {#development}
 
-If you are a programmer or developer, take a look at the [technology stack](/developer/architecture.mdx) and consider fixing bugs or building new features. For information about how to contribute as a developer, see the [Developer](/developer/architecture.mdx) section.
+If you write TypeScript, Svelte, Python, or SQL, read the [architecture overview](/developer/architecture.mdx) to understand how services fit together and pick up open bug fixes or improvements.
 
-## Supporter key
+## Supporter Key {#supporter-key}
 
-Frameleaf is made by a small team and funded by the people who use it. You can support Frameleaf with a supporter key for one account or for your whole server.
+Frameleaf is built by a small dedicated team and funded directly by its community. You can back ongoing development with an optional supporter key covering either a single user or an entire server.
 
-Get a key from **Support Frameleaf** in the account menu. A **Server** key covers everyone on your server, an **Individual** key your own account. If you already have a key, activate it under **Settings → Your preferences → Support Frameleaf**.
+Purchase a key through **Support Frameleaf** in the account menu: a **Server** key unlocks supporter status for everyone on your instance, while an **Individual** key applies to your personal account. Already have a key? Activate it under **Settings → Your preferences → Support Frameleaf**.
 
-[github-issue]: https://github.com/Frameleaf/frameleaf-app/issues/new/choose
-[github-repo]: https://github.com/Frameleaf/frameleaf-app
+[fl-issues]: https://github.com/Frameleaf/frameleaf-app/issues/new/choose
+[fl-repo]: https://github.com/Frameleaf/frameleaf-app

@@ -10,7 +10,11 @@ import { SystemConfigService } from 'src/services/system-config.service.js';
 @ApiTags(ApiTag.ConfigPublic)
 @Controller('public/config')
 export class ConfigPublicController {
-  constructor(private service: SystemConfigService) {}
+  constructor(private readonly configService: SystemConfigService) {}
+
+  // =========================================================================
+  // Public Configuration Reads
+  // =========================================================================
 
   @Get()
   @Authenticated({ public: true })
@@ -19,8 +23,8 @@ export class ConfigPublicController {
     description: 'Retrieve the system configuration properties that are visible to everyone.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  getPublicConfig(@GetLoginDetails() { clientIp, via }: LoginDetails): Promise<PublicConfigDto> {
-    return this.service.getPublicConfig({ via: via ?? null, clientIp });
+  getPublicConfig(@GetLoginDetails() details: LoginDetails): Promise<PublicConfigDto> {
+    return this.configService.getPublicConfig({ via: details.via ?? null, clientIp: details.clientIp });
   }
 
   @Get('defaults')
@@ -31,6 +35,6 @@ export class ConfigPublicController {
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
   getPublicConfigDefaults(): PublicConfigDto {
-    return this.service.getPublicConfigDefaults();
+    return this.configService.getPublicConfigDefaults();
   }
 }

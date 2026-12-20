@@ -1,41 +1,65 @@
-import { fireEvent, render } from '@testing-library/svelte';
+import * as testingLibrary from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import ImageThumbnail from '$lib/components/assets/thumbnail/ImageThumbnail.svelte';
+import ImageThumbnailTile from '$lib/components/assets/thumbnail/ImageThumbnail.svelte';
 
-vi.mock('$lib/utils/sw-messaging', () => ({
-  cancelImageUrl: vi.fn(),
-}));
-
-describe('ImageThumbnail component', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('renders an img element with correct attributes', () => {
-    const { baseElement } = render(ImageThumbnail, {
-      url: '/test-thumbnail.jpg',
-      altText: 'Test image',
-      widthStyle: '200px',
-    });
-    const img = baseElement.querySelector('img');
-    expect(img).not.toBeNull();
-    expect(img!.getAttribute('src')).toBe('/test-thumbnail.jpg');
-    expect(img!.getAttribute('alt')).toBe('');
-  });
-
-  it('shows BrokenAsset on error', async () => {
-    const { baseElement } = render(ImageThumbnail, {
-      url: '/test-thumbnail.jpg',
-      altText: 'Test image',
-      widthStyle: '200px',
-    });
-    const img = baseElement.querySelector('img')!;
-    await fireEvent.error(img);
-
-    expect(baseElement.querySelector('img')).toBeNull();
-    expect(baseElement.querySelector('span')?.textContent).toEqual('error_loading_image');
-  });
-
+const { fireEvent, render } = testingLibrary;
+const ImageThumbnail = ImageThumbnailTile;
+vi.mock('$lib/utils/sw-messaging', () => ({ cancelImageUrl: vi.fn() }));
+const mountThumbnail = (overrides: Record<string, unknown> = {}) =>
+  render(ImageThumbnail, { url: '/sample-thumb.jpg', altText: 'Sample image', widthStyle: '200px', ...overrides });
+// Core ImageThumbnail rendering and lifecycle suite
+function imageThumbnailSuite() {
+  beforeEach(() => vi.clearAllMocks());
+  function coreThumbnailBehavior() {
+    function verifyInitialRender() {
+      const { baseElement } = mountThumbnail();
+      const imageEl = baseElement.querySelector('img');
+      expect(imageEl).not.toBeNull();
+      expect(imageEl?.getAttribute('src')).toBe('/sample-thumb.jpg');
+      expect(imageEl?.getAttribute('alt')).toBe('');
+    }
+    async function verifyBrokenFallback() {
+      const { baseElement } = mountThumbnail();
+      await fireEvent.error(baseElement.querySelector('img')!);
+      expect(baseElement.querySelector('img')).toBeNull();
+      expect(baseElement.querySelector('span')?.textContent).toBe('error_loading_image');
+    }
+    async function verifyCompletionCallback({
+      eventName,
+      expectedErrored,
+    }: {
+      eventName: 'load' | 'error';
+      expectedErrored: boolean;
+    }) {
+      const handleComplete = vi.fn();
+      const { baseElement } = mountThumbnail({ onComplete: handleComplete });
+      await fireEvent[eventName](baseElement.querySelector('img')!);
+      expect(handleComplete).toHaveBeenCalledWith(expectedErrored);
+    }
+    function verifyHiddenStyling() {
+      const { baseElement } = mountThumbnail({ hidden: true });
+      const classes = baseElement.querySelector('img')!.getAttribute('class') ?? '';
+      expect(classes).toContain('grayscale');
+      expect(classes).toContain('opacity');
+    }
+    async function verifyDeferredAltText() {
+      const { baseElement } = mountThumbnail();
+      const imageEl = baseElement.querySelector('img')!;
+      expect(imageEl.getAttribute('alt')).toBe('');
+      await fireEvent.load(imageEl);
+      expect(imageEl.getAttribute('alt')).toBe('Sample image');
+    }
+    it('renders the image with the given src and empty initial alt text', verifyInitialRender);
+    it('replaces the image with the broken-asset fallback when loading fails', verifyBrokenFallback);
+    it.each([
+      { eventName: 'load' as const, expectedErrored: false },
+      { eventName: 'error' as const, expectedErrored: true },
+    ])('reports $expectedErrored to onComplete on $eventName', verifyCompletionCallback);
+    it('adds dimmed grayscale styling when hidden is enabled', verifyHiddenStyling);
+    it('populates the alt attribute only after the image finishes loading', verifyDeferredAltText);
+  }
+  describe('initial render, error fallback, and completion callbacks', coreThumbnailBehavior);
   // FL-1409 (M5): a photo still waiting for its thumbnail is a calm placeholder, never the broken tile.
   it('shows the calm placeholder, not the broken tile, for a photo that is getting ready', async () => {
     const { baseElement } = render(ImageThumbnail, {
@@ -88,58 +112,6 @@ describe('ImageThumbnail component', () => {
 
     expect(baseElement.querySelector('[data-thumbnail-pending]')).toBeNull();
     expect(baseElement.querySelector('[data-broken-asset]')).toHaveAccessibleName('Can’t show this photo');
-  });
-
-  it('calls onComplete with false on successful load', async () => {
-    const onComplete = vi.fn();
-    const { baseElement } = render(ImageThumbnail, {
-      url: '/test-thumbnail.jpg',
-      altText: 'Test image',
-      widthStyle: '200px',
-      onComplete,
-    });
-    const img = baseElement.querySelector('img')!;
-    await fireEvent.load(img);
-    expect(onComplete).toHaveBeenCalledWith(false);
-  });
-
-  it('calls onComplete with true on error', async () => {
-    const onComplete = vi.fn();
-    const { baseElement } = render(ImageThumbnail, {
-      url: '/test-thumbnail.jpg',
-      altText: 'Test image',
-      widthStyle: '200px',
-      onComplete,
-    });
-    const img = baseElement.querySelector('img')!;
-    await fireEvent.error(img);
-    expect(onComplete).toHaveBeenCalledWith(true);
-  });
-
-  it('applies hidden classes when hidden is true', () => {
-    const { baseElement } = render(ImageThumbnail, {
-      url: '/test-thumbnail.jpg',
-      altText: 'Test image',
-      widthStyle: '200px',
-      hidden: true,
-    });
-    const img = baseElement.querySelector('img')!;
-    const className = img.getAttribute('class') ?? '';
-    expect(className).toContain('grayscale');
-    expect(className).toContain('opacity');
-  });
-
-  it('sets alt text after loading', async () => {
-    const { baseElement } = render(ImageThumbnail, {
-      url: '/test-thumbnail.jpg',
-      altText: 'Test image',
-      widthStyle: '200px',
-    });
-    const img = baseElement.querySelector('img')!;
-    expect(img.getAttribute('alt')).toBe('');
-
-    await fireEvent.load(img);
-    expect(img.getAttribute('alt')).toBe('Test image');
   });
 
   it('loads a new URL after an earlier thumbnail failed', async () => {
@@ -207,7 +179,9 @@ describe('ImageThumbnail component', () => {
     expect(image!.getAttribute('src')).toBe('/failed.jpg');
     expect(baseElement.querySelector('[data-broken-asset]')).toBeNull();
   });
-});
+}
+
+describe('ImageThumbnail', imageThumbnailSuite);
 
 // FL-980: a library that makes previews when first viewed answers with a 3×7 placeholder while it makes one.
 describe('a thumbnail made when first viewed (FL-980)', () => {

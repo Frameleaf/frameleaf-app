@@ -1,6 +1,5 @@
 <script lang="ts">
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
-
   import { AssetAction } from '$lib/constants';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
@@ -9,36 +8,40 @@
   import { t } from 'svelte-i18n';
   import type { OnAction } from './action';
 
-  interface Props {
-    /** The menu's wording; the viewer's More menu passes the template's label (FL-35, V-11). */
+  type RemoveAssetFromStackProps = {
+    /** Menu label override passed by the viewer's More menu (FL-35, V-11). */
     text?: string;
     asset: AssetResponseDto;
     stack: StackResponseDto;
     onAction: OnAction;
-  }
+  };
 
-  let { asset, stack, onAction, text }: Props = $props();
+  const { asset, stack, onAction, text }: RemoveAssetFromStackProps = $props();
 
-  const handleRemoveFromStack = async () => {
-    const target = asset;
-    const handleAction = onAction;
-    const isCurrentSession = authManager.captureSession();
-    const updatedStack = {
+  const optionLabel = $derived(text ?? $t('viewer_remove_from_stack'));
+
+  async function detachFromStack() {
+    const selectedAsset = asset;
+    const notify = onAction;
+    const isSameSession = authManager.captureSession();
+    const nextStack: StackResponseDto = {
       ...stack,
-      assets: stack.assets.filter((member) => member.id !== target.id),
+      assets: stack.assets.filter((member) => member.id !== selectedAsset.id),
     };
+
     try {
-      await removeAssetFromStack({ id: updatedStack.id, assetId: target.id });
+      await removeAssetFromStack({ id: nextStack.id, assetId: selectedAsset.id });
     } catch (error) {
-      if (isCurrentSession()) {
+      if (isSameSession()) {
         handleError(error, $t('errors.failed_to_unstack_assets'));
       }
       return;
     }
-    if (isCurrentSession()) {
-      handleAction({ type: AssetAction.REMOVE_ASSET_FROM_STACK, stack: updatedStack, asset: target });
+
+    if (isSameSession()) {
+      notify({ type: AssetAction.REMOVE_ASSET_FROM_STACK, stack: nextStack, asset: selectedAsset });
     }
-  };
+  }
 </script>
 
-<MenuOption icon={mdiImageMinusOutline} onClick={handleRemoveFromStack} text={text ?? $t('viewer_remove_from_stack')} />
+<MenuOption icon={mdiImageMinusOutline} text={optionLabel} onClick={detachFromStack} />

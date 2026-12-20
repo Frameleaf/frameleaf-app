@@ -8,414 +8,379 @@ import { BaseService } from 'src/services/base.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
+function createTagHarness(db: Kysely<DB> = sharedDb) {
   const { ctx } = newMediumService(BaseService, {
-    database: db || defaultDatabase,
+    database: db,
     real: [],
     mock: [LoggingRepository],
   });
-  return { ctx, sut: ctx.get(TagRepository) };
-};
+  const repo = ctx.get(TagRepository);
+
+  const fetchTagRow = (tagId: string) =>
+    ctx.database
+      .selectFrom('tag')
+      .select(['userId', 'value', 'color', 'parentId'])
+      .where('id', '=', tagId)
+      .executeTakeFirst();
+
+  const fetchClosures = (ancestorId: string) =>
+    ctx.database
+      .selectFrom('tag_closure')
+      .select(['id_ancestor', 'id_descendant'])
+      .where('id_ancestor', '=', ancestorId)
+      .execute();
+
+  const fetchAssetTagIds = async (assetId: string) => {
+    const rows = await ctx.database.selectFrom('tag_asset').select('tagId').where('assetId', '=', assetId).execute();
+    return rows.map(({ tagId }) => tagId);
+  };
+
+  return { ctx, repo, fetchTagRow, fetchClosures, fetchAssetTagIds };
+}
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(TagRepository.name, () => {
   afterEach(async () => {
-    const { ctx } = setup();
+    const { ctx } = createTagHarness();
     await ctx.database.deleteFrom('tag_closure').execute();
     await ctx.database.deleteFrom('tag_asset').execute();
     await ctx.database.deleteFrom('tag').execute();
   });
 
   describe('replaceAssetTags', () => {
-    it('retains every tag across the database parameter and chunk boundaries', async () => {
-      const { ctx, sut } = setup();
+    it('preserves all tag associations past PostgreSQL parameter and chunk limits', async () => {
+      const { ctx, repo, fetchAssetTagIds } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const count = DATABASE_PARAMETER_CHUNK_SIZE + 1;
+      const totalTags = DATABASE_PARAMETER_CHUNK_SIZE + 1;
+
       const { rows } = await sql<{ id: string }>`
-        INSERT INTO tag ("userId", value)
-        SELECT ${user.id}::uuid, 'bulk-' || n FROM generate_series(1, ${count}::int) n
-        RETURNING id
-      `.execute(ctx.database);
-      const ids = rows.map(({ id }) => id);
-      await sut.replaceAssetTags(asset.id, ids);
-      const actual = await ctx.database
-        .selectFrom('tag_asset')
-        .select('tagId')
-        .where('assetId', '=', asset.id)
-        .execute();
-      expect(new Set(actual.map(({ tagId }) => tagId))).toEqual(new Set(ids));
+          INSERT INTO tag ("userId", value)
+          SELECT ${user.id}::uuid, 'bulk-' || n FROM generate_series(1, ${totalTags}::int) n
+          RETURNING id
+        `.execute(ctx.database);
+      const tagIds = rows.map(({ id }) => id);
+
+      await repo.replaceAssetTags(asset.id, tagIds);
+      expect(new Set(await fetchAssetTagIds(asset.id))).toEqual(new Set(tagIds));
+
       await ctx.database.deleteFrom('tag_asset').where('assetId', '=', asset.id).execute();
-      const updateId = randomUUID();
-      const inserted = await sut.upsertAssetIds(
-        ids.map((tagId, index) => ({ tagId, assetId: asset.id, ...(index === 0 && { updateId }) })),
+
+      const pinnedUpdateId = randomUUID();
+      const upserted = await repo.upsertAssetIds(
+        tagIds.map((tagId, idx) => ({
+          tagId,
+          assetId: asset.id,
+          ...(idx === 0 && { updateId: pinnedUpdateId }),
+        })),
       );
-      expect(inserted).toHaveLength(count);
-      expect(new Set(inserted.map(({ tagId }) => tagId))).toEqual(new Set(ids));
-      expect(inserted.find(({ tagId }) => tagId === ids[0])?.updateId).toBe(updateId);
+
+      expect(upserted).toHaveLength(totalTags);
+      expect(new Set(upserted.map(({ tagId }) => tagId))).toEqual(new Set(tagIds));
+      expect(upserted.find(({ tagId }) => tagId === tagIds[0])?.updateId).toBe(pinnedUpdateId);
     }, 30_000);
 
-    it('deduplicates replacements and clears them with an empty list', async () => {
-      const { ctx, sut } = setup();
+    it('deduplicates repeated tag IDs and clears associations on an empty array', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const tag = await sut.create({ userId: user.id, value: 'fixture' });
-      await sut.replaceAssetTags(asset.id, [tag.id, tag.id]);
-      await expect(sut.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
-      await sut.replaceAssetTags(asset.id, []);
-      await expect(sut.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set());
+      const tag = await repo.create({ userId: user.id, value: 'fixture' });
+
+      await repo.replaceAssetTags(asset.id, [tag.id, tag.id]);
+      await expect(repo.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
+
+      await repo.replaceAssetTags(asset.id, []);
+      await expect(repo.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set());
     });
 
-    it('rolls back the deletion when a replacement violates a foreign key', async () => {
-      const { ctx, sut } = setup();
+    it('keeps existing tags intact if a replacement triggers a foreign-key failure', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const tag = await sut.create({ userId: user.id, value: 'retained' });
-      await sut.replaceAssetTags(asset.id, [tag.id]);
-      await expect(sut.replaceAssetTags(asset.id, [randomUUID()])).rejects.toThrow();
-      await expect(sut.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
+      const existingTag = await repo.create({ userId: user.id, value: 'retained' });
+
+      await repo.replaceAssetTags(asset.id, [existingTag.id]);
+      await expect(repo.replaceAssetTags(asset.id, [randomUUID()])).rejects.toThrow();
+      await expect(repo.getAssetIds(existingTag.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
     });
   });
 
   describe('create', () => {
-    it('should create a top-level tag with proper closures', async () => {
-      const { ctx, sut } = setup();
+    it('inserts a root tag together with its reflexive closure entry', async () => {
+      const { ctx, repo, fetchTagRow, fetchClosures } = createTagHarness();
       const { user } = await ctx.newUser();
 
-      const result = await sut.create({
+      const created = await repo.create({
         userId: user.id,
         value: 'tagA',
         color: '#000000',
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', '=', result.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ userId: user.id, value: 'tagA', color: '#000000', parentId: null });
-
-      await expect(
-        ctx.database
-          .selectFrom('tag_closure')
-          .select(['id_ancestor', 'id_descendant'])
-          .where('id_ancestor', '=', result.id)
-          .execute(),
-      ).resolves.toEqual([{ id_ancestor: result.id, id_descendant: result.id }]);
+      await expect(fetchTagRow(created.id)).resolves.toEqual({
+        userId: user.id,
+        value: 'tagA',
+        color: '#000000',
+        parentId: null,
+      });
+      await expect(fetchClosures(created.id)).resolves.toEqual([
+        { id_ancestor: created.id, id_descendant: created.id },
+      ]);
     });
-    it('should create a child tag with proper closures', async () => {
-      const { ctx, sut } = setup();
+
+    it('inserts a child tag and links ancestor-descendant closures', async () => {
+      const { ctx, repo, fetchTagRow, fetchClosures } = createTagHarness();
       const { user } = await ctx.newUser();
 
-      const resultParent = await sut.create({
+      const parent = await repo.create({
         userId: user.id,
         value: 'tagA',
         color: '#000000',
       });
-      const resultChild = await sut.create({
+      const child = await repo.create({
         userId: user.id,
         value: 'tagA/tagB',
         color: '#00FF00',
-        parentId: resultParent.id,
+        parentId: parent.id,
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', '=', resultParent.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ userId: user.id, value: 'tagA', color: '#000000', parentId: null });
+      await expect(fetchTagRow(parent.id)).resolves.toEqual({
+        userId: user.id,
+        value: 'tagA',
+        color: '#000000',
+        parentId: null,
+      });
+      await expect(fetchTagRow(child.id)).resolves.toEqual({
+        userId: user.id,
+        value: 'tagA/tagB',
+        color: '#00FF00',
+        parentId: parent.id,
+      });
 
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', '=', resultChild.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ userId: user.id, value: 'tagA/tagB', color: '#00FF00', parentId: resultParent.id });
-
-      await expect(
-        ctx.database
-          .selectFrom('tag_closure')
-          .select(['id_ancestor', 'id_descendant'])
-          .where('id_ancestor', '=', resultParent.id)
-          .execute(),
-      ).resolves.toEqual([
-        { id_ancestor: resultParent.id, id_descendant: resultParent.id },
-        { id_ancestor: resultParent.id, id_descendant: resultChild.id },
+      await expect(fetchClosures(parent.id)).resolves.toEqual([
+        { id_ancestor: parent.id, id_descendant: parent.id },
+        { id_ancestor: parent.id, id_descendant: child.id },
       ]);
-
-      await expect(
-        ctx.database
-          .selectFrom('tag_closure')
-          .select(['id_ancestor', 'id_descendant'])
-          .where('id_ancestor', '=', resultChild.id)
-          .execute(),
-      ).resolves.toEqual([{ id_ancestor: resultChild.id, id_descendant: resultChild.id }]);
+      await expect(fetchClosures(child.id)).resolves.toEqual([{ id_ancestor: child.id, id_descendant: child.id }]);
     });
   });
 
   describe('update', () => {
-    it('should update a tag color', async () => {
-      const { ctx, sut } = setup();
+    it('changes a tag color without altering its value or hierarchy', async () => {
+      const { ctx, repo, fetchTagRow } = createTagHarness();
       const { user } = await ctx.newUser();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'tagA', color: '#000000' });
 
-      const { tag } = await ctx.newTag({
+      await repo.update(tag.id, { color: '#FFFFFF' });
+
+      await expect(fetchTagRow(tag.id)).resolves.toEqual({
         userId: user.id,
         value: 'tagA',
-        color: '#000000',
+        color: '#FFFFFF',
+        parentId: null,
       });
-
-      await sut.update(tag.id, { color: '#FFFFFF' });
-
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', '=', tag.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ userId: user.id, value: 'tagA', color: '#FFFFFF', parentId: null });
     });
-    it('should update a top-level tag value', async () => {
-      const { ctx, sut } = setup();
+
+    it('renames a top-level tag value', async () => {
+      const { ctx, repo, fetchTagRow } = createTagHarness();
       const { user } = await ctx.newUser();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'tagA', color: '#000000' });
 
-      const { tag } = await ctx.newTag({
+      await repo.update(tag.id, { name: 'updatedTagA' });
+
+      await expect(fetchTagRow(tag.id)).resolves.toEqual({
         userId: user.id,
-        value: 'tagA',
+        value: 'updatedTagA',
         color: '#000000',
+        parentId: null,
       });
-
-      await sut.update(tag.id, { name: 'updatedTagA' });
-
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', '=', tag.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ userId: user.id, value: 'updatedTagA', color: '#000000', parentId: null });
     });
   });
 
-  describe('addAssetIds', () => {
-    it('handles a large duplicate input without exceeding the protocol limit', async () => {
-      const { ctx, sut } = setup();
+  describe('addAssetIds and upsertAssetIds', () => {
+    it('chunks large duplicate asset lists without hitting protocol parameter limits', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       const { tag } = await ctx.newTag({ userId: user.id, value: 'large' });
-      await expect(
-        sut.addAssetIds(
-          tag.id,
-          Array.from({ length: DATABASE_PARAMETER_CHUNK_SIZE + 1 }, () => asset.id),
-        ),
-      ).resolves.toBeUndefined();
-      await expect(sut.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
+
+      const oversizedInput = Array.from({ length: DATABASE_PARAMETER_CHUNK_SIZE + 1 }, () => asset.id);
+      await expect(repo.addAssetIds(tag.id, oversizedInput)).resolves.toBeUndefined();
+      await expect(repo.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set([asset.id]));
     });
 
-    it('joins an existing transaction instead of committing independently', async () => {
-      const { ctx, sut } = setup();
+    it('participates in an enclosing transaction and rolls back when that transaction aborts', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       const { tag } = await ctx.newTag({ userId: user.id, value: 'outer-transaction' });
+
       await expect(
         ctx.database.transaction().execute(async (tx) => {
-          const repository = new TagRepository(tx, ctx.get(LoggingRepository));
-          const rows = await repository.upsertAssetIds([{ tagId: tag.id, assetId: asset.id }]);
-          expect(rows.map(({ tagId }) => tagId)).toEqual([tag.id]);
+          const txRepo = new TagRepository(tx, ctx.get(LoggingRepository));
+          const inserted = await txRepo.upsertAssetIds([{ tagId: tag.id, assetId: asset.id }]);
+          expect(inserted.map(({ tagId }) => tagId)).toEqual([tag.id]);
           throw new Error('Fixture rollback');
         }),
       ).rejects.toThrow('Fixture rollback');
-      await expect(sut.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set());
+
+      await expect(repo.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set());
     });
 
-    it('rolls back earlier chunks when the last insertion fails', async () => {
-      const { ctx, sut } = setup();
+    it('aborts all preceding chunks when a later chunk violates a foreign key', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       const { tag } = await ctx.newTag({ userId: user.id, value: 'rollback' });
-      const items = Array.from({ length: DATABASE_PARAMETER_CHUNK_SIZE }, () => ({ tagId: tag.id, assetId: asset.id }));
-      items.push({ tagId: randomUUID(), assetId: asset.id });
-      await expect(sut.upsertAssetIds(items)).rejects.toMatchObject({ code: '23503' });
-      await expect(sut.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set());
+
+      const batch = [
+        ...Array.from({ length: DATABASE_PARAMETER_CHUNK_SIZE }, () => ({ tagId: tag.id, assetId: asset.id })),
+        { tagId: randomUUID(), assetId: asset.id },
+      ];
+
+      await expect(repo.upsertAssetIds(batch)).rejects.toMatchObject({ code: '23503' });
+      await expect(repo.getAssetIds(tag.id, [asset.id])).resolves.toEqual(new Set());
     });
 
-    it('keeps a row that is already there instead of failing', async () => {
-      const { ctx, sut } = setup();
+    it('treats an already-linked tag-asset pair as idempotent', async () => {
+      const { ctx, repo, fetchAssetTagIds } = createTagHarness();
       const { user } = await ctx.newUser();
       const { asset } = await ctx.newAsset({ ownerId: user.id });
       const { tag } = await ctx.newTag({ userId: user.id, value: 'trip' });
-      // metadata extraction added it first
-      await sut.upsertAssetIds([{ tagId: tag.id, assetId: asset.id }]);
 
-      await expect(sut.addAssetIds(tag.id, [asset.id])).resolves.toBeUndefined();
-      await expect(
-        ctx.database.selectFrom('tag_asset').select('tagId').where('assetId', '=', asset.id).execute(),
-      ).resolves.toEqual([{ tagId: tag.id }]);
+      await repo.upsertAssetIds([{ tagId: tag.id, assetId: asset.id }]);
+      await expect(repo.addAssetIds(tag.id, [asset.id])).resolves.toBeUndefined();
+      await expect(fetchAssetTagIds(asset.id)).resolves.toEqual([tag.id]);
     });
   });
 
   describe('removeAssetTagValues', () => {
-    it('removes only the named values of the owner from the asset', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const { user: other } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
-      const { tag: fromFile } = await ctx.newTag({ userId: user.id, value: 'fromFile' });
-      const { tag: addedLater } = await ctx.newTag({ userId: user.id, value: 'addedLater' });
-      const { tag: othersTag } = await ctx.newTag({ userId: other.id, value: 'fromFile' });
-      await sut.upsertAssetIds([
-        { tagId: fromFile.id, assetId: asset.id },
-        { tagId: addedLater.id, assetId: asset.id },
-        { tagId: othersTag.id, assetId: asset.id },
+    it('deletes only the specified tag values belonging to the asset owner', async () => {
+      const { ctx, repo, fetchAssetTagIds } = createTagHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: collaborator } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
+
+      const { tag: extractedTag } = await ctx.newTag({ userId: owner.id, value: 'fromFile' });
+      const { tag: manualTag } = await ctx.newTag({ userId: owner.id, value: 'addedLater' });
+      const { tag: otherOwnerTag } = await ctx.newTag({ userId: collaborator.id, value: 'fromFile' });
+
+      await repo.upsertAssetIds([
+        { tagId: extractedTag.id, assetId: asset.id },
+        { tagId: manualTag.id, assetId: asset.id },
+        { tagId: otherOwnerTag.id, assetId: asset.id },
       ]);
 
-      await sut.removeAssetTagValues(asset.id, user.id, ['fromFile']);
-      await sut.removeAssetTagValues(asset.id, user.id, []);
+      await repo.removeAssetTagValues(asset.id, owner.id, ['fromFile']);
+      await repo.removeAssetTagValues(asset.id, owner.id, []);
 
-      const remaining = await ctx.database
-        .selectFrom('tag_asset')
-        .select('tagId')
-        .where('assetId', '=', asset.id)
-        .execute();
-      expect(remaining.map(({ tagId }) => tagId).toSorted()).toEqual([addedLater.id, othersTag.id].toSorted());
+      const remainingIds = await fetchAssetTagIds(asset.id);
+      expect(remainingIds.toSorted()).toEqual([manualTag.id, otherOwnerTag.id].toSorted());
     });
   });
 
   describe('delete', () => {
-    it('should delete top-level tag without descendants', async () => {
-      const { ctx, sut } = setup();
+    it('removes a single leaf tag', async () => {
+      const { ctx, repo, fetchTagRow } = createTagHarness();
       const { user } = await ctx.newUser();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'tagA', color: '#000000' });
 
-      const { tag } = await ctx.newTag({
+      await expect(fetchTagRow(tag.id)).resolves.toEqual({
         userId: user.id,
         value: 'tagA',
         color: '#000000',
+        parentId: null,
       });
 
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', '=', tag.id)
-          .executeTakeFirst(),
-      ).resolves.toEqual({ userId: user.id, value: 'tagA', color: '#000000', parentId: null });
-
-      await sut.delete(tag.id);
-
-      await expect(
-        ctx.database.selectFrom('tag').selectAll().where('id', '=', tag.id).executeTakeFirst(),
-      ).resolves.toBeUndefined();
+      await repo.delete(tag.id);
+      await expect(fetchTagRow(tag.id)).resolves.toBeUndefined();
     });
 
-    it('should delete a parent tag and all its descendants', async () => {
-      const { ctx, sut } = setup();
+    it('cascades deletion across an entire multi-branch tag subtree', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
 
-      const { tag: tag1 } = await ctx.newTag({
-        userId: user.id,
-        value: 'tagA',
-        color: '#000000',
-      });
-
-      const { tag: tag2 } = await ctx.newTag({
+      const { tag: root } = await ctx.newTag({ userId: user.id, value: 'tagA', color: '#000000' });
+      const { tag: branchB } = await ctx.newTag({
         userId: user.id,
         value: 'tagA/tagB',
         color: '#00FF00',
-        parentId: tag1.id,
+        parentId: root.id,
       });
-
-      const { tag: tag3 } = await ctx.newTag({
+      const { tag: leafC } = await ctx.newTag({
         userId: user.id,
         value: 'tagA/tagB/tagC',
         color: '#0000FF',
-        parentId: tag2.id,
+        parentId: branchB.id,
       });
-
-      const { tag: tag4 } = await ctx.newTag({
+      const { tag: branchD } = await ctx.newTag({
         userId: user.id,
         value: 'tagA/tagD',
         color: '#FFFF00',
-        parentId: tag1.id,
+        parentId: root.id,
       });
-
-      const { tag: tag5 } = await ctx.newTag({
+      const { tag: leafE } = await ctx.newTag({
         userId: user.id,
         value: 'tagA/tagD/tagE',
         color: '#FF00FF',
-        parentId: tag4.id,
+        parentId: branchD.id,
       });
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', 'in', [tag1.id, tag2.id, tag3.id, tag4.id, tag5.id])
-          .execute(),
-      ).resolves.toEqual(
+
+      const treeIds = [root.id, branchB.id, leafC.id, branchD.id, leafE.id];
+      const beforeDelete = await ctx.database
+        .selectFrom('tag')
+        .select(['userId', 'value', 'color', 'parentId'])
+        .where('id', 'in', treeIds)
+        .execute();
+
+      expect(beforeDelete).toEqual(
         expect.arrayContaining([
           { userId: user.id, value: 'tagA', color: '#000000', parentId: null },
-          { userId: user.id, value: 'tagA/tagB', color: '#00FF00', parentId: tag1.id },
-          { userId: user.id, value: 'tagA/tagB/tagC', color: '#0000FF', parentId: tag2.id },
-          { userId: user.id, value: 'tagA/tagD', color: '#FFFF00', parentId: tag1.id },
-          { userId: user.id, value: 'tagA/tagD/tagE', color: '#FF00FF', parentId: tag4.id },
+          { userId: user.id, value: 'tagA/tagB', color: '#00FF00', parentId: root.id },
+          { userId: user.id, value: 'tagA/tagB/tagC', color: '#0000FF', parentId: branchB.id },
+          { userId: user.id, value: 'tagA/tagD', color: '#FFFF00', parentId: root.id },
+          { userId: user.id, value: 'tagA/tagD/tagE', color: '#FF00FF', parentId: branchD.id },
         ]),
       );
 
-      await sut.delete(tag1.id);
+      await repo.delete(root.id);
 
       await expect(
-        ctx.database
-          .selectFrom('tag')
-          .where('id', 'in', [tag1.id, tag2.id, tag3.id, tag4.id, tag5.id])
-          .executeTakeFirst(),
+        ctx.database.selectFrom('tag').where('id', 'in', treeIds).executeTakeFirst(),
       ).resolves.toBeUndefined();
     });
 
-    it('should not delete tags outside the hierarchy', async () => {
-      const { ctx, sut } = setup();
+    it('preserves unrelated tags outside the deleted hierarchy', async () => {
+      const { ctx, repo } = createTagHarness();
       const { user } = await ctx.newUser();
 
-      const { tag: tag1 } = await ctx.newTag({
-        userId: user.id,
-        value: 'tagA',
-        color: '#000000',
-      });
-
-      const { tag: tag2 } = await ctx.newTag({
+      const { tag: root } = await ctx.newTag({ userId: user.id, value: 'tagA', color: '#000000' });
+      const { tag: child } = await ctx.newTag({
         userId: user.id,
         value: 'tagA/tagB',
         color: '#00FF00',
-        parentId: tag1.id,
+        parentId: root.id,
       });
+      const { tag: unrelated } = await ctx.newTag({ userId: user.id, value: 'tagC', color: '#0000FF' });
 
-      const { tag: tag3 } = await ctx.newTag({
-        userId: user.id,
-        value: 'tagC',
-        color: '#0000FF',
-      });
-
-      await expect(
-        ctx.database
-          .selectFrom('tag')
-          .select(['userId', 'value', 'color', 'parentId'])
-          .where('id', 'in', [tag1.id, tag2.id, tag3.id])
-          .execute(),
-      ).resolves.toEqual(
+      const allBefore = await ctx.database
+        .selectFrom('tag')
+        .select(['userId', 'value', 'color', 'parentId'])
+        .where('id', 'in', [root.id, child.id, unrelated.id])
+        .execute();
+      expect(allBefore).toEqual(
         expect.arrayContaining([
           { userId: user.id, value: 'tagA', color: '#000000', parentId: null },
-          { userId: user.id, value: 'tagA/tagB', color: '#00FF00', parentId: tag1.id },
+          { userId: user.id, value: 'tagA/tagB', color: '#00FF00', parentId: root.id },
           { userId: user.id, value: 'tagC', color: '#0000FF', parentId: null },
         ]),
       );
 
-      await sut.delete(tag1.id);
+      await repo.delete(root.id);
 
       await expect(
         ctx.database.selectFrom('tag').select(['userId', 'value', 'color', 'parentId']).execute(),

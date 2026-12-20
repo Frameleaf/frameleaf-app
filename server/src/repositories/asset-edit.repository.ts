@@ -14,7 +14,6 @@ export type VideoEditVersion = {
   id: string;
   assetId: string;
   ownerId: string;
-  /** The asset's current original path. A version is tied to its original by asset and checksum, not path. */
   sourcePath: string;
   sourceChecksum: Buffer;
   recipe: AssetEditActionItem[];
@@ -22,340 +21,381 @@ export type VideoEditVersion = {
   status: 'pending' | 'ready' | 'failed';
   masterPath: string | null;
   proxyPath: string | null;
-  files: Array<{
-    path: string;
-  }>;
+  files: Array<{ path: string }>;
   createdAt: Date;
 };
+
 export type VideoVersionPublication = {
   published: boolean;
-  /** A newer requested version refused this otherwise valid publication. */
   superseded?: boolean;
-  /** Edited files the publication dropped from the asset that no retained version owns. */
   releasedPaths: string[];
 };
-/**
- * A retained version belongs to its asset's original by asset, owner and content checksum. The path
- * is deliberately not part of that identity: physical deduplication and the storage template may
- * move an original, and a version stays valid across the move. The current path is reported as
- * `sourcePath`.
- */
-const versionColumns = sql`v.id, v."assetId", v."ownerId", a."originalPath" AS "sourcePath", v."sourceChecksum",
+
+type VideoRenderOutput = {
+  masterPath: string | null;
+  files: Array<{
+    assetId: string;
+    type: AssetFileType;
+    path: string;
+    isEdited: boolean;
+    isProgressive: boolean;
+    isTransparent: boolean;
+  }>;
+  width: number;
+  height: number;
+  duration: number;
+  thumbhash?: Buffer | null;
+};
+
+const VERSION_PROJECTION = sql`v.id, v."assetId", v."ownerId", a."originalPath" AS "sourcePath", v."sourceChecksum",
   v.recipe, v.purpose, v.status, v."masterPath", v."proxyPath", v.files, v."createdAt"`;
-const sourceJoin = sql`JOIN public.asset a ON a.id=v."assetId" AND a."ownerId"=v."ownerId" AND a.checksum=v."sourceChecksum"`;
-const versionPaths = (version: Pick<VideoEditVersion, 'masterPath' | 'proxyPath' | 'files'>) => [
-  version.masterPath,
-  version.masterPath && getEditedMasterLineagePath(version.masterPath),
-  version.proxyPath,
-  ...(version.files ?? []).map((file) => file.path),
-];
+
+const MATCHING_SOURCE_JOIN = sql`JOIN public.asset a ON a.id=v."assetId" AND a."ownerId"=v."ownerId" AND a.checksum=v."sourceChecksum"`;
+
+const collectVersionPaths = (record: Pick<VideoEditVersion, 'masterPath' | 'proxyPath' | 'files'>): string[] => {
+  const candidates = [
+    record.masterPath,
+    record.masterPath ? getEditedMasterLineagePath(record.masterPath) : null,
+    record.proxyPath,
+    ...(record.files ?? []).map((entry) => entry.path),
+  ];
+  return candidates.filter((entry): entry is string => Boolean(entry));
+};
+
+const advisoryLockKeyForPath = (filePath: string): string =>
+  createHash('sha1').update(filePath).digest().readBigInt64BE(0).toString();
+
 @Injectable()
 export class AssetEditRepository {
-  constructor(
-    @InjectKysely()
-    private db: Kysely<DB>,
-  ) {
+  constructor(@InjectKysely() private db: Kysely<DB>) {
     this.db = publicationDatabase(db);
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   replaceAll(
     assetId: string,
     edits: AssetEditActionItem[],
     purpose: 'save' | 'revert' = 'save',
   ): Promise<AssetEditActionItemResponseDto[]> {
-    const execute = async (trx: Transaction<DB>) => {
-      // Only video edits are versioned; a photo edit never waits on the fork schema's write phase.
-      const target = await trx
+    const run = async (tx: Transaction<DB>) => {
+      const target = await tx
         .selectFrom('asset')
         .select('type')
         .where('id', '=', assetId)
         .where('deletedAt', 'is', null)
         .forUpdate()
         .executeTakeFirst();
-      if (!target) throw new BadRequestException('Edit source asset is no longer available');
-      if (target?.type === AssetType.Video) {
-        await this.recordVideoVersion(trx, assetId, edits, purpose);
+
+      if (!target) {
+        throw new BadRequestException('Edit source asset is no longer available');
       }
-      await trx.deleteFrom('asset_edit').where('assetId', '=', assetId).execute();
-      if (edits.length > 0) {
-        return trx
-          .insertInto('asset_edit')
-          .values(edits.map((edit, i) => ({ assetId, sequence: i, ...edit })))
-          .returning(['id', 'action', 'parameters'])
-          .execute();
+
+      if (target.type === AssetType.Video) {
+        await this.enqueueVideoVersion(tx, assetId, edits, purpose);
       }
-      return [];
+
+      await tx.deleteFrom('asset_edit').where('assetId', '=', assetId).execute();
+      if (edits.length === 0) {
+        return [];
+      }
+
+      return tx
+        .insertInto('asset_edit')
+        .values(edits.map((item, sequence) => ({ assetId, sequence, ...item })))
+        .returning(['id', 'action', 'parameters'])
+        .execute();
     };
-    return this.db.isTransaction ? execute(this.db as Transaction<DB>) : this.db.transaction().execute(execute);
+
+    return this.db.isTransaction ? run(this.db as Transaction<DB>) : this.db.transaction().execute(run);
   }
 
-  private async recordVideoVersion(
-    db: Transaction<DB>,
-    assetId: string,
-    recipe: AssetEditActionItem[],
-    purpose: 'save' | 'revert',
-  ) {
-    const asset = await db
-      .selectFrom('asset')
-      .select(['id', 'ownerId', 'originalPath', 'checksum', 'type'])
-      .where('id', '=', assetId)
-      .forUpdate()
-      .executeTakeFirst();
-    if (!asset || asset.type !== AssetType.Video) return;
-    // A pending save or revert that is superseded before it renders will never be published.
-    await sql`UPDATE public.video_edit_version v SET status='failed'
-      FROM public.video_edit_selection s
-      WHERE s."assetId"=${asset.id}::uuid AND v.id=s."requestedVersionId" AND v.status='pending'`.execute(db);
-    const { rows } = await sql<VideoEditVersion>`INSERT INTO public.video_edit_version
-      ("assetId","ownerId","sourcePath","sourceChecksum",recipe,purpose)
-      VALUES(${asset.id}::uuid,${asset.ownerId}::uuid,${asset.originalPath},${asset.checksum},${JSON.stringify(recipe)}::text::jsonb,${purpose}) RETURNING *`.execute(
-      db,
-    );
-    await sql`INSERT INTO public.video_edit_selection ("assetId","ownerId","requestedVersionId")
-      VALUES(${asset.id}::uuid,${asset.ownerId}::uuid,${rows[0].id}::uuid)
-      ON CONFLICT ("assetId") DO UPDATE SET "requestedVersionId"=excluded."requestedVersionId"`.execute(db);
-  }
   async getRequestedVideoVersion(assetId: string): Promise<VideoEditVersion | undefined> {
-    const { rows } = await sql<VideoEditVersion>`SELECT ${versionColumns} FROM public.video_edit_selection s
+    const { rows } = await sql<VideoEditVersion>`
+      SELECT ${VERSION_PROJECTION}
+      FROM public.video_edit_selection s
       JOIN public.video_edit_version v ON v.id=s."requestedVersionId"
-      ${sourceJoin}
-      WHERE s."assetId"=${assetId}::uuid`.execute(this.db);
+      ${MATCHING_SOURCE_JOIN}
+      WHERE s."assetId"=${assetId}::uuid
+    `.execute(this.db);
+
     if (!rows[0]) {
-      const retained = await sql`SELECT 1 FROM public.video_edit_selection WHERE "assetId"=${assetId}::uuid`.execute(
-        this.db,
-      );
-      if (retained.rows.length > 0) throw new Error('video_version_source_changed');
+      const selection = await sql`
+        SELECT 1 FROM public.video_edit_selection WHERE "assetId"=${assetId}::uuid
+      `.execute(this.db);
+      if (selection.rows.length > 0) {
+        throw new Error('video_version_source_changed');
+      }
     }
+
     return rows[0];
   }
-  async publishVideoVersion(
-    version: VideoEditVersion,
-    result: {
-      masterPath: string | null;
-      files: Array<{
-        assetId: string;
-        type: AssetFileType;
-        path: string;
-        isEdited: boolean;
-        isProgressive: boolean;
-        isTransparent: boolean;
-      }>;
-      width: number;
-      height: number;
-      duration: number;
-      thumbhash?: Buffer | null;
-    },
-  ): Promise<VideoVersionPublication> {
-    const refused = { published: false, releasedPaths: [] };
-    return this.db.transaction().execute(async (db) => {
-      // Match PhysicalFileRepository's advisory keys, before taking the asset row lock.
-      // A retained version cannot race the final reference check in FileDelete.
-      const ownedPaths = [result.masterPath, ...result.files.map((file) => file.path)].filter(
-        (path): path is string => path !== null,
+
+  async publishVideoVersion(version: VideoEditVersion, output: VideoRenderOutput): Promise<VideoVersionPublication> {
+    const rejected: VideoVersionPublication = { published: false, releasedPaths: [] };
+
+    return this.db.transaction().execute(async (tx) => {
+      const ownedPaths = [output.masterPath, ...output.files.map((file) => file.path)].filter(
+        (value): value is string => value !== null,
       );
+
       for (const path of [...new Set(ownedPaths)].sort()) {
-        const key = createHash('sha1').update(path).digest().readBigInt64BE(0);
-        await sql`SELECT pg_advisory_xact_lock(${key.toString()}::bigint)`.execute(db);
+        await sql`SELECT pg_advisory_xact_lock(${advisoryLockKeyForPath(path)}::bigint)`.execute(tx);
       }
-      const asset = await db
+
+      const sourceAsset = await tx
         .selectFrom('asset')
         .select(['ownerId', 'originalPath', 'checksum'])
         .where('id', '=', version.assetId)
         .forUpdate()
         .executeTakeFirst();
-      const fail = async () => {
-        await sql`UPDATE public.video_edit_version SET status='failed'
-          WHERE id=${version.id}::uuid AND status='pending'`.execute(db);
-        return refused;
+
+      const markFailed = async () => {
+        await sql`
+          UPDATE public.video_edit_version SET status='failed'
+          WHERE id=${version.id}::uuid AND status='pending'
+        `.execute(tx);
+        return rejected;
       };
-      if (!asset || asset.ownerId !== version.ownerId || !asset.checksum.equals(version.sourceChecksum)) {
-        return fail();
-      }
-      const proxyPath = result.files.find((file) => file.type === AssetFileType.EncodedVideo)?.path ?? null;
+
       if (
-        ownedPaths.includes(asset.originalPath) ||
-        new Set(ownedPaths).size !== ownedPaths.length ||
-        result.files.some((file) => file.assetId !== version.assetId || !file.isEdited)
-      )
-        throw new Error('video_version_invalid_paths');
-      const { rows } = await sql<{
-        purpose: VideoEditVersion['purpose'];
-      }>`UPDATE public.video_edit_version v SET status='ready',"masterPath"=${result.masterPath},"proxyPath"=${proxyPath},files=${JSON.stringify(result.files)}::text::jsonb
-        FROM public.video_edit_selection s WHERE v.id=${version.id}::uuid AND v.status IN ('pending','failed')
-        AND v."assetId"=${version.assetId}::uuid AND v."ownerId"=${version.ownerId}::uuid AND v."sourceChecksum"=${asset.checksum}
-        AND s."assetId"=v."assetId" AND s."ownerId"=v."ownerId" AND (s."requestedVersionId"=v.id OR v.purpose='export') RETURNING v.purpose`.execute(
-        db,
-      );
-      // A save or revert that is no longer the requested one is superseded.
-      if (rows.length === 0) {
-        const { rows: selections } = await sql<{ superseded: boolean }>`SELECT EXISTS (
-          SELECT 1 FROM public.video_edit_selection s JOIN public.video_edit_version v ON v."assetId"=s."assetId"
-          WHERE v.id=${version.id}::uuid AND v."assetId"=${version.assetId}::uuid
-            AND v."ownerId"=${version.ownerId}::uuid AND v."sourceChecksum"=${asset.checksum}
-            AND v.purpose IN ('save','revert') AND s."ownerId"=v."ownerId"
-            AND s."requestedVersionId" IS DISTINCT FROM v.id
-        ) AS superseded`.execute(db);
-        return { ...(await fail()), ...(selections[0].superseded && { superseded: true }) };
+        !sourceAsset ||
+        sourceAsset.ownerId !== version.ownerId ||
+        !sourceAsset.checksum.equals(version.sourceChecksum)
+      ) {
+        return markFailed();
       }
-      if (rows[0].purpose === 'export') return { published: true, releasedPaths: [] };
-      await sql`UPDATE public.video_edit_selection SET "currentVersionId"=${version.id}::uuid WHERE "assetId"=${version.assetId}::uuid`.execute(
-        db,
-      );
-      // History owns the paths of earlier versions; replacing the current projection never deletes
-      // them. Edited files no version owns (a pre-history edit's proxy, thumbnails and lineage) are
-      // released to FileDelete, which checks every remaining reference again under the path lock.
-      const previous = await db
+
+      const hasDuplicatePaths = new Set(ownedPaths).size !== ownedPaths.length;
+      const overwritesOriginal = ownedPaths.includes(sourceAsset.originalPath);
+      const hasForeignOrUneditedFile = output.files.some((file) => file.assetId !== version.assetId || !file.isEdited);
+      if (overwritesOriginal || hasDuplicatePaths || hasForeignOrUneditedFile) {
+        throw new Error('video_version_invalid_paths');
+      }
+
+      const proxyPath = output.files.find((file) => file.type === AssetFileType.EncodedVideo)?.path ?? null;
+      const { rows: updated } = await sql<{ purpose: VideoEditVersion['purpose'] }>`
+        UPDATE public.video_edit_version v
+        SET status='ready', "masterPath"=${output.masterPath}, "proxyPath"=${proxyPath},
+            files=${JSON.stringify(output.files)}::text::jsonb
+        FROM public.video_edit_selection s
+        WHERE v.id=${version.id}::uuid
+          AND v.status IN ('pending','failed')
+          AND v."assetId"=${version.assetId}::uuid
+          AND v."ownerId"=${version.ownerId}::uuid
+          AND v."sourceChecksum"=${sourceAsset.checksum}
+          AND s."assetId"=v."assetId"
+          AND s."ownerId"=v."ownerId"
+          AND (s."requestedVersionId"=v.id OR v.purpose='export')
+        RETURNING v.purpose
+      `.execute(tx);
+
+      if (updated.length === 0) {
+        const { rows: supersededCheck } = await sql<{ superseded: boolean }>`
+          SELECT EXISTS (
+            SELECT 1
+            FROM public.video_edit_selection s
+            JOIN public.video_edit_version v ON v."assetId"=s."assetId"
+            WHERE v.id=${version.id}::uuid
+              AND v."assetId"=${version.assetId}::uuid
+              AND v."ownerId"=${version.ownerId}::uuid
+              AND v."sourceChecksum"=${sourceAsset.checksum}
+              AND v.purpose IN ('save','revert')
+              AND s."ownerId"=v."ownerId"
+              AND s."requestedVersionId" IS DISTINCT FROM v.id
+          ) AS superseded
+        `.execute(tx);
+
+        const base = await markFailed();
+        return supersededCheck[0].superseded ? { ...base, superseded: true } : base;
+      }
+
+      if (updated[0].purpose === 'export') {
+        return { published: true, releasedPaths: [] };
+      }
+
+      await sql`
+        UPDATE public.video_edit_selection
+        SET "currentVersionId"=${version.id}::uuid
+        WHERE "assetId"=${version.assetId}::uuid
+      `.execute(tx);
+
+      const removedFiles = await tx
         .deleteFrom('asset_file')
         .where('assetId', '=', version.assetId)
         .where('isEdited', '=', true)
         .returning(['path', 'type'])
         .execute();
-      const releasedPaths: string[] = [];
-      for (const { path, type } of previous) {
-        if (ownedPaths.includes(path) || releasedPaths.includes(path)) continue;
-        const owned = await sql`SELECT 1 FROM public.video_edit_version v
-          WHERE v."masterPath"=${path} OR v."proxyPath"=${path}
-            OR EXISTS(SELECT 1 FROM jsonb_array_elements(v.files) f WHERE f->>'path'=${path}) LIMIT 1`.execute(db);
-        if (owned.rows.length > 0) continue;
-        releasedPaths.push(path);
-        // A pre-history edited master carries its lineage sidecar beside it.
-        if (type === AssetFileType.EncodedVideo) releasedPaths.push(getEditedMasterLineagePath(path));
+
+      const releasedPaths = await this.findUnownedReleasedPaths(tx, removedFiles, ownedPaths);
+
+      if (output.files.length > 0) {
+        await tx.insertInto('asset_file').values(output.files).execute();
       }
-      if (result.files.length > 0) await db.insertInto('asset_file').values(result.files).execute();
-      await db
+
+      await tx
         .updateTable('asset')
         .set({
-          width: result.width,
-          height: result.height,
-          duration: result.duration,
-          ...(result.thumbhash !== undefined && { thumbhash: result.thumbhash }),
+          width: output.width,
+          height: output.height,
+          duration: output.duration,
+          ...(output.thumbhash !== undefined && { thumbhash: output.thumbhash }),
         })
         .where('id', '=', version.assetId)
         .execute();
+
       return { published: true, releasedPaths };
     });
   }
+
   async failVideoVersion(assetId: string, versionId: string): Promise<void> {
-    await this.db.transaction().execute(async (db) => {
-      await sql`UPDATE public.video_edit_version SET status='failed' WHERE id=${versionId}::uuid AND "assetId"=${assetId}::uuid AND status='pending'`.execute(
-        db,
-      );
+    await this.db.transaction().execute(async (tx) => {
+      await sql`
+        UPDATE public.video_edit_version
+        SET status='failed'
+        WHERE id=${versionId}::uuid AND "assetId"=${assetId}::uuid AND status='pending'
+      `.execute(tx);
     });
   }
+
   async listVideoVersions(
     assetId: string,
     ownerId: string,
-  ): Promise<
-    Array<
-      VideoEditVersion & {
-        isCurrent: boolean;
-        isRequested: boolean;
-      }
-    >
-  > {
-    // Only versions of the asset's current original are listed, matching what download, restore
-    // and export accept; versions of a replaced original are kept but not offered.
-    const { rows } = await sql<
-      VideoEditVersion & {
-        isCurrent: boolean;
-        isRequested: boolean;
-      }
-    >`SELECT ${versionColumns},
-      coalesce(s."currentVersionId"=v.id,false) AS "isCurrent", coalesce(s."requestedVersionId"=v.id,false) AS "isRequested"
+  ): Promise<Array<VideoEditVersion & { isCurrent: boolean; isRequested: boolean }>> {
+    const { rows } = await sql<VideoEditVersion & { isCurrent: boolean; isRequested: boolean }>`
+      SELECT ${VERSION_PROJECTION},
+        coalesce(s."currentVersionId"=v.id, false) AS "isCurrent",
+        coalesce(s."requestedVersionId"=v.id, false) AS "isRequested"
       FROM public.video_edit_version v
       LEFT JOIN public.video_edit_selection s ON s."assetId"=v."assetId" AND s."ownerId"=v."ownerId"
-      ${sourceJoin}
-      WHERE v."assetId"=${assetId}::uuid AND v."ownerId"=${ownerId}::uuid ORDER BY v."createdAt" DESC,v.id DESC`.execute(
-      this.db,
-    );
+      ${MATCHING_SOURCE_JOIN}
+      WHERE v."assetId"=${assetId}::uuid AND v."ownerId"=${ownerId}::uuid
+      ORDER BY v."createdAt" DESC, v.id DESC
+    `.execute(this.db);
+
     return rows;
   }
+
   async getVideoVersion(assetId: string, versionId: string): Promise<VideoEditVersion | undefined> {
-    const { rows } = await sql<VideoEditVersion>`SELECT ${versionColumns} FROM public.video_edit_version v
-      ${sourceJoin}
-      WHERE v."assetId"=${assetId}::uuid AND v.id=${versionId}::uuid`.execute(this.db);
+    const { rows } = await sql<VideoEditVersion>`
+      SELECT ${VERSION_PROJECTION}
+      FROM public.video_edit_version v
+      ${MATCHING_SOURCE_JOIN}
+      WHERE v."assetId"=${assetId}::uuid AND v.id=${versionId}::uuid
+    `.execute(this.db);
+
     return rows[0];
   }
+
   async createVideoExport(assetId: string, ownerId: string): Promise<VideoEditVersion> {
-    return this.db.transaction().execute(async (db) => {
-      const asset = await db
+    return this.db.transaction().execute(async (tx) => {
+      const asset = await tx
         .selectFrom('asset')
         .select('id')
         .where('id', '=', assetId)
         .where('ownerId', '=', ownerId)
         .forUpdate()
         .executeTakeFirst();
-      if (!asset) throw new Error('video_version_not_found');
-      const { rows } = await sql<VideoEditVersion>`INSERT INTO public.video_edit_version
-        ("assetId","ownerId","sourcePath","sourceChecksum",recipe,purpose)
-        SELECT v."assetId",v."ownerId",a."originalPath",v."sourceChecksum",v.recipe,'export'
-        FROM public.video_edit_selection s JOIN public.video_edit_version v ON v.id=s."currentVersionId"
-        ${sourceJoin}
-        WHERE s."assetId"=${assetId}::uuid AND s."ownerId"=${ownerId}::uuid AND v.status='ready' RETURNING *`.execute(
-        db,
-      );
-      if (!rows[0]) throw new Error('video_version_not_ready');
+
+      if (!asset) {
+        throw new Error('video_version_not_found');
+      }
+
+      const { rows } = await sql<VideoEditVersion>`
+        INSERT INTO public.video_edit_version ("assetId","ownerId","sourcePath","sourceChecksum",recipe,purpose)
+        SELECT v."assetId", v."ownerId", a."originalPath", v."sourceChecksum", v.recipe, 'export'
+        FROM public.video_edit_selection s
+        JOIN public.video_edit_version v ON v.id=s."currentVersionId"
+        ${MATCHING_SOURCE_JOIN}
+        WHERE s."assetId"=${assetId}::uuid AND s."ownerId"=${ownerId}::uuid AND v.status='ready'
+        RETURNING *
+      `.execute(tx);
+
+      if (!rows[0]) {
+        throw new Error('video_version_not_ready');
+      }
+
       return rows[0];
     });
   }
+
   async pruneVideoVersion(assetId: string, versionId: string, ownerId: string): Promise<string[]> {
-    return this.db.transaction().execute(async (db) => {
-      const asset = await db
+    return this.db.transaction().execute(async (tx) => {
+      const asset = await tx
         .selectFrom('asset')
         .select('id')
         .where('id', '=', assetId)
         .where('ownerId', '=', ownerId)
         .forUpdate()
         .executeTakeFirst();
-      if (!asset) throw new Error('video_version_not_found');
-      const { rows } = await sql<VideoEditVersion>`DELETE FROM public.video_edit_version v
-        WHERE v.id=${versionId}::uuid AND v."assetId"=${assetId}::uuid AND v."ownerId"=${ownerId}::uuid
-        AND NOT EXISTS(SELECT 1 FROM public.video_edit_selection s WHERE s."currentVersionId"=v.id OR s."requestedVersionId"=v.id) RETURNING *`.execute(
-        db,
+
+      if (!asset) {
+        throw new Error('video_version_not_found');
+      }
+
+      const { rows } = await sql<VideoEditVersion>`
+        DELETE FROM public.video_edit_version v
+        WHERE v.id=${versionId}::uuid
+          AND v."assetId"=${assetId}::uuid
+          AND v."ownerId"=${ownerId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM public.video_edit_selection s
+            WHERE s."currentVersionId"=v.id OR s."requestedVersionId"=v.id
+          )
+        RETURNING *
+      `.execute(tx);
+
+      const pruned = rows[0];
+      if (!pruned) {
+        throw new Error('video_version_selected_or_missing');
+      }
+
+      const candidatePaths = new Set(
+        [pruned.masterPath, ...pruned.files.map((entry) => entry.path)].filter((entry): entry is string =>
+          Boolean(entry),
+        ),
       );
-      if (!rows[0]) throw new Error('video_version_selected_or_missing');
-      const paths = new Set(
-        [rows[0].masterPath, ...rows[0].files.map((file) => file.path)].filter((value): value is string => !!value),
-      );
+
       const unreferenced: string[] = [];
-      for (const path of paths) {
-        const retained =
-          await sql`SELECT 1 FROM public.video_edit_version v WHERE v."masterPath"=${path} OR v."proxyPath"=${path}
-          OR EXISTS(SELECT 1 FROM jsonb_array_elements(v.files) f WHERE f->>'path'=${path})
-          UNION ALL SELECT 1 FROM public.asset WHERE "originalPath"=${path}
-          UNION ALL SELECT 1 FROM public.asset_file WHERE path=${path} LIMIT 1`.execute(db);
-        if (retained.rows.length === 0) unreferenced.push(path);
+      for (const candidate of candidatePaths) {
+        const refCheck = await sql`
+          SELECT 1 FROM public.video_edit_version v
+          WHERE v."masterPath"=${candidate} OR v."proxyPath"=${candidate}
+            OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.files) f WHERE f->>'path'=${candidate})
+          UNION ALL SELECT 1 FROM public.asset WHERE "originalPath"=${candidate}
+          UNION ALL SELECT 1 FROM public.asset_file WHERE path=${candidate}
+          LIMIT 1
+        `.execute(tx);
+
+        if (refCheck.rows.length === 0) {
+          unreferenced.push(candidate);
+        }
       }
-      // The lineage sidecar belongs to its master and leaves with it.
-      if (rows[0].masterPath && unreferenced.includes(rows[0].masterPath)) {
-        unreferenced.push(getEditedMasterLineagePath(rows[0].masterPath));
+
+      if (pruned.masterPath && unreferenced.includes(pruned.masterPath)) {
+        unreferenced.push(getEditedMasterLineagePath(pruned.masterPath));
       }
+
       return unreferenced;
     });
   }
-  /**
-   * Reclaims versions whose asset no longer exists. Returns files for FileDelete to remove
-   * only after checking that nothing else references them.
-   */
-  async releaseOrphanedVideoVersions(): Promise<string[]> {
-    return this.db.transaction().execute(async (db) => {
-      // A selection shares its versions' asset and owner (composite foreign keys), so it goes first.
-      await sql`DELETE FROM public.video_edit_selection s
-        WHERE NOT EXISTS(SELECT 1 FROM public.asset a WHERE a.id=s."assetId" AND a."ownerId"=s."ownerId")`.execute(db);
-      const orphanedVersions = await sql<Pick<VideoEditVersion, 'masterPath' | 'proxyPath' | 'files'>>`
-        DELETE FROM public.video_edit_version v
-        WHERE NOT EXISTS(SELECT 1 FROM public.asset a WHERE a.id=v."assetId" AND a."ownerId"=v."ownerId")
-        RETURNING v."masterPath", v."proxyPath", v.files`.execute(db);
 
-      return [
-        ...new Set(
-          [...orphanedVersions.rows]
-            .flatMap((version) => versionPaths(version))
-            .filter((path): path is string => !!path),
-        ),
-      ];
+  async releaseOrphanedVideoVersions(): Promise<string[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await sql`
+        DELETE FROM public.video_edit_selection s
+        WHERE NOT EXISTS (SELECT 1 FROM public.asset a WHERE a.id=s."assetId" AND a."ownerId"=s."ownerId")
+      `.execute(tx);
+
+      const { rows } = await sql<Pick<VideoEditVersion, 'masterPath' | 'proxyPath' | 'files'>>`
+        DELETE FROM public.video_edit_version v
+        WHERE NOT EXISTS (SELECT 1 FROM public.asset a WHERE a.id=v."assetId" AND a."ownerId"=v."ownerId")
+        RETURNING v."masterPath", v."proxyPath", v.files
+      `.execute(tx);
+
+      return [...new Set(rows.flatMap((row) => collectVersionPaths(row)))];
     });
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getAll(assetId: string): Promise<AssetEditActionItemResponseDto[]> {
     return this.db
@@ -365,6 +405,7 @@ export class AssetEditRepository {
       .orderBy('sequence', 'asc')
       .execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getWithSyncInfo(assetId: string) {
     return this.db
@@ -373,5 +414,73 @@ export class AssetEditRepository {
       .where('assetId', '=', assetId)
       .orderBy('sequence', 'asc')
       .execute();
+  }
+
+  private async enqueueVideoVersion(
+    tx: Transaction<DB>,
+    assetId: string,
+    recipe: AssetEditActionItem[],
+    purpose: 'save' | 'revert',
+  ): Promise<void> {
+    const asset = await tx
+      .selectFrom('asset')
+      .select(['id', 'ownerId', 'originalPath', 'checksum', 'type'])
+      .where('id', '=', assetId)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!asset || asset.type !== AssetType.Video) {
+      return;
+    }
+
+    await sql`
+      UPDATE public.video_edit_version v SET status='failed'
+      FROM public.video_edit_selection s
+      WHERE s."assetId"=${asset.id}::uuid AND v.id=s."requestedVersionId" AND v.status='pending'
+    `.execute(tx);
+
+    const { rows } = await sql<VideoEditVersion>`
+      INSERT INTO public.video_edit_version ("assetId","ownerId","sourcePath","sourceChecksum",recipe,purpose)
+      VALUES (${asset.id}::uuid, ${asset.ownerId}::uuid, ${asset.originalPath}, ${asset.checksum}, ${JSON.stringify(recipe)}::text::jsonb, ${purpose})
+      RETURNING *
+    `.execute(tx);
+
+    await sql`
+      INSERT INTO public.video_edit_selection ("assetId","ownerId","requestedVersionId")
+      VALUES (${asset.id}::uuid, ${asset.ownerId}::uuid, ${rows[0].id}::uuid)
+      ON CONFLICT ("assetId") DO UPDATE SET "requestedVersionId"=excluded."requestedVersionId"
+    `.execute(tx);
+  }
+
+  private async findUnownedReleasedPaths(
+    tx: Transaction<DB>,
+    removedFiles: Array<{ path: string; type: AssetFileType }>,
+    retainedOwnedPaths: string[],
+  ): Promise<string[]> {
+    const released: string[] = [];
+
+    for (const { path, type } of removedFiles) {
+      if (retainedOwnedPaths.includes(path) || released.includes(path)) {
+        continue;
+      }
+
+      const stillHeld = await sql`
+        SELECT 1 FROM public.video_edit_version v
+        WHERE v."masterPath"=${path} OR v."proxyPath"=${path}
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.files) f WHERE f->>'path'=${path})
+        LIMIT 1
+      `.execute(tx);
+
+      if (stillHeld.rows.length > 0) {
+        continue;
+      }
+
+      released.push(path);
+      if (type === AssetFileType.EncodedVideo) {
+        released.push(getEditedMasterLineagePath(path));
+      }
+    }
+
+    return released;
   }
 }

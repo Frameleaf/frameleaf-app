@@ -1,33 +1,26 @@
 <script lang="ts">
-  /**
-   * Your preferences › Look & playback (FL-368, after the approved prototype
-   * `settings-v2/server/preferences.jsx`): the same device preferences as before in four headed
-   * groups, with the theme and the date format each as one choice instead of a switch and a field.
-   *
-   * Everything here but "Show albums", "Show archived photos in search" and "Let uploads bring back
-   * deleted photos" is kept on this device and applies as it is chosen, as it always has. Those three
-   * are account preferences and keep the Save bar. Language also saves the account's notification language immediately.
-   * ACCOUNT-P3 added "Use less movement", "Open the library in", "Show file names in Work view"
-   * and "Show archived photos in search", and moved "Dates and numbers" up to Appearance.
-   */
+  import { AssetOrder } from '@frameleaf/sdk';
+  import { ThemePreference, themeManager } from '@frameleaf/ui';
+  import { onMount } from 'svelte';
+  import { locale as activeI18nLocale, t } from 'svelte-i18n';
   import { invalidateAll } from '$app/navigation';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
+  import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
+  import TileBadgesSettings from '$lib/components/frameleaf/settings/TileBadgesSettings.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
-  import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
-  import TileBadgesSettings from '$lib/components/frameleaf/settings/TileBadgesSettings.svelte';
   import { fallbackLocale, locales } from '$lib/constants';
-  import { libraryView } from '$lib/frameleaf/library-view.svelte';
+  import { formatDateTime, type DisplayFormat } from '$lib/frameleaf/date-format';
   import {
     DEFAULT_LIBRARY_LAYOUT,
     LIBRARY_LAYOUTS,
     libraryPreferenceKey,
     type LibraryLayout,
   } from '$lib/frameleaf/library-session';
-  import { formatDateTime, type DisplayFormat } from '$lib/frameleaf/date-format';
+  import { libraryView } from '$lib/frameleaf/library-view.svelte';
   import { saveNotificationLanguage } from '$lib/frameleaf/notification-language';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -48,67 +41,64 @@
   import { createDateFormatter, findLocale } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { convertBCP47, languageChoices, languageCodeFor, setLanguage } from '$lib/utils/i18n';
-  import { AssetOrder } from '@frameleaf/sdk';
-  import { ThemePreference, themeManager } from '@frameleaf/ui';
-  import { onMount } from 'svelte';
-  import { locale as i18nLocale, t } from 'svelte-i18n';
 
-  let time = $state(new Date());
+  const REUPLOAD_DURATION_MS = 24 * 60 * 60 * 1000;
+
+  let clockNow = $state(new Date());
+  let updatingLanguage = $state(false);
 
   onMount(() => {
-    const interval = setInterval(() => {
-      time = new Date();
+    const tickHandle = setInterval(() => {
+      clockNow = new Date();
     }, 1000);
-
-    return () => {
-      clearInterval(interval);
-    };
+    return () => clearInterval(tickHandle);
   });
 
-  // a regional tag (ja-JP) selects its language file (ja)
-  const language = $derived(languageCodeFor($lang));
-  // FL-708 (B4): the shipped languages, plus the one in use if it isn't one of them.
-  const languageOptions = $derived(
-    languageChoices(language).map((entry) => ({ label: entry.name, value: convertBCP47(entry.code) })),
+  const normalizedLang = $derived(languageCodeFor($lang));
+  const languageOptionList = $derived(
+    languageChoices(normalizedLang).map((item) => ({
+      label: item.name,
+      value: convertBCP47(item.code),
+    })),
   );
-  let languageSelection = $derived(
-    languageOptions.some((option) => option.value === language) ? (language ?? 'en') : 'en',
+  let selectedLanguage = $derived(
+    languageOptionList.some((opt) => opt.value === normalizedLang) ? (normalizedLang ?? 'en') : 'en',
   );
-  let savingLanguage = $state(false);
-  const onLanguage = async (value: string) => {
-    if (savingLanguage) {
+
+  async function handleLanguageChange(nextCode: string) {
+    if (updatingLanguage) {
       return;
     }
-    const previousSelection = languageSelection;
-    languageSelection = value;
-    savingLanguage = true;
+    const prior = selectedLanguage;
+    selectedLanguage = nextCode;
+    updatingLanguage = true;
     try {
-      await saveNotificationLanguage(value);
-      $lang = value;
-      await setLanguage(value);
+      await saveNotificationLanguage(nextCode);
+      $lang = nextCode;
+      await setLanguage(nextCode);
       await invalidateAll();
     } catch (error) {
-      languageSelection = language ?? previousSelection;
+      selectedLanguage = normalizedLang ?? prior;
       handleError(error, $t('errors.unable_to_save_settings'));
     } finally {
-      savingLanguage = false;
+      updatingLanguage = false;
     }
-  };
+  }
 
-  const localeOptions = $derived.by(() => {
-    const names = new Intl.DisplayNames([convertBCP47(languageCodeFor($lang) ?? 'en')], { type: 'language' });
+  const regionOptionList = $derived.by(() => {
+    const displayNames = new Intl.DisplayNames([convertBCP47(languageCodeFor($lang) ?? 'en')], {
+      type: 'language',
+    });
     return locales
       .filter(({ code }) => Intl.NumberFormat.supportedLocalesOf(code).length > 0)
-      .map(({ name, code }) => ({ label: names.of(code) ?? name, value: code }));
+      .map(({ name, code }) => ({ label: displayNames.of(code) ?? name, value: code }));
   });
 
-  let editedLocale = $derived(findLocale($locale).code);
-  let sample: string = $derived(createDateFormatter(editedLocale).formatDateTime(time));
-  const customLocale = $derived(findLocale(editedLocale).code || fallbackLocale.code);
+  const activeRegionCode = $derived(findLocale($locale).code);
+  const formattedPreview = $derived(createDateFormatter(activeRegionCode).formatDateTime(clockNow));
+  const selectedRegion = $derived(findLocale(activeRegionCode).code || fallbackLocale.code);
 
-  // The account preferences on this page; "Show archived photos in search" is ACCOUNT-P3, "Let uploads
-  // bring back deleted photos" FL-556.
-  const albums = createOwnPreferencesDraft([
+  const accountPrefs = createOwnPreferencesDraft([
     'albums.defaultAssetOrder',
     'develop.importXmpEdits',
     'search.includeArchived',
@@ -119,27 +109,20 @@
     'display.hourCycle',
   ]);
 
-  /** FL-556: a 24-hour window, turned on here and off by itself (the server caps it at 24 hours). */
-  const REUPLOAD_WINDOW_MS = 24 * 60 * 60 * 1000;
-  const reuploadUntil = $derived(Date.parse(albums.draft['trash.reuploadUntil']));
-  const reuploadOpen = $derived(reuploadUntil > time.getTime());
+  const reuploadExpiryMs = $derived(Date.parse(accountPrefs.draft['trash.reuploadUntil']));
+  const reuploadActive = $derived(reuploadExpiryMs > clockNow.getTime());
 
-  /**
-   * ACCOUNT-P3: until "Open the library in" is chosen, the library opens in the layout used last on
-   * this device, so the choice shows that one.
-   */
-  const lastLayout = $derived.by((): LibraryLayout => {
+  const rememberedLayout = $derived.by((): LibraryLayout => {
     try {
-      const stored = JSON.parse(localStorage.getItem(libraryPreferenceKey(authManager.user.id)) ?? 'null');
-      return LIBRARY_LAYOUTS.includes(stored?.layout) ? stored.layout : DEFAULT_LIBRARY_LAYOUT;
+      const parsed = JSON.parse(localStorage.getItem(libraryPreferenceKey(authManager.user.id)) ?? 'null');
+      return LIBRARY_LAYOUTS.includes(parsed?.layout) ? parsed.layout : DEFAULT_LIBRARY_LAYOUT;
     } catch {
       return DEFAULT_LIBRARY_LAYOUT;
     }
   });
 </script>
 
-<!-- The Save bar is for the account preferences ("Show albums", "Show archived photos in search"); the rest of the page is kept on this device as it is chosen. -->
-<OwnPreferencesForm store={albums}>
+<OwnPreferencesForm store={accountPrefs}>
   <KitPage>
     <Section
       title={$t('frameleaf_prefs_look_appearance')}
@@ -159,21 +142,23 @@
             { value: ThemePreference.Dark, label: $t('frameleaf_prefs_look_theme_dark') },
           ]}
           value={themeManager.preference}
-          onChange={(value) => themeManager.setPreference(value as ThemePreference)}
+          onChange={(val) => themeManager.setPreference(val as ThemePreference)}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_language')} help={$t('frameleaf_prefs_look_language_help')}>
         <Select
           label={$t('frameleaf_prefs_look_language')}
-          value={languageSelection}
-          options={languageOptions}
-          disabled={savingLanguage}
-          onChange={onLanguage}
+          value={selectedLanguage}
+          options={languageOptionList}
+          disabled={updatingLanguage}
+          onChange={handleLanguageChange}
         />
       </Row>
+
       <Row
         label={$t('frameleaf_prefs_look_dates')}
-        help={$t('frameleaf_prefs_look_dates_help', { values: { sample } })}
+        help={$t('frameleaf_prefs_look_dates_help', { values: { sample: formattedPreview } })}
       >
         <SegmentedControl
           label={$t('frameleaf_prefs_look_dates')}
@@ -182,43 +167,45 @@
             { value: 'region', label: $t('frameleaf_prefs_look_dates_region') },
           ]}
           value={$locale === 'default' ? 'device' : 'region'}
-          onChange={(value) => ($locale = value === 'device' ? 'default' : fallbackLocale.code)}
+          onChange={(val) => ($locale = val === 'device' ? 'default' : fallbackLocale.code)}
         />
         {#if $locale !== 'default'}
           <Select
             label={$t('frameleaf_prefs_look_region')}
-            value={customLocale}
-            options={localeOptions}
-            onChange={(value) => ($locale = value)}
+            value={selectedRegion}
+            options={regionOptionList}
+            onChange={(val) => ($locale = val)}
           />
         {/if}
       </Row>
-      <!-- FL-783: the account's date order and clock, whatever the language (prototype preferences.jsx). -->
+
       <Row label={$t('frameleaf_prefs_look_date_format')} help={$t('frameleaf_prefs_look_date_format_help')}>
         <Select
           label={$t('frameleaf_prefs_look_date_format')}
-          value={albums.draft['display.dateFormat']}
+          value={accountPrefs.draft['display.dateFormat']}
           options={[
             { value: 'auto', label: $t('frameleaf_prefs_look_format_auto') },
             { value: 'iso', label: '2026-11-01' },
             { value: 'dmy', label: '01/11/2026' },
             { value: 'mdy', label: '11/01/2026' },
           ]}
-          onChange={(value) => albums.set('display.dateFormat', value as DisplayFormat['dateFormat'])}
+          onChange={(val) => accountPrefs.set('display.dateFormat', val as DisplayFormat['dateFormat'])}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_time_format')} help={$t('frameleaf_prefs_look_time_format_help')}>
         <Select
           label={$t('frameleaf_prefs_look_time_format')}
-          value={albums.draft['display.hourCycle']}
+          value={accountPrefs.draft['display.hourCycle']}
           options={[
             { value: 'auto', label: $t('frameleaf_prefs_look_format_auto') },
             { value: 'h12', label: $t('frameleaf_prefs_look_time_format_h12') },
             { value: 'h23', label: $t('frameleaf_prefs_look_time_format_h23') },
           ]}
-          onChange={(value) => albums.set('display.hourCycle', value as DisplayFormat['hourCycle'])}
+          onChange={(val) => accountPrefs.set('display.hourCycle', val as DisplayFormat['hourCycle'])}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_system_font')} help={$t('frameleaf_prefs_look_system_font_help')}>
         {#snippet details()}
           <span class="font-samples" aria-hidden="true">
@@ -235,14 +222,15 @@
         <Switch
           label={$t('frameleaf_prefs_look_system_font')}
           checked={$systemFont}
-          onChange={(value) => ($systemFont = value)}
+          onChange={(val) => ($systemFont = val)}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_motion')} help={$t('frameleaf_prefs_look_motion_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_motion')}
           checked={$reduceMotion}
-          onChange={(value) => ($reduceMotion = value)}
+          onChange={(val) => ($reduceMotion = val)}
         />
       </Row>
     </Section>
@@ -256,10 +244,11 @@
             { value: 'browse', label: $t('frameleaf_library_layout_browse') },
             { value: 'work', label: $t('frameleaf_library_layout_work') },
           ]}
-          value={$libraryStartLayout ?? lastLayout}
-          onChange={(value) => ($libraryStartLayout = value as LibraryLayout)}
+          value={$libraryStartLayout ?? rememberedLayout}
+          onChange={(val) => ($libraryStartLayout = val as LibraryLayout)}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_albums')} help={$t('frameleaf_prefs_look_albums_help')}>
         <SegmentedControl
           label={$t('frameleaf_prefs_look_albums')}
@@ -267,10 +256,11 @@
             { value: AssetOrder.Desc, label: $t('newest_first') },
             { value: AssetOrder.Asc, label: $t('oldest_first') },
           ]}
-          value={albums.draft['albums.defaultAssetOrder']}
-          onChange={(value) => albums.set('albums.defaultAssetOrder', value as AssetOrder)}
+          value={accountPrefs.draft['albums.defaultAssetOrder']}
+          onChange={(val) => accountPrefs.set('albums.defaultAssetOrder', val as AssetOrder)}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_quick_filters')} help={$t('frameleaf_prefs_look_quick_filters_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_quick_filters')}
@@ -278,6 +268,7 @@
           onChange={(quickFilters) => libraryView.set({ quickFilters })}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_file_names')} help={$t('frameleaf_prefs_look_file_names_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_file_names')}
@@ -285,48 +276,47 @@
           onChange={(workNames) => libraryView.set({ workNames })}
         />
       </Row>
+
       <Row label={$t('frameleaf_prefs_look_archived')} help={$t('frameleaf_prefs_look_archived_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_archived')}
-          checked={albums.draft['search.includeArchived']}
-          onChange={(value) => albums.set('search.includeArchived', value)}
+          checked={accountPrefs.draft['search.includeArchived']}
+          onChange={(val) => accountPrefs.set('search.includeArchived', val)}
         />
       </Row>
+
       {#if featureFlagsManager.value.assistant}
-        <!-- FL-918: the same choice as the Library Assistant / Classic search switch on the search page. -->
         <Row
           label={$t('frameleaf_prefs_look_classic_search')}
           help={$t('frameleaf_prefs_look_classic_search_help', { values: { name: $t('frameleaf_assistant_name') } })}
         >
           <Switch
             label={$t('frameleaf_prefs_look_classic_search')}
-            checked={albums.draft['search.classic']}
-            onChange={(value) => albums.set('search.classic', value)}
+            checked={accountPrefs.draft['search.classic']}
+            onChange={(val) => accountPrefs.set('search.classic', val)}
           />
         </Row>
       {/if}
     </Section>
 
-    <!-- FL-1986 (prototype `settings-v2/server/preferences.jsx`, "Boards"). -->
     <Section title={$t('frameleaf_pro_title')}>
       <Row
         label={$t('frameleaf_prefs_look_boards_in_photos')}
         help={$t(
-          albums.draft['boards.showInPhotos']
+          accountPrefs.draft['boards.showInPhotos']
             ? 'frameleaf_prefs_look_boards_in_photos_on_help'
             : 'frameleaf_prefs_look_boards_in_photos_help',
         )}
       >
         <Switch
           label={$t('frameleaf_prefs_look_boards_in_photos')}
-          checked={albums.draft['boards.showInPhotos']}
-          held={albums.saving}
-          onChange={(value) => albums.set('boards.showInPhotos', value)}
+          checked={accountPrefs.draft['boards.showInPhotos']}
+          held={accountPrefs.saving}
+          onChange={(val) => accountPrefs.set('boards.showInPhotos', val)}
         />
       </Row>
     </Section>
 
-    <!-- FL-852 (prototype `settings-v2/quick-wins.jsx`, "Badges on photo tiles"): kept on this device. -->
     <TileBadgesSettings />
 
     <Section title={$t('frameleaf_prefs_look_media')}>
@@ -334,35 +324,31 @@
         <Switch
           label={$t('frameleaf_prefs_look_full_quality')}
           checked={$alwaysLoadOriginalFile}
-          onChange={(value) => ($alwaysLoadOriginalFile = value)}
+          onChange={(val) => ($alwaysLoadOriginalFile = val)}
         />
       </Row>
       <Row label={$t('frameleaf_prefs_look_hover')} help={$t('frameleaf_prefs_look_hover_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_hover')}
           checked={$playVideoThumbnailOnHover}
-          onChange={(value) => ($playVideoThumbnailOnHover = value)}
+          onChange={(val) => ($playVideoThumbnailOnHover = val)}
         />
       </Row>
       <Row label={$t('frameleaf_prefs_look_auto_play')} help={$t('frameleaf_prefs_look_auto_play_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_auto_play')}
           checked={$autoPlayVideo}
-          onChange={(value) => ($autoPlayVideo = value)}
+          onChange={(val) => ($autoPlayVideo = val)}
         />
       </Row>
       <Row label={$t('frameleaf_prefs_look_loop')} help={$t('frameleaf_prefs_look_loop_help')}>
-        <Switch
-          label={$t('frameleaf_prefs_look_loop')}
-          checked={$loopVideo}
-          onChange={(value) => ($loopVideo = value)}
-        />
+        <Switch label={$t('frameleaf_prefs_look_loop')} checked={$loopVideo} onChange={(val) => ($loopVideo = val)} />
       </Row>
       <Row label={$t('frameleaf_prefs_look_original_video')} help={$t('frameleaf_prefs_look_original_video_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_original_video')}
           checked={$alwaysLoadOriginalVideo}
-          onChange={(value) => ($alwaysLoadOriginalVideo = value)}
+          onChange={(val) => ($alwaysLoadOriginalVideo = val)}
         />
       </Row>
     </Section>
@@ -371,8 +357,8 @@
       <Row label={$t('frameleaf_develop_import_setting')} help={$t('frameleaf_develop_import_description')}>
         <Switch
           label={$t('frameleaf_develop_import_setting')}
-          checked={albums.draft['develop.importXmpEdits']}
-          onChange={(value) => albums.set('develop.importXmpEdits', value)}
+          checked={accountPrefs.draft['develop.importXmpEdits']}
+          onChange={(val) => accountPrefs.set('develop.importXmpEdits', val)}
         />
       </Row>
 
@@ -380,18 +366,19 @@
         <Switch
           label={$t('frameleaf_prefs_look_ask_delete')}
           checked={$showDeleteModal}
-          onChange={(value) => ($showDeleteModal = value)}
+          onChange={(val) => ($showDeleteModal = val)}
         />
       </Row>
+
       <Row
         label={$t('frameleaf_prefs_look_reupload')}
-        help={reuploadOpen
+        help={reuploadActive
           ? $t('frameleaf_prefs_look_reupload_help_on', {
               values: {
                 until: formatDateTime(
-                  new Date(reuploadUntil),
+                  new Date(reuploadExpiryMs),
                   { weekday: 'short', hour: 'numeric', minute: '2-digit' },
-                  $i18nLocale ?? 'default',
+                  $activeI18nLocale ?? 'default',
                 ),
               },
             })
@@ -399,9 +386,12 @@
       >
         <Switch
           label={$t('frameleaf_prefs_look_reupload')}
-          checked={reuploadOpen}
-          onChange={(value) =>
-            albums.set('trash.reuploadUntil', value ? new Date(Date.now() + REUPLOAD_WINDOW_MS).toISOString() : '')}
+          checked={reuploadActive}
+          onChange={(enabled) =>
+            accountPrefs.set(
+              'trash.reuploadUntil',
+              enabled ? new Date(Date.now() + REUPLOAD_DURATION_MS).toISOString() : '',
+            )}
         />
       </Row>
     </Section>
@@ -414,6 +404,7 @@
     gap: var(--fl-space-2);
     margin-top: var(--fl-space-3);
   }
+
   .font-sample {
     display: flex;
     flex-wrap: wrap;
@@ -425,18 +416,22 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
   }
+
   .font-sample.is-on {
     border-color: var(--fl-accent);
   }
+
   .font-sample small {
     min-width: 72px;
     color: var(--fl-muted);
     font-family: var(--fl-family-ui);
     font-size: var(--fl-font-small);
   }
+
   .font-sample.is-frameleaf {
     font-family: 'Inter', sans-serif;
   }
+
   .font-sample.is-system {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
   }

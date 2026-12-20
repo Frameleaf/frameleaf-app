@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
-const address = process.env.IMMICH_TEST_POSTGRES_URL;
+const address = process.env.FRAMELEAF_TEST_POSTGRES_URL;
 if (!address) throw new Error('FL111 requires the root-owned migrated template URL');
 const url = new URL(address);
 if (!['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('FL111 refuses nonlocal test PostgreSQL');

@@ -7,109 +7,89 @@ import { BaseService } from 'src/services/base.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const CROP_EDIT = {
+  action: AssetEditAction.Crop,
+  parameters: { height: 1, width: 1, x: 1, y: 1 },
+} as const;
 
-const setup = (db?: Kysely<DB>) => {
+const MULTI_EDITS = [
+  CROP_EDIT,
+  { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
+  { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
+] as const;
+
+let sharedDb: Kysely<DB>;
+
+function createHarness(db: Kysely<DB> = sharedDb) {
   const { ctx } = newMediumService(BaseService, {
-    database: db || defaultDatabase,
+    database: db,
     real: [],
     mock: [LoggingRepository],
   });
-  return { ctx, sut: ctx.get(AssetEditRepository) };
-};
+  const repo = ctx.get(AssetEditRepository);
+
+  const seedAsset = async () => {
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    return asset;
+  };
+
+  const readEditedFlag = async (assetId: string) => {
+    const row = await ctx.database
+      .selectFrom('asset')
+      .select('isEdited')
+      .where('id', '=', assetId)
+      .executeTakeFirstOrThrow();
+    return row.isEdited;
+  };
+
+  return { ctx, repo, seedAsset, readEditedFlag };
+}
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(AssetEditRepository.name, () => {
   describe('replaceAll', () => {
-    it('should set isEdited on insert', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+    it('marks the asset as edited when saving a single edit', async () => {
+      const { repo, seedAsset, readEditedFlag } = createHarness();
+      const asset = await seedAsset();
 
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: false });
-
-      await sut.replaceAll(asset.id, [
-        { action: AssetEditAction.Crop, parameters: { height: 1, width: 1, x: 1, y: 1 } },
-      ]);
-
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: true });
+      await expect(readEditedFlag(asset.id)).resolves.toBe(false);
+      await repo.replaceAll(asset.id, [CROP_EDIT]);
+      await expect(readEditedFlag(asset.id)).resolves.toBe(true);
     });
 
-    it('should set isEdited when inserting multiple edits', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+    it('marks the asset as edited when saving several edits at once', async () => {
+      const { repo, seedAsset, readEditedFlag } = createHarness();
+      const asset = await seedAsset();
 
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: false });
-
-      await sut.replaceAll(asset.id, [
-        { action: AssetEditAction.Crop, parameters: { height: 1, width: 1, x: 1, y: 1 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ]);
-
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: true });
+      await expect(readEditedFlag(asset.id)).resolves.toBe(false);
+      await repo.replaceAll(asset.id, [...MULTI_EDITS]);
+      await expect(readEditedFlag(asset.id)).resolves.toBe(true);
     });
 
-    it('should keep isEdited when removing some edits', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+    it('preserves isEdited when replacing a multi-step list with a smaller non-empty list', async () => {
+      const { repo, seedAsset, readEditedFlag } = createHarness();
+      const asset = await seedAsset();
 
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: false });
+      await expect(readEditedFlag(asset.id)).resolves.toBe(false);
+      await repo.replaceAll(asset.id, [...MULTI_EDITS]);
+      await expect(readEditedFlag(asset.id)).resolves.toBe(true);
 
-      await sut.replaceAll(asset.id, [
-        { action: AssetEditAction.Crop, parameters: { height: 1, width: 1, x: 1, y: 1 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ]);
-
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: true });
-
-      await sut.replaceAll(asset.id, [
-        { action: AssetEditAction.Crop, parameters: { height: 1, width: 1, x: 1, y: 1 } },
-      ]);
-
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: true });
+      await repo.replaceAll(asset.id, [CROP_EDIT]);
+      await expect(readEditedFlag(asset.id)).resolves.toBe(true);
     });
 
-    it('should set isEdited to false if all edits are deleted', async () => {
-      const { ctx, sut } = setup();
-      const { user } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user.id });
+    it('clears isEdited when replacing edits with an empty list', async () => {
+      const { repo, seedAsset, readEditedFlag } = createHarness();
+      const asset = await seedAsset();
 
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: false });
-
-      await sut.replaceAll(asset.id, [
-        { action: AssetEditAction.Crop, parameters: { height: 1, width: 1, x: 1, y: 1 } },
-        { action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Horizontal } },
-        { action: AssetEditAction.Rotate, parameters: { angle: 90 } },
-      ]);
-
-      await sut.replaceAll(asset.id, []);
-
-      await expect(
-        ctx.database.selectFrom('asset').select('isEdited').where('id', '=', asset.id).executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ isEdited: false });
+      await expect(readEditedFlag(asset.id)).resolves.toBe(false);
+      await repo.replaceAll(asset.id, [...MULTI_EDITS]);
+      await repo.replaceAll(asset.id, []);
+      await expect(readEditedFlag(asset.id)).resolves.toBe(false);
     });
   });
 });

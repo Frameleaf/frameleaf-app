@@ -16,7 +16,7 @@ const HOLD_MS = 7000;
 
 /** One session with the production pool's defaults, so the session withLock reserves is the one checked afterwards. */
 const singleSession = (suffix: string) => {
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/frameleaf_${suffix}`;
   return new Kysely<DB>({
     dialect: new PostgresJSDialect({

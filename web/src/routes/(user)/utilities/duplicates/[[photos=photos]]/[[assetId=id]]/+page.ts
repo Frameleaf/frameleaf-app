@@ -1,4 +1,4 @@
 import { redirectUtility } from '$lib/frameleaf/utilities-redirect';
-import type { PageLoad } from './$types';
+import type { PageLoad as RouteLoad } from './$types';
 
-export const load = (async ({ url, params }) => redirectUtility(url, 'duplicates', params.assetId)) satisfies PageLoad;
+export const load: RouteLoad = (event) => redirectUtility(event.url, 'duplicates', event.params.assetId);

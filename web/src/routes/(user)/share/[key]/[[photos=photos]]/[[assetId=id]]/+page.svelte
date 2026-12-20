@@ -1,12 +1,8 @@
 <script lang="ts">
-  import SharedLinkPage from '$lib/components/pages/SharedLinkPage.svelte';
-  import type { PageData } from './$types';
+  import SharedLinkView from '$lib/components/pages/SharedLinkPage.svelte';
+  import type { PageData as SharePageData } from './$types';
 
-  type Props = {
-    data: PageData;
-  };
-
-  let { data }: Props = $props();
+  const { data: shareData }: { data: SharePageData } = $props();
 </script>
 
-<SharedLinkPage {data} />
+<SharedLinkView data={shareData} />

@@ -296,7 +296,7 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'frameleafCloud.signIn.invitedStorageQuota',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/sections/UsersSection.svelte',
-    evidence: 'signIn.invitedStorageQuota = value',
+    evidence: 'signIn.invitedStorageQuota = quota',
   },
   {
     pattern: 'libraryCare.askPhones',
@@ -433,13 +433,13 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'help.askEnabled',
     kind: 'control',
     file: 'src/routes/admin/system-settings/ServerSettings.svelte',
-    evidence: 'help.askEnabled = value',
+    evidence: 'helpDraft.askEnabled = enabled',
   },
   {
     pattern: 'icloud.enabled',
     kind: 'control',
     file: 'src/routes/admin/system-settings/ServerSettings.svelte',
-    evidence: 'icloud.enabled = value',
+    evidence: 'icloudDraft.enabled = enabled',
   },
   {
     pattern: 'ffmpeg.accel',
@@ -1275,7 +1275,7 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'newVersionCheck.frequency',
     kind: 'control',
     file: 'src/routes/admin/system-settings/NewVersionCheckSettings.svelte',
-    evidence: 'check.frequency = ',
+    evidence: 'newVersionCheck.frequency = ',
   },
   // FL-363: Computers & background work › Overnight schedule.
   {
@@ -1489,7 +1489,7 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'oauth.defaultStorageQuota',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/sections/UsersSection.svelte',
-    evidence: 'draft.oauth.defaultStorageQuota = value',
+    evidence: 'draft.oauth.defaultStorageQuota = quota',
   },
   {
     pattern: 'oauth.enabled',
@@ -1617,7 +1617,7 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'server.externalDomain',
     kind: 'control',
     file: 'src/routes/admin/system-settings/ServerSettings.svelte',
-    evidence: 'settingsDraft.draft.server.externalDomain = value.trim()',
+    evidence: 'draftStore.draft.server.externalDomain = value.trim()',
   },
   {
     pattern: 'server.lanDiscovery',
@@ -1820,7 +1820,7 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'user.newUserStorageQuota',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/sections/UsersSection.svelte',
-    evidence: 'draft.user.newUserStorageQuota = value',
+    evidence: 'draft.user.newUserStorageQuota = quota',
   },
 ]);
 
@@ -2015,7 +2015,7 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     pattern: 'notifications.locale',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/AppSettings.svelte',
-    evidence: 'saveNotificationLanguage(value)',
+    evidence: 'saveNotificationLanguage(nextCode)',
   },
   {
     pattern: 'people.enabled',

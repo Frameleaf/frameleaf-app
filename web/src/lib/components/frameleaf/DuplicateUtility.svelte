@@ -1,14 +1,10 @@
 <script lang="ts">
-  import { page } from '$app/state';
-  /**
-   * Utilities → Duplicate review (FL-61). The page is the prototype's fast duplicate review; the
-   * review itself, its queue, decisions and undo live in `DuplicateReview`. This page owns the route:
-   * its title, the Frameleaf theme, and the viewer a photo opens in, stepping through its own group.
-   */
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import DuplicateReview from '$lib/components/frameleaf/DuplicateReview.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import type { ReviewGroup } from '$lib/frameleaf/duplicate-review';
+  import type { UtilityData } from '$lib/frameleaf/utilities-load';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -19,69 +15,83 @@
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import { getAssetInfo, QueueName, type AssetResponseDto } from '@frameleaf/sdk';
-  import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
-  import type { UtilityData } from '$lib/frameleaf/utilities-load';
-  type PageData = Extract<UtilityData, { tool: 'duplicates' }>;
 
-  type Props = {
-    data: PageData;
-  };
+  type DuplicatesPageData = Extract<UtilityData, { tool: 'duplicates' }>;
 
-  let { data }: Props = $props();
+  interface Props {
+    data: DuplicatesPageData;
+  }
 
-  /** The group the viewer steps through: the photos of the group the open photo came from. */
-  let viewing = $state<AssetResponseDto[]>([]);
+  const { data }: Props = $props();
 
-  const openAsset = async (asset: AssetResponseDto, group: ReviewGroup) => {
-    viewing = group.assets;
+  let activeGroupAssets = $state<AssetResponseDto[]>([]);
+
+  const viewerCursor = $derived({
+    current: assetViewerManager.asset!,
+    nextAsset: getNextAsset(activeGroupAssets, assetViewerManager.asset),
+    previousAsset: getPreviousAsset(activeGroupAssets, assetViewerManager.asset),
+  });
+
+  const stripAssets = $derived(activeGroupAssets.map((item) => toTimelineAsset(item)));
+
+  const handleOpenAsset = async (asset: AssetResponseDto, group: ReviewGroup) => {
+    activeGroupAssets = group.assets;
     try {
-      const info = await getAssetInfo({ ...authManager.params, id: asset.id });
-      assetViewerManager.setAsset(info);
-      await navigate({ targetRoute: 'current', assetId: info.id });
+      const detailed = await getAssetInfo({ ...authManager.params, id: asset.id });
+      assetViewerManager.setAsset(detailed);
+      await navigate({ targetRoute: 'current', assetId: detailed.id });
     } catch (error) {
       handleError(error, $t('errors.failed_to_load_asset'));
     }
   };
 
-  const onRandom = async () => {
-    if (viewing.length === 0) {
-      return;
+  const handlePickRandom = async () => {
+    if (activeGroupAssets.length === 0) {
+      return undefined;
     }
-    const asset = viewing[Math.floor(Math.random() * viewing.length)];
-    const info = await getAssetInfo({ ...authManager.params, id: asset.id });
-    assetViewerManager.setAsset(info);
-    await navigate({ targetRoute: 'current', assetId: info.id });
-    return { id: info.id };
+    const picked = activeGroupAssets[Math.floor(Math.random() * activeGroupAssets.length)];
+    const detailed = await getAssetInfo({ ...authManager.params, id: picked.id });
+    assetViewerManager.setAsset(detailed);
+    await navigate({ targetRoute: 'current', assetId: detailed.id });
+    return { id: detailed.id };
   };
 
-  const assetCursor = $derived({
-    current: assetViewerManager.asset!,
-    nextAsset: getNextAsset(viewing, assetViewerManager.asset),
-    previousAsset: getPreviousAsset(viewing, assetViewerManager.asset),
+  const handleCloseViewer = () => {
+    assetViewerManager.showAssetViewer(false);
+    handlePromiseError(navigate({ targetRoute: 'current', assetId: null }));
+  };
+
+  const handleAssetUpdated = (updated: AssetResponseDto) => {
+    assetViewerManager.setAsset(updated);
+  };
+
+  $effect(() => {
+    return () => {
+      assetViewerManager.showAssetViewer(false);
+    };
   });
 
-  onDestroy(() => assetViewerManager.showAssetViewer(false));
   $effect(() => {
-    const id = page.url.searchParams.get('assetId');
-    if (!id) {
+    const requestedId = page.url.searchParams.get('assetId');
+    if (!requestedId) {
       assetViewerManager.showAssetViewer(false);
       return;
     }
-    let active = true;
-    void getAssetInfo({ ...authManager.params, id })
-      .then((asset) => {
-        if (active) {
-          assetViewerManager.setAsset(asset);
+    let current = true;
+    void getAssetInfo({ ...authManager.params, id: requestedId })
+      .then((detailed) => {
+        if (current) {
+          assetViewerManager.setAsset(detailed);
         }
       })
       .catch(() => {
-        if (active) {
+        if (current) {
           assetViewerManager.showAssetViewer(false);
         }
       });
     return () => {
-      active = false;
+      current = false;
     };
   });
 </script>
@@ -93,7 +103,7 @@
     history={data.history}
     trashEnabled={featureFlagsManager.value.trash}
     keyboardPaused={assetViewerManager.isViewing}
-    onOpen={(asset, group) => void openAsset(asset, group)}
+    onOpen={(asset, group) => void handleOpenAsset(asset, group)}
     onOpenTrash={() => void goto(Route.trash())}
     onRunDetection={authManager.user.isAdmin
       ? () => void goto(Route.viewQueue({ name: QueueName.DuplicateDetection }))
@@ -105,15 +115,12 @@
   {#await import('$lib/components/asset-viewer/AssetViewer.svelte') then { default: AssetViewer }}
     <Portal target="body">
       <AssetViewer
-        cursor={assetCursor}
-        filmstripAssets={viewing.map((asset) => toTimelineAsset(asset))}
-        showNavigation={viewing.length > 1}
-        {onRandom}
-        onClose={() => {
-          assetViewerManager.showAssetViewer(false);
-          handlePromiseError(navigate({ targetRoute: 'current', assetId: null }));
-        }}
-        onAssetUpdate={(updatedAsset) => assetViewerManager.setAsset(updatedAsset)}
+        cursor={viewerCursor}
+        filmstripAssets={stripAssets}
+        showNavigation={activeGroupAssets.length > 1}
+        onRandom={handlePickRandom}
+        onClose={handleCloseViewer}
+        onAssetUpdate={handleAssetUpdated}
       />
     </Portal>
   {/await}

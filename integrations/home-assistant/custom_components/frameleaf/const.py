@@ -30,4 +30,4 @@ IMAGE_ROTATE: Final = timedelta(minutes=10)
 EVENT_FRAMELEAF: Final = "frameleaf_event"
 # a signed message older (or newer) than this is refused, so a captured one cannot be replayed later
 SIGNATURE_TOLERANCE_SECONDS: Final = 300
-WEBHOOK_METHOD: Final = "immich-plugin-core#webhook"
+WEBHOOK_METHOD: Final = "frameleaf-plugin-core#webhook"

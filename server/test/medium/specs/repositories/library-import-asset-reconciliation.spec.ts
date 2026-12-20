@@ -199,7 +199,7 @@ it('reconciles every original, microsecond clocks, manual metadata and quota aft
 
 it('keeps source wall clocks and microseconds through the production driver in a non-UTC process zone', async () => {
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${name}`;
   const { db: connection, close } = connectImportDatabase(url.href, false);
   const zone = process.env.TZ;

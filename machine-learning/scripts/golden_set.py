@@ -10,8 +10,9 @@ Models come from the configured model source (the Frameleaf organisation on Hugg
 revisions pinned in server/resources/desktop/model-catalogue.json, and each downloaded model file is
 checked against the byte sizes and SHA-256 recorded there. The catalogue revision is part of each model's
 identity; Frameleaf's Hugging Face repositories hold the same files under their own commits, so each pinned
-revision is fetched at its matching commit (the same table as frameleaf-desktop's HUGGING_FACE_REVISIONS). Vectors are the raw model output rows, exactly as the
-service returns them and the server stores them (not L2 normalised).
+revision is fetched at its matching commit (the same table as frameleaf-desktop's HUGGING_FACE_REVISIONS).
+Vectors are the raw model output rows, exactly as the service returns them and the server stores them
+(not L2 normalised).
 
 Output: one <id>.json per image plus manifest.json in --output.
 """

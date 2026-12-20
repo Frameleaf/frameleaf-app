@@ -1,71 +1,62 @@
-import { Tag } from 'src/database.js';
-import { TagResponseDto } from 'src/dtos/tag.dto.js';
+import type { Tag } from 'src/database.js';
+import type { TagResponseDto } from 'src/dtos/tag.dto.js';
 import { newUuidV7 } from 'test/small.factory.js';
 
-const parent = Object.freeze<Tag>({
-  id: 'tag-parent',
-  createdAt: new Date('2021-01-01T00:00:00Z'),
-  updatedAt: new Date('2021-01-01T00:00:00Z'),
-  value: 'Parent',
-  color: null,
-  parentId: null,
-});
+const TAG_EPOCH_ISO = '2021-01-01T00:00:00.000Z';
 
-const child = Object.freeze<Tag>({
-  id: 'tag-child',
-  createdAt: new Date('2021-01-01T00:00:00Z'),
-  updatedAt: new Date('2021-01-01T00:00:00Z'),
-  value: 'Parent/Child',
-  color: null,
-  parentId: parent.id,
-});
+function createTagDate(): Date {
+  return new Date('2021-01-01T00:00:00Z');
+}
 
-const tag = {
-  id: 'tag-1',
-  createdAt: new Date('2021-01-01T00:00:00Z'),
-  updatedAt: new Date('2021-01-01T00:00:00Z'),
-  value: 'Tag1',
-  color: null,
-  parentId: null,
-};
+function createTagEntity(overrides: Partial<Tag> & Pick<Tag, 'id' | 'value'>): Tag {
+  return {
+    createdAt: createTagDate(),
+    updatedAt: createTagDate(),
+    color: null,
+    parentId: null,
+    ...overrides,
+  };
+}
 
-const color = {
-  id: 'tag-1',
-  createdAt: new Date('2021-01-01T00:00:00Z'),
-  updatedAt: new Date('2021-01-01T00:00:00Z'),
-  value: 'Tag1',
-  color: '#000000',
-  parentId: null,
-};
+function createTagResponse(overrides: Partial<TagResponseDto> & Pick<TagResponseDto, 'id' | 'name' | 'value'>) {
+  return Object.freeze<TagResponseDto>({
+    createdAt: TAG_EPOCH_ISO,
+    updatedAt: TAG_EPOCH_ISO,
+    ...overrides,
+  });
+}
 
-const upsert = {
+const parentTag = Object.freeze<Tag>(createTagEntity({ id: 'tag-parent', value: 'Parent' }));
+const childTag = Object.freeze<Tag>(
+  createTagEntity({ id: 'tag-child', value: 'Parent/Child', parentId: parentTag.id }),
+);
+const baseTag = createTagEntity({ id: 'tag-1', value: 'Tag1' });
+const coloredTag = createTagEntity({ id: 'tag-1', value: 'Tag1', color: '#000000' });
+
+const upsertMeta = {
   userId: 'tag-user',
   updateId: newUuidV7(),
 };
 
 export const tagStub = {
-  tag,
-  tagCreate: { ...tag, ...upsert },
-  color,
-  colorCreate: { ...color, ...upsert },
-  parentUpsert: { ...parent, ...upsert },
-  childUpsert: { ...child, ...upsert },
+  tag: baseTag,
+  tagCreate: { ...baseTag, ...upsertMeta },
+  color: coloredTag,
+  colorCreate: { ...coloredTag, ...upsertMeta },
+  parentUpsert: { ...parentTag, ...upsertMeta },
+  childUpsert: { ...childTag, ...upsertMeta },
 };
 
 export const tagResponseStub = {
-  tag1: Object.freeze<TagResponseDto>({
+  tag1: createTagResponse({
     id: 'tag-1',
-    createdAt: '2021-01-01T00:00:00.000Z',
-    updatedAt: '2021-01-01T00:00:00.000Z',
     name: 'Tag1',
     value: 'Tag1',
   }),
-  color1: Object.freeze<TagResponseDto>({
+  color1: createTagResponse({
     id: 'tag-1',
-    createdAt: '2021-01-01T00:00:00.000Z',
-    updatedAt: '2021-01-01T00:00:00.000Z',
-    color: '#000000',
     name: 'Tag1',
     value: 'Tag1',
+    color: '#000000',
   }),
 };

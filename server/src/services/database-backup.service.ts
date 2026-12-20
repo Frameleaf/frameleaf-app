@@ -48,12 +48,85 @@ import {
 import { advanceExecutionProgress, executionSignal } from 'src/utils/execution-signal.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 
-/** FL-71 (CC-9): how often a backup should be proved to restore before the Overview asks again. */
+/** Required cadence (in days) between verified restore tests before Overview flags a reminder. */
 export const RESTORE_VERIFICATION_INTERVAL_DAYS = 90;
 
+/** Naming contract for temporary restore-drill scratch databases. */
+export const DRILL_DATABASE_NAME = /^frameleaf_drill_[\da-f]{32}$/;
+
+export type DatabaseRestoreFence = { backendPid: number; assert: () => Promise<void> };
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const GEODATA_STAGING_TABLE = 'geodata_places_tmp';
+const DUMP_COMPLETE_MARKER = /-- PostgreSQL database dump complete/;
+const DUMP_TAIL_BYTES = 4096;
+const CANONICAL_SCAN_TAIL_BYTES = 8192;
+const FAILED_BACKUP_IDLE_MS = 60 * 60 * 1000;
+const VERIFY_HEARTBEAT_MS = 5 * 60 * 1000;
+const MAX_UPLOAD_COLLISION_RETRIES = 1000;
+const SNAPSHOT_ID_PATTERN = /^[\da-f]+-[\da-f]+-\d+$/i;
+const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const EXTENSION_NAME_PATTERN = /^[a-z\d_-]+$/;
+const EXTENSION_DDL_PATTERN =
+  /^(?:DROP EXTENSION IF EXISTS|CREATE EXTENSION IF NOT EXISTS|COMMENT ON EXTENSION) [^;]*;$/;
+const RESTRICT_METACOMMAND_PATTERN = /^\\(?:un)?restrict(?:\s+\w+)?\s*$/;
+const FRAMELEAF_LEDGER_PATTERN = /CREATE TABLE (?:public\.)?"?frameleaf_migrations"?\s*\(/;
+const PG19_DUMP_HEADER_PATTERN = /-- Dumped from database version 19(?:[.\s]|beta|rc)/;
+const LEGACY_SCHEMA_PATTERN = /CREATE SCHEMA "?immich_fork"?|CREATE TABLE (?:public\.)?"?kysely_migrations"?\s*\(/;
+const VANISHED_RELATION_PATTERN = /pg_dump[\s\S]*relation "[^"]+" does not exist/;
+
+const FORBIDDEN_DRILL_STATEMENTS = [
+  /\b(?:FROM|TO)\s+PROGRAM\b/i,
+  /\bALTER\s+SYSTEM\b/i,
+  /\b(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP|DATABASE|TABLESPACE|SUBSCRIPTION|SERVER|FOREIGN\s+DATA\s+WRAPPER|EVENT\s+TRIGGER)\b/i,
+  /\b(?:SET|RESET)\s+(?:LOCAL\s+|SESSION\s+)?(?:ROLE|SESSION\s+AUTHORIZATION)\b/i,
+  /^\s*DO\b/i,
+  /^\s*LOAD\b/i,
+  /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[\s\S]*\bLANGUAGE\s+(?!sql\b|plpgsql\b)["\w]+/i,
+];
+
+const isVanishedRelationError = (error: unknown): boolean =>
+  error instanceof Error && VANISHED_RELATION_PATTERN.test(error.message);
+
+const isAllowedCopyStatement = (statement: string): boolean =>
+  !/^\s*COPY\b/i.test(statement) || /^\s*COPY\s[^;]*\sFROM\s+stdin\s*$/i.test(statement);
+
+const buildDropConnectionsSql = (backendPid = 0): string => `
+  -- drop all other database connections
+  SELECT pg_terminate_backend(pid)
+  FROM pg_stat_activity
+  WHERE datname = current_database()
+    AND pid <> pg_backend_pid()${backendPid ? ` AND pid <> ${backendPid}` : ''};
+`;
+
+const buildResetSchemaSql = (username: string): string => `
+  -- re-create the default schema
+  DROP SCHEMA public CASCADE;
+  CREATE SCHEMA public;
+
+  -- restore access to schema
+  GRANT ALL ON SCHEMA public TO "${username.replaceAll('"', '""')}";
+  GRANT ALL ON SCHEMA public TO public;
+`;
+
+async function* prependRestorePrelude(inputStream: Readable, databaseUsername: string, fence?: DatabaseRestoreFence) {
+  try {
+    await fence?.assert();
+    yield buildDropConnectionsSql(fence?.backendPid);
+    yield buildResetSchemaSql(databaseUsername);
+    for await (const chunk of inputStream) {
+      await fence?.assert();
+      yield chunk;
+    }
+    await fence?.assert();
+  } finally {
+    inputStream.destroy();
+  }
+}
+
 /**
- * When the next restore test is due and whether it is overdue: never proved (either part) is due
- * now; otherwise the older of the two records plus the interval.
+ * Computes when the next restore verification is due and whether it is currently overdue.
+ * Unverified metadata or originals are immediately overdue; otherwise due at the older timestamp + 90 days.
  */
 export const restoreVerificationDue = (
   record: { metadataVerifiedAt?: string | null; originalsVerifiedAt?: string | null },
@@ -62,28 +135,10 @@ export const restoreVerificationDue = (
   if (!record.metadataVerifiedAt || !record.originalsVerifiedAt) {
     return { dueAt: null, overdue: true };
   }
-  const oldest = Math.min(Date.parse(record.metadataVerifiedAt), Date.parse(record.originalsVerifiedAt));
-  const dueAt = new Date(oldest + RESTORE_VERIFICATION_INTERVAL_DAYS * 24 * 60 * 60 * 1000);
-  return { dueAt: dueAt.toISOString(), overdue: dueAt.getTime() <= now.getTime() };
+  const oldestMs = Math.min(Date.parse(record.metadataVerifiedAt), Date.parse(record.originalsVerifiedAt));
+  const dueDate = new Date(oldestMs + RESTORE_VERIFICATION_INTERVAL_DAYS * MS_PER_DAY);
+  return { dueAt: dueDate.toISOString(), overdue: dueDate.getTime() <= now.getTime() };
 };
-
-/** FL-511: the first-boot place import's staging table (MapRepository.importGeodata). */
-const GEODATA_STAGING_TABLE = 'geodata_places_tmp';
-
-/** FL-511: pg_dump failed because a table it had listed was renamed or dropped before it could lock it. */
-const isVanishedRelationError = (error: unknown) =>
-  error instanceof Error && /pg_dump[\s\S]*relation "[^"]+" does not exist/.test(error.message);
-
-/** The final marker written by pg_dump only after the database dump finishes. */
-const DUMP_COMPLETE = /-- PostgreSQL database dump complete/;
-/** Newer `pg_dump` versions write an `unrestrict` meta-command line after it; this much of the end is checked. */
-const DUMP_TAIL_BYTES = 4096;
-const FAILED_BACKUP_IDLE_MS = 60 * 60 * 1000;
-/**
- * While a dump is verified (read only, so its modification time stands still) its temporary file is
- * touched this often, so that another worker's cleanup, which has only idle time to go by, keeps it.
- */
-const BACKUP_VERIFY_HEARTBEAT_MS = 5 * 60 * 1000;
 
 export class DatabaseBackupVerificationError extends Error {
   constructor(reason: string) {
@@ -92,9 +147,28 @@ export class DatabaseBackupVerificationError extends Error {
   }
 }
 
+type PostgresTool = 'pg_dump' | 'pg_dumpall' | 'psql';
+
+interface PostgresLaunchOptions {
+  singleTransaction?: boolean;
+  database?: string;
+  username?: string;
+  password?: string;
+  results?: boolean;
+}
+
+interface PostgresLaunchSpec {
+  bin: string;
+  args: string[];
+  databaseUsername: string;
+  databasePassword: string;
+  databaseVersion: string;
+  databaseMajorVersion?: number;
+}
+
 @Injectable()
 export class DatabaseBackupService {
-  /** Temporary files of the dumps this service is writing or verifying right now; cleanup never touches them. */
+  /** In-flight `.tmp` dump paths owned by this service instance so cleanup skips active backups. */
   private readonly activeTemporaryFiles = new Set<string>();
 
   constructor(
@@ -113,19 +187,14 @@ export class DatabaseBackupService {
     this.logger.setContext(this.constructor.name);
   }
 
-  // FL-362: the library data copy has no timer of its own any more. The one backup schedule
-  // (`BackupSequenceService`) queues this job first and waits for it, then Buddy Backup, then Cloud
-  // Backup. It is also what "Take a snapshot now" queues, so every snapshot is made here (FL-657).
   @OnJob({ name: JobName.DatabaseBackup, queue: QueueName.BackupDatabase })
   async handleBackupDatabase(): Promise<JobStatus> {
     try {
-      // An interrupted attempt may already have published a verified dump. Never overwrite it on replay.
       await this.createDatabaseBackup('', { label: randomUUID() });
     } catch (error) {
       if (error instanceof UnsupportedPostgresError) {
         return jobFailed(error);
       }
-
       throw error;
     }
 
@@ -134,103 +203,67 @@ export class DatabaseBackupService {
   }
 
   async buildPostgresLaunchArguments(
-    bin: 'pg_dump' | 'pg_dumpall' | 'psql',
-    options: {
-      singleTransaction?: boolean;
-      /** FL-879: connect to this database instead of the library's (a restore drill's scratch copy). */
-      database?: string;
-      /** FL-879: sign in as this role instead of the library's own (the restore drill's scratch role). */
-      username?: string;
-      password?: string;
-      /** FL-879: psql prints query results instead of echoing its input for progress. */
-      results?: boolean;
-    } = {},
-  ): Promise<{
-    bin: string;
-    args: string[];
-    databaseUsername: string;
-    databasePassword: string;
-    databaseVersion: string;
-    databaseMajorVersion?: number;
-  }> {
+    bin: PostgresTool,
+    options: PostgresLaunchOptions = {},
+  ): Promise<PostgresLaunchSpec> {
     const {
-      database: { config: databaseConfig },
+      database: { config: dbConfig },
     } = this.configRepository.getEnv();
-    const isUrlConnection = databaseConfig.connectionType === 'url';
 
     const databaseVersion = await this.databaseRepository.getPostgresVersion();
     const databaseSemver = coerce(databaseVersion);
     const databaseMajorVersion = databaseSemver?.major;
 
     const args: string[] = [];
-    let databaseUsername;
-    let databasePassword;
+    let databaseUsername: string | null | undefined;
+    let databasePassword: string | undefined;
 
-    if (isUrlConnection) {
+    if (dbConfig.connectionType === 'url') {
       if (bin !== 'pg_dump') {
         args.push('--dbname');
       }
 
-      let url = databaseConfig.url;
-      if (URL.canParse(databaseConfig.url)) {
-        const parsedUrl = new URL(databaseConfig.url);
-        // remove known bad parameters
-        parsedUrl.searchParams.delete('uselibpqcompat');
+      let connectionUrl = dbConfig.url;
+      if (URL.canParse(dbConfig.url)) {
+        const parsed = new URL(dbConfig.url);
+        parsed.searchParams.delete('uselibpqcompat');
 
-        databaseUsername = decodeURIComponent(parsedUrl.username) || parsedUrl.searchParams.get('user');
-        databasePassword = decodeURIComponent(parsedUrl.password);
-        // libpq prefers query parameters over the address itself, so an override drops the conflicting ones
+        databaseUsername = decodeURIComponent(parsed.username) || parsed.searchParams.get('user');
+        databasePassword = decodeURIComponent(parsed.password);
+
         if (options.database) {
-          parsedUrl.pathname = `/${encodeURIComponent(options.database)}`;
-          parsedUrl.searchParams.delete('dbname');
+          parsed.pathname = `/${encodeURIComponent(options.database)}`;
+          parsed.searchParams.delete('dbname');
         }
         if (options.username) {
-          parsedUrl.searchParams.delete('user');
-          parsedUrl.searchParams.delete('password');
-          parsedUrl.username = encodeURIComponent(options.username);
-          parsedUrl.password = encodeURIComponent(options.password ?? '');
+          parsed.searchParams.delete('user');
+          parsed.searchParams.delete('password');
+          parsed.username = encodeURIComponent(options.username);
+          parsed.password = encodeURIComponent(options.password ?? '');
           databaseUsername = options.username;
           databasePassword = options.password ?? '';
         }
 
-        url = parsedUrl.href;
+        connectionUrl = parsed.href;
       } else if (options.database) {
         throw new Error('The database address cannot be read, so a scratch database cannot be used');
       }
 
-      // assume typical values if we can't parse URL or not present
       databaseUsername ??= 'postgres';
       databasePassword ??= '';
-
-      args.push(url);
+      args.push(connectionUrl);
     } else {
-      databaseUsername = options.username ?? databaseConfig.username;
-      databasePassword = options.username ? (options.password ?? '') : databaseConfig.password;
+      databaseUsername = options.username ?? dbConfig.username;
+      databasePassword = options.username ? (options.password ?? '') : dbConfig.password;
 
-      args.push(
-        '--username',
-        databaseUsername,
-        '--host',
-        databaseConfig.host,
-        '--port',
-        databaseConfig.port.toString(),
-      );
+      args.push('--username', databaseUsername, '--host', dbConfig.host, '--port', String(dbConfig.port));
 
-      switch (bin) {
-        case 'pg_dump': {
-          break;
-        }
-        case 'pg_dumpall': {
-          args.push('--database');
-          break;
-        }
-        case 'psql': {
-          args.push('--dbname');
-          break;
-        }
+      if (bin === 'pg_dumpall') {
+        args.push('--database');
+      } else if (bin === 'psql') {
+        args.push('--dbname');
       }
-
-      args.push(options.database ?? databaseConfig.database);
+      args.push(options.database ?? dbConfig.database);
     }
 
     switch (bin) {
@@ -238,12 +271,8 @@ export class DatabaseBackupService {
         args.push(
           '--clean',
           '--if-exists',
-          // FL-352: the place pack ships with the server and is put back when the tables are empty, so a
-          // backup carries the tables without their rows. An item's own matches (asset_landmark) stay in.
           '--exclude-table-data=public.landmark',
           '--exclude-table-data=public.landmark_area',
-          // FL-511: the first-boot place import stages rows here, then swaps or drops it. It is never
-          // library data, and a dump that lists it can fail when the swap lands before the table locks.
           `--exclude-table=public.${GEODATA_STAGING_TABLE}`,
         );
         break;
@@ -254,23 +283,12 @@ export class DatabaseBackupService {
       }
       case 'psql': {
         if (options.singleTransaction) {
-          args.push(
-            // don't commit any transaction on failure
-            '--single-transaction',
-            // exit with non-zero code on error
-            '--set',
-            'ON_ERROR_STOP=on',
-          );
+          args.push('--single-transaction', '--set', 'ON_ERROR_STOP=on');
         }
-
         args.push(
           ...(options.results
             ? ['--no-psqlrc', '--no-align', '--tuples-only', '--quiet']
-            : [
-                // used for progress monitoring
-                '--echo-all',
-                '--output=/dev/null',
-              ]),
+            : ['--echo-all', '--output=/dev/null']),
         );
         break;
       }
@@ -291,14 +309,8 @@ export class DatabaseBackupService {
     };
   }
 
-  /**
-   * A full `pg_dump` of the database, gzipped into `<media>/backups`, written to a `.tmp` file and renamed
-   * once complete. FL-295: `label` goes between the timestamp and the version (the pre-upgrade copy), and
-   * `verify` checks the temporary file is a complete dump before it is renamed. FL-298: every backup is
-   * verified by default (routine, restore point, cloud dump), so an empty or partial file never counts.
-   */
   async createDatabaseBackup(
-    filenamePrefix: string = '',
+    filenamePrefix = '',
     {
       label,
       verify = true,
@@ -313,19 +325,24 @@ export class DatabaseBackupService {
       progress?: (bytes: number) => void;
     } = {},
   ): Promise<string> {
-    this.logger.debug(`Database Backup Started`);
+    this.logger.debug('Database Backup Started');
 
     const { bin, args, databasePassword, databaseVersion, databaseMajorVersion } =
       await this.buildPostgresLaunchArguments('pg_dump');
+
     if (snapshot !== undefined) {
-      if (!/^[\da-f]+-[\da-f]+-\d+$/i.test(snapshot)) throw new Error('Invalid PostgreSQL backup snapshot');
+      if (!SNAPSHOT_ID_PATTERN.test(snapshot)) {
+        throw new Error('Invalid PostgreSQL backup snapshot');
+      }
       args.push(`--snapshot=${snapshot}`);
     }
 
     this.logger.log(`Database Backup Starting. Database Version: ${databaseMajorVersion}`);
 
     const timestamp = DateTime.now().toFormat("yyyyLLdd'T'HHmmss");
-    const filename = `${filenamePrefix}frameleaf-db-backup-${timestamp}${label ? `-${label}` : ''}-v${serverVersion.toString()}-pg${databaseVersion.split(' ', 1)[0]}.sql.gz`;
+    const pgVersionToken = databaseVersion.split(' ', 1)[0];
+    const labelPart = label ? `-${label}` : '';
+    const filename = `${filenamePrefix}frameleaf-db-backup-${timestamp}${labelPart}-v${serverVersion.toString()}-pg${pgVersionToken}.sql.gz`;
     const backupFilePath = path.join(StorageCore.getBaseFolder(StorageFolder.Backups), filename);
     const temporaryFilePath = `${backupFilePath}.tmp`;
 
@@ -341,18 +358,19 @@ export class DatabaseBackupService {
           PGPASSWORD: databasePassword,
         },
       });
-
       gzip = this.processRepository.spawnDuplexStream('gzip', ['--rsyncable'], { signal });
       pgdump.on('data', (chunk: Buffer) => progress(chunk.length));
-      const fileStream = this.storageRepository.createWriteStream(temporaryFilePath);
 
-      await pipeline(pgdump, gzip, fileStream, { signal });
+      const destination = this.storageRepository.createWriteStream(temporaryFilePath);
+      await pipeline(pgdump, gzip, destination, { signal });
+
       if (verify) {
         await this.verifyDatabaseBackup(temporaryFilePath, {
           signal,
-          progress: this.keepingAlive(temporaryFilePath, progress),
+          progress: this.withTouchHeartbeat(temporaryFilePath, progress),
         });
       }
+
       signal?.throwIfAborted();
       await this.storageRepository.rename(temporaryFilePath, backupFilePath);
     } catch (error) {
@@ -360,40 +378,22 @@ export class DatabaseBackupService {
       pgdump?.destroy();
       gzip?.destroy();
       await Promise.all(
-        [pgdump, gzip].filter((stream): stream is Duplex => !!stream).map((stream) => finished(stream).catch(() => {})),
+        [pgdump, gzip]
+          .filter((stream): stream is Duplex => Boolean(stream))
+          .map((stream) => finished(stream).catch(() => {})),
       );
       await this.storageRepository
         .unlink(temporaryFilePath)
-
-        .catch((error) => this.logger.error(`Failed to delete failed backup file: ${error}`));
+        .catch((unlinkError) => this.logger.error(`Failed to delete failed backup file: ${unlinkError}`));
       throw error;
     } finally {
       this.activeTemporaryFiles.delete(temporaryFilePath);
     }
 
-    this.logger.log(`Database Backup Success`);
+    this.logger.log('Database Backup Success');
     return backupFilePath;
   }
 
-  /** `progress`, also touching the file's modification time now and then while it is only read. */
-  private keepingAlive(filePath: string, progress: (bytes: number) => void): (bytes: number) => void {
-    let touchedAt = Date.now();
-    return (bytes) => {
-      progress(bytes);
-      const now = Date.now();
-      if (now - touchedAt >= BACKUP_VERIFY_HEARTBEAT_MS) {
-        touchedAt = now;
-        const at = new Date(now);
-        void this.storageRepository.utimes(filePath, at, at).catch(() => void 0);
-      }
-    };
-  }
-
-  /**
-   * FL-295: whether a gzipped dump is complete: not empty, a valid gzip stream to its end, and SQL that
-   * ends with the line `pg_dump` writes once it has finished. Throws
-   * {@link DatabaseBackupVerificationError} saying what is wrong.
-   */
   async verifyDatabaseBackup(
     filePath: string,
     {
@@ -406,7 +406,7 @@ export class DatabaseBackupService {
       throw new DatabaseBackupVerificationError(`${basename(filePath)} is empty`);
     }
 
-    let bytes = 0;
+    let uncompressedBytes = 0;
     let tail = '';
     try {
       await pipeline(
@@ -414,7 +414,7 @@ export class DatabaseBackupService {
         this.storageRepository.createGunzip(),
         new Writable({
           write(chunk: Buffer, _encoding, callback) {
-            bytes += chunk.length;
+            uncompressedBytes += chunk.length;
             progress(chunk.length);
             tail = (tail + chunk.toString('latin1')).slice(-DUMP_TAIL_BYTES);
             callback();
@@ -426,98 +426,30 @@ export class DatabaseBackupService {
       throw new DatabaseBackupVerificationError(`${basename(filePath)} is not a complete gzip file (${error})`);
     }
 
-    if (bytes === 0) {
+    if (uncompressedBytes === 0) {
       throw new DatabaseBackupVerificationError(`${basename(filePath)} is empty once uncompressed`);
     }
 
-    if (!DUMP_COMPLETE.test(tail)) {
+    if (!DUMP_COMPLETE_MARKER.test(tail)) {
       throw new DatabaseBackupVerificationError(`${basename(filePath)} does not finish like a complete dump`);
     }
   }
 
-  /** Validate before any restore DDL; an Immich dump is a source for import-immich only. */
-  private async assertFrameleafBackup(filePath: string): Promise<void> {
-    const stream = this.readDatabaseDump(filePath);
-    const signal = jobSignal();
-    const abort = () => {
-      stream.destroy(signal?.reason);
-    };
-    signal?.addEventListener('abort', abort, { once: true });
-    let tail = '';
-    let ledger = false;
-    let postgres19 = false;
-    try {
-      signal?.throwIfAborted();
-      for await (const chunk of stream) {
-        advanceJobProgress(chunk.byteLength);
-        const text = tail + chunk.toString();
-        ledger ||= /CREATE TABLE (?:public\.)?"?frameleaf_migrations"?\s*\(/.test(text);
-        postgres19 ||= /-- Dumped from database version 19(?:[.\s]|beta|rc)/.test(text);
-        if (/CREATE SCHEMA "?immich_fork"?|CREATE TABLE (?:public\.)?"?kysely_migrations"?\s*\(/.test(text)) {
-          throw new Error(
-            'This is not a canonical Frameleaf backup. Use import-immich for a supported Immich library.',
-          );
-        }
-        tail = text.slice(-8192);
-      }
-      if (!ledger || !postgres19 || !DUMP_COMPLETE.test(tail))
-        throw new Error('Restore requires a complete Frameleaf PostgreSQL 19 backup.');
-    } finally {
-      signal?.removeEventListener('abort', abort);
-      stream.destroy();
-    }
-  }
-
-  private readDatabaseDump(filePath: string): Readable {
-    const storage = this.storageRepository;
-    let file: Readable | undefined;
-    let decoded: Readable | undefined;
-    // Opening is deferred until iteration, after the restore fence has been checked.
-    const output = Readable.from(
-      (async function* () {
-        const input = storage.createPlainReadStream(filePath);
-        const decoder = filePath.endsWith('.gz') ? storage.createGunzip() : undefined;
-        file = input;
-        decoded = decoder ?? input;
-        try {
-          if (decoder) {
-            // Pipe does not forward disk errors to the decoder's async iterator.
-            input.on('error', (error) => decoder.destroy(error));
-            input.pipe(decoder);
-          }
-          yield* decoder ?? input;
-        } finally {
-          input.destroy();
-          decoder?.destroy();
-        }
-      })(),
-    );
-    const destroy = output._destroy.bind(output);
-    output._destroy = (error, callback) => {
-      // Readable.from waits for generator.return(). Break a pending inner read first so
-      // cancellation never waits for a stalled disk stream to yield another chunk.
-      file?.destroy(error ?? undefined);
-      decoded?.destroy(error ?? undefined);
-      destroy(error, callback);
-    };
-    return output;
-  }
-
   async uploadBackup(file: Express.Multer.File): Promise<void> {
     const backupsFolder = StorageCore.getBaseFolder(StorageFolder.Backups);
-    const fn = basename(file.originalname);
-    if (!isValidDatabaseBackupName(fn)) {
+    const name = basename(file.originalname);
+    if (!isValidDatabaseBackupName(name)) {
       throw new BadRequestException('Invalid backup name!');
     }
 
-    // FL-1769: an upload never replaces an earlier one of the same name; the next is numbered instead
     for (let copy = 1; ; copy++) {
-      const filePath = path.join(backupsFolder, copy === 1 ? `uploaded-${fn}` : `uploaded-${copy}-${fn}`);
+      const targetName = copy === 1 ? `uploaded-${name}` : `uploaded-${copy}-${name}`;
+      const targetPath = path.join(backupsFolder, targetName);
       try {
-        await this.storageRepository.createFile(filePath, file.buffer);
+        await this.storageRepository.createFile(targetPath, file.buffer);
         return;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST' || copy >= 1000) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST' || copy >= MAX_UPLOAD_COLLISION_RETRIES) {
           throw error;
         }
       }
@@ -529,20 +461,18 @@ export class DatabaseBackupService {
       throw new BadRequestException('Invalid backup name!');
     }
 
-    const filePath = path.join(StorageCore.getBaseFolder(StorageFolder.Backups), fileName);
-
     return {
-      path: filePath,
+      path: path.join(StorageCore.getBaseFolder(StorageFolder.Backups), fileName),
       fileName,
       cacheControl: CacheControl.PrivateWithoutCache,
       contentType: fileName.endsWith('.gz') ? 'application/gzip' : 'application/sql',
     };
   }
 
-  /** FL-71 (CC-9): the last recorded restore test and whether another is due. Administrators only. */
   async getRestoreVerification(): Promise<BackupRestoreVerificationResponseDto> {
     const record = (await this.systemMetadataRepository.get(SystemMetadataKey.BackupRestoreVerification)) ?? {};
     const verifier = record.verifiedBy ? await this.userRepository.get(record.verifiedBy, { withDeleted: true }) : null;
+
     return {
       metadataVerifiedAt: record.metadataVerifiedAt ?? null,
       originalsVerifiedAt: record.originalsVerifiedAt ?? null,
@@ -553,200 +483,160 @@ export class DatabaseBackupService {
     };
   }
 
-  /**
-   * FL-71 (CC-9): an administrator records that a restore test succeeded for the database, the
-   * original files or both. A part not tested keeps its earlier record.
-   */
   async recordRestoreVerification(
     auth: AuthDto,
     dto: BackupRestoreVerificationRecordDto,
   ): Promise<BackupRestoreVerificationResponseDto> {
-    const record = (await this.systemMetadataRepository.get(SystemMetadataKey.BackupRestoreVerification)) ?? {};
-    const now = new Date().toISOString();
+    const existing = (await this.systemMetadataRepository.get(SystemMetadataKey.BackupRestoreVerification)) ?? {};
+    const nowIso = new Date().toISOString();
+
     await this.systemMetadataRepository.set(SystemMetadataKey.BackupRestoreVerification, {
-      metadataVerifiedAt: dto.metadata ? now : (record.metadataVerifiedAt ?? null),
-      originalsVerifiedAt: dto.originals ? now : (record.originalsVerifiedAt ?? null),
+      metadataVerifiedAt: dto.metadata ? nowIso : (existing.metadataVerifiedAt ?? null),
+      originalsVerifiedAt: dto.originals ? nowIso : (existing.originalsVerifiedAt ?? null),
       verifiedBy: auth.user.id,
       drillReportId: null,
     });
-    await this.recordReview(auth, 'Recovery readiness', now);
+
+    await this.appendReviewHistory(auth, 'Recovery readiness', nowIso);
     return this.getRestoreVerification();
   }
 
-  /**
-   * FL-879: a restore drill that passed proved both parts: the library data rebuilt in a scratch copy
-   * and a sample of originals matched. It is recorded for the administrator who owns the drill.
-   */
   async recordDrillVerification(reportId: string, ownerId: string, at = new Date()): Promise<void> {
-    const now = at.toISOString();
+    const verifiedAt = at.toISOString();
     await this.systemMetadataRepository.set(SystemMetadataKey.BackupRestoreVerification, {
-      metadataVerifiedAt: now,
-      originalsVerifiedAt: now,
+      metadataVerifiedAt: verifiedAt,
+      originalsVerifiedAt: verifiedAt,
       verifiedBy: ownerId,
       drillReportId: reportId,
     });
   }
 
-  /**
-   * FL-879: rebuild a database dump in a scratch database and count what it holds, never touching the
-   * library's own database. The scratch database is created empty, the dump is read through a guard that
-   * refuses any psql command except the dump's own `\restrict` lines (so nothing can connect elsewhere or
-   * run a program), and the scratch database is dropped whatever happens.
-   */
   async rehearseRestore(
     filePath: string,
     { name, assetIds, signal = executionSignal() }: { name: string; assetIds: string[]; signal?: AbortSignal },
   ): Promise<{ counts: { asset: number; user: number; album: number }; presentAssetIds: string[] }> {
-    if (!DRILL_DATABASE_NAME.test(name)) throw new Error('Invalid scratch database name');
-    const ids = assetIds.filter((id) => UUID_TEXT.test(id));
-    const live = await this.buildPostgresLaunchArguments('psql', { results: true });
-    const scratch = await this.buildPostgresLaunchArguments('psql', { results: true, database: name });
-    const role = `${name}_restore`;
-    // The dump is rebuilt by psql signed in as the scratch role itself, never a superuser that switched role:
-    // a superuser session could switch back (RESET ROLE, even from dynamic SQL), a role that signed in cannot.
-    const secret = randomBytes(24).toString('hex');
-    const restore = await this.buildPostgresLaunchArguments('psql', {
+    if (!DRILL_DATABASE_NAME.test(name)) {
+      throw new Error('Invalid scratch database name');
+    }
+
+    const validAssetIds = assetIds.filter((id) => UUID_PATTERN.test(id));
+    const liveSpec = await this.buildPostgresLaunchArguments('psql', { results: true });
+    const scratchSpec = await this.buildPostgresLaunchArguments('psql', { results: true, database: name });
+    const scratchRole = `${name}_restore`;
+    const scratchPassword = randomBytes(24).toString('hex');
+    const restoreSpec = await this.buildPostgresLaunchArguments('psql', {
       singleTransaction: true,
       database: name,
-      username: role,
-      password: secret,
+      username: scratchRole,
+      password: scratchPassword,
     });
-    const env = { PATH: process.env.PATH, PGPASSWORD: live.databasePassword };
-    const query = async (target: typeof live, command: string) => {
+
+    const liveEnv = { PATH: process.env.PATH, PGPASSWORD: liveSpec.databasePassword };
+    const runQuery = async (target: PostgresLaunchSpec, command: string): Promise<string> => {
       const child = this.processRepository.spawnDuplexStream(target.bin, [...target.args, '--command', command], {
         signal,
-        env,
+        env: liveEnv,
       });
       child.end();
       const chunks: Buffer[] = [];
-      for await (const chunk of child) chunks.push(chunk as Buffer);
+      for await (const chunk of child) {
+        chunks.push(chunk as Buffer);
+      }
       return Buffer.concat(chunks).toString('utf8').trim();
     };
-    const dropAll = async () => {
-      await query(live, `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-      await query(live, `DROP ROLE IF EXISTS "${role}"`);
+
+    const teardownScratch = async () => {
+      await runQuery(liveSpec, `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await runQuery(liveSpec, `DROP ROLE IF EXISTS "${scratchRole}"`);
     };
-    await dropAll();
+
+    await teardownScratch();
     try {
-      // The dump is rebuilt by a role that is not a superuser and owns only the scratch database: whatever a
-      // damaged or forged dump says, it cannot run programs, write server files or reach other databases.
-      // Both are made inside the clean-up, so a failed CREATE DATABASE still drops the role.
-      await query(
-        live,
-        `CREATE ROLE "${role}" LOGIN PASSWORD '${secret}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`,
+      await runQuery(
+        liveSpec,
+        `CREATE ROLE "${scratchRole}" LOGIN PASSWORD '${scratchPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`,
       );
-      await query(live, `CREATE DATABASE "${name}" OWNER "${role}"`);
-      // Extensions need a superuser, so the library's own are made here first; the dump's extension lines are dropped.
-      const extensions = (await query(live, "SELECT extname FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql'"))
+      await runQuery(liveSpec, `CREATE DATABASE "${name}" OWNER "${scratchRole}"`);
+
+      const installedExtensions = (
+        await runQuery(liveSpec, "SELECT extname FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql'")
+      )
         .split('\n')
-        .filter((extension) => /^[a-z\d_-]+$/.test(extension));
-      for (const extension of extensions) {
-        await query(scratch, `CREATE EXTENSION IF NOT EXISTS "${extension}" WITH SCHEMA public CASCADE`);
+        .filter((ext) => EXTENSION_NAME_PATTERN.test(ext));
+
+      for (const extension of installedExtensions) {
+        await runQuery(scratchSpec, `CREATE EXTENSION IF NOT EXISTS "${extension}" WITH SCHEMA public CASCADE`);
       }
-      const psql = this.processRepository.spawnDuplexStream(restore.bin, ['--no-psqlrc', ...restore.args], {
+
+      const psql = this.processRepository.spawnDuplexStream(restoreSpec.bin, ['--no-psqlrc', ...restoreSpec.args], {
         signal,
-        env: { PATH: process.env.PATH, PGPASSWORD: secret },
+        env: { PATH: process.env.PATH, PGPASSWORD: scratchPassword },
       });
+
       await pipeline(
-        this.readDatabaseDump(filePath),
+        this.openDumpStream(filePath),
         createSqlCommandGuard(),
         createSqlExtensionFilter(),
-        createSqlOwnerTransformStream(role),
+        createSqlOwnerTransformStream(scratchRole),
         psql,
         new Writable({ write: (_chunk, _encoding, callback) => callback() }),
         { signal },
       );
-      const [asset, user, album] = (
-        await query(
-          scratch,
-          "SELECT (SELECT count(*) FROM public.asset) || ',' || (SELECT count(*) FROM public.\"user\") || ',' || (SELECT count(*) FROM public.album)",
-        )
-      )
-        .split(',')
-        .map(Number);
-      const present =
-        ids.length === 0
+
+      const countLine = await runQuery(
+        scratchSpec,
+        "SELECT (SELECT count(*) FROM public.asset) || ',' || (SELECT count(*) FROM public.\"user\") || ',' || (SELECT count(*) FROM public.album)",
+      );
+      const [asset, user, album] = countLine.split(',').map(Number);
+
+      const presentOutput =
+        validAssetIds.length === 0
           ? ''
-          : await query(scratch, `SELECT id FROM public.asset WHERE id IN (${ids.map((id) => `'${id}'`).join(',')})`);
+          : await runQuery(
+              scratchSpec,
+              `SELECT id FROM public.asset WHERE id IN (${validAssetIds.map((id) => `'${id}'`).join(',')})`,
+            );
+
       return {
         counts: { asset, user, album },
-        presentAssetIds: present.split('\n').filter((line) => UUID_TEXT.test(line)),
+        presentAssetIds: presentOutput.split('\n').filter((line) => UUID_PATTERN.test(line)),
       };
     } finally {
-      await dropAll().catch((error: unknown) =>
+      await teardownScratch().catch((error: unknown) =>
         this.logger.warn(`Could not remove the scratch database ${name}: ${error}`),
       );
     }
   }
 
-  /**
-   * FL-71 (CC-10): a review lands in the settings change history as "Reviewed: {title}"
-   * (`CommandCenter.jsx:2495`), with no values. Appended under the settings lock like a save; a
-   * failure is logged and never undoes the review.
-   */
-  private async recordReview(auth: AuthDto, title: string, at: string) {
-    try {
-      await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
-        const history = readConfigHistory(
-          await this.systemMetadataRepository.get(SystemMetadataKey.SystemConfigHistory),
-        );
-        await this.systemMetadataRepository.set(
-          SystemMetadataKey.SystemConfigHistory,
-          appendConfigHistory(
-            history,
-            {
-              id: randomUUID(),
-              createdAt: at,
-              actorId: auth.user.id,
-              actorName: auth.user.name,
-              kind: 'review',
-              title: reviewHistoryTitle(title),
-            },
-            [],
-          ),
-        );
-      });
-    } catch (error) {
-      this.logger.error(`Unable to record the review in the change history: ${error}`);
-    }
-  }
-
   async listBackups(): Promise<DatabaseBackupListResponseDto> {
     const backupsFolder = StorageCore.getBaseFolder(StorageFolder.Backups);
-    // FL-81: no backups folder yet (nothing was ever backed up) is no backups, not an error.
-    const files = await this.storageRepository.readdir(backupsFolder).catch((error: NodeJS.ErrnoException) => {
+    const entries = await this.storageRepository.readdir(backupsFolder).catch((error: NodeJS.ErrnoException) => {
       if (error?.code === 'ENOENT') {
         return [];
       }
       throw error;
     });
-    const timezone = DateTime.local().zoneName;
 
-    const validFiles = files
-      // FL-160: a cloud backup run's own temporary dump is never offered for a restore
-      .filter((fn) => isValidDatabaseBackupName(fn) && !isCloudBackupDumpName(fn))
-      // Newest first by name, with uploaded files after the backups this server made. The comparator
-      // must be consistent both ways round, or the order depends on the directory listing.
+    const timezone = DateTime.local().zoneName;
+    const sortedNames = entries
+      .filter((name) => isValidDatabaseBackupName(name) && !isCloudBackupDumpName(name))
       .toSorted((a, b) => {
-        const uploaded = Number(a.startsWith('uploaded-')) - Number(b.startsWith('uploaded-'));
-        return uploaded === 0 ? b.localeCompare(a) : uploaded;
+        const uploadOrder = Number(a.startsWith('uploaded-')) - Number(b.startsWith('uploaded-'));
+        return uploadOrder === 0 ? b.localeCompare(a) : uploadOrder;
       });
 
     const backups = await Promise.all(
-      validFiles.map(async (filename) => {
+      sortedNames.map(async (filename) => {
         const stats = await this.storageRepository.stat(path.join(backupsFolder, filename));
         return { filename, filesize: stats.size, timezone };
       }),
     );
 
-    return {
-      backups,
-    };
+    return { backups };
   }
 
   async deleteBackup(files: string[]): Promise<void> {
     const backupsFolder = StorageCore.getBaseFolder(StorageFolder.Backups);
-
     if (files.some((filename) => !isValidDatabaseBackupName(filename))) {
       throw new BadRequestException('Invalid backup name!');
     }
@@ -754,80 +644,49 @@ export class DatabaseBackupService {
     await Promise.all(files.map((filename) => this.storageRepository.unlink(path.join(backupsFolder, filename))));
   }
 
-  async cleanupDatabaseBackups() {
-    this.logger.debug(`Database Backup Cleanup Started`);
+  async cleanupDatabaseBackups(): Promise<void> {
+    this.logger.debug('Database Backup Cleanup Started');
     const {
-      backup: { database: config },
+      backup: { database: backupConfig },
     } = await getConfig(
       {
         configRepo: this.configRepository,
         metadataRepo: this.systemMetadataRepository,
         logger: this.logger,
       },
-      {
-        withCache: false,
-      },
+      { withCache: false },
     );
 
     const backupsFolder = StorageCore.getBaseFolder(StorageFolder.Backups);
-    const files = await this.storageRepository.readdir(backupsFolder);
-    const backups: string[] = [];
-    const failedBackups: string[] = [];
-    for (const filename of files) {
+    const entries = await this.storageRepository.readdir(backupsFolder);
+
+    const routineBackups: string[] = [];
+    const staleTempBackups: string[] = [];
+
+    for (const filename of entries) {
       if (isValidDatabaseRoutineBackupName(filename)) {
-        backups.push(filename);
+        routineBackups.push(filename);
       }
-      // Routine dumps can run at the same time (the backup schedule and "Take a snapshot now"), so a
-      // temporary file still being written belongs to another dump: one of this service's own is known
-      // by name; another worker's is known by idle time, which it keeps resetting while it verifies.
-      // Only an idle one has failed.
       if (isFailedDatabaseBackupName(filename)) {
-        const temporaryFilePath = path.join(backupsFolder, filename);
-        if (this.activeTemporaryFiles.has(temporaryFilePath)) {
+        const tempPath = path.join(backupsFolder, filename);
+        if (this.activeTemporaryFiles.has(tempPath)) {
           continue;
         }
-        const stats = await this.storageRepository.stat(temporaryFilePath).catch(() => null);
+        const stats = await this.storageRepository.stat(tempPath).catch(() => null);
         if (stats && Date.now() - stats.mtimeMs > FAILED_BACKUP_IDLE_MS) {
-          failedBackups.push(filename);
+          staleTempBackups.push(filename);
         }
       }
     }
-    backups.sort().reverse();
-    const toDelete = [...backups.slice(config.keepLastAmount), ...failedBackups];
 
-    for (const file of toDelete) {
+    routineBackups.sort().reverse();
+    const expiredFiles = [...routineBackups.slice(backupConfig.keepLastAmount), ...staleTempBackups];
+
+    for (const file of expiredFiles) {
       await this.storageRepository.unlink(path.join(backupsFolder, file));
     }
 
-    this.logger.debug(`Database Backup Cleanup Finished, deleted ${toDelete.length} backups`);
-  }
-
-  /**
-   * FL-511: the restore's safety copy of the current database. On a freshly installed server the
-   * first-boot place import can rename or drop a table between pg_dump listing the tables and locking
-   * them, which fails the dump with "relation … does not exist". That is a race, not a broken database,
-   * so the dump is taken once more before the restore gives up.
-   */
-  private async createRestorePoint(): Promise<string> {
-    try {
-      return await this.createDatabaseBackup('restore-point-');
-    } catch (error) {
-      if (!isVanishedRelationError(error)) {
-        throw error;
-      }
-      this.logger.warn('A table changed while the safety copy of the database was being made; trying once more');
-      try {
-        return await this.createDatabaseBackup('restore-point-');
-      } catch (retryError) {
-        if (!isVanishedRelationError(retryError)) {
-          throw retryError;
-        }
-        throw new Error(
-          'The safety copy of the current database could not be made because the server is still setting itself up. Wait a few minutes, then run the restore again.',
-          { cause: retryError },
-        );
-      }
-    }
+    this.logger.debug(`Database Backup Cleanup Finished, deleted ${expiredFiles.length} backups`);
   }
 
   async restoreDatabaseBackup(
@@ -835,46 +694,41 @@ export class DatabaseBackupService {
     progressCb?: (action: 'backup' | 'restore' | 'migrations' | 'rollback', progress: number) => void,
     { keepSafetyBackup = true, fence }: { keepSafetyBackup?: boolean; fence?: DatabaseRestoreFence } = {},
   ): Promise<void> {
-    this.logger.debug(`Database Restore Started`);
+    this.logger.debug('Database Restore Started');
 
     let isComplete = false;
     try {
       await fence?.assert();
-      if (fence && (!Number.isSafeInteger(fence.backendPid) || fence.backendPid <= 0))
+      if (fence && (!Number.isSafeInteger(fence.backendPid) || fence.backendPid <= 0)) {
         throw new Error('Invalid restore lock');
+      }
       if (!isValidDatabaseBackupName(filename)) {
         throw new Error('Invalid backup file format!');
       }
 
       const backupFilePath = path.join(StorageCore.getBaseFolder(StorageFolder.Backups), filename);
       await this.storageRepository.stat(backupFilePath);
-      await this.assertFrameleafBackup(backupFilePath);
+      await this.assertCanonicalFrameleafBackup(backupFilePath);
 
-      const version = findDatabaseBackupVersion(filename);
-
-      // FL-81: migrations only move a database forward, so a backup from a newer server cannot run on
-      // this one. It is refused before the restore point is made or anything is changed.
-      const backupVersion = version ? coerce(version) : null;
-      const runningVersion = coerce(serverVersion.toString());
-      if (backupVersion && runningVersion && gt(backupVersion, runningVersion)) {
+      const declaredVersion = findDatabaseBackupVersion(filename);
+      const backupSemver = declaredVersion ? coerce(declaredVersion) : null;
+      const runningSemver = coerce(serverVersion.toString());
+      if (backupSemver && runningSemver && gt(backupSemver, runningSemver)) {
         throw new Error(
-          `This backup was made by a newer server (v${backupVersion.toString()}) than the one running (v${runningVersion.toString()}). Update the server first.`,
+          `This backup was made by a newer server (v${backupSemver.toString()}) than the one running (v${runningSemver.toString()}). Update the server first.`,
         );
       }
+
       const { bin, args, databaseUsername, databasePassword, databaseMajorVersion } =
-        await this.buildPostgresLaunchArguments('psql', {
-          singleTransaction: true,
-        });
+        await this.buildPostgresLaunchArguments('psql', { singleTransaction: true });
 
       progressCb?.('backup', 0.05);
-
-      const restorePointFilePath = await this.createRestorePoint();
+      const restorePointPath = await this.createSafetyRestorePoint();
 
       this.logger.log(`Database Restore Starting. Database Version: ${databaseMajorVersion}`);
 
-      const inputStream = this.readDatabaseDump(backupFilePath);
-
-      const sqlStream = Readable.from(sql(inputStream, databaseUsername, fence));
+      const dumpStream = this.openDumpStream(backupFilePath);
+      const restoreSql = Readable.from(prependRestorePrelude(dumpStream, databaseUsername, fence));
       const psql = this.processRepository.spawnDuplexStream(bin, args, {
         env: {
           PATH: process.env.PATH,
@@ -886,12 +740,11 @@ export class DatabaseBackupService {
         if (isComplete) {
           return;
         }
-
         this.logger.log(`Restore progress ~ ${(progress * 100).toFixed(2)}%`);
         progressCb?.('restore', progress);
       });
 
-      await pipeline(sqlStream, createSqlOwnerTransformStream(databaseUsername), progressSource, psql, progressSink, {
+      await pipeline(restoreSql, createSqlOwnerTransformStream(databaseUsername), progressSource, psql, progressSink, {
         signal: jobSignal(),
       });
 
@@ -910,46 +763,40 @@ export class DatabaseBackupService {
 
         await this.maintenanceHealthRepository.checkApiHealth();
         await fence?.assert();
-      } catch (error) {
-        // A lost fence belongs to another worker; even rollback must not mutate underneath it.
+      } catch (postRestoreError) {
         await fence?.assert();
         try {
           progressCb?.('rollback', 0);
-
-          const rollbackStream = this.readDatabaseDump(restorePointFilePath);
-          const sqlStream = Readable.from(sqlRollback(rollbackStream, databaseUsername, fence));
-          const psql = this.processRepository.spawnDuplexStream(bin, args, {
+          const rollbackDump = this.openDumpStream(restorePointPath);
+          const rollbackSql = Readable.from(prependRestorePrelude(rollbackDump, databaseUsername, fence));
+          const rollbackPsql = this.processRepository.spawnDuplexStream(bin, args, {
             env: {
               PATH: process.env.PATH,
               PGPASSWORD: databasePassword,
             },
           });
 
-          const [progressSource, progressSink] = createSqlProgressStreams((progress) => {
+          const [rollbackSource, rollbackSink] = createSqlProgressStreams((progress) => {
             if (isComplete) {
               return;
             }
-
             this.logger.log(`Rollback progress ~ ${(progress * 100).toFixed(2)}%`);
             progressCb?.('rollback', progress);
           });
 
-          await pipeline(sqlStream, progressSource, psql, progressSink);
+          await pipeline(rollbackSql, rollbackSource, rollbackPsql, rollbackSink);
         } catch (rollbackError) {
           this.logger.error(
-            `Rollback after a failed restore did not finish: ${rollbackError}. The database may be incomplete; restore it by hand from the restore point ${restorePointFilePath}.`,
+            `Rollback after a failed restore did not finish: ${rollbackError}. The database may be incomplete; restore it by hand from the restore point ${restorePointPath}.`,
           );
         }
 
-        throw error;
+        throw postRestoreError;
       }
 
-      // The restore point is always made, for the rollback above. After a successful restore it is
-      // kept as the administrator's safety backup ("Create a safety backup of the current database
-      // first", the template's RestoreDialog) unless they chose not to keep it.
       if (!keepSafetyBackup) {
-        await this.storageRepository.unlink(restorePointFilePath).catch((error: unknown) => {
-          this.logger.warn(`Could not remove the restore point ${restorePointFilePath}: ${error}`);
+        await this.storageRepository.unlink(restorePointPath).catch((unlinkError: unknown) => {
+          this.logger.warn(`Could not remove the restore point ${restorePointPath}: ${unlinkError}`);
         });
       }
     } catch (error) {
@@ -959,119 +806,197 @@ export class DatabaseBackupService {
       isComplete = true;
     }
 
-    this.logger.log(`Database Restore Success`);
+    this.logger.log('Database Restore Success');
   }
-}
 
-export type DatabaseRestoreFence = { backendPid: number; assert: () => Promise<void> };
-
-const SQL_DROP_CONNECTIONS = (backendPid = 0) => `
-  -- drop all other database connections
-  SELECT pg_terminate_backend(pid)
-  FROM pg_stat_activity
-  WHERE datname = current_database()
-    AND pid <> pg_backend_pid()${backendPid ? ` AND pid <> ${backendPid}` : ''};
-`;
-
-const SQL_RESET_SCHEMA = (username: string) => `
-  -- re-create the default schema
-  DROP SCHEMA public CASCADE;
-  CREATE SCHEMA public;
-
-  -- restore access to schema
-  GRANT ALL ON SCHEMA public TO "${username.replaceAll('"', '""')}";
-  GRANT ALL ON SCHEMA public TO public;
-`;
-
-async function* sql(inputStream: Readable, databaseUsername: string, fence?: DatabaseRestoreFence) {
-  try {
-    await fence?.assert();
-    yield SQL_DROP_CONNECTIONS(fence?.backendPid);
-    yield SQL_RESET_SCHEMA(databaseUsername);
-    for await (const chunk of inputStream) {
-      await fence?.assert();
-      yield chunk;
-    }
-    await fence?.assert();
-  } finally {
-    inputStream.destroy();
+  private withTouchHeartbeat(filePath: string, progress: (bytes: number) => void): (bytes: number) => void {
+    let lastTouchMs = Date.now();
+    return (bytes: number) => {
+      progress(bytes);
+      const nowMs = Date.now();
+      if (nowMs - lastTouchMs >= VERIFY_HEARTBEAT_MS) {
+        lastTouchMs = nowMs;
+        const timestamp = new Date(nowMs);
+        void this.storageRepository.utimes(filePath, timestamp, timestamp).catch(() => void 0);
+      }
+    };
   }
-}
 
-async function* sqlRollback(inputStream: Readable, databaseUsername: string, fence?: DatabaseRestoreFence) {
-  try {
-    await fence?.assert();
-    yield SQL_DROP_CONNECTIONS(fence?.backendPid);
-    yield SQL_RESET_SCHEMA(databaseUsername);
-    for await (const chunk of inputStream) {
-      await fence?.assert();
-      yield chunk;
+  private async assertCanonicalFrameleafBackup(filePath: string): Promise<void> {
+    const stream = this.openDumpStream(filePath);
+    const signal = jobSignal();
+    const onAbort = () => {
+      stream.destroy(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    let tail = '';
+    let hasMigrationLedger = false;
+    let isPostgres19 = false;
+    try {
+      signal?.throwIfAborted();
+      for await (const chunk of stream) {
+        advanceJobProgress(chunk.byteLength);
+        const windowText = tail + chunk.toString();
+        hasMigrationLedger ||= FRAMELEAF_LEDGER_PATTERN.test(windowText);
+        isPostgres19 ||= PG19_DUMP_HEADER_PATTERN.test(windowText);
+        if (LEGACY_SCHEMA_PATTERN.test(windowText)) {
+          throw new Error(
+            'This is not a canonical Frameleaf backup. Use import-immich for a supported Immich library.',
+          );
+        }
+        tail = windowText.slice(-CANONICAL_SCAN_TAIL_BYTES);
+      }
+
+      if (!hasMigrationLedger || !isPostgres19 || !DUMP_COMPLETE_MARKER.test(tail)) {
+        throw new Error('Restore requires a complete Frameleaf PostgreSQL 19 backup.');
+      }
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      stream.destroy();
     }
-    await fence?.assert();
-  } finally {
-    inputStream.destroy();
+  }
+
+  private openDumpStream(filePath: string): Readable {
+    const storage = this.storageRepository;
+    let rawInput: Readable | undefined;
+    let activeStream: Readable | undefined;
+
+    const output = Readable.from(
+      (async function* () {
+        const fileStream = storage.createPlainReadStream(filePath);
+        const gunzip = filePath.endsWith('.gz') ? storage.createGunzip() : undefined;
+        rawInput = fileStream;
+        activeStream = gunzip ?? fileStream;
+        try {
+          if (gunzip) {
+            fileStream.on('error', (error) => gunzip.destroy(error));
+            fileStream.pipe(gunzip);
+          }
+          yield* activeStream;
+        } finally {
+          fileStream.destroy();
+          gunzip?.destroy();
+        }
+      })(),
+    );
+
+    const baseDestroy = output._destroy.bind(output);
+    output._destroy = (error, callback) => {
+      rawInput?.destroy(error ?? undefined);
+      activeStream?.destroy(error ?? undefined);
+      baseDestroy(error, callback);
+    };
+
+    return output;
+  }
+
+  private async appendReviewHistory(auth: AuthDto, title: string, createdAt: string): Promise<void> {
+    try {
+      await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
+        const history = readConfigHistory(
+          await this.systemMetadataRepository.get(SystemMetadataKey.SystemConfigHistory),
+        );
+        await this.systemMetadataRepository.set(
+          SystemMetadataKey.SystemConfigHistory,
+          appendConfigHistory(
+            history,
+            {
+              id: randomUUID(),
+              createdAt,
+              actorId: auth.user.id,
+              actorName: auth.user.name,
+              kind: 'review',
+              title: reviewHistoryTitle(title),
+            },
+            [],
+          ),
+        );
+      });
+    } catch (error) {
+      this.logger.error(`Unable to record the review in the change history: ${error}`);
+    }
+  }
+
+  private async createSafetyRestorePoint(): Promise<string> {
+    try {
+      return await this.createDatabaseBackup('restore-point-');
+    } catch (firstError) {
+      if (!isVanishedRelationError(firstError)) {
+        throw firstError;
+      }
+
+      this.logger.warn('A table changed while the safety copy of the database was being made; trying once more');
+      try {
+        return await this.createDatabaseBackup('restore-point-');
+      } catch (retryError) {
+        if (!isVanishedRelationError(retryError)) {
+          throw retryError;
+        }
+        throw new Error(
+          'The safety copy of the current database could not be made because the server is still setting itself up. Wait a few minutes, then run the restore again.',
+          { cause: retryError },
+        );
+      }
+    }
   }
 }
 
 export function createSqlProgressStreams(cb: (progress: number) => void): [PassThrough, Writable] {
-  const STDIN_START_MARKER = Buffer.from('FROM stdin');
-  const STDIN_END_MARKER = Buffer.from(String.raw`\.`);
+  const copyStartMarker = Buffer.from('FROM stdin');
+  const copyEndMarker = Buffer.from(String.raw`\.`);
 
-  let sequence = STDIN_START_MARKER;
-  let sequenceIdx = 0;
-
+  let activeMarker = copyStartMarker;
+  let matchIndex = 0;
   let linesSent = 0;
   let linesProcessed = 0;
+  let previousByte = -1;
 
-  const startedAt = +Date.now();
-  const cbDebounced = debounce(
+  const startedAtMs = Date.now();
+  const emitProgress = debounce(
     () => {
       const progress = source.writableEnded
         ? Math.min(1, linesProcessed / linesSent)
-        : // progress simulation while we're in an indeterminate state
-          Math.min(0.3, 0.1 + (Date.now() - startedAt) / 1e4);
+        : Math.min(0.3, 0.1 + (Date.now() - startedAtMs) / 1e4);
       cb(progress);
     },
     100,
-    {
-      maxWait: 100,
-    },
+    { maxWait: 100 },
   );
 
-  let lastByte = -1;
   const source = new PassThrough({
-    transform(chunk, _encoding, callback) {
+    transform(chunk: Buffer, _encoding, callback) {
       for (const byte of chunk) {
-        if (sequence === STDIN_START_MARKER && byte === 10 && lastByte !== 10) {
-          linesSent += 1;
+        if (activeMarker === copyStartMarker && byte === 10 && previousByte !== 10) {
+          linesSent++;
         }
+        previousByte = byte;
 
-        lastByte = byte;
-
-        if (sequence[sequenceIdx] !== byte) {
-          sequenceIdx = 0;
+        if (activeMarker[matchIndex] !== byte) {
+          matchIndex = 0;
           continue;
         }
-        sequenceIdx += 1;
-        if (sequenceIdx === sequence.length) {
-          sequenceIdx = 0;
-          sequence = sequence === STDIN_START_MARKER ? STDIN_END_MARKER : STDIN_START_MARKER;
+
+        matchIndex++;
+        if (matchIndex === activeMarker.length) {
+          matchIndex = 0;
+          activeMarker = activeMarker === copyStartMarker ? copyEndMarker : copyStartMarker;
         }
       }
 
-      cbDebounced();
+      emitProgress();
       callback(null, chunk);
     },
   });
 
   const sink = new Writable({
-    write(chunk, _encoding, callback) {
+    write(chunk: Buffer, _encoding, callback) {
       advanceJobProgress(chunk.byteLength);
-      for (let newline = chunk.indexOf(10); newline !== -1; newline = chunk.indexOf(10, newline + 1)) {
+      for (let newlineAt = chunk.indexOf(10); newlineAt !== -1; newlineAt = chunk.indexOf(10, newlineAt + 1)) {
         linesProcessed++;
       }
 
-      cbDebounced();
+      emitProgress();
       callback();
     },
   });
@@ -1079,153 +1004,167 @@ export function createSqlProgressStreams(cb: (progress: number) => void): [PassT
   return [source, sink];
 }
 
-/** FL-879: a restore drill's scratch database; never the library's own. */
-export const DRILL_DATABASE_NAME = /^frameleaf_drill_[\da-f]{32}$/;
-const UUID_TEXT = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+type SqlLexerMode = 'normal' | 'single' | 'escaped' | 'double' | 'dollar' | 'block';
 
-/**
- * FL-879: what a dump rebuilt in a scratch database may say. It is SQL and COPY data only:
- * - a psql meta-command anywhere outside a literal, identifier or comment (`\connect`, `\!`, `\o`, `\copy`, …)
- *   fails the stream; psql reads them mid-line too, so the whole text is lexed, not just line starts. Only
- *   pg_dump's own `\restrict`/`\unrestrict` lines and the `\.` that ends COPY data pass;
- * - statements a library dump never holds fail it too: COPY other than `FROM stdin`, programs, server
- *   settings, roles, databases, role switches, `DO` blocks, `LOAD` and languages other than SQL and PL/pgSQL.
- * The restore also runs as a role that is not a superuser, so this is a second line, not the only one.
- */
-const FORBIDDEN_STATEMENTS = [
-  /\b(?:FROM|TO)\s+PROGRAM\b/i,
-  /\bALTER\s+SYSTEM\b/i,
-  /\b(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP|DATABASE|TABLESPACE|SUBSCRIPTION|SERVER|FOREIGN\s+DATA\s+WRAPPER|EVENT\s+TRIGGER)\b/i,
-  /\b(?:SET|RESET)\s+(?:LOCAL\s+|SESSION\s+)?(?:ROLE|SESSION\s+AUTHORIZATION)\b/i,
-  /^\s*DO\b/i,
-  /^\s*LOAD\b/i,
-  /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[\s\S]*\bLANGUAGE\s+(?!sql\b|plpgsql\b)["\w]+/i,
-];
-const isAllowedCopy = (statement: string) =>
-  !/^\s*COPY\b/i.test(statement) || /^\s*COPY\s[^;]*\sFROM\s+stdin\s*$/i.test(statement);
-
-export function createSqlCommandGuard() {
+export function createSqlCommandGuard(): PassThrough {
+  const decoder = new StringDecoder('utf8');
   let carry = '';
-  let inCopy = false;
-  /** Outside COPY data: normal text, a '…' literal (escaping after E), a "…" identifier, $tag$…$tag$, a block comment. */
-  let mode: 'normal' | 'single' | 'escaped' | 'double' | 'dollar' | 'block' = 'normal';
+  let inCopyPayload = false;
+  let mode: SqlLexerMode = 'normal';
   let dollarTag = '';
-  let blockDepth = 0;
-  let statement = '';
-  const refuse = (): never => {
+  let blockCommentDepth = 0;
+  let currentStatement = '';
+
+  const rejectStream = (): never => {
     throw new Error('The backup holds a command that is not library data');
   };
-  const endStatement = () => {
-    if (FORBIDDEN_STATEMENTS.some((pattern) => pattern.test(statement)) || !isAllowedCopy(statement)) refuse();
-    const copy = /^\s*COPY\s/i.test(statement);
-    statement = '';
-    return copy;
+
+  const finalizeStatement = (): boolean => {
+    if (
+      FORBIDDEN_DRILL_STATEMENTS.some((pattern) => pattern.test(currentStatement)) ||
+      !isAllowedCopyStatement(currentStatement)
+    ) {
+      rejectStream();
+    }
+    const startsCopy = /^\s*COPY\s/i.test(currentStatement);
+    currentStatement = '';
+    return startsCopy;
   };
-  const check = (line: string) => {
-    if (inCopy) {
-      if (line === String.raw`\.`) inCopy = false;
+
+  const inspectLine = (line: string): void => {
+    if (inCopyPayload) {
+      if (line === String.raw`\.`) {
+        inCopyPayload = false;
+      }
       return;
     }
-    if (mode === 'normal' && statement.trim() === '' && /^\\(?:un)?restrict(?:\s+\w+)?\s*$/.test(line)) return;
-    for (let index = 0; index < line.length; index++) {
-      const char = line[index];
-      const next = line[index + 1];
+
+    if (mode === 'normal' && currentStatement.trim() === '' && RESTRICT_METACOMMAND_PATTERN.test(line)) {
+      return;
+    }
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      const next = line[i + 1];
+
       switch (mode) {
         case 'normal': {
-          if (char === '\\') refuse();
-          if (char === '-' && next === '-') {
-            index = line.length;
+          if (ch === '\\') {
+            rejectStream();
+          }
+          if (ch === '-' && next === '-') {
+            i = line.length;
             continue;
           }
-          if (char === '/' && next === '*') {
+          if (ch === '/' && next === '*') {
             mode = 'block';
-            blockDepth = 1;
-            index++;
+            blockCommentDepth = 1;
+            i++;
             continue;
           }
-          if (char === "'") {
-            const previous = line[index - 1] ?? '';
-            mode = /[eE]/.test(previous) && !/[\w$]/.test(line[index - 2] ?? '') ? 'escaped' : 'single';
-            statement += ' ';
+          if (ch === "'") {
+            const prev = line[i - 1] ?? '';
+            const beforePrev = line[i - 2] ?? '';
+            mode = /[eE]/.test(prev) && !/[\w$]/.test(beforePrev) ? 'escaped' : 'single';
+            currentStatement += ' ';
             continue;
           }
-          if (char === '"') {
+          if (ch === '"') {
             mode = 'double';
-            statement += ' ';
+            currentStatement += ' ';
             continue;
           }
-          if (char === '$' && !/[\w$]/.test(line[index - 1] ?? '')) {
-            const tag = /^\$[A-Za-z_]*\$/.exec(line.slice(index));
-            if (tag) {
+          if (ch === '$' && !/[\w$]/.test(line[i - 1] ?? '')) {
+            const tagMatch = /^\$[A-Za-z_]*\$/.exec(line.slice(i));
+            if (tagMatch) {
               mode = 'dollar';
-              dollarTag = tag[0];
-              index += tag[0].length - 1;
-              statement += ' ';
+              dollarTag = tagMatch[0];
+              i += dollarTag.length - 1;
+              currentStatement += ' ';
               continue;
             }
           }
-          if (char === ';') {
-            if (endStatement()) {
-              // COPY … FROM stdin: its data starts on the next line
-              if (line.slice(index + 1).trim() !== '') refuse();
-              inCopy = true;
+          if (ch === ';') {
+            if (finalizeStatement()) {
+              if (line.slice(i + 1).trim() !== '') {
+                rejectStream();
+              }
+              inCopyPayload = true;
               return;
             }
             continue;
           }
-          statement += char;
+          currentStatement += ch;
           break;
         }
         case 'single': {
-          if (char === "'") {
-            if (next === "'") index++;
-            else mode = 'normal';
+          if (ch === "'") {
+            if (next === "'") {
+              i++;
+            } else {
+              mode = 'normal';
+            }
           }
           break;
         }
         case 'escaped': {
-          if (char === '\\') index++;
-          else if (char === "'") {
-            if (next === "'") index++;
-            else mode = 'normal';
+          if (ch === '\\') {
+            i++;
+          } else if (ch === "'") {
+            if (next === "'") {
+              i++;
+            } else {
+              mode = 'normal';
+            }
           }
           break;
         }
         case 'double': {
-          if (char === '"') {
-            if (next === '"') index++;
-            else mode = 'normal';
+          if (ch === '"') {
+            if (next === '"') {
+              i++;
+            } else {
+              mode = 'normal';
+            }
           }
           break;
         }
         case 'dollar': {
-          if (char === '$' && line.startsWith(dollarTag, index)) {
+          if (ch === '$' && line.startsWith(dollarTag, i)) {
             mode = 'normal';
-            index += dollarTag.length - 1;
+            i += dollarTag.length - 1;
           }
           break;
         }
         case 'block': {
-          if (char === '/' && next === '*') {
-            blockDepth++;
-            index++;
-          } else if (char === '*' && next === '/') {
-            blockDepth--;
-            index++;
-            if (blockDepth === 0) mode = 'normal';
+          if (ch === '/' && next === '*') {
+            blockCommentDepth++;
+            i++;
+          } else if (ch === '*' && next === '/') {
+            blockCommentDepth--;
+            i++;
+            if (blockCommentDepth === 0) {
+              mode = 'normal';
+            }
           }
           break;
         }
       }
     }
-    if (mode === 'normal') statement += '\n';
+
+    if (mode === 'normal') {
+      currentStatement += '\n';
+    }
   };
+
   return new PassThrough({
     transform(chunk: Buffer, _encoding, callback) {
       try {
-        const lines = (carry + chunk.toString('utf8')).split('\n');
+        const lines = (carry + decoder.write(chunk)).split('\n');
         carry = lines.pop() ?? '';
-        for (const line of lines) check(line);
+        for (const line of lines) {
+          inspectLine(line);
+        }
         callback(null, chunk);
       } catch (error) {
         callback(error as Error);
@@ -1233,9 +1172,12 @@ export function createSqlCommandGuard() {
     },
     flush(callback) {
       try {
-        check(carry);
-        if (inCopy || mode !== 'normal') refuse();
-        endStatement();
+        carry += decoder.end();
+        inspectLine(carry);
+        if (inCopyPayload || mode !== 'normal') {
+          rejectStream();
+        }
+        finalizeStatement();
         callback();
       } catch (error) {
         callback(error as Error);
@@ -1244,94 +1186,98 @@ export function createSqlCommandGuard() {
   });
 }
 
-/** FL-879: the dump's own extension lines; the scratch database already has the library's extensions. */
-export function createSqlExtensionFilter() {
-  let carry = '';
-  // A chunk can end inside a multi-byte character; the decoder holds those bytes for the next chunk.
+export function createSqlExtensionFilter(): PassThrough {
   const decoder = new StringDecoder('utf8');
-  const keep = (line: string) =>
-    !/^(?:DROP EXTENSION IF EXISTS|CREATE EXTENSION IF NOT EXISTS|COMMENT ON EXTENSION) [^;]*;$/.test(line);
+  let carry = '';
+  const shouldKeep = (line: string): boolean => !EXTENSION_DDL_PATTERN.test(line);
+
   return new PassThrough({
     transform(chunk: Buffer, _encoding, callback) {
       const lines = (carry + decoder.write(chunk)).split('\n');
       carry = lines.pop() ?? '';
-      callback(
-        null,
-        lines
-          .filter((line) => keep(line))
-          .map((line) => `${line}\n`)
-          .join(''),
-      );
+      const filtered = lines
+        .filter((line) => shouldKeep(line))
+        .map((line) => `${line}\n`)
+        .join('');
+      callback(null, filtered);
     },
     flush(callback) {
       carry += decoder.end();
-      callback(null, keep(carry) ? carry : '');
+      callback(null, shouldKeep(carry) ? carry : '');
     },
   });
 }
 
-export function createSqlOwnerTransformStream(databaseUsername: string) {
+export function createSqlOwnerTransformStream(databaseUsername: string): PassThrough {
   const ownerMarker = Buffer.from('OWNER TO ');
-  const dataMarker = Buffer.from('FROM stdin');
-  const owner = Buffer.from(`"${databaseUsername.replaceAll('"', '""')}"`);
-  const carryLength = Math.max(ownerMarker.length, dataMarker.length) - 1;
-  let pending = Buffer.alloc(0);
-  let replacing = false;
-  let quoted = false;
-  let dataPart = false;
+  const copyDataMarker = Buffer.from('FROM stdin');
+  const replacementOwner = Buffer.from(`"${databaseUsername.replaceAll('"', '""')}"`);
+  const tailCarryLength = Math.max(ownerMarker.length, copyDataMarker.length) - 1;
+
+  let carryBuffer = Buffer.alloc(0);
+  let skippingOldOwner = false;
+  let insideQuotes = false;
+  let inCopySection = false;
 
   return new PassThrough({
     transform(chunk: Buffer, _encoding, callback) {
-      if (dataPart) {
+      if (inCopySection) {
         callback(null, chunk);
         return;
       }
-      const input = pending.length > 0 ? Buffer.concat([pending, chunk]) : chunk;
-      pending = Buffer.alloc(0);
-      const parts: Buffer[] = [];
-      let offset = 0;
-      while (offset < input.length) {
-        if (replacing) {
-          for (; offset < input.length; offset++) {
-            if (input[offset] === 34) {
-              quoted = !quoted;
+
+      const input = carryBuffer.length > 0 ? Buffer.concat([carryBuffer, chunk]) : chunk;
+      carryBuffer = Buffer.alloc(0);
+      const outputParts: Buffer[] = [];
+      let cursor = 0;
+
+      while (cursor < input.length) {
+        if (skippingOldOwner) {
+          for (; cursor < input.length; cursor++) {
+            if (input[cursor] === 34) {
+              insideQuotes = !insideQuotes;
             }
-            if (input[offset] === 59 && !quoted) {
-              replacing = false;
+            if (input[cursor] === 59 && !insideQuotes) {
+              skippingOldOwner = false;
               break;
             }
           }
-          if (replacing) {
+          if (skippingOldOwner) {
             break;
           }
         }
-        const ownerAt = input.indexOf(ownerMarker, offset);
-        const dataAt = input.indexOf(dataMarker, offset);
-        if (dataAt !== -1 && (ownerAt === -1 || dataAt < ownerAt)) {
-          // COPY payloads and the rest of the dump must pass through byte-for-byte.
-          parts.push(input.subarray(offset));
-          dataPart = true;
+
+        const ownerIdx = input.indexOf(ownerMarker, cursor);
+        const copyDataIdx = input.indexOf(copyDataMarker, cursor);
+
+        if (copyDataIdx !== -1 && (ownerIdx === -1 || copyDataIdx < ownerIdx)) {
+          outputParts.push(input.subarray(cursor));
+          inCopySection = true;
           break;
         }
-        if (ownerAt === -1) {
-          const end = Math.max(offset, input.length - carryLength);
-          parts.push(input.subarray(offset, end));
-          pending = Buffer.from(input.subarray(end));
+
+        if (ownerIdx === -1) {
+          const safeFlushEnd = Math.max(cursor, input.length - tailCarryLength);
+          outputParts.push(input.subarray(cursor, safeFlushEnd));
+          carryBuffer = Buffer.from(input.subarray(safeFlushEnd));
           break;
         }
-        parts.push(input.subarray(offset, ownerAt + ownerMarker.length), owner);
-        offset = ownerAt + ownerMarker.length;
-        replacing = true;
-        quoted = false;
+
+        const markerEnd = ownerIdx + ownerMarker.length;
+        outputParts.push(input.subarray(cursor, markerEnd), replacementOwner);
+        cursor = markerEnd;
+        skippingOldOwner = true;
+        insideQuotes = false;
       }
-      callback(null, Buffer.concat(parts));
+
+      callback(null, Buffer.concat(outputParts));
     },
     flush(callback) {
-      if (replacing) {
+      if (skippingOldOwner) {
         callback(new Error('Unterminated database owner statement'));
         return;
       }
-      callback(null, pending);
+      callback(null, carryBuffer);
     },
   });
 }

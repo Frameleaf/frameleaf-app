@@ -1,62 +1,72 @@
-import { Column, Index, PrimaryColumn, Table } from '@frameleaf/sql-tools';
-import type { Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 
-@Table({ name: 'geodata_places', primaryConstraintName: 'geodata_places_pkey' })
-@Index({
+const ALTERNATE_NAMES_TRIGRAM_INDEX: sql.IndexOptions = {
   name: 'idx_geodata_places_alternate_names',
   using: 'gin',
   expression: 'f_unaccent("alternateNames") gin_trgm_ops',
-})
-@Index({
+};
+
+const ADMIN1_NAME_TRIGRAM_INDEX: sql.IndexOptions = {
   name: 'idx_geodata_places_admin1_name',
   using: 'gin',
   expression: 'f_unaccent("admin1Name") gin_trgm_ops',
-})
-@Index({
+};
+
+const ADMIN2_NAME_TRIGRAM_INDEX: sql.IndexOptions = {
   name: 'idx_geodata_places_admin2_name',
   using: 'gin',
   expression: 'f_unaccent("admin2Name") gin_trgm_ops',
-})
-@Index({
+};
+
+const PLACE_NAME_TRIGRAM_INDEX: sql.IndexOptions = {
   name: 'idx_geodata_places_name',
   using: 'gin',
   expression: 'f_unaccent("name") gin_trgm_ops',
-})
-@Index({
+};
+
+const EARTHCOORD_INDEX: sql.IndexOptions = {
   name: 'IDX_geodata_gist_earthcoord',
   expression: 'll_to_earth_public(latitude, longitude)',
-})
+};
+
+/** Frameleaf 1.4.0 local gazetteer table for reverse geocoding and place-name search. */
+@sql.Table({ name: 'geodata_places', primaryConstraintName: 'geodata_places_pkey' })
+@sql.Index(ALTERNATE_NAMES_TRIGRAM_INDEX)
+@sql.Index(ADMIN1_NAME_TRIGRAM_INDEX)
+@sql.Index(ADMIN2_NAME_TRIGRAM_INDEX)
+@sql.Index(PLACE_NAME_TRIGRAM_INDEX)
+@sql.Index(EARTHCOORD_INDEX)
 export class GeodataPlacesTable {
-  @PrimaryColumn({ type: 'integer' })
+  @sql.PrimaryColumn({ type: 'integer' })
   id!: number;
 
-  @Column({ type: 'character varying', length: 200 })
+  @sql.Column({ type: 'character varying', length: 200 })
   name!: string;
 
-  @Column({ type: 'double precision' })
+  @sql.Column({ type: 'double precision' })
   longitude!: number;
 
-  @Column({ type: 'double precision' })
+  @sql.Column({ type: 'double precision' })
   latitude!: number;
 
-  @Column({ type: 'character', length: 2 })
+  @sql.Column({ type: 'character', length: 2 })
   countryCode!: string;
 
-  @Column({ type: 'character varying', length: 20, nullable: true })
+  @sql.Column({ type: 'character varying', length: 20, nullable: true })
   admin1Code!: string | null;
 
-  @Column({ type: 'character varying', length: 80, nullable: true })
+  @sql.Column({ type: 'character varying', length: 80, nullable: true })
   admin2Code!: string | null;
 
-  @Column({ type: 'date' })
-  modificationDate!: Timestamp;
+  @sql.Column({ type: 'date' })
+  modificationDate!: sql.Timestamp;
 
-  @Column({ type: 'character varying', nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   admin1Name!: string | null;
 
-  @Column({ type: 'character varying', nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   admin2Name!: string | null;
 
-  @Column({ type: 'character varying', nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   alternateNames!: string | null;
 }

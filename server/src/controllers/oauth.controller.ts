@@ -17,10 +17,19 @@ import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
 import { clearCookie, respondWithCookie } from 'src/utils/response.js';
 
+const buildTemporaryRedirect = (url: string) => ({
+  url,
+  statusCode: HttpStatus.TEMPORARY_REDIRECT,
+});
+
 @ApiTags(ApiTag.Authentication)
 @Controller('oauth')
 export class OAuthController {
-  constructor(private service: AuthService) {}
+  constructor(private readonly authService: AuthService) {}
+
+  // ---------------------------------------------------------------------------
+  // Mobile Redirect Bridges
+  // ---------------------------------------------------------------------------
 
   @Get('mobile-redirect')
   @Authenticated({ public: true })
@@ -31,11 +40,8 @@ export class OAuthController {
       'Requests to this URL are automatically forwarded to the mobile app, and is used in some cases for OAuth redirecting.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  redirectOAuthToMobile(@Req() request: Request) {
-    return {
-      url: this.service.getMobileRedirect(request.url),
-      statusCode: HttpStatus.TEMPORARY_REDIRECT,
-    };
+  redirectOAuthToMobile(@Req() req: Request) {
+    return buildTemporaryRedirect(this.authService.getMobileRedirect(req.url));
   }
 
   @Get('frameleaf-mobile-redirect')
@@ -47,12 +53,13 @@ export class OAuthController {
       'Requests to this URL are automatically forwarded to the Frameleaf mobile app (frameleaf-auth:///oauth-callback), and is used when an identity provider only accepts HTTP callbacks.',
     history: new HistoryBuilder().added('v3'),
   })
-  redirectOAuthToFrameleafMobile(@Req() request: Request) {
-    return {
-      url: this.service.getFrameleafMobileRedirect(request.url),
-      statusCode: HttpStatus.TEMPORARY_REDIRECT,
-    };
+  redirectOAuthToFrameleafMobile(@Req() req: Request) {
+    return buildTemporaryRedirect(this.authService.getFrameleafMobileRedirect(req.url));
   }
+
+  // ---------------------------------------------------------------------------
+  // Authorization & Callback Flow
+  // ---------------------------------------------------------------------------
 
   @Post('authorize')
   @Authenticated({ public: true })
@@ -62,11 +69,11 @@ export class OAuthController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   async startOAuth(
-    @Body() dto: OAuthConfigDto,
+    @Body() body: OAuthConfigDto,
     @Res({ passthrough: true }) res: Response,
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<OAuthAuthorizeResponseDto> {
-    const { url, state, codeVerifier } = await this.service.authorize(dto);
+    const { url, state, codeVerifier } = await this.authService.authorize(body);
     return respondWithCookie(
       res,
       { url },
@@ -89,24 +96,30 @@ export class OAuthController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   async finishOAuth(
-    @Req() request: Request,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-    @Body() dto: OAuthCallbackDto,
+    @Body() body: OAuthCallbackDto,
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<LoginResponseDto> {
-    const body = await this.service.callback(dto, request.headers, loginDetails);
+    const session = await this.authService.callback(body, req.headers, loginDetails);
+
     clearCookie(res, AuthCookie.OAuthState);
     clearCookie(res, AuthCookie.OAuthCodeVerifier);
-    return respondWithCookie(res, body, {
+
+    return respondWithCookie(res, session, {
       isSecure: loginDetails.isSecure,
-      rememberMe: dto.rememberMe,
+      rememberMe: body.rememberMe,
       values: [
-        { key: AuthCookie.AccessToken, value: body.accessToken },
+        { key: AuthCookie.AccessToken, value: session.accessToken },
         { key: AuthCookie.AuthType, value: AuthType.OAuth },
         { key: AuthCookie.IsAuthenticated, value: 'true' },
       ],
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Account Linking & Backchannel Logout
+  // ---------------------------------------------------------------------------
 
   @Post('link')
   @Authenticated()
@@ -118,11 +131,11 @@ export class OAuthController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   linkOAuthAccount(
-    @Req() request: Request,
+    @Req() req: Request,
     @Auth() auth: AuthDto,
-    @Body() dto: OAuthCallbackDto,
+    @Body() body: OAuthCallbackDto,
   ): Promise<UserAdminResponseDto> {
-    return this.service.link(auth, dto, request.headers);
+    return this.authService.link(auth, body, req.headers);
   }
 
   @Post('unlink')
@@ -134,7 +147,7 @@ export class OAuthController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   unlinkOAuthAccount(@Auth() auth: AuthDto): Promise<UserAdminResponseDto> {
-    return this.service.unlink(auth);
+    return this.authService.unlink(auth);
   }
 
   @Post('backchannel-logout')
@@ -147,7 +160,7 @@ export class OAuthController {
       'Logout the OAuth account and invalidate the session specified by the sid claim or all sessions if the sid claim is not present.',
     history: new HistoryBuilder().added('v2'),
   })
-  async logoutOAuth(@Body() dto: OAuthBackchannelLogoutDto): Promise<void> {
-    return this.service.backchannelLogout(dto);
+  logoutOAuth(@Body() body: OAuthBackchannelLogoutDto): Promise<void> {
+    return this.authService.backchannelLogout(body);
   }
 }

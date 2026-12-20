@@ -78,7 +78,7 @@ export async function getLibraryQueueDB(
   const name = (await sql<{ name: string }>`select current_database() name`.execute(clone)).rows[0].name;
   await clone.destroy();
   if (!/^frameleaf_[a-z0-9_]+$/.test(name)) throw new Error('Refusing a non-fixture database');
-  const target = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const target = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   if (!['localhost', '127.0.0.1'].includes(target.hostname))
     throw new Error('Library fixture requires local PostgreSQL');
   target.pathname = `/${name}`;

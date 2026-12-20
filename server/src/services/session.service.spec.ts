@@ -3,158 +3,187 @@ import { UnauthorizedException } from '@nestjs/common';
 import { DatabaseLock, JobStatus } from 'src/enum.js';
 import { SessionService } from 'src/services/session.service.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { SessionFactory } from 'test/factories/session.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as sessionFactoryMod from 'test/factories/session.factory.js';
+import * as authStubMod from 'test/fixtures/auth.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe('SessionService', () => {
-  let sut: SessionService;
-  let mocks: ServiceMocks;
+const { AuthFactory } = authFactoryMod;
+const { SessionFactory } = sessionFactoryMod;
+const { authStub } = authStubMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(SessionService));
-  });
+describe('SessionService suite', suiteBlock_1);
+function suiteBlock_1() {
+  let service: SessionService;
+  let deps: ServiceMocks;
 
-  it('should be defined', () => {
-    expect(sut).toBeDefined();
-  });
+  const initHarness = () => {
+    const harness = newTestService(SessionService);
+    service = harness.sut;
+    deps = harness.mocks;
+  };
 
+  beforeEach(initHarness);
+
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   describe('onBootstrap', () => {
-    it('on bootstrap, sessions of users with a key file are locked (FL-721, spec §4.3)', async () => {
-      mocks.lockedKey.userIds.mockResolvedValue(['user-1']);
-      mocks.lockedKey.list.mockResolvedValue([]);
-      mocks.lockedEncryption.getAllUserIds.mockResolvedValue(['user-2']);
-      mocks.session.lockAll.mockResolvedValue();
+    it('locks sessions for all users holding locked key files or encrypted items (FL-721)', async () => {
+      deps.lockedKey.userIds.mockResolvedValue(['user-1']);
+      deps.lockedKey.list.mockResolvedValue([]);
+      deps.lockedEncryption.getAllUserIds.mockResolvedValue(['user-2']);
+      deps.session.lockAll.mockResolvedValue();
 
-      await sut.onBootstrap();
+      await service.onBootstrap();
 
-      expect(mocks.session.lockAll).toHaveBeenCalledTimes(2);
-      expect(mocks.session.lockAll).toHaveBeenCalledWith('user-1');
-      expect(mocks.session.lockAll).toHaveBeenCalledWith('user-2');
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'user-1');
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'user-2');
+      expect(deps.session.lockAll).toHaveBeenCalledTimes(2);
+      expect(deps.session.lockAll).toHaveBeenCalledWith('user-1');
+      expect(deps.session.lockAll).toHaveBeenCalledWith('user-2');
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'user-1');
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'user-2');
     });
 
-    it('locks nothing when nobody has a key file', async () => {
-      mocks.lockedKey.userIds.mockResolvedValue([]);
-      mocks.lockedKey.list.mockResolvedValue([]);
-      mocks.lockedEncryption.getAllUserIds.mockResolvedValue([]);
-      await sut.onBootstrap();
-      expect(mocks.session.lockAll).not.toHaveBeenCalled();
+    it('skips locking when no users have locked key files', async () => {
+      deps.lockedKey.userIds.mockResolvedValue([]);
+      deps.lockedKey.list.mockResolvedValue([]);
+      deps.lockedEncryption.getAllUserIds.mockResolvedValue([]);
+
+      await service.onBootstrap();
+
+      expect(deps.session.lockAll).not.toHaveBeenCalled();
     });
   });
 
   describe('onAuthChangePassword', () => {
-    it('revokes the other sessions before the Locked key hook, which never throws (FL-721)', async () => {
-      const auth = AuthFactory.from().session().build();
+    it('invalidates sibling sessions and tolerates Locked key hook failures (FL-721)', async () => {
+      const caller = AuthFactory.from().session().build();
       const { publicKey, privateKey } = generateKeyPair();
-      lockedKeys.load(auth.user.id, publicKey, privateKey, new Date(Date.now() + 60 * 60 * 1000));
-      mocks.lockedKey.read.mockRejectedValue(new SyntaxError('bad json'));
-      mocks.lockedKey.exists.mockResolvedValue(true);
-      mocks.session.lockAll.mockResolvedValue();
-      mocks.session.invalidateAll.mockResolvedValue(['other-session']);
+      lockedKeys.load(caller.user.id, publicKey, privateKey, new Date(Date.now() + 3_600_000));
+      deps.lockedKey.read.mockRejectedValue(new SyntaxError('bad json'));
+      deps.lockedKey.exists.mockResolvedValue(true);
+      deps.session.lockAll.mockResolvedValue();
+      deps.session.invalidateAll.mockResolvedValue(['sibling-session']);
 
       await expect(
-        sut.onAuthChangePassword({
-          userId: auth.user.id,
-          currentSessionId: auth.session!.id,
+        service.onAuthChangePassword({
+          userId: caller.user.id,
+          currentSessionId: caller.session!.id,
           invalidateSessions: true,
         }),
       ).resolves.toBeUndefined();
 
-      expect(mocks.session.invalidateAll).toHaveBeenCalledWith({ userId: auth.user.id, excludeId: auth.session!.id });
-      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'other-session' });
-      expect(lockedKeys.has(auth.user.id)).toBe(false);
+      expect(deps.session.invalidateAll).toHaveBeenCalledWith({
+        userId: caller.user.id,
+        excludeId: caller.session!.id,
+      });
+      expect(deps.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'sibling-session' });
+      expect(lockedKeys.has(caller.user.id)).toBe(false);
       lockedKeys.clear();
+    });
+
+    it('revokes elevation in the retained session and drops other sessions (FL-34)', async () => {
+      deps.session.lockAll.mockResolvedValue();
+      deps.session.invalidateAll.mockResolvedValue(['session-2']);
+
+      await service.onAuthChangePassword({
+        userId: 'user-1',
+        currentSessionId: 'session-1',
+        invalidateSessions: true,
+      });
+
+      expect(deps.session.lockAll).toHaveBeenCalledWith('user-1');
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'user-1');
+      expect(deps.session.invalidateAll).toHaveBeenCalledWith({ userId: 'user-1', excludeId: 'session-1' });
+      expect(deps.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-2' });
+      expect(deps.event.emit).not.toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-1' });
     });
   });
 
   describe('create', () => {
-    it('gives a child session exactly the sign-in record of the session that made it', async () => {
-      const auth = AuthFactory.from().session({ id: 'parent-session' }).build();
-      const record = {
+    it('copies the parent session sign-in record onto the child session', async () => {
+      const caller = AuthFactory.from().session({ id: 'parent-session' }).build();
+      const signInRecord = {
         methods: ['passkey'],
         level: 'verified' as const,
         source: 'local' as const,
         legacy: false,
         authTime: new Date('2026-11-11T10:00:00Z'),
       };
-      mocks.session.getSignIn.mockResolvedValue(record);
-      mocks.session.create.mockResolvedValue(SessionFactory.create());
+      deps.session.getSignIn.mockResolvedValue(signInRecord);
+      deps.session.create.mockResolvedValue(SessionFactory.create());
 
-      await sut.create(auth, {});
+      await service.create(caller, {});
 
-      expect(mocks.session.getSignIn).toHaveBeenCalledWith(auth.session!.id);
-      expect(mocks.session.create).toHaveBeenCalledWith(
-        expect.objectContaining({ parentId: auth.session!.id }),
+      expect(deps.session.getSignIn).toHaveBeenCalledWith(caller.session!.id);
+      expect(deps.session.create).toHaveBeenCalledWith(
+        expect.objectContaining({ parentId: caller.session!.id }),
         undefined,
-        record,
+        signInRecord,
       );
-      expect(mocks.frameleafAccount.tagSession).not.toHaveBeenCalled();
+      expect(deps.frameleafAccount.tagSession).not.toHaveBeenCalled();
     });
 
-    it('makes a child of a session with no record an older session too, which the policy and confirmation judge', async () => {
-      const auth = AuthFactory.from().session({ id: 'parent-session' }).build();
-      mocks.session.getSignIn.mockResolvedValue(undefined);
-      mocks.session.create.mockResolvedValue(SessionFactory.create());
+    it('creates an untagged child when the parent session has no sign-in record', async () => {
+      const caller = AuthFactory.from().session({ id: 'parent-session' }).build();
+      deps.session.getSignIn.mockResolvedValue(undefined);
+      deps.session.create.mockResolvedValue(SessionFactory.create());
 
-      await sut.create(auth, {});
+      await service.create(caller, {});
 
-      // no record: AuthService treats it as an older session (legacy until "Apply to older apps too")
-      expect(mocks.session.create).toHaveBeenCalledWith(expect.anything(), undefined, undefined);
-      expect(mocks.frameleafAccount.tagSession).not.toHaveBeenCalled();
+      expect(deps.session.create).toHaveBeenCalledWith(expect.anything(), undefined, undefined);
+      expect(deps.frameleafAccount.tagSession).not.toHaveBeenCalled();
     });
 
-    it('ends the child and refuses when unlinking won the race (the link is gone)', async () => {
-      const auth = AuthFactory.from().session({ id: 'parent-session' }).build();
-      mocks.session.getSignIn.mockResolvedValue({
+    it('deletes the child session and throws UnauthorizedException if unlinking won the race', async () => {
+      const caller = AuthFactory.from().session({ id: 'parent-session' }).build();
+      deps.session.getSignIn.mockResolvedValue({
         methods: ['email_code'],
         level: 'basic',
         source: 'frameleaf',
         legacy: false,
         authTime: new Date(),
       });
-      mocks.session.create.mockResolvedValue(SessionFactory.create());
-      mocks.frameleafAccount.getSession.mockResolvedValue({ sessionId: 'parent-session', sub: 'fl-sub' } as never);
-      mocks.frameleafAccount.getLinkByUser.mockResolvedValue(undefined);
-      mocks.database.withLock.mockImplementation((_lock, callback) => callback() as never);
-      mocks.session.create.mockResolvedValue({ ...SessionFactory.create(), id: 'child-session' });
-      mocks.session.delete.mockResolvedValue();
+      deps.frameleafAccount.getSession.mockResolvedValue({ sessionId: 'parent-session', sub: 'fl-sub' } as never);
+      deps.frameleafAccount.getLinkByUser.mockResolvedValue(undefined);
+      deps.database.withLock.mockImplementation((_lock, fn) => fn() as never);
+      deps.session.create.mockResolvedValue({ ...SessionFactory.create(), id: 'child-session' });
+      deps.session.delete.mockResolvedValue();
 
-      await expect(sut.create(auth, {})).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.create(caller, {})).rejects.toBeInstanceOf(UnauthorizedException);
 
-      expect(mocks.database.withLock).toHaveBeenCalledWith(DatabaseLock.FrameleafLinkAuthority, expect.any(Function));
-      expect(mocks.frameleafAccount.tagSession).not.toHaveBeenCalled();
-      expect(mocks.session.delete).toHaveBeenCalledWith('child-session');
+      expect(deps.database.withLock).toHaveBeenCalledWith(DatabaseLock.FrameleafLinkAuthority, expect.any(Function));
+      expect(deps.frameleafAccount.tagSession).not.toHaveBeenCalled();
+      expect(deps.session.delete).toHaveBeenCalledWith('child-session');
     });
 
-    it('gives a child of a Frameleaf session the same Frameleaf tag', async () => {
-      const auth = AuthFactory.from().session({ id: 'parent-session' }).build();
+    it('tags a child of a Frameleaf-linked session with matching account metadata', async () => {
+      const caller = AuthFactory.from().session({ id: 'parent-session' }).build();
       const authTime = new Date('2026-11-11T10:00:00Z');
-      mocks.session.getSignIn.mockResolvedValue({
+      deps.session.getSignIn.mockResolvedValue({
         methods: ['email_code'],
         level: 'basic',
         source: 'frameleaf',
         legacy: false,
         authTime,
       });
-      mocks.session.create.mockResolvedValue({ ...SessionFactory.create(), id: 'child-session' });
-      mocks.frameleafAccount.getSession.mockResolvedValue({
+      deps.session.create.mockResolvedValue({ ...SessionFactory.create(), id: 'child-session' });
+      deps.frameleafAccount.getSession.mockResolvedValue({
         sessionId: 'parent-session',
-        userId: auth.user.id,
+        userId: caller.user.id,
         sid: 'fl-sid',
         sub: 'fl-sub',
         authTime,
       } as never);
-      mocks.frameleafAccount.getLinkByUser.mockResolvedValue({ sub: 'fl-sub' } as never);
-      mocks.database.withLock.mockImplementation((_lock, callback) => callback() as never);
+      deps.frameleafAccount.getLinkByUser.mockResolvedValue({ sub: 'fl-sub' } as never);
+      deps.database.withLock.mockImplementation((_lock, fn) => fn() as never);
 
-      await sut.create(auth, {});
+      await service.create(caller, {});
 
-      expect(mocks.frameleafAccount.tagSession).toHaveBeenCalledWith({
+      expect(deps.frameleafAccount.tagSession).toHaveBeenCalledWith({
         sessionId: 'child-session',
-        userId: auth.user.id,
+        userId: caller.user.id,
         sid: 'fl-sid',
         sub: 'fl-sub',
         authTime,
@@ -162,139 +191,126 @@ describe('SessionService', () => {
     });
   });
 
-  describe('handleCleanup', () => {
-    it('should clean sessions', async () => {
-      mocks.session.cleanup.mockResolvedValue([]);
-      await expect(sut.handleCleanup()).resolves.toEqual(JobStatus.Success);
-    });
-  });
+  describe('expired session cleanup', suiteBlock_3);
+  function suiteBlock_3() {
+    it('completes expired session cleanup with Success', specCase_4);
+    async function specCase_4() {
+      deps.session.cleanup.mockResolvedValue([]);
 
-  describe('getAll', () => {
-    it('should get the devices', async () => {
-      const currentSession = SessionFactory.create();
-      const otherSession = SessionFactory.create();
-      const auth = AuthFactory.from().session(currentSession).build();
+      await expect(service.handleCleanup()).resolves.toEqual(JobStatus.Success);
+    }
+  }
 
-      mocks.session.getByUserId.mockResolvedValue([currentSession, otherSession]);
+  describe('listing user sessions', suiteBlock_5);
+  function suiteBlock_5() {
+    it('lists active sessions and flags the current device', specCase_6);
+    async function specCase_6() {
+      const active = SessionFactory.create();
+      const secondary = SessionFactory.create();
+      const caller = AuthFactory.from().session(active).build();
+      deps.session.getByUserId.mockResolvedValue([active, secondary]);
 
-      await expect(sut.getAll(auth)).resolves.toEqual([
-        expect.objectContaining({ current: true, id: currentSession.id }),
-        expect.objectContaining({ current: false, id: otherSession.id }),
-      ]);
+      const expectedSessions = [
+        expect.objectContaining({ current: true, id: active.id }),
+        expect.objectContaining({ current: false, id: secondary.id }),
+      ];
+      await expect(service.getAll(caller)).resolves.toEqual(expectedSessions);
+      expect(deps.session.getByUserId).toHaveBeenCalledWith(caller.user.id);
+    }
+  }
 
-      expect(mocks.session.getByUserId).toHaveBeenCalledWith(auth.user.id);
-    });
-  });
+  describe('deleteAll', suiteBlock_7);
+  function suiteBlock_7() {
+    it('revokes every non-current session, logs activity, and emits SessionDelete', specCase_8);
+    async function specCase_8() {
+      const active = SessionFactory.create();
+      const secondary = SessionFactory.create();
+      const caller = AuthFactory.from().session(active).build();
 
-  describe('logoutDevices', () => {
-    it('should logout all devices', async () => {
-      const currentSession = SessionFactory.create();
-      const otherSession = SessionFactory.create();
-      const auth = AuthFactory.from().session(currentSession).build();
+      deps.session.getByUserId.mockResolvedValue([active, secondary]);
+      deps.session.invalidateAll.mockResolvedValue([secondary.id]);
 
-      mocks.session.getByUserId.mockResolvedValue([currentSession, otherSession]);
-      mocks.session.invalidateAll.mockResolvedValue([otherSession.id]);
+      await service.deleteAll(caller);
 
-      await sut.deleteAll(auth);
-
-      // FL-808: one row per signed-out device, none for the current one
-      expect(mocks.accountEvent.create).toHaveBeenCalledTimes(1);
-      expect(mocks.accountEvent.create).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'session-revoked', subject: 'android · mobile', userId: auth.user.id }),
+      expect(deps.accountEvent.create).toHaveBeenCalledTimes(1);
+      expect(deps.accountEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'session-revoked',
+          subject: 'android · mobile',
+          userId: caller.user.id,
+        }),
       );
-
-      expect(mocks.session.invalidateAll).toHaveBeenCalledWith({
-        userId: auth.user.id,
-        excludeId: currentSession.id,
-      });
-      // FL-34: every revoked session's open tabs are told, the current one is not
-      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: otherSession.id });
-      expect(mocks.event.emit).not.toHaveBeenCalledWith('SessionDelete', { sessionId: currentSession.id });
-    });
-  });
-
-  // FL-34 (ported from PR131 bb70ad841f): revocation reaches every open tab through `on_session_lock`
-  it('revokes elevation in the retained session as well as other sessions on password change', async () => {
-    mocks.session.lockAll.mockResolvedValue();
-    mocks.session.invalidateAll.mockResolvedValue(['session-2']);
-
-    await sut.onAuthChangePassword({ userId: 'user-1', currentSessionId: 'session-1', invalidateSessions: true });
-
-    expect(mocks.session.lockAll).toHaveBeenCalledWith('user-1');
-    expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'user-1');
-    expect(mocks.session.invalidateAll).toHaveBeenCalledWith({ userId: 'user-1', excludeId: 'session-1' });
-    expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-2' });
-    expect(mocks.event.emit).not.toHaveBeenCalledWith('SessionDelete', { sessionId: 'session-1' });
-  });
+      const invalidateFilter = { userId: caller.user.id, excludeId: active.id };
+      expect(deps.session.invalidateAll).toHaveBeenCalledWith(invalidateFilter);
+      expect(deps.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: secondary.id });
+      expect(deps.event.emit).not.toHaveBeenCalledWith('SessionDelete', { sessionId: active.id });
+    }
+  }
 
   describe('lock', () => {
-    it('notifies only the locked session after the authorized write', async () => {
-      mocks.access.session.checkOwnerAccess.mockResolvedValue(new Set(['session-1']));
-      mocks.session.update.mockResolvedValue(SessionFactory.create());
+    it('clears pin expiry and notifies only the target session when authorized', async () => {
+      deps.access.session.checkOwnerAccess.mockResolvedValue(new Set(['session-1']));
+      deps.session.update.mockResolvedValue(SessionFactory.create());
 
-      await sut.lock(authStub.user1, 'session-1');
+      await service.lock(authStub.user1, 'session-1');
 
-      expect(mocks.session.update).toHaveBeenCalledWith('session-1', { pinExpiresAt: null });
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'session-1');
+      expect(deps.session.update).toHaveBeenCalledWith('session-1', { pinExpiresAt: null });
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('on_session_lock', 'session-1');
     });
 
-    it('does not notify or write for another owner', async () => {
-      mocks.access.session.checkOwnerAccess.mockResolvedValue(new Set());
+    it('refuses locking a session owned by someone else', async () => {
+      deps.access.session.checkOwnerAccess.mockResolvedValue(new Set());
 
-      await expect(sut.lock(authStub.user1, 'session-1')).rejects.toThrow();
-
-      expect(mocks.session.update).not.toHaveBeenCalled();
-      expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
+      await expect(service.lock(authStub.user1, 'session-1')).rejects.toThrow();
+      expect(deps.session.update).not.toHaveBeenCalled();
+      expect(deps.websocket.clientSend).not.toHaveBeenCalled();
     });
   });
 
-  describe('logoutDevice', () => {
-    it('should logout the device', async () => {
-      mocks.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set(['token-1']));
-      mocks.session.getByUserId.mockResolvedValue([
+  describe('delete', suiteBlock_9);
+  function suiteBlock_9() {
+    it('revokes an owned session, records the device label, and emits SessionDelete', specCase_10);
+    async function specCase_10() {
+      deps.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set(['token-1']));
+      deps.session.getByUserId.mockResolvedValue([
         SessionFactory.create({ id: 'token-1', deviceType: 'Safari', deviceOS: 'iOS' }),
       ]);
-      mocks.session.delete.mockResolvedValue();
-
-      await sut.delete(authStub.user1, 'token-1');
-
-      // FL-808: exactly one row, naming the device
-      expect(mocks.accountEvent.create).toHaveBeenCalledTimes(1);
-      expect(mocks.accountEvent.create).toHaveBeenCalledWith({
+      deps.session.delete.mockResolvedValue();
+      await service.delete(authStub.user1, 'token-1');
+      expect(deps.accountEvent.create).toHaveBeenCalledTimes(1);
+      expect(deps.accountEvent.create).toHaveBeenCalledWith({
         userId: authStub.user1.user.id,
         sessionId: authStub.user1.session?.id ?? null,
         action: 'session-revoked',
         subject: 'iOS · Safari',
       });
+      const targetIds = new Set(['token-1']);
+      expect(deps.access.authDevice.checkOwnerAccess).toHaveBeenCalledWith(authStub.user1.user.id, targetIds);
+      expect(deps.session.delete).toHaveBeenCalledWith('token-1');
+      expect(deps.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'token-1' });
+    }
 
-      expect(mocks.access.authDevice.checkOwnerAccess).toHaveBeenCalledWith(
-        authStub.user1.user.id,
-        new Set(['token-1']),
-      );
-      expect(mocks.session.delete).toHaveBeenCalledWith('token-1');
-      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'token-1' });
+    it('still deletes the session when device lookup fails for activity logging (FL-808)', async () => {
+      deps.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set(['token-1']));
+      deps.session.getByUserId.mockRejectedValue(new Error('database busy'));
+      deps.session.delete.mockResolvedValue();
+
+      await service.delete(authStub.user1, 'token-1');
+
+      expect(deps.session.delete).toHaveBeenCalledWith('token-1');
+      expect(deps.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'token-1' });
+      expect(deps.accountEvent.create).not.toHaveBeenCalled();
     });
 
-    it('still signs the device out when its name cannot be read for the activity log (FL-808)', async () => {
-      mocks.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set(['token-1']));
-      mocks.session.getByUserId.mockRejectedValue(new Error('database busy'));
-      mocks.session.delete.mockResolvedValue();
+    it('refuses deletion and emits nothing for another user session', specCase_11);
+    async function specCase_11() {
+      deps.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set());
 
-      await sut.delete(authStub.user1, 'token-1');
+      await expect(service.delete(authStub.user1, 'token-1')).rejects.toThrow();
 
-      expect(mocks.session.delete).toHaveBeenCalledWith('token-1');
-      expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: 'token-1' });
-      expect(mocks.accountEvent.create).not.toHaveBeenCalled();
-    });
-
-    it('neither deletes nor announces a session of another owner', async () => {
-      mocks.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set());
-
-      await expect(sut.delete(authStub.user1, 'token-1')).rejects.toThrow();
-
-      expect(mocks.session.delete).not.toHaveBeenCalled();
-      expect(mocks.event.emit).not.toHaveBeenCalledWith('SessionDelete', expect.anything());
-      expect(mocks.accountEvent.create).not.toHaveBeenCalled();
-    });
-  });
-});
+      expect(deps.session.delete).not.toHaveBeenCalled();
+      expect(deps.event.emit).not.toHaveBeenCalledWith('SessionDelete', expect.anything());
+      expect(deps.accountEvent.create).not.toHaveBeenCalled();
+    }
+  }
+}

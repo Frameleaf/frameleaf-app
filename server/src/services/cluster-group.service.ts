@@ -14,71 +14,84 @@ import { findOrFail } from 'src/utils/misc.js';
 @Injectable()
 export class ClusterGroupService extends BaseService {
   async getRequests(auth: AuthDto): Promise<ClusterGroupRequestResponseDto[]> {
-    const requests = await this.clusterGroupRepository.searchRequests({ userId: auth.user.id });
-    return requests.map((request) => mapClusterGroupRequest(request));
+    const pending = await this.clusterGroupRepository.searchRequests({
+      userId: auth.user.id,
+    });
+    return pending.map((request) => mapClusterGroupRequest(request));
   }
 
   async getRequestsForGroup(auth: AuthDto, clusterGroupId: string): Promise<ClusterGroupRequestResponseDto[]> {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupRead, ids: [clusterGroupId] });
-
-    const requests = await this.clusterGroupRepository.searchRequests({ clusterGroupId });
-    return requests.map((request) => mapClusterGroupRequest(request));
+    await this.assertPermission(auth, Permission.ClusterGroupRead, clusterGroupId);
+    const pending = await this.clusterGroupRepository.searchRequests({
+      clusterGroupId,
+    });
+    return pending.map((request) => mapClusterGroupRequest(request));
   }
 
   async getUsers(auth: AuthDto, clusterGroupId: string): Promise<UserResponseDto[]> {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupRead, ids: [clusterGroupId] });
-
-    const users = await this.clusterGroupRepository.getUsers({ clusterGroupId, userId: auth.user.id });
-    return users.map((user) => mapUser(user));
+    await this.assertPermission(auth, Permission.ClusterGroupRead, clusterGroupId);
+    const members = await this.clusterGroupRepository.getUsers({
+      clusterGroupId,
+      userId: auth.user.id,
+    });
+    return members.map((member) => mapUser(member));
   }
 
   async createRequest(
     auth: AuthDto,
     clusterGroupId: string,
-    { userId }: ClusterGroupRequestCreateDto,
+    dto: ClusterGroupRequestCreateDto,
   ): Promise<MaybeDuplicate<ClusterGroupRequestResponseDto>> {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupRequestCreate, ids: [clusterGroupId] });
+    await this.assertPermission(auth, Permission.ClusterGroupRequestCreate, clusterGroupId);
 
-    if (userId === auth.user.id) {
+    const targetUserId = dto.userId;
+    if (targetUserId === auth.user.id) {
       throw new BadRequestException('Cannot request to join your own cluster group');
     }
 
-    await findOrFail(() => this.userRepository.get(userId, {}), 'User');
+    await findOrFail(() => this.userRepository.get(targetUserId, {}), 'User');
 
-    const request = await findOrFail(
-      () => this.clusterGroupRepository.createRequest({ clusterGroupId, userId }),
+    const created = await findOrFail(
+      () => this.clusterGroupRepository.createRequest({ clusterGroupId, userId: targetUserId }),
       'Request',
     );
 
-    if (request.isInserted) {
-      await this.eventRepository.emit('ClusterGroupRequest', { clusterGroupId, userId, senderName: auth.user.name });
+    if (created.isInserted) {
+      await this.eventRepository.emit('ClusterGroupRequest', {
+        clusterGroupId,
+        userId: targetUserId,
+        senderName: auth.user.name,
+      });
     }
 
-    return { duplicate: !request.isInserted, value: mapClusterGroupRequest(request) };
+    return {
+      duplicate: !created.isInserted,
+      value: mapClusterGroupRequest(created),
+    };
   }
 
   async acceptRequest(auth: AuthDto, id: string): Promise<void> {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupRequestRead, ids: [id] });
+    await this.assertPermission(auth, Permission.ClusterGroupRequestRead, id);
 
-    await this.clusterGroupRepository.withMembershipChange(auth.user.id, async () => {
-      const request = await findOrFail(() => this.clusterGroupRepository.getRequest(id, true), 'Request');
-      if (request.userId !== auth.user.id) {
+    const currentUserId = auth.user.id;
+    await this.clusterGroupRepository.withMembershipChange(currentUserId, async () => {
+      const pending = await findOrFail(() => this.clusterGroupRepository.getRequest(id, true), 'Request');
+      if (pending.userId !== currentUserId) {
         throw new BadRequestException('Request belongs to another user');
       }
-      await this.personRepository.reassignCluster({ userId: auth.user.id, newClusterId: request.clusterGroupId });
-      await this.userRepository.update(auth.user.id, { clusterGroupId: request.clusterGroupId });
-      await this.clusterGroupRepository.deleteRequest(request.id);
+
+      await this.transferUserToGroup(currentUserId, pending.clusterGroupId);
+      await this.clusterGroupRepository.deleteRequest(pending.id);
     });
   }
 
   async deleteRequest(auth: AuthDto, id: string): Promise<void> {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupRequestDelete, ids: [id] });
+    await this.assertPermission(auth, Permission.ClusterGroupRequestDelete, id);
     await this.clusterGroupRepository.deleteRequest(id);
   }
 
-  async regeneratePeople(auth: AuthDto, id: string) {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupRead, ids: [id] });
-
+  async regeneratePeople(auth: AuthDto, id: string): Promise<void> {
+    await this.assertPermission(auth, Permission.ClusterGroupRead, id);
     await this.jobRepository.queue({
       name: JobName.FacialRecognitionQueueAll,
       data: { clusterGroupId: id, force: true },
@@ -86,22 +99,38 @@ export class ClusterGroupService extends BaseService {
   }
 
   async leave(auth: AuthDto, clusterGroupId: string): Promise<void> {
-    await this.requireAccess({ auth, permission: Permission.ClusterGroupLeave, ids: [clusterGroupId] });
+    await this.assertPermission(auth, Permission.ClusterGroupLeave, clusterGroupId);
 
-    await this.clusterGroupRepository.withMembershipChange(auth.user.id, async (sourceGroupId) => {
-      if (sourceGroupId !== clusterGroupId) {
+    const currentUserId = auth.user.id;
+    await this.clusterGroupRepository.withMembershipChange(currentUserId, async (activeGroupId) => {
+      if (activeGroupId !== clusterGroupId) {
         throw new BadRequestException('User is no longer a member of this cluster group');
       }
-      const hasOtherMembers = await this.clusterGroupRepository.hasOtherMembers({
+
+      const sharedWithOthers = await this.clusterGroupRepository.hasOtherMembers({
         clusterGroupId,
-        userId: auth.user.id,
+        userId: currentUserId,
       });
-      if (!hasOtherMembers) {
+      if (!sharedWithOthers) {
         throw new BadRequestException('Cannot leave a cluster group without any other members');
       }
-      const clusterGroup = await this.clusterGroupRepository.create();
-      await this.personRepository.reassignCluster({ userId: auth.user.id, newClusterId: clusterGroup.id });
-      await this.userRepository.update(auth.user.id, { clusterGroupId: clusterGroup.id });
+
+      const freshGroup = await this.clusterGroupRepository.create();
+      await this.transferUserToGroup(currentUserId, freshGroup.id);
+    });
+  }
+
+  private assertPermission(auth: AuthDto, permission: Permission, id: string): Promise<void> {
+    return this.requireAccess({ auth, permission, ids: [id] });
+  }
+
+  private async transferUserToGroup(userId: string, nextClusterGroupId: string): Promise<void> {
+    await this.personRepository.reassignCluster({
+      userId,
+      newClusterId: nextClusterGroupId,
+    });
+    await this.userRepository.update(userId, {
+      clusterGroupId: nextClusterGroupId,
     });
   }
 }

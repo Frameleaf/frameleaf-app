@@ -1,51 +1,62 @@
-import { Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
+import type { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
+import type { AssetFaceLike, FactoryBuilder, PersonLike } from 'test/factories/types.js';
 import { SourceType } from 'src/enum.js';
-import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { build } from 'test/factories/builder.factory.js';
 import { PersonFactory } from 'test/factories/person.factory.js';
-import { AssetFaceLike, FactoryBuilder, PersonLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createAssetFaceRow(overrides: AssetFaceLike): Selectable<AssetFaceTable> {
+  return {
+    id: newUuid(),
+    assetId: newUuid(),
+    personGroupId: null,
+    boundingBoxX1: 100,
+    boundingBoxY1: 100,
+    boundingBoxX2: 200,
+    boundingBoxY2: 200,
+    imageWidth: 400,
+    imageHeight: 500,
+    eyeScoreVersion: null,
+    eyeSharpness: null,
+    eyesOpen: null,
+    isVisible: true,
+    sourceType: SourceType.MachineLearning,
+    correctedAt: null,
+    deletedAt: null,
+    updatedAt: newDate(),
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class AssetFaceFactory {
-  #person: PersonFactory | null = null;
+  readonly #row: Selectable<AssetFaceTable>;
+  #personFactory: PersonFactory | null = null;
 
-  private constructor(private readonly value: Selectable<AssetFaceTable>) {}
-
-  static create(dto: AssetFaceLike = {}) {
-    return AssetFaceFactory.from(dto).build();
+  private constructor(row: Selectable<AssetFaceTable>) {
+    this.#row = row;
   }
 
-  static from(dto: AssetFaceLike = {}) {
-    return new AssetFaceFactory({
-      assetId: newUuid(),
-      boundingBoxX1: 100,
-      boundingBoxX2: 200,
-      boundingBoxY1: 100,
-      boundingBoxY2: 200,
-      correctedAt: null,
-      deletedAt: null,
-      eyeScoreVersion: null,
-      eyeSharpness: null,
-      eyesOpen: null,
-      id: newUuid(),
-      imageHeight: 500,
-      imageWidth: 400,
-      isVisible: true,
-      personGroupId: null,
-      sourceType: SourceType.MachineLearning,
-      updatedAt: newDate(),
-      updateId: newUuidV7(),
-      ...dto,
-    });
+  static from(overrides: AssetFaceLike = {}): AssetFaceFactory {
+    return new AssetFaceFactory(createAssetFaceRow(overrides));
   }
 
-  person(dto: PersonLike = {}, builder?: FactoryBuilder<PersonFactory>) {
-    this.#person = build(PersonFactory.from(dto), builder);
-    this.value.personGroupId = this.#person.build().personGroupId;
+  static create(overrides: AssetFaceLike = {}) {
+    return AssetFaceFactory.from(overrides).build();
+  }
+
+  person(overrides: PersonLike = {}, configure?: FactoryBuilder<PersonFactory>): this {
+    const personFactory = build(PersonFactory.from(overrides), configure);
+    this.#personFactory = personFactory;
+    this.#row.personGroupId = personFactory.build().personGroupId;
     return this;
   }
 
   build() {
-    return { ...this.value, person: this.#person?.build() ?? null };
+    return {
+      ...this.#row,
+      person: this.#personFactory?.build() ?? null,
+    };
   }
 }

@@ -15,150 +15,175 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  const service = newMediumService(ActivityService, {
-    database: db || defaultDatabase,
+const createHarness = (database?: Kysely<DB>) => {
+  const harness = newMediumService(ActivityService, {
+    database: database ?? sharedDb,
     real: [AccessRepository, ActivityRepository, AlbumRepository, AlbumUserRepository, AssetRepository, UserRepository],
     mock: [EventRepository, LoggingRepository],
   });
-  // FL-1012: a new reaction is announced to linked households
-  service.ctx.getMock(EventRepository).emit.mockResolvedValue();
-  return service;
+  // Ensure household reaction notification events resolve cleanly during service execution.
+  harness.ctx.getMock(EventRepository).emit.mockResolvedValue();
+  return harness;
 };
 
+const lockAsset = (ctx: ReturnType<typeof createHarness>['ctx'], assetId: string) =>
+  ctx.database.insertInto('asset_lock').values({ assetId, reason: AssetLockReason.Marked, lockedBy: null }).execute();
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(ActivityService.name, () => {
   describe('getAll', () => {
-    it('should start off empty', async () => {
-      const { sut, ctx } = setup();
+    it('returns an empty list for an album without reactions', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
 
       await expect(sut.getAll(factory.auth({ user: owner }), { albumId: album.id })).resolves.toEqual([]);
     });
 
-    it('should filter by album id', async () => {
-      const { sut, ctx } = setup();
-      const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { album: other } = await ctx.newAlbum({ ownerId: owner.id });
-      const { value } = await sut.create(auth, { albumId: album.id, type: ReactionType.LIKE });
-      await sut.create(auth, { albumId: other.id, type: ReactionType.LIKE });
+    it('restricts results to the requested album', async () => {
+      const { sut, ctx } = createHarness();
+      const { album: targetAlbum, owner } = await ctx.newSharedAlbum();
+      const ownerAuth = factory.auth({ user: owner });
+      const { album: separateAlbum } = await ctx.newAlbum({ ownerId: owner.id });
 
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([value]);
+      const { value: targetReaction } = await sut.create(ownerAuth, {
+        albumId: targetAlbum.id,
+        type: ReactionType.LIKE,
+      });
+      await sut.create(ownerAuth, { albumId: separateAlbum.id, type: ReactionType.LIKE });
+
+      await expect(sut.getAll(ownerAuth, { albumId: targetAlbum.id })).resolves.toEqual([targetReaction]);
     });
 
-    it('should filter by type=comment', async () => {
-      const { sut, ctx } = setup();
+    it('filters reactions to comments only', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, {
+      const ownerAuth = factory.auth({ user: owner });
+
+      const { value: commentReaction } = await sut.create(ownerAuth, {
         albumId: album.id,
         type: ReactionType.COMMENT,
-        comment: 'comment',
+        comment: 'Nice shot',
       });
-      await sut.create(auth, { albumId: album.id, type: ReactionType.LIKE });
+      await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
 
-      await expect(sut.getAll(auth, { albumId: album.id, type: ReactionType.COMMENT })).resolves.toEqual([value]);
+      await expect(sut.getAll(ownerAuth, { albumId: album.id, type: ReactionType.COMMENT })).resolves.toEqual([
+        commentReaction,
+      ]);
     });
 
-    it('should filter by type=like', async () => {
-      const { sut, ctx } = setup();
+    it('filters reactions to likes only', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, { albumId: album.id, type: ReactionType.LIKE });
-      await sut.create(auth, { albumId: album.id, type: ReactionType.COMMENT, comment: 'comment' });
+      const ownerAuth = factory.auth({ user: owner });
 
-      await expect(sut.getAll(auth, { albumId: album.id, type: ReactionType.LIKE })).resolves.toEqual([value]);
+      const { value: likeReaction } = await sut.create(ownerAuth, {
+        albumId: album.id,
+        type: ReactionType.LIKE,
+      });
+      await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.COMMENT, comment: 'Great angle' });
+
+      await expect(sut.getAll(ownerAuth, { albumId: album.id, type: ReactionType.LIKE })).resolves.toEqual([
+        likeReaction,
+      ]);
     });
 
-    it('should filter by userId', async () => {
-      const { sut, ctx } = setup();
+    it('filters reactions by author userId', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, { albumId: album.id, type: ReactionType.LIKE });
+      const ownerAuth = factory.auth({ user: owner });
+      const { value: ownerLike } = await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
 
-      await expect(sut.getAll(auth, { albumId: album.id, userId: newUuid() })).resolves.toEqual([]);
-      await expect(sut.getAll(auth, { albumId: album.id, userId: owner.id })).resolves.toEqual([value]);
+      await expect(sut.getAll(ownerAuth, { albumId: album.id, userId: newUuid() })).resolves.toEqual([]);
+      await expect(sut.getAll(ownerAuth, { albumId: album.id, userId: owner.id })).resolves.toEqual([ownerLike]);
     });
 
-    it('should filter by assetId', async () => {
-      const { sut, ctx } = setup();
+    it('filters reactions by target assetId', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, {
+      const ownerAuth = factory.auth({ user: owner });
+
+      const { value: assetLike } = await sut.create(ownerAuth, {
         albumId: album.id,
         assetId: asset.id,
         type: ReactionType.LIKE,
       });
-      await sut.create(auth, { albumId: album.id, type: ReactionType.LIKE });
+      await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
 
-      await expect(sut.getAll(auth, { albumId: album.id, assetId: asset.id })).resolves.toEqual([value]);
+      await expect(sut.getAll(ownerAuth, { albumId: album.id, assetId: asset.id })).resolves.toEqual([assetLike]);
     });
 
-    it("keeps reactions on a member's Locked item with that member's elevated session only", async () => {
-      const { sut, ctx } = setup();
+    it('exposes reactions on a locked asset solely to its owner with an elevated session', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner, sharedWith } = await ctx.newSharedAlbum();
-      const ownerAuth = factory.auth({ user: owner });
-      const { value: onAlbum } = await sut.create(ownerAuth, {
+      const standardOwnerAuth = factory.auth({ user: owner });
+
+      const { value: albumComment } = await sut.create(standardOwnerAuth, {
         albumId: album.id,
         type: ReactionType.COMMENT,
         comment: 'Lovely trip',
       });
-      const { value: onItem } = await sut.create(ownerAuth, {
+      const { value: assetComment } = await sut.create(standardOwnerAuth, {
         albumId: album.id,
         assetId: asset.id,
         type: ReactionType.COMMENT,
         comment: 'Not for everyone',
       });
 
-      await ctx.database
-        .insertInto('asset_lock')
-        .values({ assetId: asset.id, reason: AssetLockReason.Marked, lockedBy: null })
-        .execute();
+      await lockAsset(ctx, asset.id);
 
-      const member = factory.auth({ user: sharedWith, session: { hasElevatedPermission: true } });
-      await expect(sut.getAll(member, { albumId: album.id })).resolves.toEqual([onAlbum]);
-      await expect(sut.getAll(member, { albumId: album.id, assetId: asset.id })).resolves.toEqual([]);
+      const elevatedGuestAuth = factory.auth({ user: sharedWith, session: { hasElevatedPermission: true } });
+      await expect(sut.getAll(elevatedGuestAuth, { albumId: album.id })).resolves.toEqual([albumComment]);
+      await expect(sut.getAll(elevatedGuestAuth, { albumId: album.id, assetId: asset.id })).resolves.toEqual([]);
+      await expect(sut.getAll(standardOwnerAuth, { albumId: album.id })).resolves.toEqual([albumComment]);
 
-      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([onAlbum]);
+      const elevatedOwnerAuth = factory.auth({ user: owner, session: { hasElevatedPermission: true } });
+      const visibleToElevatedOwner = await sut.getAll(elevatedOwnerAuth, { albumId: album.id });
+      expect(visibleToElevatedOwner).toHaveLength(2);
+      expect(visibleToElevatedOwner).toEqual(expect.arrayContaining([albumComment, assetComment]));
 
-      const unlocked = factory.auth({ user: owner, session: { hasElevatedPermission: true } });
-      const everything = await sut.getAll(unlocked, { albumId: album.id });
-      expect(everything).toHaveLength(2);
-      expect(everything).toEqual(expect.arrayContaining([onAlbum, onItem]));
-      await expect(sut.getStatistics(unlocked, { albumId: album.id })).resolves.toEqual({ comments: 2, likes: 0 });
-      await expect(sut.getStatistics(member, { albumId: album.id })).resolves.toEqual({ comments: 1, likes: 0 });
+      await expect(sut.getStatistics(elevatedOwnerAuth, { albumId: album.id })).resolves.toEqual({
+        comments: 2,
+        likes: 0,
+      });
+      await expect(sut.getStatistics(elevatedGuestAuth, { albumId: album.id })).resolves.toEqual({
+        comments: 1,
+        likes: 0,
+      });
     });
 
-    it('still reports a like as a duplicate after the item moved into the Locked folder', async () => {
-      const { sut, ctx } = setup();
+    it('detects an existing like as a duplicate even after the asset is locked', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      await sut.create(auth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE });
+      const ownerAuth = factory.auth({ user: owner });
 
-      await ctx.database
-        .insertInto('asset_lock')
-        .values({ assetId: asset.id, reason: AssetLockReason.Marked, lockedBy: null })
-        .execute();
+      await sut.create(ownerAuth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE });
+      await lockAsset(ctx, asset.id);
 
-      const again = await sut.create(auth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE });
-      expect(again.duplicate).toBe(true);
+      const repeatLike = await sut.create(ownerAuth, {
+        albumId: album.id,
+        assetId: asset.id,
+        type: ReactionType.LIKE,
+      });
+      expect(repeatLike.duplicate).toBe(true);
     });
   });
 
   describe('create', () => {
-    it('should add a comment to an album', async () => {
-      const { sut, ctx } = setup();
+    it('records a comment at the album level', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
 
       await expect(
-        sut.create(auth, { albumId: album.id, type: ReactionType.COMMENT, comment: 'This is my first comment' }),
+        sut.create(factory.auth({ user: owner }), {
+          albumId: album.id,
+          type: ReactionType.COMMENT,
+          comment: 'This is my first comment',
+        }),
       ).resolves.toEqual({
         duplicate: false,
         value: {
@@ -172,12 +197,13 @@ describe(ActivityService.name, () => {
       });
     });
 
-    it('should add a like to an album', async () => {
-      const { sut, ctx } = setup();
+    it('records a like at the album level', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
 
-      await expect(sut.create(auth, { albumId: album.id, type: ReactionType.LIKE })).resolves.toEqual({
+      await expect(
+        sut.create(factory.auth({ user: owner }), { albumId: album.id, type: ReactionType.LIKE }),
+      ).resolves.toEqual({
         duplicate: false,
         value: {
           id: expect.any(String),
@@ -190,36 +216,37 @@ describe(ActivityService.name, () => {
       });
     });
 
-    it('should report a duplicate like on an album', async () => {
-      const { sut, ctx } = setup();
+    it('flags a repeated album like as duplicate and returns the original reaction', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
       const ownerAuth = factory.auth({ user: owner });
-      const { value } = await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
+
+      const { value: existing } = await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
 
       await expect(sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE })).resolves.toEqual({
         duplicate: true,
-        value,
+        value: existing,
       });
     });
 
-    it('should not confuse an album like with an asset like', async () => {
-      const { sut, ctx } = setup();
+    it('treats an album-level like as distinct from an asset-level like', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
       const ownerAuth = factory.auth({ user: owner });
-      const { value } = await sut.create(ownerAuth, {
+
+      const { value: assetLike } = await sut.create(ownerAuth, {
         albumId: album.id,
         assetId: asset.id,
         type: ReactionType.LIKE,
       });
+      const albumLike = await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
 
-      const result = await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
-
-      expect(result.duplicate).toBe(false);
-      expect(result.value.id).not.toEqual(value.id);
+      expect(albumLike.duplicate).toBe(false);
+      expect(albumLike.value.id).not.toEqual(assetLike.id);
     });
 
-    it('should add a comment to an asset', async () => {
-      const { sut, ctx } = setup();
+    it('records a comment attached to an album asset', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
 
       await expect(
@@ -237,12 +264,16 @@ describe(ActivityService.name, () => {
       );
     });
 
-    it('should add a like to an asset', async () => {
-      const { sut, ctx } = setup();
+    it('records a like attached to an album asset', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
 
       await expect(
-        sut.create(factory.auth({ user: owner }), { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE }),
+        sut.create(factory.auth({ user: owner }), {
+          albumId: album.id,
+          assetId: asset.id,
+          type: ReactionType.LIKE,
+        }),
       ).resolves.toEqual(
         expect.objectContaining({
           duplicate: false,
@@ -251,115 +282,116 @@ describe(ActivityService.name, () => {
       );
     });
 
-    it('should report a duplicate like on an asset', async () => {
-      const { sut, ctx } = setup();
+    it('flags a repeated asset like as duplicate and returns the original reaction', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, {
+      const ownerAuth = factory.auth({ user: owner });
+
+      const { value: existing } = await sut.create(ownerAuth, {
         albumId: album.id,
         assetId: asset.id,
         type: ReactionType.LIKE,
       });
 
       await expect(
-        sut.create(auth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE }),
-      ).resolves.toEqual({ duplicate: true, value });
+        sut.create(ownerAuth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE }),
+      ).resolves.toEqual({ duplicate: true, value: existing });
     });
 
-    it('should not let a user comment on an album they cannot access', async () => {
-      const { sut, ctx } = setup();
+    it('denies reaction creation to users without album access', async () => {
+      const { sut, ctx } = createHarness();
       const { album } = await ctx.newSharedAlbum();
-      const { user: outsider } = await ctx.newUser();
+      const { user: unauthorized } = await ctx.newUser();
 
       await expect(
-        sut.create(factory.auth({ user: outsider }), { albumId: album.id, type: ReactionType.LIKE }),
+        sut.create(factory.auth({ user: unauthorized }), { albumId: album.id, type: ReactionType.LIKE }),
       ).rejects.toThrow('Not found or no activity.create access');
     });
   });
 
   describe('delete', () => {
-    it('should remove a comment from an album', async () => {
-      const { sut, ctx } = setup();
+    it('deletes an album comment', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, {
+      const ownerAuth = factory.auth({ user: owner });
+      const { value: created } = await sut.create(ownerAuth, {
         albumId: album.id,
         type: ReactionType.COMMENT,
         comment: 'This is a test comment',
       });
 
-      await expect(sut.delete(auth, value.id)).resolves.toBeUndefined();
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([]);
+      await expect(sut.delete(ownerAuth, created.id)).resolves.toBeUndefined();
+      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([]);
     });
 
-    it('should remove a like from an album', async () => {
-      const { sut, ctx } = setup();
+    it('deletes an album like', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const { value } = await sut.create(auth, { albumId: album.id, type: ReactionType.LIKE });
+      const ownerAuth = factory.auth({ user: owner });
+      const { value: created } = await sut.create(ownerAuth, { albumId: album.id, type: ReactionType.LIKE });
 
-      await expect(sut.delete(auth, value.id)).resolves.toBeUndefined();
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([]);
+      await expect(sut.delete(ownerAuth, created.id)).resolves.toBeUndefined();
+      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([]);
     });
 
-    it('should let the album owner remove a comment by another user', async () => {
-      const { sut, ctx } = setup();
+    it('allows the album owner to delete another member comment', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner, sharedWith } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const sharedWithAuth = factory.auth({ user: sharedWith });
-      const { value } = await sut.create(sharedWithAuth, {
+      const ownerAuth = factory.auth({ user: owner });
+      const memberAuth = factory.auth({ user: sharedWith });
+      const { value: memberComment } = await sut.create(memberAuth, {
         albumId: album.id,
         type: ReactionType.COMMENT,
         comment: 'This is a test comment',
       });
 
-      await expect(sut.delete(auth, value.id)).resolves.toBeUndefined();
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([]);
+      await expect(sut.delete(ownerAuth, memberComment.id)).resolves.toBeUndefined();
+      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([]);
     });
 
-    it('should not let a user remove a comment by another user', async () => {
-      const { sut, ctx } = setup();
+    it('forbids a non-owner from deleting another user comment', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner, sharedWith } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const sharedWithAuth = factory.auth({ user: sharedWith });
-      const { value } = await sut.create(auth, {
+      const ownerAuth = factory.auth({ user: owner });
+      const memberAuth = factory.auth({ user: sharedWith });
+      const { value: ownerComment } = await sut.create(ownerAuth, {
         albumId: album.id,
         type: ReactionType.COMMENT,
         comment: 'This is a test comment',
       });
 
-      await expect(sut.delete(sharedWithAuth, value.id)).rejects.toThrow('Not found or no activity.delete access');
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([value]);
+      await expect(sut.delete(memberAuth, ownerComment.id)).rejects.toThrow('Not found or no activity.delete access');
+      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([ownerComment]);
     });
 
-    it('should let a non-owner remove their own comment', async () => {
-      const { sut, ctx } = setup();
+    it('allows a non-owner member to delete their own comment', async () => {
+      const { sut, ctx } = createHarness();
       const { album, owner, sharedWith } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      const sharedWithAuth = factory.auth({ user: sharedWith });
-      const { value } = await sut.create(sharedWithAuth, {
+      const ownerAuth = factory.auth({ user: owner });
+      const memberAuth = factory.auth({ user: sharedWith });
+      const { value: memberComment } = await sut.create(memberAuth, {
         albumId: album.id,
         type: ReactionType.COMMENT,
         comment: 'This is a test comment',
       });
 
-      await expect(sut.delete(sharedWithAuth, value.id)).resolves.toBeUndefined();
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([]);
+      await expect(sut.delete(memberAuth, memberComment.id)).resolves.toBeUndefined();
+      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([]);
     });
 
-    it('should drop activities when the asset is removed from the album', async () => {
-      const { sut, ctx } = setup();
+    it('cascades activity removal when the asset is detached from the album', async () => {
+      const { sut, ctx } = createHarness();
       const { album, asset, owner } = await ctx.newSharedAlbum();
-      const auth = factory.auth({ user: owner });
-      await sut.create(auth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE });
+      const ownerAuth = factory.auth({ user: owner });
 
+      await sut.create(ownerAuth, { albumId: album.id, assetId: asset.id, type: ReactionType.LIKE });
       await ctx.database
         .deleteFrom('album_asset')
         .where('albumId', '=', album.id)
         .where('assetId', '=', asset.id)
         .execute();
 
-      await expect(sut.getAll(auth, { albumId: album.id })).resolves.toEqual([]);
+      await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([]);
     });
   });
 });

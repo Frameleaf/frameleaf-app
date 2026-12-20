@@ -1,124 +1,128 @@
 <script lang="ts" module>
-  // FL-1799: one loader per page, made once, so a page is not rebuilt when the section list is.
-  const loadAuthSettings = () => import('../../admin/system-settings/AuthSettings.svelte');
-  const loadPhonesList = () => import('$lib/components/frameleaf/settings/PhonesList.svelte');
-  const loadImageSettings = () => import('../../admin/system-settings/ImageSettings.svelte');
-  const loadFileChecks = () => import('$lib/components/frameleaf/settings/care/FileChecks.svelte');
-  const loadFoundFiles = () => import('$lib/components/frameleaf/settings/care/FoundFiles.svelte');
-  const loadLibrarySettings = () => import('../../admin/system-settings/LibrarySettings.svelte');
-  const loadLoggingSettings = () => import('../../admin/system-settings/LoggingSettings.svelte');
-  const loadLogViewer = () => import('$lib/components/frameleaf/settings/server-settings/LogViewer.svelte');
-  const loadVisualSearch = () => import('$lib/components/frameleaf/settings/intelligence/VisualSearch.svelte');
-  const loadFaces = () => import('$lib/components/frameleaf/settings/intelligence/Faces.svelte');
-  const loadTextInPhotos = () => import('$lib/components/frameleaf/settings/intelligence/TextInPhotos.svelte');
-  const loadLockedDetection = () => import('$lib/components/frameleaf/settings/intelligence/LockedDetection.svelte');
-  const loadDescriptions = () => import('$lib/components/frameleaf/settings/intelligence/Descriptions.svelte');
-  const loadDuplicates = () => import('$lib/components/frameleaf/settings/care/Duplicates.svelte');
-  const loadUnusedFiles = () => import('$lib/components/frameleaf/settings/care/UnusedFiles.svelte');
-  const loadMapSettings = () => import('../../admin/system-settings/MapSettings.svelte');
-  const loadMoveOrExport = () => import('$lib/components/frameleaf/settings/storage/MoveOrExport.svelte');
-  const loadOvernightSchedule = () => import('$lib/components/frameleaf/settings/overnight/OvernightSchedule.svelte');
-  const loadNotificationSettings = () => import('../../admin/system-settings/NotificationSettings.svelte');
-  const loadServerSettings = () => import('../../admin/system-settings/ServerSettings.svelte');
-  const loadSmartAlbums = () => import('$lib/components/frameleaf/settings/intelligence/SmartAlbums.svelte');
-  const loadFolderLayout = () => import('$lib/components/frameleaf/settings/storage/FolderLayout.svelte');
-  const loadThemeSettings = () => import('../../admin/system-settings/ThemeSettings.svelte');
-  const loadDeletedItems = () => import('$lib/components/frameleaf/settings/storage/DeletedItems.svelte');
-  const loadAfterUpdate = () => import('$lib/components/frameleaf/settings/server-settings/AfterUpdate.svelte');
-  const loadNewVersionCheckSettings = () => import('../../admin/system-settings/NewVersionCheckSettings.svelte');
-  const loadFFmpegSettings = () => import('../../admin/system-settings/FFmpegSettings.svelte');
-  const loadEditedMasters = () => import('$lib/components/frameleaf/settings/editing/EditedMasters.svelte');
-  const loadAiRestoration = () => import('$lib/components/frameleaf/settings/editing/AiRestoration.svelte');
-  const loadStudioStatus = () => import('$lib/components/frameleaf/settings/editing/StudioStatus.svelte');
-  const loadConfigurationTransferSection = () =>
-    import('$lib/components/frameleaf/settings/ConfigurationTransferSection.svelte');
+  const importAuth = () => import('../../admin/system-settings/AuthSettings.svelte');
+  const importPhones = () => import('$lib/components/frameleaf/settings/PhonesList.svelte');
+  const importImage = () => import('../../admin/system-settings/ImageSettings.svelte');
+  const importFileChecks = () => import('$lib/components/frameleaf/settings/care/FileChecks.svelte');
+  const importFoundFiles = () => import('$lib/components/frameleaf/settings/care/FoundFiles.svelte');
+  const importLibrary = () => import('../../admin/system-settings/LibrarySettings.svelte');
+  const importLogging = () => import('../../admin/system-settings/LoggingSettings.svelte');
+  const importLogViewer = () => import('$lib/components/frameleaf/settings/server-settings/LogViewer.svelte');
+  const importVisualSearch = () => import('$lib/components/frameleaf/settings/intelligence/VisualSearch.svelte');
+  const importFaces = () => import('$lib/components/frameleaf/settings/intelligence/Faces.svelte');
+  const importTextInPhotos = () => import('$lib/components/frameleaf/settings/intelligence/TextInPhotos.svelte');
+  const importLockedDetection = () => import('$lib/components/frameleaf/settings/intelligence/LockedDetection.svelte');
+  const importDescriptions = () => import('$lib/components/frameleaf/settings/intelligence/Descriptions.svelte');
+  const importDuplicates = () => import('$lib/components/frameleaf/settings/care/Duplicates.svelte');
+  const importUnusedFiles = () => import('$lib/components/frameleaf/settings/care/UnusedFiles.svelte');
+  const importMaps = () => import('../../admin/system-settings/MapSettings.svelte');
+  const importMoveOrExport = () => import('$lib/components/frameleaf/settings/storage/MoveOrExport.svelte');
+  const importOvernight = () => import('$lib/components/frameleaf/settings/overnight/OvernightSchedule.svelte');
+  const importNotifications = () => import('../../admin/system-settings/NotificationSettings.svelte');
+  const importServer = () => import('../../admin/system-settings/ServerSettings.svelte');
+  const importSmartAlbums = () => import('$lib/components/frameleaf/settings/intelligence/SmartAlbums.svelte');
+  const importFolderLayout = () => import('$lib/components/frameleaf/settings/storage/FolderLayout.svelte');
+  const importTheme = () => import('../../admin/system-settings/ThemeSettings.svelte');
+  const importDeletedItems = () => import('$lib/components/frameleaf/settings/storage/DeletedItems.svelte');
+  const importAfterUpdate = () => import('$lib/components/frameleaf/settings/server-settings/AfterUpdate.svelte');
+  const importVersionCheck = () => import('../../admin/system-settings/NewVersionCheckSettings.svelte');
+  const importFFmpeg = () => import('../../admin/system-settings/FFmpegSettings.svelte');
+  const importEditedMasters = () => import('$lib/components/frameleaf/settings/editing/EditedMasters.svelte');
+  const importAiRestoration = () => import('$lib/components/frameleaf/settings/editing/AiRestoration.svelte');
+  const importStudioStatus = () => import('$lib/components/frameleaf/settings/editing/StudioStatus.svelte');
+  const importConfigTransfer = () => import('$lib/components/frameleaf/settings/ConfigurationTransferSection.svelte');
 </script>
 
 <script lang="ts">
-  /**
-   * The administrator's Command Center (FL-71): the one Command Center with the server settings
-   * added to the account's own sections. Each server section below is an existing system-config
-   * form; the host groups them into the template's areas and carries the search. This used to be
-   * the separate `/admin/system-settings` page, which now only redirects here.
-   *
-   * FL-66: the sections edit one settings draft, which the page makes and keeps
-   * (`system-settings-draft.svelte.ts`). The settings bar saves every page together; this component
-   * copies and exports the saved settings without secrets, and imports a settings file into the
-   * draft for review instead of saving it.
-   */
-  import LibrariesArea from '$lib/components/frameleaf/LibrariesArea.svelte';
-  import SettingsHost from '$lib/components/frameleaf/settings/SettingsHost.svelte';
-  import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
-  import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
-  import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { getSystemConfigActions } from '$lib/services/system-config.service';
   import { CommandPaletteDefaultProvider } from '@frameleaf/ui';
   import {
     mdiAccountMultipleOutline,
     mdiAutoFix,
-    mdiContentCopy,
-    mdiFaceRecognition,
-    mdiImageSearchOutline,
-    mdiTextRecognition,
-    mdiCloudSyncOutline,
-    mdiCloudUploadOutline,
-    mdiCertificateOutline,
-    mdiCreditCardOutline,
-    mdiEarth,
-    mdiExpansionCard,
-    mdiLinkVariant,
-    mdiDesktopTowerMonitor,
-    mdiShieldAccountOutline,
-    mdiTrayFull,
-    mdiWrench,
     mdiBackupRestore,
     mdiBellAlertOutline,
     mdiBellOutline,
     mdiBookshelf,
+    mdiCellphoneArrowDown,
+    mdiCertificateOutline,
     mdiClockOutline,
+    mdiCloudSyncOutline,
+    mdiCloudUploadOutline,
+    mdiContentCopy,
+    mdiCreditCardOutline,
     mdiDatabaseOutline,
+    mdiDesktopTowerMonitor,
+    mdiEarth,
+    mdiExpansionCard,
+    mdiFaceRecognition,
     mdiFileCheckOutline,
     mdiFileDocumentOutline,
-    mdiTextBoxSearchOutline,
     mdiFolderOutline,
     mdiImageEditOutline,
     mdiImageMultipleOutline,
     mdiImageOutline,
+    mdiImageSearchOutline,
+    mdiLinkVariant,
     mdiLockOutline,
     mdiMapMarkerOutline,
     mdiMovieEditOutline,
     mdiPaletteOutline,
     mdiRobotOutline,
     mdiServerOutline,
+    mdiShieldAccountOutline,
+    mdiSwapVertical,
+    mdiTextBoxSearchOutline,
+    mdiTextRecognition,
     mdiTrashCanOutline,
+    mdiTrayFull,
     mdiTruckOutline,
     mdiUpdate,
-    mdiSwapVertical,
     mdiVideoOutline,
-    mdiCellphoneArrowDown,
+    mdiWrench,
   } from '@mdi/js';
   import { onMount, type Snippet } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
+  import LibrariesArea from '$lib/components/frameleaf/LibrariesArea.svelte';
+  import SettingsHost from '$lib/components/frameleaf/settings/SettingsHost.svelte';
+  import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
+  import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
+  import { unusedFilesAccess } from '$lib/frameleaf/unused-files.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { getSystemConfigActions } from '$lib/services/system-config.service';
 
-  type Props = {
-    /** The page's one settings draft (`createSystemSettingsDraft`). */
+  interface SystemSettingsProps {
     settingsDraft: SystemConfigDraftStore;
-    /** The account's own sections, offered to every account. */
     personal: SettingsHostSection[];
     sectionBody: Snippet<[SettingsHostSection]>;
-  };
+  }
 
-  const { settingsDraft, personal, sectionBody }: Props = $props();
+  const HOSTED_SECTION_ENTRIES = [
+    ['enrichment-care', 'frameleaf_cc_section_enrichment', mdiAutoFix],
+    ['signals', 'frameleaf_cc_section_signals', mdiBellAlertOutline],
+    ['computers', 'frameleaf_computers_page_computers', mdiDesktopTowerMonitor],
+    ['queues', 'frameleaf_computers_page_queues', mdiTrayFull],
+    ['hardware', 'frameleaf_computers_page_hardware', mdiExpansionCard],
+    ['cloud-processing', 'frameleaf_cc_section_cloud_processing', mdiCloudSyncOutline],
+    ['cloud-account', 'frameleaf_cc_section_cloud_account', mdiLinkVariant],
+    ['cloud-plan', 'frameleaf_cc_section_cloud_plan', mdiCreditCardOutline],
+    ['cloud-license', 'frameleaf_cc_section_cloud_license', mdiCertificateOutline],
+    ['cloud-remote', 'frameleaf_cc_section_cloud_remote', mdiEarth],
+    ['cloud-backup', 'frameleaf_cc_section_cloud_backup', mdiCloudUploadOutline],
+    ['frameleaf-signin', 'frameleaf_cc_section_frameleaf_signin', mdiShieldAccountOutline],
+    ['mode', 'frameleaf_cc_section_mode', mdiWrench],
+    ['backups', 'frameleaf_cc_section_backups', mdiDatabaseOutline],
+    ['integrity', 'frameleaf_cc_section_integrity', mdiFileCheckOutline],
+    ['accounts', 'frameleaf_cc_section_accounts', mdiAccountMultipleOutline],
+  ] as const;
+
+  const { settingsDraft, personal, sectionBody }: SystemSettingsProps = $props();
 
   onMount(() => {
     void unusedFilesAccess.loadForCurrentUser();
   });
 
-  const serverSections: SettingsHostSection[] = $derived([
+  const adminSections = $derived<SettingsHostSection[]>([
     {
       admin: true,
-      load: loadAuthSettings,
+      load: importAuth,
       title: $t('frameleaf_cc_section_signin'),
       subtitle: $t('frameleaf_cc_section_signin_description'),
       key: 'authentication',
@@ -126,16 +130,14 @@
     },
     {
       admin: true,
-      // Drawn by the Backup area (FL-362); listed here so search and older links still find it.
       title: $t('frameleaf_cc_section_database_backup'),
       subtitle: $t('frameleaf_cc_section_database_backup_description'),
       key: 'backup',
       icon: mdiBackupRestore,
     },
     {
-      // FL-540: every account's phones that back up here, and which stopped sending photos
       admin: true,
-      load: loadPhonesList,
+      load: importPhones,
       title: $t('frameleaf_cc_section_phones'),
       subtitle: $t('frameleaf_cc_section_phones_description'),
       key: 'devices-backup',
@@ -143,25 +145,23 @@
     },
     {
       admin: true,
-      load: loadImageSettings,
+      load: importImage,
       title: $t('frameleaf_cc_section_previews'),
       subtitle: $t('frameleaf_cc_section_previews_description'),
       key: 'image',
       icon: mdiImageOutline,
     },
     {
-      // FL-366: Library care → File checks, the one checker (Maintenance's address opens it too).
       admin: true,
-      load: loadFileChecks,
+      load: importFileChecks,
       title: $t('frameleaf_cc_section_health'),
       subtitle: $t('frameleaf_cc_section_health_description'),
       key: 'integrity-checks',
       icon: mdiFileCheckOutline,
     },
     {
-      // FL-1533: Library care → Photos found on the drive, opened from File checks.
       admin: true,
-      load: loadFoundFiles,
+      load: importFoundFiles,
       title: $t('frameleaf_cc_section_found_files'),
       subtitle: $t('frameleaf_cc_section_found_files_description'),
       key: 'found-files',
@@ -169,8 +169,7 @@
     },
     {
       admin: true,
-      load: loadLibrarySettings,
-      // FL-539: the prototype's Folder checks (folders.jsx), a page of its own under Libraries
+      load: importLibrary,
       title: $t('frameleaf_checks_label'),
       subtitle: $t('frameleaf_checks_description'),
       key: 'external-library',
@@ -178,25 +177,23 @@
     },
     {
       admin: true,
-      load: loadLoggingSettings,
+      load: importLogging,
       title: $t('frameleaf_cc_section_diagnostics'),
       subtitle: $t('frameleaf_cc_section_diagnostics_description'),
       key: 'logging',
       icon: mdiFileDocumentOutline,
     },
     {
-      // FL-893: Server & updates › Advanced › Server logs (prototype `server/operator.jsx` Logs).
       admin: true,
-      load: loadLogViewer,
+      load: importLogViewer,
       title: $t('frameleaf_cc_section_logs'),
       subtitle: $t('frameleaf_cc_section_logs_description'),
       key: 'logs',
       icon: mdiTextBoxSearchOutline,
     },
-    // FL-366: Search & intelligence, one page per feature under the area's landing page.
     {
       admin: true,
-      load: loadVisualSearch,
+      load: importVisualSearch,
       title: $t('frameleaf_cc_section_visual_search'),
       subtitle: $t('frameleaf_cc_section_visual_search_description'),
       key: 'smart-search',
@@ -204,7 +201,7 @@
     },
     {
       admin: true,
-      load: loadFaces,
+      load: importFaces,
       title: $t('frameleaf_cc_section_faces'),
       subtitle: $t('frameleaf_cc_section_faces_description'),
       key: 'faces',
@@ -212,7 +209,7 @@
     },
     {
       admin: true,
-      load: loadTextInPhotos,
+      load: importTextInPhotos,
       title: $t('frameleaf_cc_section_documents'),
       subtitle: $t('frameleaf_cc_section_documents_description'),
       key: 'documents',
@@ -220,7 +217,7 @@
     },
     {
       admin: true,
-      load: loadLockedDetection,
+      load: importLockedDetection,
       title: $t('frameleaf_cc_section_locked_detection'),
       subtitle: $t('frameleaf_cc_section_locked_detection_description'),
       key: 'sensitive-detection',
@@ -228,28 +225,25 @@
     },
     {
       admin: true,
-      load: loadDescriptions,
+      load: importDescriptions,
       title: $t('frameleaf_cc_section_descriptions'),
       subtitle: $t('frameleaf_cc_section_descriptions_description'),
       key: 'descriptions',
       icon: mdiRobotOutline,
     },
     {
-      // FL-366: Library care → Duplicates (identical files, stored once by themselves, and look-alike matching).
       admin: true,
-      load: loadDuplicates,
+      load: importDuplicates,
       title: $t('frameleaf_cc_section_duplicates'),
       subtitle: $t('frameleaf_cc_section_duplicates_description'),
       key: 'duplicates',
       icon: mdiContentCopy,
     },
-    // FL-416: Library care → Unused files, the server owner's alone (the first administrator): no other
-    // account is offered the page, its search entry or its address.
     ...(unusedFilesAccess.isOwner
       ? [
           {
             admin: true,
-            load: loadUnusedFiles,
+            load: importUnusedFiles,
             title: $t('frameleaf_cc_section_unused_files'),
             subtitle: $t('frameleaf_cc_section_unused_files_description'),
             key: 'unused-files',
@@ -259,7 +253,7 @@
       : []),
     {
       admin: true,
-      load: loadMapSettings,
+      load: importMaps,
       title: $t('frameleaf_cc_section_maps'),
       subtitle: $t('frameleaf_cc_section_maps_description'),
       key: 'location',
@@ -267,7 +261,7 @@
     },
     {
       admin: true,
-      load: loadMoveOrExport,
+      load: importMoveOrExport,
       title: $t('admin.frameleaf_migration_settings_title'),
       subtitle: $t('admin.frameleaf_migration_settings_subtitle'),
       key: 'migration',
@@ -275,7 +269,7 @@
     },
     {
       admin: true,
-      load: loadOvernightSchedule,
+      load: importOvernight,
       title: $t('frameleaf_computers_page_overnight'),
       subtitle: $t('frameleaf_computers_page_overnight_description'),
       key: 'nightly-tasks',
@@ -283,7 +277,7 @@
     },
     {
       admin: true,
-      load: loadNotificationSettings,
+      load: importNotifications,
       title: $t('frameleaf_cc_section_email'),
       subtitle: $t('frameleaf_cc_section_email_description'),
       key: 'notifications',
@@ -291,7 +285,7 @@
     },
     {
       admin: true,
-      load: loadServerSettings,
+      load: importServer,
       title: $t('frameleaf_cc_section_identity'),
       subtitle: $t('frameleaf_cc_section_identity_description'),
       key: 'server',
@@ -299,7 +293,7 @@
     },
     {
       admin: true,
-      load: loadSmartAlbums,
+      load: importSmartAlbums,
       title: $t('frameleaf_cc_section_smart_albums'),
       subtitle: $t('frameleaf_cc_section_smart_albums_description'),
       key: 'smart-albums',
@@ -307,7 +301,7 @@
     },
     {
       admin: true,
-      load: loadFolderLayout,
+      load: importFolderLayout,
       title: $t('frameleaf_cc_section_organization'),
       subtitle: $t('frameleaf_cc_section_organization_description'),
       key: 'storage-template',
@@ -315,7 +309,7 @@
     },
     {
       admin: true,
-      load: loadThemeSettings,
+      load: importTheme,
       title: $t('frameleaf_cc_section_branding'),
       subtitle: $t('frameleaf_cc_section_branding_description'),
       key: 'theme',
@@ -323,7 +317,7 @@
     },
     {
       admin: true,
-      load: loadDeletedItems,
+      load: importDeletedItems,
       title: $t('frameleaf_cc_section_retention'),
       subtitle: $t('frameleaf_cc_section_retention_description'),
       key: 'trash',
@@ -331,16 +325,15 @@
     },
     {
       admin: true,
-      load: loadNewVersionCheckSettings,
+      load: importVersionCheck,
       title: $t('frameleaf_cc_section_versions'),
       subtitle: $t('frameleaf_cc_section_versions_description'),
       key: 'version-check',
       icon: mdiUpdate,
     },
     {
-      // FL-2032: the library check after the last update, opened from the Overview and from Updates.
       admin: true,
-      load: loadAfterUpdate,
+      load: importAfterUpdate,
       title: $t('frameleaf_after_update_title'),
       subtitle: $t('frameleaf_after_update_description'),
       key: 'after-update',
@@ -348,16 +341,15 @@
     },
     {
       admin: true,
-      load: loadFFmpegSettings,
+      load: importFFmpeg,
       title: $t('frameleaf_cc_section_playback'),
       subtitle: $t('frameleaf_cc_section_playback_description'),
       key: 'video-transcoding',
       icon: mdiVideoOutline,
     },
-    // FL-422: Editing & playback's Editing group (settings-catalog.mjs:740-822).
     {
       admin: true,
-      load: loadEditedMasters,
+      load: importEditedMasters,
       title: $t('frameleaf_cc_section_masters'),
       subtitle: $t('frameleaf_cc_section_masters_description'),
       key: 'masters',
@@ -365,7 +357,7 @@
     },
     {
       admin: true,
-      load: loadAiRestoration,
+      load: importAiRestoration,
       title: $t('frameleaf_cc_section_restoration'),
       subtitle: $t('frameleaf_cc_section_restoration_description'),
       key: 'restoration',
@@ -373,50 +365,21 @@
     },
     {
       admin: true,
-      load: loadStudioStatus,
+      load: importStudioStatus,
       title: $t('frameleaf_cc_section_studio'),
       subtitle: $t('frameleaf_cc_section_studio_description'),
       key: 'studio',
       icon: mdiMovieEditOutline,
     },
     {
-      // The template's Server & updates → "Configuration transfer" (`ConfigurationTransfer.jsx`).
       admin: true,
-      load: loadConfigurationTransferSection,
+      load: importConfigTransfer,
       title: $t('frameleaf_cc_config_transfer_title'),
       subtitle: $t('frameleaf_cc_config_transfer_description'),
       key: 'configuration',
       icon: mdiSwapVertical,
     },
-    // FL-71: the old administration pages, as sections drawn by `sections/SectionBody.svelte`.
-    ...(
-      [
-        ['enrichment-care', 'frameleaf_cc_section_enrichment', mdiAutoFix],
-        // FL-421: Notifications → What needs your attention.
-        ['signals', 'frameleaf_cc_section_signals', mdiBellAlertOutline],
-        // FL-364: Computers & background work. Computers also answers the addresses of the pages it
-        // replaced (Workers & endpoints, Render workers).
-        ['computers', 'frameleaf_computers_page_computers', mdiDesktopTowerMonitor],
-        ['queues', 'frameleaf_computers_page_queues', mdiTrayFull],
-        ['hardware', 'frameleaf_computers_page_hardware', mdiExpansionCard],
-        ['cloud-processing', 'frameleaf_cc_section_cloud_processing', mdiCloudSyncOutline],
-        // FL-154..FL-156: Frameleaf Cloud → Account & link, Plan and Licence (settings-catalog.mjs:1713-1752).
-        ['cloud-account', 'frameleaf_cc_section_cloud_account', mdiLinkVariant],
-        ['cloud-plan', 'frameleaf_cc_section_cloud_plan', mdiCreditCardOutline],
-        // Round 3: the prototype's Licence page (settings-v2/cloud/Licence.jsx), its own page again.
-        ['cloud-license', 'frameleaf_cc_section_cloud_license', mdiCertificateOutline],
-        // FL-161: Frameleaf Cloud → Remote access, who can connect and what the relay carries.
-        ['cloud-remote', 'frameleaf_cc_section_cloud_remote', mdiEarth],
-        // FL-160: Frameleaf Cloud → Cloud backup.
-        ['cloud-backup', 'frameleaf_cc_section_cloud_backup', mdiCloudUploadOutline],
-        // FL-158: Access & security → Sign in with Frameleaf, beside the own-provider form.
-        ['frameleaf-signin', 'frameleaf_cc_section_frameleaf_signin', mdiShieldAccountOutline],
-        ['mode', 'frameleaf_cc_section_mode', mdiWrench],
-        ['backups', 'frameleaf_cc_section_backups', mdiDatabaseOutline],
-        ['integrity', 'frameleaf_cc_section_integrity', mdiFileCheckOutline],
-        ['accounts', 'frameleaf_cc_section_accounts', mdiAccountMultipleOutline],
-      ] as const
-    ).map(([key, titleKey, icon]) => ({
+    ...HOSTED_SECTION_ENTRIES.map(([key, titleKey, icon]) => ({
       admin: true,
       key,
       title: $t(titleKey),
@@ -424,19 +387,22 @@
       icon,
     })),
   ]);
-  // Server sections first, so a key both lists use (notifications) resolves to the server's form.
-  const sections = $derived([...serverSections, ...personal]);
 
-  const { CopyToClipboard, Upload, Download } = $derived(
+  const combinedSections = $derived([...adminSections, ...personal]);
+
+  const paletteActions = $derived(
     getSystemConfigActions($t, featureFlagsManager.value, settingsDraft.baseline, {
       onImport: (text) => settingsDraft.importFile(text),
     }),
   );
 </script>
 
-<CommandPaletteDefaultProvider name={$t('admin.system_settings')} actions={[CopyToClipboard, Upload, Download]} />
+<CommandPaletteDefaultProvider
+  name={$t('admin.system_settings')}
+  actions={[paletteActions.CopyToClipboard, paletteActions.Upload, paletteActions.Download]}
+/>
 
-<SettingsHost {sections} {sectionBody} disabled={featureFlagsManager.value.configFile}>
+<SettingsHost sections={combinedSections} {sectionBody} disabled={featureFlagsManager.value.configFile}>
   {#snippet areaPanel(area)}
     {#if area === 'libraries'}
       <LibrariesArea />

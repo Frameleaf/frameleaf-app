@@ -4,19 +4,62 @@ import { Activity } from 'src/database.js';
 import { UserResponseSchema, mapMember } from 'src/dtos/user.dto.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
+// ============================================================================
+// Enums & Shared Types
+// ============================================================================
+
 export enum ReactionLevel {
   ALBUM = 'album',
   ASSET = 'asset',
 }
-const ReactionLevelSchema = z.enum(ReactionLevel).describe('Reaction level').meta({ id: 'ReactionLevel' });
 
 export enum ReactionType {
   COMMENT = 'comment',
   LIKE = 'like',
 }
+
+export type MaybeDuplicate<T> = {
+  duplicate: boolean;
+  value: T;
+};
+
+const ReactionLevelSchema = z.enum(ReactionLevel).describe('Reaction level').meta({ id: 'ReactionLevel' });
 const ReactionTypeSchema = z.enum(ReactionType).describe('Reaction type').meta({ id: 'ReactionType' });
 
-export type MaybeDuplicate<T> = { duplicate: boolean; value: T };
+// ============================================================================
+// Request Schemas
+// ============================================================================
+
+const ActivitySchema = z.object({
+  albumId: z.uuidv4().describe('Album ID'),
+  assetId: z.uuidv4().optional().describe('Asset ID (if activity is for an asset)'),
+});
+
+const ActivitySearchSchema = ActivitySchema.extend({
+  type: ReactionTypeSchema.optional(),
+  level: ReactionLevelSchema.optional(),
+  userId: z.uuidv4().optional().describe('Filter by user ID'),
+});
+
+const hasCommentText = (comment: string | undefined): boolean => Boolean(comment && comment.trim() !== '');
+
+const ActivityCreateSchema = ActivitySchema.extend({
+  type: ReactionTypeSchema,
+  comment: z.string().optional().describe('Comment text (required if type is comment)'),
+})
+  .refine((input) => input.type !== ReactionType.COMMENT || hasCommentText(input.comment), {
+    error: 'Comment is required when type is COMMENT',
+    path: ['comment'],
+  })
+  .refine((input) => input.type === ReactionType.COMMENT || !input.comment, {
+    error: 'Comment must not be provided when type is not COMMENT',
+    path: ['comment'],
+  })
+  .describe('Activity create');
+
+// ============================================================================
+// Response Schemas
+// ============================================================================
 
 const ActivityResponseSchema = z
   .object({
@@ -36,44 +79,25 @@ const ActivityStatisticsResponseSchema = z
   })
   .meta({ id: 'ActivityStatisticsResponseDto' });
 
-const ActivitySchema = z.object({
-  albumId: z.uuidv4().describe('Album ID'),
-  assetId: z.uuidv4().optional().describe('Asset ID (if activity is for an asset)'),
-});
-
-const ActivitySearchSchema = ActivitySchema.extend({
-  type: ReactionTypeSchema.optional(),
-  level: ReactionLevelSchema.optional(),
-  userId: z.uuidv4().optional().describe('Filter by user ID'),
-});
-
-const ActivityCreateSchema = ActivitySchema.extend({
-  type: ReactionTypeSchema,
-  comment: z.string().optional().describe('Comment text (required if type is comment)'),
-})
-  .refine((data) => data.type !== ReactionType.COMMENT || (data.comment && data.comment.trim() !== ''), {
-    error: 'Comment is required when type is COMMENT',
-    path: ['comment'],
-  })
-  .refine((data) => data.type === ReactionType.COMMENT || !data.comment, {
-    error: 'Comment must not be provided when type is not COMMENT',
-    path: ['comment'],
-  })
-  .describe('Activity create');
-
-export const mapActivity = (activity: Activity): ActivityResponseDto => {
-  return {
-    id: activity.id,
-    assetId: activity.assetId,
-    createdAt: activity.createdAt,
-    comment: activity.comment,
-    type: activity.isLiked ? ReactionType.LIKE : ReactionType.COMMENT,
-    user: mapMember(activity.user),
-  };
-};
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 export class ActivityResponseDto extends createZodDto(ActivityResponseSchema) {}
 export class ActivityCreateDto extends createZodDto(ActivityCreateSchema) {}
 export class ActivityDto extends createZodDto(ActivitySchema) {}
 export class ActivitySearchDto extends createZodDto(ActivitySearchSchema) {}
 export class ActivityStatisticsResponseDto extends createZodDto(ActivityStatisticsResponseSchema) {}
+
+// ============================================================================
+// Mappers
+// ============================================================================
+
+export const mapActivity = (activity: Activity): ActivityResponseDto => ({
+  id: activity.id,
+  assetId: activity.assetId,
+  createdAt: activity.createdAt,
+  comment: activity.comment,
+  type: activity.isLiked ? ReactionType.LIKE : ReactionType.COMMENT,
+  user: mapMember(activity.user),
+});

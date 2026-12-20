@@ -25,7 +25,11 @@ import { QueueService } from 'src/services/queue.service.js';
 @ApiTags(ApiTag.Queues)
 @Controller('queues')
 export class QueueController {
-  constructor(private service: QueueService) {}
+  constructor(private readonly queueService: QueueService) {}
+
+  // ---------------------------------------------------------------------------
+  // Queue Overview & Global Problem Resolution (declared ahead of `:name`)
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.QueueRead, admin: true })
@@ -35,10 +39,9 @@ export class QueueController {
     history: new HistoryBuilder().added('v2.4.0').alpha('v2.4.0'),
   })
   getQueues(@Auth() auth: AuthDto): Promise<QueueResponseDto[]> {
-    return this.service.getAll(auth);
+    return this.queueService.getAll(auth);
   }
 
-  // FL-1486: declared before `:name`, which would otherwise take these paths.
   @Get('overview')
   @Authenticated({ permission: Permission.QueueRead, admin: true })
   @Endpoint({
@@ -48,7 +51,7 @@ export class QueueController {
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
   getQueueOverview(@Auth() auth: AuthDto): Promise<QueueOverviewResponseDto> {
-    return this.service.getOverview(auth);
+    return this.queueService.getOverview(auth);
   }
 
   @Post('problems')
@@ -61,9 +64,16 @@ export class QueueController {
       'Try again (retry) every failed job with one problem, or stop trying (stop) the files of a format that cannot be read. Missing and damaged files are handled in Library care.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  actOnQueueProblem(@Auth() auth: AuthDto, @Body() dto: QueueProblemActionDto): Promise<QueueProblemActionResponseDto> {
-    return this.service.actOnProblem(auth, dto);
+  actOnQueueProblem(
+    @Auth() auth: AuthDto,
+    @Body() body: QueueProblemActionDto,
+  ): Promise<QueueProblemActionResponseDto> {
+    return this.queueService.actOnProblem(auth, body);
   }
+
+  // ---------------------------------------------------------------------------
+  // Named Queue Inspection & Control
+  // ---------------------------------------------------------------------------
 
   @Get(':name')
   @Authenticated({ permission: Permission.QueueRead, admin: true })
@@ -72,8 +82,8 @@ export class QueueController {
     description: 'Retrieves a specific queue by its name.',
     history: new HistoryBuilder().added('v2.4.0').alpha('v2.4.0'),
   })
-  getQueue(@Auth() auth: AuthDto, @Param() { name }: QueueNameParamDto): Promise<QueueResponseDto> {
-    return this.service.get(auth, name);
+  getQueue(@Auth() auth: AuthDto, @Param() params: QueueNameParamDto): Promise<QueueResponseDto> {
+    return this.queueService.get(auth, params.name);
   }
 
   @Put(':name')
@@ -85,28 +95,12 @@ export class QueueController {
   })
   updateQueue(
     @Auth() auth: AuthDto,
-    @Param() { name }: QueueNameParamDto,
-    @Body() dto: QueueUpdateDto,
+    @Param() params: QueueNameParamDto,
+    @Body() body: QueueUpdateDto,
   ): Promise<QueueResponseDto> {
-    return this.service.update(auth, name, dto);
+    return this.queueService.update(auth, params.name, body);
   }
 
-  @Get(':name/jobs')
-  @Authenticated({ permission: Permission.QueueJobRead, admin: true })
-  @Endpoint({
-    summary: 'Retrieve queue jobs',
-    description: 'Retrieves a list of queue jobs from the specified queue.',
-    history: new HistoryBuilder().added('v2.4.0').alpha('v2.4.0'),
-  })
-  getQueueJobs(
-    @Auth() auth: AuthDto,
-    @Param() { name }: QueueNameParamDto,
-    @Query() dto: QueueJobSearchDto,
-  ): Promise<QueueJobResponseDto[]> {
-    return this.service.searchJobs(auth, name, dto);
-  }
-
-  // FL-71 (J-1): the Job manager's account filter (`JobsManager.jsx` 341-355).
   @Get(':name/statistics')
   @Authenticated({ permission: Permission.QueueJobRead, admin: true })
   @Endpoint({
@@ -117,13 +111,31 @@ export class QueueController {
   })
   getQueueOwnerStatistics(
     @Auth() auth: AuthDto,
-    @Param() { name }: QueueNameParamDto,
-    @Query() { ownerId }: QueueOwnerStatisticsSearchDto,
+    @Param() params: QueueNameParamDto,
+    @Query() query: QueueOwnerStatisticsSearchDto,
   ): Promise<QueueOwnerStatisticsResponseDto> {
-    return this.service.getOwnerStatistics(auth, name, ownerId);
+    return this.queueService.getOwnerStatistics(auth, params.name, query.ownerId);
   }
 
-  // FL-71: the Job manager's "Retry failed" (`JobsManager.jsx` 715-727).
+  // ---------------------------------------------------------------------------
+  // Queue Job Listing & Lifecycle Actions
+  // ---------------------------------------------------------------------------
+
+  @Get(':name/jobs')
+  @Authenticated({ permission: Permission.QueueJobRead, admin: true })
+  @Endpoint({
+    summary: 'Retrieve queue jobs',
+    description: 'Retrieves a list of queue jobs from the specified queue.',
+    history: new HistoryBuilder().added('v2.4.0').alpha('v2.4.0'),
+  })
+  getQueueJobs(
+    @Auth() auth: AuthDto,
+    @Param() params: QueueNameParamDto,
+    @Query() query: QueueJobSearchDto,
+  ): Promise<QueueJobResponseDto[]> {
+    return this.queueService.searchJobs(auth, params.name, query);
+  }
+
   @Post(':name/jobs/retry-failed')
   @Authenticated({ permission: Permission.QueueJobCreate, admin: true })
   @HttpCode(HttpStatus.OK)
@@ -134,12 +146,11 @@ export class QueueController {
   })
   retryFailedQueueJobs(
     @Auth() auth: AuthDto,
-    @Param() { name }: QueueNameParamDto,
+    @Param() params: QueueNameParamDto,
   ): Promise<QueueRetryFailedResponseDto> {
-    return this.service.retryFailedJobs(auth, name);
+    return this.queueService.retryFailedJobs(auth, params.name);
   }
 
-  // Approved design (2026-11-04): one job at a time, from the jobs manager's rows and details.
   @Post(':name/jobs/run-one')
   @Authenticated({ permission: Permission.QueueJobCreate, admin: true })
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -151,10 +162,10 @@ export class QueueController {
   })
   runQueueOnOne(
     @Auth() auth: AuthDto,
-    @Param() { name }: QueueNameParamDto,
-    @Body() dto: QueueRunOneDto,
+    @Param() params: QueueNameParamDto,
+    @Body() body: QueueRunOneDto,
   ): Promise<void> {
-    return this.service.runOne(auth, name, dto);
+    return this.queueService.runOne(auth, params.name, body);
   }
 
   @Post(':name/jobs/:id/start')
@@ -165,8 +176,8 @@ export class QueueController {
     description: 'Starts one waiting job at the next pass, even while its queue is paused or busy.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  startQueueJob(@Auth() auth: AuthDto, @Param() { name, id }: QueueJobParamDto): Promise<void> {
-    return this.service.startJob(auth, name, id);
+  startQueueJob(@Auth() auth: AuthDto, @Param() params: QueueJobParamDto): Promise<void> {
+    return this.queueService.startJob(auth, params.name, params.id);
   }
 
   @Post(':name/jobs/:id/retry')
@@ -177,8 +188,8 @@ export class QueueController {
     description: 'Puts one failed job back in its queue with its saved data.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  retryQueueJob(@Auth() auth: AuthDto, @Param() { name, id }: QueueJobParamDto): Promise<void> {
-    return this.service.retryJob(auth, name, id);
+  retryQueueJob(@Auth() auth: AuthDto, @Param() params: QueueJobParamDto): Promise<void> {
+    return this.queueService.retryJob(auth, params.name, params.id);
   }
 
   @Delete(':name/jobs')
@@ -189,7 +200,7 @@ export class QueueController {
     description: 'Removes all jobs from the specified queue.',
     history: new HistoryBuilder().added('v2.4.0').alpha('v2.4.0'),
   })
-  emptyQueue(@Auth() auth: AuthDto, @Param() { name }: QueueNameParamDto, @Body() dto: QueueDeleteDto): Promise<void> {
-    return this.service.emptyQueue(auth, name, dto);
+  emptyQueue(@Auth() auth: AuthDto, @Param() params: QueueNameParamDto, @Body() body: QueueDeleteDto): Promise<void> {
+    return this.queueService.emptyQueue(auth, params.name, body);
   }
 }

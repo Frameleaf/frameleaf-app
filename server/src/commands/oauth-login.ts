@@ -6,12 +6,12 @@ import { CliService } from 'src/services/cli.service.js';
   description: 'Enable OAuth login',
 })
 export class EnableOAuthLogin extends CommandRunner {
-  constructor(private service: CliService) {
+  constructor(private readonly cli: CliService) {
     super();
   }
 
   async run(): Promise<void> {
-    await this.service.enableOAuthLogin();
+    await this.cli.enableOAuthLogin();
     console.log('OAuth login has been enabled.');
   }
 }
@@ -21,12 +21,12 @@ export class EnableOAuthLogin extends CommandRunner {
   description: 'Disable OAuth login',
 })
 export class DisableOAuthLogin extends CommandRunner {
-  constructor(private service: CliService) {
+  constructor(private readonly cli: CliService) {
     super();
   }
 
   async run(): Promise<void> {
-    await this.service.disableOAuthLogin();
+    await this.cli.disableOAuthLogin();
     console.log('OAuth login has been disabled.');
   }
 }

@@ -18,10 +18,16 @@ export interface Faces {
   boundingBoxY2: number;
 }
 
-/** Zoom settles without overshoot: the shape of `--fl-snappy`, not the spring. */
-const zoomEase = (t: number): number => 1 - Math.pow(1 - t, 4);
+export type Events = {
+  Zoom: [];
+  ZoomChange: [ZoomImageWheelState];
+  Copy: [];
+};
 
-const createDefaultZoomState = (): ZoomImageWheelState => ({
+/** Quartic ease-out without overshoot to match `--fl-snappy`. */
+const easeOutQuart = (progress: number): number => 1 - (1 - progress) ** 4;
+
+const initialZoomState = (): ZoomImageWheelState => ({
   currentRotation: 0,
   currentZoom: 1,
   enable: true,
@@ -29,275 +35,259 @@ const createDefaultZoomState = (): ZoomImageWheelState => ({
   currentPositionY: 0,
 });
 
-export type Events = {
-  Zoom: [];
-  ZoomChange: [ZoomImageWheelState];
-  Copy: [];
-};
-
 class AssetViewerManager extends BaseEventManager<Events> {
-  #zoomState = $state(createDefaultZoomState());
-  #animationFrameId: number | null = null;
-  #assetRequest = 0;
+  #zoom = $state<ZoomImageWheelState>(initialZoomState());
+  #rafId: number | null = null;
+  #loadSeq = 0;
 
   imgRef = $state<HTMLImageElement | undefined>();
   imageLoaderStatus = $state<ImageLoaderStatus | undefined>();
-  #isImageLoading = $derived.by(() => {
+  isShowActivityPanel = $state(false);
+  isPlayingMotionPhoto = $state(false);
+  isShowEditor = $state(false);
+  gridScrollTarget = $state<AssetGridRouteSearchParams | null | undefined>();
+  /**
+   * V-15 / FL-1051: identifies a detail-panel field (`tags` or video `chapters`) that should receive
+   * focus once rendered; the target control clears this after focusing.
+   */
+  focusRequest = $state<'tags' | 'chapters' | null>(null);
+
+  /** FL-35: true when the user opts to view a panorama flattened instead of inside the photo-sphere viewer. */
+  #panoramaFlattened = $state(false);
+  #faceEditMode = $state(false);
+  #currentAsset = $state<AssetResponseDto>();
+  #viewerOpen = $state(false);
+  #highlightedFaces = $state<Faces[]>([]);
+  #showingHiddenPeople = $state(false);
+
+  #imageLoading = $derived.by(() => {
     const quality = this.imageLoaderStatus?.quality;
     if (!quality || this.imageLoaderStatus?.hasError) {
       return false;
     }
-    const previewOrOriginalReady = quality.preview === 'success' || quality.original === 'success';
-    const loadingOriginal = this.zoom > 1 && quality.original !== 'success';
-    return !previewOrOriginalReady || loadingOriginal;
+
+    const baseReady = quality.preview === 'success' || quality.original === 'success';
+    const awaitingZoomedOriginal = this.zoom > 1 && quality.original !== 'success';
+    return !baseReady || awaitingZoomedOriginal;
   });
-  isShowActivityPanel = $state(false);
-  isPlayingMotionPhoto = $state(false);
-  isShowEditor = $state(false);
-  /**
-   * FL-35: a panorama opens in the photo-sphere viewer. When the viewer offers "Fit
-   * panorama" the user is asking to see the flat equirectangular frame instead, which the
-   * ordinary photo viewer renders. Reset on every asset change.
-   */
-  #isPanoramaFlattened = $state(false);
-  #isFaceEditMode = $state(false);
-  #viewingAssetStoreState = $state<AssetResponseDto>();
-  #viewState = $state<boolean>(false);
-  #highlightedFaces = $state<Faces[]>([]);
-  #showingHiddenPeople = $state(false);
-  gridScrollTarget = $state<AssetGridRouteSearchParams | null | undefined>();
 
-  get asset() {
-    return this.#viewingAssetStoreState;
+  get asset(): AssetResponseDto | undefined {
+    return this.#currentAsset;
   }
 
-  get isViewing() {
-    return this.#viewState;
+  get isViewing(): boolean {
+    return this.#viewerOpen;
   }
 
-  get isImageLoading() {
-    return this.#isImageLoading;
+  get isImageLoading(): boolean {
+    return this.#imageLoading;
   }
 
-  get isShowDetailPanel() {
+  get isShowDetailPanel(): boolean {
     return userPreferencesManager.showDetailPanel;
   }
 
-  get isShowAssetPath() {
+  get isShowAssetPath(): boolean {
     return userPreferencesManager.showAssetPath;
   }
 
-  get isFaceEditMode() {
-    return this.#isFaceEditMode;
+  get isFaceEditMode(): boolean {
+    return this.#faceEditMode;
   }
 
-  get zoomState() {
-    return this.#zoomState;
+  get isPanoramaFlattened(): boolean {
+    return this.#panoramaFlattened;
   }
 
-  set zoomState(state: ZoomImageWheelState) {
-    this.#zoomState = state;
-    this.emit('ZoomChange', state);
+  get highlightedFaces(): Faces[] {
+    return this.#highlightedFaces;
   }
 
-  get zoom() {
-    return this.#zoomState.currentZoom;
+  get isShowingHiddenPeople(): boolean {
+    return this.#showingHiddenPeople;
   }
 
-  set zoom(zoom: number) {
+  get zoomState(): ZoomImageWheelState {
+    return this.#zoom;
+  }
+
+  set zoomState(nextState: ZoomImageWheelState) {
+    this.#zoom = nextState;
+    this.emit('ZoomChange', nextState);
+  }
+
+  get zoom(): number {
+    return this.#zoom.currentZoom;
+  }
+
+  set zoom(level: number) {
     this.cancelZoomAnimation();
-    this.zoomState = { ...this.zoomState, currentZoom: zoom };
+    this.zoomState = { ...this.#zoom, currentZoom: level };
   }
 
-  canZoomIn() {
+  canZoomIn(): boolean {
     return this.hasListeners('Zoom') && this.zoom <= 1;
   }
 
-  canZoomOut() {
+  canZoomOut(): boolean {
     return this.hasListeners('Zoom') && this.zoom > 1;
   }
 
-  canCopyImage() {
-    return canCopyImageToClipboard() && !!assetViewerManager.imgRef;
+  canCopyImage(): boolean {
+    return canCopyImageToClipboard() && Boolean(this.imgRef);
   }
 
-  private set isShowDetailPanel(value: boolean) {
-    userPreferencesManager.showDetailPanel = value;
+  onZoomChange(nextState: ZoomImageWheelState): void {
+    // Update internal state directly without re-emitting ZoomChange to avoid feedback loops.
+    this.#zoom = nextState;
   }
 
-  private set isShowAssetPath(value: boolean) {
-    userPreferencesManager.showAssetPath = value;
-  }
-
-  onZoomChange(state: ZoomImageWheelState) {
-    // bypass event emitter to avoid loop
-    this.#zoomState = state;
-  }
-
-  cancelZoomAnimation() {
-    if (this.#animationFrameId === null) {
+  cancelZoomAnimation(): void {
+    if (this.#rafId === null) {
       return;
     }
 
-    cancelAnimationFrame(this.#animationFrameId);
-    this.#animationFrameId = null;
+    cancelAnimationFrame(this.#rafId);
+    this.#rafId = null;
   }
 
-  animatedZoom(targetZoom: number, duration = 300) {
+  animatedZoom(targetZoom: number, duration = 300): void {
     this.cancelZoomAnimation();
 
-    // Reduce Motion: a zoom step is a scaling photo, so it lands at once.
     if (mediaQueryManager.reducedMotion) {
-      this.zoomState = { ...this.#zoomState, currentZoom: targetZoom };
+      this.zoomState = { ...this.#zoom, currentZoom: targetZoom };
       return;
     }
 
-    const startZoom = this.#zoomState.currentZoom;
-    const startTime = performance.now();
+    const initialZoom = this.#zoom.currentZoom;
+    const deltaZoom = targetZoom - initialZoom;
+    const startedAt = performance.now();
 
-    const frame = (currentTime: number) => {
-      const elapsed = currentTime - startTime;
-      const linearProgress = Math.min(elapsed / duration, 1);
-      const easedProgress = zoomEase(linearProgress);
-      const interpolatedZoom = startZoom + (targetZoom - startZoom) * easedProgress;
+    const step = (now: number) => {
+      const progress = Math.min((now - startedAt) / duration, 1);
+      const nextZoom = initialZoom + deltaZoom * easeOutQuart(progress);
+      this.zoomState = { ...this.#zoom, currentZoom: nextZoom };
 
-      this.zoomState = { ...this.#zoomState, currentZoom: interpolatedZoom };
-
-      this.#animationFrameId = linearProgress < 1 ? requestAnimationFrame(frame) : null;
+      this.#rafId = progress < 1 ? requestAnimationFrame(step) : null;
     };
 
-    this.#animationFrameId = requestAnimationFrame(frame);
+    this.#rafId = requestAnimationFrame(step);
   }
 
-  resetZoomState() {
+  resetZoomState(): void {
     this.cancelZoomAnimation();
-    this.zoomState = createDefaultZoomState();
+    this.zoomState = initialZoomState();
   }
 
-  toggleActivityPanel() {
+  toggleActivityPanel(): void {
     this.closeDetailPanel();
     this.isShowActivityPanel = !this.isShowActivityPanel;
   }
 
-  closeActivityPanel() {
+  closeActivityPanel(): void {
     this.isShowActivityPanel = false;
   }
 
-  toggleAssetPath() {
-    this.isShowAssetPath = !this.isShowAssetPath;
+  toggleAssetPath(): void {
+    userPreferencesManager.showAssetPath = !userPreferencesManager.showAssetPath;
   }
 
-  toggleDetailPanel() {
+  toggleDetailPanel(): void {
     this.closeActivityPanel();
-    this.isShowDetailPanel = !this.isShowDetailPanel;
+    userPreferencesManager.showDetailPanel = !userPreferencesManager.showDetailPanel;
   }
 
-  closeDetailPanel() {
-    this.isShowDetailPanel = false;
+  closeDetailPanel(): void {
+    userPreferencesManager.showDetailPanel = false;
   }
 
-  /**
-   * V-15: a field of the information panel that should take focus once it renders, such as the tag
-   * box for the T key (MediaViewer.jsx:803-807, `data-mv-focus="tags"`). The field clears it.
-   */
-  focusRequest = $state<'tags' | 'chapters' | null>(null);
-
-  /** Opens the information panel and asks one of its fields (or a video's chapter list, FL-1051) to take focus. */
-  focusDetailField(field: 'tags' | 'chapters') {
+  /** Opens the detail panel and requests focus for a specific field (such as tags or chapters). */
+  focusDetailField(field: 'tags' | 'chapters'): void {
     this.closeActivityPanel();
-    this.isShowDetailPanel = true;
+    userPreferencesManager.showDetailPanel = true;
     this.focusRequest = field;
   }
 
-  openEditor() {
+  openEditor(): void {
     this.closeActivityPanel();
     this.isShowEditor = true;
   }
 
-  closeEditor() {
+  closeEditor(): void {
     this.isShowEditor = false;
   }
 
-  /** FL-38: opens or closes the face tagger (`frameleaf/FaceTagger.svelte`), mounted by AssetViewer. */
-  toggleFaceEditMode() {
-    this.#isFaceEditMode = !this.#isFaceEditMode;
+  /** FL-38: toggles the face-tagging overlay inside the viewer. */
+  toggleFaceEditMode(): void {
+    this.#faceEditMode = !this.#faceEditMode;
   }
 
-  openFaceEditMode() {
-    this.#isFaceEditMode = true;
+  openFaceEditMode(): void {
+    this.#faceEditMode = true;
   }
 
-  closeFaceEditMode() {
-    this.#isFaceEditMode = false;
+  closeFaceEditMode(): void {
+    this.#faceEditMode = false;
   }
 
-  resetPanelState() {
+  resetPanelState(): void {
     this.closeEditor();
     this.closeFaceEditMode();
     this.resetPanoramaView();
   }
 
-  get isPanoramaFlattened() {
-    return this.#isPanoramaFlattened;
+  togglePanoramaView(): void {
+    this.#panoramaFlattened = !this.#panoramaFlattened;
   }
 
-  togglePanoramaView() {
-    this.#isPanoramaFlattened = !this.#isPanoramaFlattened;
+  resetPanoramaView(): void {
+    this.#panoramaFlattened = false;
   }
 
-  resetPanoramaView() {
-    this.#isPanoramaFlattened = false;
-  }
-
-  get highlightedFaces() {
-    return this.#highlightedFaces;
-  }
-
-  setHighlightedFaces(faces: Faces[]) {
+  setHighlightedFaces(faces: Faces[]): void {
     this.#highlightedFaces = faces;
   }
 
-  clearHighlightedFaces() {
+  clearHighlightedFaces(): void {
     this.#highlightedFaces = [];
   }
 
-  get isShowingHiddenPeople() {
-    return this.#showingHiddenPeople;
-  }
-
-  toggleHiddenPeople() {
+  toggleHiddenPeople(): void {
     this.#showingHiddenPeople = !this.#showingHiddenPeople;
   }
 
-  hideHiddenPeople() {
+  hideHiddenPeople(): void {
     this.#showingHiddenPeople = false;
   }
 
-  setAsset(asset: AssetResponseDto) {
-    this.#assetRequest++;
-    this.#viewingAssetStoreState = asset;
-    this.#viewState = true;
+  setAsset(asset: AssetResponseDto): void {
+    this.#loadSeq += 1;
+    this.#currentAsset = asset;
+    this.#viewerOpen = true;
   }
 
   async setAssetId(
     id: string,
     options: { isCurrent?: () => boolean; onSet?: () => void } = {},
   ): Promise<AssetResponseDto> {
-    const request = ++this.#assetRequest;
+    const seq = ++this.#loadSeq;
     const isCurrentSession = authManager.captureSession();
     const asset = await getAssetInfo({ ...authManager.params, id });
-    if (request === this.#assetRequest && isCurrentSession() && (!options.isCurrent || options.isCurrent())) {
+
+    const stillCurrent = seq === this.#loadSeq && isCurrentSession() && (!options.isCurrent || options.isCurrent());
+    if (stillCurrent) {
       this.setAsset(asset);
       options.onSet?.();
     }
+
     return asset;
   }
 
-  showAssetViewer(show: boolean) {
+  showAssetViewer(show: boolean): void {
     if (!show) {
-      this.#assetRequest++;
+      this.#loadSeq += 1;
     }
-    this.#viewState = show;
+    this.#viewerOpen = show;
   }
 }
 

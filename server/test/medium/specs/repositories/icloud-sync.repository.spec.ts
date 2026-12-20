@@ -49,7 +49,7 @@ describe(ICloudSyncRepository.name, () => {
     db = new Kysely<DB>({
       ...getKyselyConfig({
         connectionType: 'url',
-        url: canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name),
+        url: canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name),
       }),
       log: (event) => {
         if (event.level === 'query') {

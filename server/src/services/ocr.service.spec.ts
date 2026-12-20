@@ -2,261 +2,246 @@ import type { QueueExecution } from 'src/queue/types.js';
 import { AssetFileType, AssetVisibility, FrameleafWorker, JobName, JobStatus } from 'src/enum.js';
 import { PHOTO_NOT_READY, queueExecution } from 'src/queue/context.js';
 import { OcrService } from 'src/services/ocr.service.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
+import * as configStubMod from 'test/fixtures/system-config.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(OcrService.name, () => {
-  let sut: OcrService;
-  let mocks: ServiceMocks;
+const { AssetFactory } = assetFactoryMod;
+const { systemConfigStub } = configStubMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(OcrService));
+describe('OcrService', suiteBlock_1);
+function suiteBlock_1() {
+  let service: OcrService;
+  let deps: ServiceMocks;
 
-    mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
-    mocks.assetJob.getForOcr.mockResolvedValue({
+  function stubDetectedLines(...lines: string[]) {
+    const payload = {
+      box: lines.flatMap((_, lineIdx) => Array.from({ length: 8 }, (_, coordIdx) => lineIdx * 10 + coordIdx)),
+      boxScore: lines.map(() => 0.9),
+      text: lines,
+      textScore: lines.map(() => 0.95),
+    };
+    deps.machineLearning.ocr.mockResolvedValue(payload);
+  }
+  const defaultPreviewPath = '/uploads/user-id/thumbs/path.jpg';
+  function makeBoxRow(assetId: string, text: string, boxScore: number, textScore: number, origin: number) {
+    return {
+      assetId,
+      boxScore,
+      text,
+      textScore,
+      x1: origin,
+      y1: origin + 10,
+      x2: origin + 20,
+      y2: origin + 30,
+      x3: origin + 40,
+      y3: origin + 50,
+      x4: origin + 60,
+      y4: origin + 70,
+    };
+  }
+  function initHarness() {
+    const harness = newTestService(OcrService);
+    service = harness.sut;
+    deps = harness.mocks;
+    deps.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
+    const defaultAsset = {
       isPrintBack: false,
-      visibility: AssetVisibility.Timeline,
-      previewFile: '/uploads/user-id/thumbs/path.jpg',
-    });
-  });
+      previewFile: defaultPreviewPath,
+      visibility: AssetVisibility.Timeline as AssetVisibility,
+    };
+    deps.assetJob.getForOcr.mockResolvedValue(defaultAsset);
+  }
+  beforeEach(initHarness);
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
 
-  const mockOcrResult = (...texts: string[]) => {
-    mocks.machineLearning.ocr.mockResolvedValue({
-      box: texts.flatMap((_, i) => Array.from({ length: 8 }, (_, j) => i * 10 + j)),
-      boxScore: texts.map(() => 0.9),
-      text: texts,
-      textScore: texts.map(() => 0.95),
-    });
-  };
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('the back of a print (FL-967)', () => {
-    const back = { visibility: AssetVisibility.Hidden, previewFile: '/uploads/back.jpg', isPrintBack: true };
-
-    it('reads a hidden back, keeps its text out of its own search row and files it for the front', async () => {
-      mocks.assetJob.getForOcr.mockResolvedValue(back);
-      mocks.ocr.getDocumentEdits.mockResolvedValue([]);
-      mockOcrResult('Bonfire night');
-
-      await expect(sut.handleOcr({ id: 'back' })).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.ocr.upsert).toHaveBeenCalledWith('back', expect.any(Array), '');
-      expect(mocks.ocr.setPrintBackSearchText).toHaveBeenCalledWith('back', 'Bonfire night');
-    });
-
-    it("keeps the owner's correction when the back is read again", async () => {
-      mocks.assetJob.getForOcr.mockResolvedValue(back);
-      const region = { x1: 0, y1: 1, x2: 2, y2: 3, x3: 4, y3: 5, x4: 6, y4: 7 };
-      mocks.ocr.getDocumentEdits.mockResolvedValue([
+  describe('print back OCR (FL-967)', runPrintBackOcrSpecs);
+  function runPrintBackOcrSpecs() {
+    const hiddenPrintBack = {
+      visibility: AssetVisibility.Hidden,
+      previewFile: '/uploads/back.jpg',
+      isPrintBack: true,
+    };
+    it('reads a hidden print back and indexes its text for the front side only', runPrintBackFront);
+    async function runPrintBackFront() {
+      deps.assetJob.getForOcr.mockResolvedValue(hiddenPrintBack);
+      deps.ocr.getDocumentEdits.mockResolvedValue([]);
+      stubDetectedLines('Bonfire night');
+      await expect(service.handleOcr({ id: 'back' })).resolves.toBe(JobStatus.Success);
+      expect(deps.ocr.upsert).toHaveBeenCalledWith('back', expect.any(Array), '');
+      expect(deps.ocr.setPrintBackSearchText).toHaveBeenCalledWith('back', 'Bonfire night');
+    }
+    it('preserves owner text corrections when re-reading a print back', runPrintBackEdits);
+    async function runPrintBackEdits() {
+      deps.assetJob.getForOcr.mockResolvedValue(hiddenPrintBack);
+      deps.ocr.getDocumentEdits.mockResolvedValue([
         {
-          id: 'e',
+          id: 'edit-1',
           key: 'line:gone',
           action: 'correct',
           value: 'Bonfire',
           sourceText: 'Bonfrie',
           revision: 1,
-          ...region,
+          x1: 0,
+          y1: 1,
+          x2: 2,
+          y2: 3,
+          x3: 4,
+          y3: 5,
+          x4: 6,
+          y4: 7,
         },
       ] as never);
-      mockOcrResult('Bonfrie');
+      stubDetectedLines('Bonfrie');
+      await service.handleOcr({ id: 'back' });
+      expect(deps.ocr.setPrintBackSearchText).toHaveBeenCalledWith('back', 'Bonfire');
+    }
+    it('skips hidden Live Photo motion parts that are not print backs', runSkipHiddenMotion);
+    async function runSkipHiddenMotion() {
+      deps.assetJob.getForOcr.mockResolvedValue({ ...hiddenPrintBack, isPrintBack: false });
+      await expect(service.handleOcr({ id: 'motion' })).resolves.toBe(JobStatus.Skipped);
+      expect(deps.machineLearning.ocr).not.toHaveBeenCalled();
+    }
+  }
+  describe('queueing OCR jobs', suiteBlock_3);
+  function suiteBlock_3() {
+    it('skips queuing when machine learning is disabled', specCase_4);
+    async function specCase_4() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
 
-      await sut.handleOcr({ id: 'back' });
+      await expect(service.handleQueueOcr({ force: false })).resolves.toBe(JobStatus.Skipped);
 
-      expect(mocks.ocr.setPrintBackSearchText).toHaveBeenCalledWith('back', 'Bonfire');
-    });
+      expect(deps.assetJob.selectionForOcrJob).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
+    }
 
-    it('still skips a Live Photo motion part', async () => {
-      mocks.assetJob.getForOcr.mockResolvedValue({ ...back, isPrintBack: false });
-
-      await expect(sut.handleOcr({ id: 'motion' })).resolves.toBe(JobStatus.Skipped);
-
-      expect(mocks.machineLearning.ocr).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('handleQueueOcr', () => {
-    it('should do nothing if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
-
-      await expect(sut.handleQueueOcr({ force: false })).resolves.toBe(JobStatus.Skipped);
-
-      expect(mocks.assetJob.selectionForOcrJob).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
-    });
-
-    it('should queue the assets without ocr', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForOcrJob.mockReturnValue({ selected: [asset] } as never);
-
-      await sut.handleQueueOcr({ force: false });
-
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
-        JobName.Ocr,
-        mocks.assetJob.selectionForOcrJob.mock.results[0].value,
-      );
-      expect(mocks.assetJob.selectionForOcrJob).toHaveBeenCalledWith(false);
-    });
-
-    it('should queue all the assets', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForOcrJob.mockReturnValue({ selected: [asset] } as never);
-
-      await sut.handleQueueOcr({ force: true });
-
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
-        JobName.Ocr,
-        mocks.assetJob.selectionForOcrJob.mock.results[0].value,
-      );
-      expect(mocks.assetJob.selectionForOcrJob).toHaveBeenCalledWith(true);
-      expect(mocks.ocr.deleteAll).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('handleOcr', () => {
-    it('should do nothing if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
-
-      expect(await sut.handleOcr({ id: '123' })).toEqual(JobStatus.Skipped);
-
-      expect(mocks.assetJob.getForOcr).not.toHaveBeenCalled();
-      expect(mocks.machineLearning.ocr).not.toHaveBeenCalled();
-      expect(mocks.ocr.upsert).not.toHaveBeenCalled();
-    });
-
-    it('should skip assets without a resize path', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.getForOcr.mockResolvedValue({
+    const queueOcrCases = [
+      { label: 'queues only assets missing OCR when force is false', force: false },
+      { label: 'queues all eligible assets without deleting existing rows when force is true', force: true },
+    ];
+    for (const { label, force } of queueOcrCases) {
+      it(label, runQueueOcrCase);
+      async function runQueueOcrCase() {
+        const sample = AssetFactory.create();
+        const selection = { selected: [sample] } as never;
+        deps.assetJob.selectionForOcrJob.mockReturnValue(selection);
+        await service.handleQueueOcr({ force });
+        expect(deps.assetJob.selectionForOcrJob).toHaveBeenCalledWith(force);
+        expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.Ocr, selection);
+        if (force) {
+          expect(deps.ocr.deleteAll).not.toHaveBeenCalled();
+        }
+      }
+    }
+  }
+  describe('running OCR on an asset', suiteBlock_5);
+  function suiteBlock_5() {
+    it('skips processing when machine learning is disabled', specCase_6);
+    async function specCase_6() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+      await expect(service.handleOcr({ id: 'asset-123' })).resolves.toEqual(JobStatus.Skipped);
+      expect(deps.assetJob.getForOcr).not.toHaveBeenCalled();
+      expect(deps.machineLearning.ocr).not.toHaveBeenCalled();
+      expect(deps.ocr.upsert).not.toHaveBeenCalled();
+    }
+    it('skips assets lacking a preview path', specCase_7);
+    async function specCase_7() {
+      const item = AssetFactory.create();
+      deps.assetJob.getForOcr.mockResolvedValue({
         isPrintBack: false,
         visibility: AssetVisibility.Timeline,
         previewFile: null,
       });
-
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Skipped);
-
-      expect(mocks.ocr.upsert).not.toHaveBeenCalled();
-      expect(mocks.machineLearning.ocr).not.toHaveBeenCalled();
-    });
-
-    it('skips a hidden motion part without waiting for a preview it never gets', async () => {
-      mocks.assetJob.getForOcr.mockResolvedValue({
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Skipped);
+      expect(deps.ocr.upsert).not.toHaveBeenCalled();
+      expect(deps.machineLearning.ocr).not.toHaveBeenCalled();
+    }
+    it('skips a hidden motion asset without waiting for a preview', async () => {
+      deps.assetJob.getForOcr.mockResolvedValue({
         isPrintBack: false,
         visibility: AssetVisibility.Hidden,
         previewFile: null,
       });
 
-      expect(await sut.handleOcr({ id: 'motion-part' })).toEqual(JobStatus.Skipped);
+      await expect(service.handleOcr({ id: 'motion-part' })).resolves.toEqual(JobStatus.Skipped);
 
-      expect(mocks.job.previewMayArrive).not.toHaveBeenCalled();
+      expect(deps.job.previewMayArrive).not.toHaveBeenCalled();
     });
 
-    it('should save the returned objects', async () => {
-      const asset = AssetFactory.create();
-      mocks.machineLearning.ocr.mockResolvedValue({
-        box: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160],
-        boxScore: [0.9, 0.8],
-        text: ['One Two Three', 'Four Five'],
-        textScore: [0.95, 0.85],
-      });
+    it('persists recognized OCR boxes and concatenated search text', specCase_8);
+    async function specCase_8() {
+      const item = AssetFactory.create();
+      const coords = Array.from({ length: 16 }, (_, idx) => (idx + 1) * 10);
+      const scores = { boxScore: [0.9, 0.8], text: ['One Two Three', 'Four Five'], textScore: [0.95, 0.85] };
+      deps.machineLearning.ocr.mockResolvedValue({ box: coords, ...scores });
 
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
-      expect(mocks.machineLearning.ocr).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        '/uploads/user-id/thumbs/path.jpg',
-        expect.objectContaining({
-          modelName: 'PP-OCRv5_mobile',
-          minDetectionScore: 0.5,
-          minRecognitionScore: 0.8,
-          maxResolution: 736,
-        }),
-      );
-      expect(mocks.ocr.upsert).toHaveBeenCalledWith(
-        asset.id,
-        [
-          {
-            assetId: asset.id,
-            boxScore: 0.9,
-            text: 'One Two Three',
-            textScore: 0.95,
-            x1: 10,
-            y1: 20,
-            x2: 30,
-            y2: 40,
-            x3: 50,
-            y3: 60,
-            x4: 70,
-            y4: 80,
-          },
-          {
-            assetId: asset.id,
-            boxScore: 0.8,
-            text: 'Four Five',
-            textScore: 0.85,
-            x1: 90,
-            y1: 100,
-            x2: 110,
-            y2: 120,
-            x3: 130,
-            y3: 140,
-            x4: 150,
-            y4: 160,
-          },
-        ],
-        'One Two Three Four Five',
-      );
-    });
+      const expectedModelParams = {
+        modelName: 'PP-OCRv5_mobile',
+        minDetectionScore: 0.5,
+        minRecognitionScore: 0.8,
+        maxResolution: 736,
+      };
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedOpts = expect.objectContaining(expectedModelParams);
+      expect(deps.machineLearning.ocr).toHaveBeenCalledWith(expectedDest, defaultPreviewPath, expectedOpts);
+      const expectedRows = [
+        makeBoxRow(item.id, 'One Two Three', 0.9, 0.95, 10),
+        makeBoxRow(item.id, 'Four Five', 0.8, 0.85, 90),
+      ];
+      expect(deps.ocr.upsert).toHaveBeenCalledWith(item.id, expectedRows, ['One Two Three', 'Four Five'].join(' '));
+    }
+    it('discards punctuation-only detections that contain no letter or digit', async () => {
+      const item = AssetFactory.create();
+      stubDetectedLines('-', 'COKE', '—', '.', '日本');
 
-    it('drops a shape read as a mark: a line with no letter or digit is not text', async () => {
-      const asset = AssetFactory.create();
-      mockOcrResult('-', 'COKE', '—', '.', '日本');
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
-
-      expect(mocks.ocr.upsert).toHaveBeenCalledWith(
-        asset.id,
+      expect(deps.ocr.upsert).toHaveBeenCalledWith(
+        item.id,
         [expect.objectContaining({ text: 'COKE', x1: 10 }), expect.objectContaining({ text: '日本', x1: 40 })],
         expect.stringContaining('COKE'),
       );
-      expect(mocks.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queue).not.toHaveBeenCalled();
     });
 
-    it('asks the Documents album to look again at a photo that reads as a page', async () => {
-      const asset = AssetFactory.create();
-      mockOcrResult('CORNER MARKET', '12 Main Street', 'Milk 2L 4.99', 'Bread 3.49', 'Subtotal 8.48', 'Total 8.90');
-      mocks.systemMetadata.get.mockResolvedValue({ smartAlbums: { enabled: true } });
-      mocks.job.collectFollowups.mockImplementation((action) => action());
+    it('queues a Documents smart-album reevaluation for document-like OCR output', async () => {
+      const item = AssetFactory.create();
+      stubDetectedLines('CORNER MARKET', '12 Main Street', 'Milk 2L 4.99', 'Bread 3.49', 'Subtotal 8.48', 'Total 8.90');
+      deps.systemMetadata.get.mockResolvedValue({ smartAlbums: { enabled: true } });
+      deps.job.collectFollowups.mockImplementation((action) => action());
 
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
-      expect(mocks.job.queue).toHaveBeenCalledWith({
+      expect(deps.job.queue).toHaveBeenCalledWith({
         name: JobName.SmartAlbumReevaluate,
-        data: { id: asset.id, kind: 'documents' },
+        data: { id: item.id, kind: 'documents' },
       });
     });
 
-    it('keeps text a crop removed hidden and out of search when the photo is read again', async () => {
-      const asset = AssetFactory.create();
-      mocks.asset.getForOcr.mockResolvedValue({
+    it('marks boxes outside a crop edit invisible and excludes them from search text', async () => {
+      const item = AssetFactory.create();
+      deps.asset.getForOcr.mockResolvedValue({
         edits: [{ action: 'crop', parameters: { x: 0, y: 0, width: 100, height: 100 } }],
         exifImageWidth: 200,
         exifImageHeight: 200,
         orientation: null,
       } as never);
-      mocks.machineLearning.ocr.mockResolvedValue({
+      deps.machineLearning.ocr.mockResolvedValue({
         box: [0.05, 0.05, 0.4, 0.05, 0.4, 0.1, 0.05, 0.1, 0.6, 0.8, 0.9, 0.8, 0.9, 0.85, 0.6, 0.85],
         boxScore: [0.9, 0.9],
         text: ['Kept', 'Cropped'],
         textScore: [0.9, 0.9],
       });
 
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
-      expect(mocks.ocr.upsert).toHaveBeenCalledWith(
-        asset.id,
+      expect(deps.ocr.upsert).toHaveBeenCalledWith(
+        item.id,
         [
           expect.objectContaining({ text: 'Kept', isVisible: true }),
           expect.objectContaining({ text: 'Cropped', isVisible: false }),
@@ -265,154 +250,77 @@ describe(OcrService.name, () => {
       );
     });
 
-    it('should apply config settings', async () => {
-      const asset = AssetFactory.create();
-      mocks.systemMetadata.get.mockResolvedValue({
-        machineLearning: {
-          enabled: true,
-          ocr: {
-            modelName: 'PP-OCRv5_server',
-            enabled: true,
-            minDetectionScore: 0.8,
-            minRecognitionScore: 0.9,
-            maxResolution: 1500,
-          },
-        },
-      });
-      mockOcrResult();
+    it('forwards custom OCR configuration parameters to machine learning', specCase_9);
+    async function specCase_9() {
+      const item = AssetFactory.create();
+      const customOcr = {
+        modelName: 'PP-OCRv5_server',
+        minDetectionScore: 0.8,
+        minRecognitionScore: 0.9,
+        maxResolution: 1500,
+      };
+      const ocrConfig = { machineLearning: { enabled: true, ocr: { ...customOcr, enabled: true } } };
+      deps.systemMetadata.get.mockResolvedValue(ocrConfig);
+      stubDetectedLines();
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedOpts = expect.objectContaining(customOcr);
+      expect(deps.machineLearning.ocr).toHaveBeenCalledWith(expectedDest, defaultPreviewPath, expectedOpts);
+      expect(deps.ocr.upsert).toHaveBeenCalledWith(item.id, [], '');
+    }
 
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Success);
+    it('skips hidden non-print-back assets even when a preview exists', specCase_10);
+    async function specCase_10() {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      const hiddenVisibility = AssetVisibility.Hidden;
+      const hiddenMeta = { isPrintBack: false, previewFile: item.files[0].path, visibility: hiddenVisibility };
+      deps.assetJob.getForOcr.mockResolvedValue(hiddenMeta);
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Skipped);
+      expect(deps.machineLearning.ocr).not.toHaveBeenCalled();
+      expect(deps.ocr.upsert).not.toHaveBeenCalled();
+    }
+    it('records PHOTO_NOT_READY and fails when the asset row is missing but not deleted (FL-2109)', specCase_11);
+    async function specCase_11() {
+      deps.assetJob.getForOcr.mockResolvedValue(undefined);
+      deps.assetJob.isGone.mockResolvedValue(false);
+      const execution = {} as QueueExecution;
+      async function runMissingAsset() {
+        await expect(service.handleOcr({ id: 'missing-id' })).resolves.toEqual(JobStatus.Failed);
+      }
+      await queueExecution.run(execution, runMissingAsset);
+      expect(execution.lastProblem).toBe(PHOTO_NOT_READY);
+      expect(deps.machineLearning.ocr).not.toHaveBeenCalled();
+      expect(deps.ocr.upsert).not.toHaveBeenCalled();
+    }
+    it('skips cleanly when the asset was already deleted before processing (FL-2109)', async () => {
+      deps.assetJob.getForOcr.mockResolvedValue(undefined);
+      deps.assetJob.isGone.mockResolvedValue(true);
 
-      expect(mocks.machineLearning.ocr).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        '/uploads/user-id/thumbs/path.jpg',
-        expect.objectContaining({
-          modelName: 'PP-OCRv5_server',
-          minDetectionScore: 0.8,
-          minRecognitionScore: 0.9,
-          maxResolution: 1500,
-        }),
-      );
-      expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, [], '');
+      await expect(service.handleOcr({ id: 'removed-id' })).resolves.toEqual(JobStatus.Skipped);
     });
 
-    it('should skip invisible assets', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.assetJob.getForOcr.mockResolvedValue({
-        isPrintBack: false,
-        visibility: AssetVisibility.Hidden,
-        previewFile: asset.files[0].path,
-      });
-
-      expect(await sut.handleOcr({ id: asset.id })).toEqual(JobStatus.Skipped);
-
-      expect(mocks.machineLearning.ocr).not.toHaveBeenCalled();
-      expect(mocks.ocr.upsert).not.toHaveBeenCalled();
-    });
-
-    it('should fail if asset could not be found', async () => {
-      mocks.assetJob.getForOcr.mockResolvedValue(void 0);
-      mocks.assetJob.isGone.mockResolvedValue(false);
-      const context = {} as QueueExecution;
-
-      await queueExecution.run(context, async () => {
-        expect(await sut.handleOcr({ id: 'non-existent' })).toEqual(JobStatus.Failed);
-      });
-
-      // FL-2109: the reason is recorded, not only that it failed
-      expect(context.lastProblem).toBe(PHOTO_NOT_READY);
-      expect(mocks.machineLearning.ocr).not.toHaveBeenCalled();
-      expect(mocks.ocr.upsert).not.toHaveBeenCalled();
-    });
-
-    it('skips a photo that was removed while it waited (FL-2109)', async () => {
-      mocks.assetJob.getForOcr.mockResolvedValue(void 0);
-      mocks.assetJob.isGone.mockResolvedValue(true);
-
-      expect(await sut.handleOcr({ id: 'removed' })).toEqual(JobStatus.Skipped);
-    });
-
-    describe('search tokenization', () => {
-      it('should generate bigrams for Chinese text', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('機器學習');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), '機器 器學 學習');
-      });
-
-      it('should generate bigrams for Japanese text', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('テスト');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), 'テス スト');
-      });
-
-      it('should generate bigrams for Korean text', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('한국어');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), '한국 국어');
-      });
-
-      it('should pass through Latin text unchanged', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('Hello World');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), 'Hello World');
-      });
-
-      it('should handle mixed CJK and Latin text', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('機器學習Model');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), '機器 器學 學習 Model');
-      });
-
-      it('should handle year followed by CJK', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('2024年レポート');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), '2024 年レ レポ ポー ート');
-      });
-
-      it('should join multiple OCR boxes', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('機器', 'Learning');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), '機器 Learning');
-      });
-
-      it('should normalize whitespace', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('  Hello   World  ');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), 'Hello World');
-      });
-
-      it('should keep single CJK characters', async () => {
-        const asset = AssetFactory.create();
-        mockOcrResult('A', '中', 'B');
-
-        await sut.handleOcr({ id: asset.id });
-
-        expect(mocks.ocr.upsert).toHaveBeenCalledWith(asset.id, expect.any(Array), 'A 中 B');
-      });
-    });
-  });
-});
+    describe('search text tokenization', suiteBlock_12);
+    function suiteBlock_12() {
+      const tokenCases = [
+        { label: 'Chinese bigrams', input: ['機器學習'], expected: '機器 器學 學習' },
+        { label: 'Japanese bigrams', input: ['テスト'], expected: 'テス スト' },
+        { label: 'Korean bigrams', input: ['한국어'], expected: '한국 국어' },
+        { label: 'Latin passthrough', input: ['Hello World'], expected: 'Hello World' },
+        { label: 'mixed CJK and Latin', input: ['機器學習Model'], expected: '機器 器學 學習 Model' },
+        { label: 'digits followed by CJK', input: ['2024年レポート'], expected: '2024 年レ レポ ポー ート' },
+        { label: 'multiple OCR boxes', input: ['機器', 'Learning'], expected: '機器 Learning' },
+        { label: 'whitespace normalization', input: ['  Hello   World  '], expected: 'Hello World' },
+        { label: 'single CJK character', input: ['A', '中', 'B'], expected: 'A 中 B' },
+      ];
+      for (const { label, input, expected } of tokenCases) {
+        it(`tokenizes ${label}`, runTokenCase);
+        async function runTokenCase() {
+          const item = AssetFactory.create();
+          stubDetectedLines(...input);
+          await service.handleOcr({ id: item.id });
+          expect(deps.ocr.upsert).toHaveBeenCalledWith(item.id, expect.any(Array), expected);
+        }
+      }
+    }
+  }
+}

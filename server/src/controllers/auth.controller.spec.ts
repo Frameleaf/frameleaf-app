@@ -8,325 +8,302 @@ import { errorDto } from 'test/medium/responses.js';
 import { mediumFactory } from 'test/medium.factory.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
+const splitCookieAttributes = (header: string): string[] => header.split(';').map((part) => part.trim());
+
 describe(AuthController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(AuthService);
+  const authService = mockBaseService(AuthService);
   const passkeyService = mockBaseService(PasskeyService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
     ctx = await controllerSetup(AuthController, [
-      { provide: AuthService, useValue: service },
+      { provide: AuthService, useValue: authService },
       { provide: PasskeyService, useValue: passkeyService },
     ]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    authService.resetAllMocks();
     passkeyService.resetAllMocks();
     ctx.reset();
   });
 
   describe('POST /auth/admin-sign-up', () => {
-    const name = 'admin';
-    const email = 'admin@example.com';
-    const password = 'password';
+    const baseSignUp = {
+      name: 'admin',
+      email: 'admin@example.com',
+      password: 'password',
+    };
 
-    it('should require an email address', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/admin-sign-up').send({ name, password });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected email, received undefined' }]),
-      );
+    it.each([
+      {
+        label: 'missing email',
+        payload: { name: baseSignUp.name, password: baseSignUp.password },
+        expected: [{ path: ['email'], message: 'Invalid input: expected email, received undefined' }],
+      },
+      {
+        label: 'missing password',
+        payload: { name: baseSignUp.name, email: baseSignUp.email },
+        expected: [{ path: ['password'], message: 'Invalid input: expected string, received undefined' }],
+      },
+      {
+        label: 'missing name',
+        payload: { email: baseSignUp.email, password: baseSignUp.password },
+        expected: [{ path: ['name'], message: 'Invalid input: expected string, received undefined' }],
+      },
+      {
+        label: 'malformed email',
+        payload: { ...baseSignUp, email: 'not-an-email' },
+        expected: [{ path: ['email'], message: 'Invalid input: expected email, received string' }],
+      },
+    ])('rejects sign-up payload with $label', async ({ payload, expected }) => {
+      const res = await client().post('/auth/admin-sign-up').send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError(expected));
     });
 
-    it('should require a password', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/admin-sign-up').send({ name, email });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['password'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
-    });
-
-    it('should require a name', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/admin-sign-up').send({ email, password });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['name'], message: 'Invalid input: expected string, received undefined' }]),
-      );
-    });
-
-    it('should require a valid email', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
+    it('normalizes uppercase email characters to lowercase', async () => {
+      const res = await client()
         .post('/auth/admin-sign-up')
-        .send({ name, email: 'immich', password });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected email, received string' }]),
-      );
-    });
+        .send({ ...baseSignUp, email: 'aDmIn@ExAmPlE.CoM' });
 
-    it('should transform email to lower case', async () => {
-      service.adminSignUp.mockReset();
-      const { status } = await request(ctx.getHttpServer())
-        .post('/auth/admin-sign-up')
-        .send({ name: 'admin', password: 'password', email: 'aDmIn@ExAmPlE.CoM' });
-      expect(status).toEqual(201);
-      expect(service.adminSignUp).toHaveBeenCalledWith(
+      expect(res.status).toBe(201);
+      expect(authService.adminSignUp).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'admin@example.com' }),
         expect.objectContaining({ ip: expect.any(String) }),
       );
     });
 
-    it('should accept an email with a local domain', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('accepts local-domain email addresses', async () => {
+      const res = await client()
         .post('/auth/admin-sign-up')
-        .send({ name: 'admin', password: 'password', email: 'admin@local' });
-      expect(status).toEqual(201);
+        .send({ ...baseSignUp, email: 'admin@local' });
+
+      expect(res.status).toBe(201);
     });
 
-    it('should not sign up an admin when setup is unavailable', async () => {
+    it('blocks sign-up when initial setup is unavailable', async () => {
       ctx.requireSetupAvailable.mockRejectedValue(new BadRequestException('Admin setup is not available'));
 
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/auth/admin-sign-up')
-        .send({ name, email, password });
+      const res = await client().post('/auth/admin-sign-up').send(baseSignUp);
 
-      expect(status).toEqual(400);
-      expect(body).toEqual(errorDto.badRequest('Admin setup is not available'));
-      expect(service.adminSignUp).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('Admin setup is not available'));
+      expect(authService.adminSignUp).not.toHaveBeenCalled();
     });
   });
 
   describe('POST /auth/login', () => {
-    it(`should require an email and password`, async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/login').send({ name: 'admin' });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([
+    it.each([
+      {
+        label: 'missing email and password',
+        payload: { name: 'admin' },
+        expected: [
           { path: ['email'], message: 'Invalid input: expected string, received undefined' },
           { path: ['password'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
+        ],
+      },
+      {
+        label: 'null email',
+        payload: { name: 'admin', email: null, password: 'password' },
+        expected: [{ path: ['email'], message: 'Invalid input: expected string, received null' }],
+      },
+      {
+        label: 'null password',
+        payload: { name: 'admin', email: 'admin@example.com', password: null },
+        expected: [{ path: ['password'], message: 'Invalid input: expected string, received null' }],
+      },
+      {
+        label: 'non-string array email',
+        payload: { name: 'admin', email: [], password: 'password' },
+        expected: [{ path: ['email'], message: 'Invalid input: expected string, received array' }],
+      },
+    ])('rejects login payload with $label', async ({ payload, expected }) => {
+      authService.login.mockResolvedValue({ accessToken: 'access-token' } as LoginResponseDto);
+
+      const res = await client().post('/auth/login').send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.validationError(expected));
     });
 
-    it(`should not allow null email`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
+    it('lowercases email before forwarding credentials to AuthService', async () => {
+      authService.login.mockResolvedValue({ accessToken: 'access-token' } as LoginResponseDto);
+
+      const res = await client()
         .post('/auth/login')
-        .send({ name: 'admin', email: null, password: 'password' });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected string, received null' }]),
-      );
-    });
+        .send({ name: 'admin', email: 'aDmIn@FrAmElEaF.ApP', password: 'password' });
 
-    it(`should not allow null password`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/auth/login')
-        .send({ name: 'admin', email: 'admin@example.com', password: null });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['password'], message: 'Invalid input: expected string, received null' }]),
-      );
-    });
-
-    it('should reject an invalid email', async () => {
-      service.login.mockResolvedValue({ accessToken: 'access-token' } as LoginResponseDto);
-
-      const { status, body } = await request(ctx.getHttpServer())
-        .post('/auth/login')
-        .send({ name: 'admin', email: [], password: 'password' });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['email'], message: 'Invalid input: expected string, received array' }]),
-      );
-    });
-
-    it('should transform the email to all lowercase', async () => {
-      service.login.mockResolvedValue({ accessToken: 'access-token' } as LoginResponseDto);
-
-      const { status } = await request(ctx.getHttpServer())
-        .post('/auth/login')
-        .send({ name: 'admin', email: 'aDmIn@iMmIcH.ApP', password: 'password' });
-
-      expect(status).toBe(201);
-      expect(service.login).toHaveBeenCalledWith(
-        expect.objectContaining({ email: 'admin@immich.app' }),
+      expect(res.status).toBe(201);
+      expect(authService.login).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'admin@frameleaf.app' }),
         expect.anything(),
         undefined,
       );
     });
 
-    it('should accept an email with a local domain', async () => {
-      service.login.mockResolvedValue({ accessToken: 'access-token' } as LoginResponseDto);
+    it('accepts local-domain email addresses during login', async () => {
+      authService.login.mockResolvedValue({ accessToken: 'access-token' } as LoginResponseDto);
 
-      const { status } = await request(ctx.getHttpServer())
+      const res = await client()
         .post('/auth/login')
         .send({ name: 'admin', email: 'admin@local', password: 'password' });
 
-      expect(status).toEqual(201);
-      expect(service.login).toHaveBeenCalledWith(
+      expect(res.status).toBe(201);
+      expect(authService.login).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'admin@local' }),
         expect.anything(),
         undefined,
       );
     });
 
-    it('sets no cookie while a two-step code is still needed and passes the trust cookie on (FL-793)', async () => {
-      service.login.mockResolvedValue({
+    it('omits session cookies when two-factor verification is pending and forwards frameleaf_2fa_trust', async () => {
+      authService.login.mockResolvedValue({
         ...mediumFactory.loginResponse(),
         accessToken: '',
         twoFactorRequired: true,
         twoFactorToken: 'challenge',
       });
-      const { status, body, headers } = await request(ctx.getHttpServer())
+
+      const res = await client()
         .post('/auth/login')
         .set('Cookie', 'frameleaf_2fa_trust=trusted')
         .send({ email: 'admin@local', password: 'password' });
 
-      expect(status).toBe(201);
-      expect(body).toMatchObject({ twoFactorRequired: true, twoFactorToken: 'challenge', accessToken: '' });
-      expect(headers['set-cookie']).toBeUndefined();
-      expect(service.login).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'trusted');
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ twoFactorRequired: true, twoFactorToken: 'challenge', accessToken: '' });
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(authService.login).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'trusted');
     });
 
-    it('rejects a non-boolean cookie preference before authentication', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('rejects a non-boolean rememberMe flag before calling AuthService', async () => {
+      const res = await client()
         .post('/auth/login')
         .send({ email: 'admin@local', password: 'password', rememberMe: 'false' });
-      expect(status).toBe(400);
-      expect(service.login).not.toHaveBeenCalled();
+
+      expect(res.status).toBe(400);
+      expect(authService.login).not.toHaveBeenCalled();
     });
 
-    it.each([undefined, true, false])('sets login cookie persistence for rememberMe=%s', async (rememberMe) => {
-      service.login.mockResolvedValue(mediumFactory.loginResponse());
-      const { status, headers } = await request(ctx.getHttpServer())
-        .post('/auth/login')
-        .send({ email: 'admin@local', password: 'password', rememberMe });
+    it.each([undefined, true, false])('configures cookie lifetime for rememberMe=%s', async (rememberMe) => {
+      authService.login.mockResolvedValue(mediumFactory.loginResponse());
 
-      expect(status).toBe(201);
-      expect(headers['set-cookie']).toHaveLength(3);
-      for (const cookie of headers['set-cookie']) {
+      const res = await client().post('/auth/login').send({ email: 'admin@local', password: 'password', rememberMe });
+
+      expect(res.status).toBe(201);
+      const cookies = res.headers['set-cookie'] as unknown as string[];
+      expect(cookies).toHaveLength(3);
+      for (const cookie of cookies) {
         expect(cookie.includes('Max-Age=34560000')).toBe(rememberMe !== false);
         expect(cookie.includes('Expires=')).toBe(rememberMe !== false);
-        expect(cookie.includes('HttpOnly')).toBe(!cookie.startsWith('immich_is_authenticated='));
+        expect(cookie.includes('HttpOnly')).toBe(!cookie.startsWith('frameleaf_is_authenticated='));
         expect(cookie).toContain('SameSite=Lax');
         expect(cookie).toContain('Path=/');
       }
     });
 
-    it('should auth cookies on a secure connection', async () => {
-      const loginResponse = mediumFactory.loginResponse();
-      service.login.mockResolvedValue(loginResponse);
-      const { status, body, headers } = await request(ctx.getHttpServer())
+    it('issues all three frameleaf_* session cookies and Clear-Site-Data header on login', async () => {
+      const loginPayload = mediumFactory.loginResponse();
+      authService.login.mockResolvedValue(loginPayload);
+
+      const res = await client()
         .post('/auth/login')
         .send({ name: 'admin', email: 'admin@local', password: 'password' });
 
-      expect(status).toEqual(201);
-      expect(body).toEqual(loginResponse);
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual(loginPayload);
 
-      const cookies = headers['set-cookie'];
+      const cookies = res.headers['set-cookie'] as unknown as string[];
       expect(cookies).toHaveLength(3);
-      expect(cookies[0].split(';').map((item) => item.trim())).toEqual([
-        `immich_access_token=${loginResponse.accessToken}`,
+      expect(splitCookieAttributes(cookies[0])).toEqual([
+        `frameleaf_access_token=${loginPayload.accessToken}`,
         'Max-Age=34560000',
         'Path=/',
         expect.stringContaining('Expires='),
         'HttpOnly',
         'SameSite=Lax',
       ]);
-      expect(cookies[1].split(';').map((item) => item.trim())).toEqual([
-        'immich_auth_type=password',
+      expect(splitCookieAttributes(cookies[1])).toEqual([
+        'frameleaf_auth_type=password',
         'Max-Age=34560000',
         'Path=/',
         expect.stringContaining('Expires='),
         'HttpOnly',
         'SameSite=Lax',
       ]);
-      expect(cookies[2].split(';').map((item) => item.trim())).toEqual([
-        'immich_is_authenticated=true',
+      expect(splitCookieAttributes(cookies[2])).toEqual([
+        'frameleaf_is_authenticated=true',
         'Max-Age=34560000',
         'Path=/',
         expect.stringContaining('Expires='),
         'SameSite=Lax',
       ]);
-      // FL-137: the next person signed in on this browser is never answered from an earlier cache
-      expect(headers['clear-site-data']).toBe('"cache"');
+      expect(res.headers['clear-site-data']).toBe('"cache"');
     });
   });
 
-  describe('POST /auth/login/two-factor (FL-793)', () => {
-    it('needs a token', async () => {
-      const { status } = await request(ctx.getHttpServer()).post('/auth/login/two-factor').send({ code: '123456' });
-      expect(status).toBe(400);
-      expect(service.loginTwoFactor).not.toHaveBeenCalled();
+  describe('POST /auth/login/two-factor', () => {
+    it('rejects requests missing twoFactorToken', async () => {
+      const res = await client().post('/auth/login/two-factor').send({ code: '123456' });
+
+      expect(res.status).toBe(400);
+      expect(authService.loginTwoFactor).not.toHaveBeenCalled();
     });
 
-    it('sets the session cookies, and the 30-day trust cookie when asked for', async () => {
-      service.loginTwoFactor.mockResolvedValue({
+    it('issues session cookies plus 30-day frameleaf_2fa_trust cookie when trustDevice is true', async () => {
+      authService.loginTwoFactor.mockResolvedValue({
         response: mediumFactory.loginResponse(),
         rememberMe: true,
         trustToken: 'trust-token',
       });
-      const { status, headers } = await request(ctx.getHttpServer())
+
+      const res = await client()
         .post('/auth/login/two-factor')
         .send({ twoFactorToken: 'challenge', code: '123456', trustDevice: true });
 
-      expect(status).toBe(200);
-      const cookies = headers['set-cookie'] as unknown as string[];
+      expect(res.status).toBe(200);
+      const cookies = res.headers['set-cookie'] as unknown as string[];
       expect(cookies).toHaveLength(4);
-      const trust = cookies.find((cookie) => cookie.startsWith('frameleaf_2fa_trust=trust-token'));
-      expect(trust).toContain('Max-Age=2592000');
-      expect(trust).toContain('HttpOnly');
+      const trustCookie = cookies.find((cookie) => cookie.startsWith('frameleaf_2fa_trust=trust-token'));
+      expect(trustCookie).toContain('Max-Age=2592000');
+      expect(trustCookie).toContain('HttpOnly');
     });
   });
 
-  describe('POST /auth/logout', () => {
-    it('clears the auth cookies and the browser cache (FL-137)', async () => {
-      service.logout.mockResolvedValue({ successful: true, redirectUri: '/auth/login?autoLaunch=0' });
-      const { status, headers } = await request(ctx.getHttpServer()).post('/auth/logout');
+  describe('POST /auth/logout and cache clearing', () => {
+    it('expires frameleaf_access_token and sends Clear-Site-Data on logout', async () => {
+      authService.logout.mockResolvedValue({ successful: true, redirectUri: '/auth/login?autoLaunch=0' });
 
-      expect(status).toEqual(200);
-      expect(headers['set-cookie']).toEqual(expect.arrayContaining([expect.stringContaining('immich_access_token=;')]));
-      expect(headers['clear-site-data']).toBe('"cache"');
+      const res = await client().post('/auth/logout');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['set-cookie']).toEqual(
+        expect.arrayContaining([expect.stringContaining('frameleaf_access_token=;')]),
+      );
+      expect(res.headers['clear-site-data']).toBe('"cache"');
     });
-  });
 
-  describe('clearing the browser cache (FL-137)', () => {
-    it('is not sent by requests that do not sign anyone in or out', async () => {
-      const { headers } = await request(ctx.getHttpServer()).post('/auth/validateToken');
-      expect(headers['clear-site-data']).toBeUndefined();
+    it('omits Clear-Site-Data on token validation requests', async () => {
+      const res = await client().post('/auth/validateToken');
+
+      expect(res.headers['clear-site-data']).toBeUndefined();
     });
   });
 
   describe('POST /auth/pin-code', () => {
-    it('should reject 5 digits', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/pin-code').send({ pinCode: '12345' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['pinCode'], message: String.raw`Invalid string: must match pattern /^\d{6}$/` },
-        ]),
-      );
-    });
+    it.each([
+      { label: '5-digit PIN', pinCode: '12345' },
+      { label: '7-digit PIN', pinCode: '1234567' },
+      { label: 'alphanumeric PIN', pinCode: 'A12345' },
+    ])('rejects $label', async ({ pinCode }) => {
+      const res = await client().post('/auth/pin-code').send({ pinCode });
 
-    it('should reject 7 digits', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/pin-code').send({ pinCode: '1234567' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
-        errorDto.validationError([
-          { path: ['pinCode'], message: String.raw`Invalid string: must match pattern /^\d{6}$/` },
-        ]),
-      );
-    });
-
-    it('should reject non-numbers', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/auth/pin-code').send({ pinCode: 'A12345' });
-      expect(status).toEqual(400);
-      expect(body).toEqual(
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         errorDto.validationError([
           { path: ['pinCode'], message: String.raw`Invalid string: must match pattern /^\d{6}$/` },
         ]),

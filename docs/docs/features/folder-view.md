@@ -1,15 +1,19 @@
-# Folder View
+---
+title: Folder View
+---
 
-Folder view provides an additional view besides the timeline that is similar to a file explorer. It allows you to navigate through the folders and files in the library. This feature is handy for a highly curated and customized external library or a nicely configured storage template.
+# Browsing by Folder View
 
-## Enable folder view
+Folder view adds a directory-tree browser alongside the main timeline so you can step through folders and files directly as they sit on disk. It is especially helpful when browsing structured external libraries or libraries organized by a custom storage template.
 
-Folder view is on by default and shows in the sidebar. If it was turned off:
+## Enabling or hiding folder view
 
-1. Open **Settings** from the sidebar and go to **Your preferences** → **Tools & sidebar**.
-2. In the **Folders** row, turn on **Use**.
-3. To keep a link to the view in the sidebar, also turn on **Show in sidebar** in the same row.
+Folder view is enabled and pinned to the sidebar by default. To restore or adjust it:
 
-## Usage
+1. Open **Settings** from the sidebar and navigate to **Your preferences → Tools & sidebar**.
+2. In the **Folders** row, switch **Use** on.
+3. Switch **Show in sidebar** on in the same row to keep **Folders** accessible from the main navigation.
 
-Select **Folders** in the sidebar to explore the folders and files in your library. The folder tree is on one side, and the photos and videos in the selected folder, with a path you can click to move up, are on the other.
+## Browsing by folder
+
+Choose **Folders** in the sidebar to open the split browser: the directory hierarchy sits on one side, while the selected folder's photos and videos appear alongside clickable breadcrumb segments for stepping back up the tree.

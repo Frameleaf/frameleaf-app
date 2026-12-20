@@ -1,15 +1,17 @@
-<script lang="ts" generics="T extends Record<string, unknown>">
+<!-- eslint-disable @typescript-eslint/no-explicit-any -- Svelte's Component generic requires any for contravariant props and arbitrary exports/bindings -->
+<script lang="ts" generics="ComponentProps extends Record<string, any> = any">
   import { TooltipProvider } from '@frameleaf/ui';
   import type { Component } from 'svelte';
 
-  type Props = {
-    component: Component<T>;
-    componentProps: T;
+  type WrapperProps = {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    component: Component<ComponentProps, any, any>;
+    componentProps: ComponentProps;
   };
 
-  const { component: Test, componentProps }: Props = $props();
+  let { component: Target, componentProps }: WrapperProps = $props();
 </script>
 
 <TooltipProvider>
-  <Test {...componentProps} />
+  <Target {...componentProps} />
 </TooltipProvider>

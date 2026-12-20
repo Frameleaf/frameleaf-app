@@ -228,7 +228,7 @@ overrides:
 
 packageExtensionsChecksum: sha256-Mofz7nyIAaEAEUKA7506+WAlCIWxW8nGtiE5KynurJ8=
 
-pnpmfileChecksum: sha256-Z7xhVQDEt6nNd2Xged6phL8wQvZOafNiGiMy93aNN6w=
+pnpmfileChecksum: sha256-1Y8omGiQNFVDmdYFFswUmnMAvbIIHE9mGrW2Q83OMdc=
 
 patchedDependencies:
   '@achingbrain/nat-port-mapper@4.0.5': 4188767a630c9ab0119503acb364fc020f42354c521b87bf0914a39077de794c
@@ -689,10 +689,6 @@ importers:
         version: 5.0.4(@types/node@26.6.5)(@vitest/coverage-v8@5.0.4)(happy-dom@21.0.4)(jsdom@26.1.0(canvas@3.2.3))(vite@8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.105.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/sdk:
-    dependencies:
-      '@oazapfts/runtime':
-        specifier: ^1.2.0
-        version: 1.2.0
     devDependencies:
       '@types/node':
         specifier: ^26.6.5
@@ -4107,9 +4103,6 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
-
-  '@oazapfts/runtime@1.2.0':
-    resolution: {integrity: sha512-fi7dp7dNayyh/vzqhf0ZdoPfC7tJvYfjaE8MBL1yR+iIsH7cFoqHt+DV70VU49OMCqLc7wQa+yVJcSmIRnV4wA==}
 
   '@oxc-project/types@0.153.0':
     resolution: {integrity: sha512-jSNrRIyvPVLL5E1z/tS5zLAprosGz/FuI1PWwEOz59j3E4TTTzSpqKb/RDGqJhhW0QHYISGXxq582wGx6T11Tw==}
@@ -16831,8 +16824,6 @@ snapshots:
     dependencies:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
-
-  '@oazapfts/runtime@1.2.0': {}
 
   '@oxc-project/types@0.153.0': {}
 

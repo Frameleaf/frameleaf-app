@@ -1,22 +1,19 @@
-import { Column, CreateDateColumn, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 
-@Table('album_asset_audit')
+/** Frameleaf 1.4.0 deletion audit log for album-asset memberships. */
+@sql.Table({ name: 'album_asset_audit' })
 export class AlbumAssetAuditTable {
-  @PrimaryGeneratedUuidV7Column()
-  id!: Generated<string>;
+  @schema.PrimaryGeneratedUuidV7Column()
+  id!: sql.Generated<string>;
 
-  @ForeignKeyColumn(() => AlbumTable, {
-    onDelete: 'CASCADE',
-    onUpdate: 'CASCADE',
-  })
+  @sql.ForeignKeyColumn(() => AlbumTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   albumId!: string;
 
-  @Column({ type: 'uuid', index: true })
+  @sql.Column({ type: 'uuid', index: true })
   assetId!: string;
 
-  @CreateDateColumn({ default: () => 'clock_timestamp()', index: true })
-  deletedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'clock_timestamp()', index: true })
+  deletedAt!: sql.Generated<sql.Timestamp>;
 }

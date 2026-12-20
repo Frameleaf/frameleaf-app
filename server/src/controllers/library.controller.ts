@@ -29,9 +29,13 @@ import { UUIDParamDto } from 'src/validation.js';
 @Controller('libraries')
 export class LibraryController {
   constructor(
-    private service: LibraryService,
-    private scans: LibraryScanService,
+    private readonly libraryService: LibraryService,
+    private readonly scanService: LibraryScanService,
   ) {}
+
+  // =========================================================================
+  // Library Collection, Suggestions & Managed Storage Overview
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.LibraryRead, admin: true })
@@ -44,8 +48,9 @@ export class LibraryController {
       .stable('v2')
       .updated('v3', 'Each library carries its latest scan and removal state'),
   })
-  async getAllLibraries(@Query() dto: LibrarySearchDto): Promise<LibraryResponseDto[]> {
-    return this.scans.withScans(await this.service.getAll(dto));
+  async getAllLibraries(@Query() query: LibrarySearchDto): Promise<LibraryResponseDto[]> {
+    const libraries = await this.libraryService.getAll(query);
+    return this.scanService.withScans(libraries);
   }
 
   @Get('folder-album-suggestions')
@@ -57,7 +62,7 @@ export class LibraryController {
     history: new HistoryBuilder().added('v3'),
   })
   getFolderAlbumSuggestions(@Auth() auth: AuthDto): Promise<FolderAlbumSuggestionDto[]> {
-    return this.service.getFolderAlbumSuggestions(auth);
+    return this.libraryService.getFolderAlbumSuggestions(auth);
   }
 
   @Get('managed-uploads')
@@ -69,7 +74,7 @@ export class LibraryController {
     history: new HistoryBuilder().added('v3'),
   })
   getManagedUploadStatistics(): Promise<ManagedUploadsStatsResponseDto[]> {
-    return this.service.getManagedUploads();
+    return this.libraryService.getManagedUploads();
   }
 
   @Post()
@@ -79,9 +84,13 @@ export class LibraryController {
     description: 'Create a new external library.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createLibrary(@Auth() auth: AuthDto, @Body() dto: CreateLibraryDto): Promise<LibraryResponseDto> {
-    return this.service.create(dto, auth);
+  createLibrary(@Auth() auth: AuthDto, @Body() payload: CreateLibraryDto): Promise<LibraryResponseDto> {
+    return this.libraryService.create(payload, auth);
   }
+
+  // =========================================================================
+  // Single Library Management & Validation
+  // =========================================================================
 
   @Get(':id')
   @Authenticated({ permission: Permission.LibraryRead, admin: true })
@@ -90,9 +99,9 @@ export class LibraryController {
     description: 'Retrieve an external library by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  async getLibrary(@Param() { id }: UUIDParamDto): Promise<LibraryResponseDto> {
-    const [library] = await this.scans.withScans([await this.service.get(id)]);
-    return library;
+  async getLibrary(@Param() params: UUIDParamDto): Promise<LibraryResponseDto> {
+    const [enriched] = await this.scanService.withScans([await this.libraryService.get(params.id)]);
+    return enriched;
   }
 
   @Put(':id')
@@ -108,10 +117,10 @@ export class LibraryController {
   })
   updateLibrary(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UpdateLibraryDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: UpdateLibraryDto,
   ): Promise<LibraryResponseDto> {
-    return this.service.update(id, dto, auth);
+    return this.libraryService.update(params.id, payload, auth);
   }
 
   @Patch(':id')
@@ -119,10 +128,10 @@ export class LibraryController {
   @Authenticated({ permission: Permission.LibraryUpdate, admin: true })
   updateLibraryV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UpdateLibraryDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: UpdateLibraryDto,
   ): Promise<LibraryResponseDto> {
-    return this.service.update(id, dto, auth);
+    return this.libraryService.update(params.id, payload, auth);
   }
 
   @Delete(':id')
@@ -133,8 +142,8 @@ export class LibraryController {
     description: 'Delete an external library by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteLibrary(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(id, auth);
+  deleteLibrary(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.libraryService.delete(params.id, auth);
   }
 
   @Post(':id/validate')
@@ -145,9 +154,8 @@ export class LibraryController {
     description: 'Validate the settings of an external library.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  // TODO: change endpoint to validate current settings instead
-  validate(@Param() { id }: UUIDParamDto, @Body() dto: ValidateLibraryDto): Promise<ValidateLibraryResponseDto> {
-    return this.service.validate(id, dto);
+  validate(@Param() params: UUIDParamDto, @Body() payload: ValidateLibraryDto): Promise<ValidateLibraryResponseDto> {
+    return this.libraryService.validate(params.id, payload);
   }
 
   @Get(':id/statistics')
@@ -158,9 +166,13 @@ export class LibraryController {
       'Retrieve statistics for a specific external library, including number of videos, images, and storage usage.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getLibraryStatistics(@Param() { id }: UUIDParamDto): Promise<LibraryStatsResponseDto> {
-    return this.service.getStatistics(id);
+  getLibraryStatistics(@Param() params: UUIDParamDto): Promise<LibraryStatsResponseDto> {
+    return this.libraryService.getStatistics(params.id);
   }
+
+  // =========================================================================
+  // Scanning & Two-Stage Removal
+  // =========================================================================
 
   @Post(':id/scan')
   @Authenticated({ permission: Permission.LibraryUpdate, admin: true })
@@ -170,8 +182,8 @@ export class LibraryController {
     description: 'Queue a scan for the external library to find and import new assets.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  scanLibrary(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.scans.queueManual(auth, id);
+  scanLibrary(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.scanService.queueManual(auth, params.id);
   }
 
   @Post(':id/scan/every-file')
@@ -183,8 +195,8 @@ export class LibraryController {
       'Queue a scan that reads every file in the folder again (its date, place and details), not only the new and changed ones.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  scanLibraryEveryFile(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.scans.queueManual(auth, id, true);
+  scanLibraryEveryFile(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.scanService.queueManual(auth, params.id, true);
   }
 
   @Delete(':id/scan')
@@ -196,8 +208,8 @@ export class LibraryController {
       "Stop the external library's waiting, running or paused scan. Items it already handled stay as they are.",
     history: new HistoryBuilder().added('v3'),
   })
-  cancelLibraryScan(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.scans.cancel(auth, id);
+  cancelLibraryScan(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.scanService.cancel(auth, params.id);
   }
 
   @Get(':id/removal')
@@ -208,9 +220,10 @@ export class LibraryController {
       'The first stage of removing an external library: the indexed items, albums, shared links and faces the removal takes with it, and a token to confirm it with. Source files are never deleted.',
     history: new HistoryBuilder().added('v3'),
   })
-  async getLibraryRemovalReview(@Param() { id }: UUIDParamDto): Promise<LibraryRemovalReviewDto> {
-    const review = await this.service.getRemovalReview(id);
-    return { ...review, scanActive: await this.scans.isActive(id) };
+  async getLibraryRemovalReview(@Param() params: UUIDParamDto): Promise<LibraryRemovalReviewDto> {
+    const review = await this.libraryService.getRemovalReview(params.id);
+    const scanActive = await this.scanService.isActive(params.id);
+    return { ...review, scanActive };
   }
 
   @Post(':id/removal')
@@ -222,16 +235,20 @@ export class LibraryController {
       'The second stage of removing an external library: confirm with the typed name and the review token. Refused when the library changed after the review.',
     history: new HistoryBuilder().added('v3'),
   })
-  removeLibrary(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Body() dto: LibraryRemovalDto): Promise<void> {
-    return this.service.remove(auth, id, dto);
+  removeLibrary(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: LibraryRemovalDto,
+  ): Promise<void> {
+    return this.libraryService.remove(auth, params.id, payload);
   }
 }
 
-/** FL-365: the folder chooser of "Add a folder of photos", for administrators. */
+/** Administrative folder browser and media estimator for adding external libraries. */
 @ApiTags(ApiTag.Libraries)
 @Controller('admin/libraries')
 export class LibraryAdminController {
-  constructor(private service: LibraryService) {}
+  constructor(private readonly libraryService: LibraryService) {}
 
   @Get('folders')
   @Authenticated({ permission: Permission.LibraryCreate, admin: true })
@@ -241,8 +258,8 @@ export class LibraryAdminController {
       'For an administrator choosing a folder of photos to add: the folders under a path the server can see (names only; hidden, system and NAS folders are left out), and what a new folder skips by default.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  browseLibraryFolders(@Query() dto: LibraryFolderBrowseDto): Promise<LibraryFolderBrowseResponseDto> {
-    return this.service.browseFolders(dto);
+  browseLibraryFolders(@Query() query: LibraryFolderBrowseDto): Promise<LibraryFolderBrowseResponseDto> {
+    return this.libraryService.browseFolders(query);
   }
 
   @Get('folders/estimate')
@@ -253,7 +270,7 @@ export class LibraryAdminController {
       'For an administrator adding a folder of photos: about how many photos and videos it holds and their size, skipping what the folder would skip. Stops early on a very large or slow folder and says so.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
-  estimateLibraryFolder(@Query() dto: LibraryFolderEstimateDto): Promise<LibraryFolderEstimateResponseDto> {
-    return this.service.estimateFolder(dto);
+  estimateLibraryFolder(@Query() query: LibraryFolderEstimateDto): Promise<LibraryFolderEstimateResponseDto> {
+    return this.libraryService.estimateFolder(query);
   }
 }

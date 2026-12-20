@@ -37,22 +37,18 @@ export type OAuthConfig = {
   tokenEndpointAuthMethod: OAuthTokenEndpointAuthMethod;
   timeout: number;
   allowInsecureRequests: boolean;
-  /**
-   * FL-158: a client authentication of the caller's own, used instead of the secret-based methods.
-   * Sign in with Frameleaf authenticates with a `private_key_jwt` assertion signed by this server's
-   * identity key, which never leaves the identity repository.
-   */
+  /** Optional custom client authentication method (e.g. private_key_jwt) overriding secret-based auth. */
   clientAuth?: ClientAuth;
 };
+
 export type OAuthProfile = UserInfoResponse;
 
-/** FL-367: the provider wait, set in milliseconds, as openid-client's whole seconds (at least one). */
+/** Converts a millisecond provider timeout into whole seconds for openid-client (minimum 1 second). */
 export const oauthTimeoutSeconds = (timeoutMs: number) => Math.max(1, Math.ceil(timeoutMs / 1000));
 
 /**
- * FL-230: why a provider-minted token was refused: the provider could not be reached (`unavailable`),
- * it expired or is too old (`expired`), it names another audience (`audience`), or anything else
- * (signature, issuer, type, a missing claim: `invalid`).
+ * Classifies why a provider-minted client token was rejected:
+ * `unavailable` (provider/JWKS unreachable), `expired`, `audience`, or `invalid`.
  */
 export class ClientTokenRejection extends Error {
   constructor(
@@ -64,16 +60,15 @@ export class ClientTokenRejection extends Error {
   }
 }
 
-/**
- * FL-80: a callback that must not sign anyone in is the visitor's problem, not the server's: the
- * provider refused (`error=access_denied`), the state (or issuer) belongs to another sign-in, or the code expired,
- * was used already or does not match the PKCE verifier. Each becomes a 400 with a fixed message; the
- * provider's own text is never repeated, since anyone can put it in the address.
- */
-const callbackRefusal = (error: unknown): string | undefined => {
+const BACKCHANNEL_LOGOUT_EVENT =
+  // eslint-disable-next-line unicorn/prefer-https
+  'http://schemas.openid.net/event/backchannel-logout';
+
+const classifyCallbackRefusal = (error: unknown): string | undefined => {
   if (error instanceof AuthorizationResponseError) {
     return 'The identity provider did not approve the sign-in. Try again.';
   }
+
   if (
     error instanceof ClientError &&
     error.code === 'OAUTH_INVALID_RESPONSE' &&
@@ -82,13 +77,36 @@ const callbackRefusal = (error: unknown): string | undefined => {
   ) {
     return 'This sign-in was started somewhere else or has expired. Sign in again.';
   }
+
   if (error instanceof ResponseBodyError && error.error === 'invalid_grant') {
     return 'This sign-in link has expired or was already used. Sign in again.';
+  }
+
+  return undefined;
+};
+
+const selectTokenAuthMethod = (method: OAuthTokenEndpointAuthMethod, clientSecret?: string): ClientAuth => {
+  if (!clientSecret) {
+    return None();
+  }
+
+  switch (method) {
+    case OAuthTokenEndpointAuthMethod.ClientSecretPost: {
+      return ClientSecretPost(clientSecret);
+    }
+    case OAuthTokenEndpointAuthMethod.ClientSecretBasic: {
+      return ClientSecretBasic(clientSecret);
+    }
+    default: {
+      return None();
+    }
   }
 };
 
 @Injectable()
 export class OAuthRepository {
+  private readonly jwksCache = new Map<string, JWTVerifyGetKey>();
+
   constructor(private logger: LoggingRepository) {
     this.logger.setContext(OAuthRepository.name);
   }
@@ -100,48 +118,48 @@ export class OAuthRepository {
     codeChallenge?: string,
     options: { acrValues?: string; maxAge?: number } = {},
   ) {
-    const client = await this.getClient(config);
-    state ??= randomState();
+    const client = await this.discoverClient(config);
+    const resolvedState = state ?? randomState();
 
-    let codeVerifier: string | null;
-    if (codeChallenge) {
-      codeVerifier = null;
-    } else {
+    let codeVerifier: string | null = null;
+    let resolvedChallenge = codeChallenge;
+    if (!resolvedChallenge) {
       codeVerifier = randomPKCECodeVerifier();
-      codeChallenge = await calculatePKCECodeChallenge(codeVerifier);
+      resolvedChallenge = await calculatePKCECodeChallenge(codeVerifier);
     }
 
-    const params: Record<string, string> = {
+    const queryParams: Record<string, string> = {
       redirect_uri: redirectUrl,
       scope: config.scope,
-      state,
+      state: resolvedState,
     };
 
     if (config.prompt) {
-      params.prompt = config.prompt;
+      queryParams.prompt = config.prompt;
     }
 
     if (options.acrValues) {
-      params.acr_values = options.acrValues;
+      queryParams.acr_values = options.acrValues;
     }
 
-    // OpenID Connect: with max_age the provider must authenticate within it and return auth_time
     if (options.maxAge !== undefined) {
-      params.max_age = String(options.maxAge);
+      queryParams.max_age = String(options.maxAge);
     }
 
     if (client.serverMetadata().supportsPKCE()) {
-      params.code_challenge = codeChallenge;
-      params.code_challenge_method = 'S256';
+      queryParams.code_challenge = resolvedChallenge;
+      queryParams.code_challenge_method = 'S256';
     }
 
-    const url = buildAuthorizationUrl(client, params).href;
-
-    return { url, state, codeVerifier };
+    return {
+      url: buildAuthorizationUrl(client, queryParams).href,
+      state: resolvedState,
+      codeVerifier,
+    };
   }
 
   async getLogoutEndpoint(config: OAuthConfig) {
-    const client = await this.getClient(config);
+    const client = await this.discoverClient(config);
     return client.serverMetadata().end_session_endpoint;
   }
 
@@ -151,19 +169,19 @@ export class OAuthRepository {
     expectedState: string,
     codeVerifier: string,
   ): Promise<{ profile: OAuthProfile; sid?: string; idToken?: string; idClaims?: Record<string, unknown> }> {
-    const client = await this.getClient(config);
+    const client = await this.discoverClient(config);
     const pkceCodeVerifier = client.serverMetadata().supportsPKCE() ? codeVerifier : undefined;
 
     try {
-      const tokens = await authorizationCodeGrant(client, new URL(url), { expectedState, pkceCodeVerifier });
+      const tokenSet = await authorizationCodeGrant(client, new URL(url), { expectedState, pkceCodeVerifier });
+      const claims = tokenSet.claims();
 
       let profile: OAuthProfile;
-      const tokenClaims = tokens.claims();
-      if (tokenClaims && 'email' in tokenClaims) {
+      if (claims && 'email' in claims) {
         this.logger.debug('Using ID token claims instead of userinfo endpoint');
-        profile = tokenClaims as OAuthProfile;
+        profile = claims as OAuthProfile;
       } else {
-        profile = await fetchUserInfo(client, tokens.access_token, skipSubjectCheck);
+        profile = await fetchUserInfo(client, tokenSet.access_token, skipSubjectCheck);
       }
 
       if (!profile.sub) {
@@ -171,20 +189,24 @@ export class OAuthRepository {
       }
 
       let sid: string | undefined;
-      if (tokens.id_token) {
-        const claims = tokens.claims();
-        if (typeof claims?.sid === 'string') {
-          sid = claims.sid;
+      if (tokenSet.id_token) {
+        const idClaims = tokenSet.claims();
+        if (typeof idClaims?.sid === 'string') {
+          sid = idClaims.sid;
         }
       }
 
-      // the verified ID token's claims, for callers that must not read them from userinfo (Sign in with Frameleaf)
-      return { profile, sid, idToken: tokens.id_token, idClaims: tokenClaims as Record<string, unknown> | undefined };
+      return {
+        profile,
+        sid,
+        idToken: tokenSet.id_token,
+        idClaims: claims as Record<string, unknown> | undefined,
+      };
     } catch (error: any) {
-      const refusal = callbackRefusal(error);
-      if (refusal) {
+      const refusalMessage = classifyCallbackRefusal(error);
+      if (refusalMessage) {
         this.logger.warn(`OAuth callback refused: ${error.message}`);
-        throw new BadRequestException(refusal);
+        throw new BadRequestException(refusalMessage);
       }
 
       if (error.message.includes('unexpected JWT alg received')) {
@@ -197,7 +219,6 @@ export class OAuthRepository {
       }
 
       this.logger.error('OAuth login failed', error);
-
       throw new Error('OAuth login failed', { cause: error });
     }
   }
@@ -211,65 +232,27 @@ export class OAuthRepository {
     return response.arrayBuffer();
   }
 
-  private jwksClients: Map<string, JWTVerifyGetKey> = new Map(); // useful for caching and performnce
-
   /**
-   * The issuer, key (or key set) and algorithms a JWT from this provider is verified with: the
-   * configured algorithm, or (FL-158) for a client without one the issuer's advertised ID token
-   * algorithms, never a shared-secret or unsigned one. Shared by logout tokens and (FL-230)
-   * Sign in with Frameleaf exchange tokens.
-   */
-  private async getVerification(config: OAuthConfig) {
-    const client = await this.getClient(config);
-    const configured = client.clientMetadata().id_token_signed_response_alg;
-    const algorithms = configured
-      ? [configured]
-      : (client.serverMetadata().id_token_signing_alg_values_supported ?? ['RS256']).filter(
-          (value) => value !== 'none' && !value.startsWith('HS'),
-        );
-    const algorithm = algorithms[0] ?? 'RS256';
-    let key: Uint8Array | JWTVerifyGetKey;
-    if (algorithm.startsWith('HS')) {
-      key = new TextEncoder().encode(config.clientSecret);
-    } else {
-      const jwksUri = client.serverMetadata().jwks_uri;
-      if (!jwksUri) {
-        throw new Error('Unable to get JWKS URI');
-      }
-
-      if (!this.jwksClients.has(jwksUri)) {
-        this.jwksClients.set(jwksUri, createRemoteJWKSet(new URL(jwksUri)));
-      }
-      key = this.jwksClients.get(jwksUri) as JWTVerifyGetKey;
-    }
-    return {
-      issuer: client.serverMetadata().issuer,
-      key,
-      algorithms: algorithm.startsWith('HS') ? [algorithm] : algorithms,
-    };
-  }
-
-  /**
-   * FL-230 (NAPI-006): verify a token the provider minted for this client (`aud` = client id) like
-   * its ID tokens (issuer, audience, signature from the issuer's JWKS, expiry), with an explicit
-   * `typ`, a maximum age and the claims it must carry. A refusal says which check failed.
+   * Verifies a provider-minted JWT addressed to this client (`aud` = clientId) with explicit
+   * `typ`, maximum age, clock tolerance, and required claims.
    */
   async verifyClientToken(
     config: OAuthConfig,
     token: string,
     options: { typ: string; maxTokenAgeSeconds: number; clockToleranceSeconds: number; requiredClaims: string[] },
   ): Promise<JWTPayload> {
-    let verification;
+    let material: { issuer: string; key: Uint8Array | JWTVerifyGetKey; algorithms: string[] };
     try {
-      verification = await this.getVerification(config);
+      material = await this.resolveJwtVerification(config);
     } catch (error: any) {
       throw new ClientTokenRejection('unavailable', error?.message ?? String(error));
     }
+
     try {
-      const { payload } = await jwtVerify(token, verification.key as any, {
-        issuer: verification.issuer,
+      const { payload } = await jwtVerify(token, material.key as any, {
+        issuer: material.issuer,
         audience: config.clientId,
-        algorithms: verification.algorithms,
+        algorithms: material.algorithms,
         typ: options.typ,
         maxTokenAge: options.maxTokenAgeSeconds,
         clockTolerance: options.clockToleranceSeconds,
@@ -292,7 +275,7 @@ export class OAuthRepository {
 
   async validateLogoutToken(config: OAuthConfig, logoutToken: string): Promise<{ sub?: string; sid?: string } | null> {
     try {
-      const { issuer, key, algorithms } = await this.getVerification(config);
+      const { issuer, key, algorithms } = await this.resolveJwtVerification(config);
       const { payload } = await jwtVerify(logoutToken, key as any, {
         issuer,
         audience: config.clientId,
@@ -301,15 +284,11 @@ export class OAuthRepository {
         clockTolerance: '5s',
       });
 
-      // Validate specific Logout Token claims (RFC 8963):
-      // "events" claim must exist and contain the backchannel-logout event
-      const events = payload.events as Record<string, any> | undefined;
-      // eslint-disable-next-line unicorn/prefer-https
-      if (!events || !events['http://schemas.openid.net/event/backchannel-logout']) {
+      const events = payload.events as Record<string, unknown> | undefined;
+      if (!events || !events[BACKCHANNEL_LOGOUT_EVENT]) {
         throw new Error('Missing backchannel-logout event claim');
       }
 
-      // "nonce" must not be present
       if (payload.nonce) {
         throw new Error('Logout token must not contain a nonce');
       }
@@ -321,31 +300,62 @@ export class OAuthRepository {
     } catch (error: any) {
       this.logger.error(`Error validating JWT logout token: ${error.message}`);
       this.logger.error(error);
-
       throw new Error('Error validating JWT logout token', { cause: error });
     }
   }
 
-  /**
-   * FL-367: the "Check" button on Sign-in methods. Reads the provider's discovery document with
-   * the details typed so far and says what it found; nothing is saved and nobody is signed in.
-   */
+  /** Reads the provider's OIDC discovery document and returns its resolved issuer without persisting state. */
   async check(config: OAuthConfig): Promise<{ issuer: string }> {
-    const client = await this.getClient(config);
+    const client = await this.discoverClient(config);
     return { issuer: client.serverMetadata().issuer };
   }
 
-  private async getClient({
-    issuerUrl,
-    clientId,
-    clientSecret,
-    profileSigningAlgorithm,
-    signingAlgorithm,
-    tokenEndpointAuthMethod,
-    timeout,
-    allowInsecureRequests,
-    clientAuth,
-  }: OAuthConfig) {
+  private async resolveJwtVerification(config: OAuthConfig) {
+    const client = await this.discoverClient(config);
+    const configuredAlg = client.clientMetadata().id_token_signed_response_alg;
+    const supportedAlgs = configuredAlg
+      ? [configuredAlg]
+      : (client.serverMetadata().id_token_signing_alg_values_supported ?? ['RS256']).filter(
+          (alg) => alg !== 'none' && !alg.startsWith('HS'),
+        );
+    const primaryAlg = supportedAlgs[0] ?? 'RS256';
+
+    let key: Uint8Array | JWTVerifyGetKey;
+    if (primaryAlg.startsWith('HS')) {
+      key = new TextEncoder().encode(config.clientSecret);
+    } else {
+      const jwksUri = client.serverMetadata().jwks_uri;
+      if (!jwksUri) {
+        throw new Error('Unable to get JWKS URI');
+      }
+      let remoteSet = this.jwksCache.get(jwksUri);
+      if (!remoteSet) {
+        remoteSet = createRemoteJWKSet(new URL(jwksUri));
+        this.jwksCache.set(jwksUri, remoteSet);
+      }
+      key = remoteSet;
+    }
+
+    return {
+      issuer: client.serverMetadata().issuer,
+      key,
+      algorithms: primaryAlg.startsWith('HS') ? [primaryAlg] : supportedAlgs,
+    };
+  }
+
+  private async discoverClient(config: OAuthConfig) {
+    const {
+      issuerUrl,
+      clientId,
+      clientSecret,
+      profileSigningAlgorithm,
+      signingAlgorithm,
+      tokenEndpointAuthMethod,
+      timeout,
+      allowInsecureRequests,
+      clientAuth,
+    } = config;
+
     try {
       return await discovery(
         new URL(issuerUrl),
@@ -354,39 +364,17 @@ export class OAuthRepository {
           client_secret: clientSecret,
           response_types: ['code'],
           userinfo_signed_response_alg: profileSigningAlgorithm === 'none' ? undefined : profileSigningAlgorithm,
-          // FL-158: empty leaves the choice to the issuer's advertised algorithms
           id_token_signed_response_alg: signingAlgorithm || undefined,
         },
-        clientAuth ?? this.getTokenAuthMethod(tokenEndpointAuthMethod, clientSecret),
+        clientAuth ?? selectTokenAuthMethod(tokenEndpointAuthMethod, clientSecret),
         {
           execute: allowInsecureRequests ? [allowInsecureRequestsExecute] : [],
-          // FL-367: the setting is in milliseconds; openid-client counts seconds
           timeout: oauthTimeoutSeconds(timeout),
         },
       );
     } catch (error: any | AggregateError) {
       this.logger.error('Error in OAuth discovery', error);
       throw new InternalServerErrorException(`Error in OAuth discovery: ${error}`, { cause: error });
-    }
-  }
-
-  private getTokenAuthMethod(tokenEndpointAuthMethod: OAuthTokenEndpointAuthMethod, clientSecret?: string) {
-    if (!clientSecret) {
-      return None();
-    }
-
-    switch (tokenEndpointAuthMethod) {
-      case OAuthTokenEndpointAuthMethod.ClientSecretPost: {
-        return ClientSecretPost(clientSecret);
-      }
-
-      case OAuthTokenEndpointAuthMethod.ClientSecretBasic: {
-        return ClientSecretBasic(clientSecret);
-      }
-
-      default: {
-        return None();
-      }
     }
   }
 }

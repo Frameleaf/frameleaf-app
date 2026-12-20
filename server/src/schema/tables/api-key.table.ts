@@ -1,40 +1,33 @@
-import {
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { Permission } from 'src/enum.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('api_key')
-@UpdatedAtTrigger('api_key_updatedAt')
+/** Frameleaf 1.4.0 schema definition for user-scoped API keys and granted permissions. */
+@sql.Table({ name: 'api_key' })
+@schema.UpdatedAtTrigger('api_key_updatedAt')
 export class ApiKeyTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   name!: string;
 
-  @Column({ type: 'bytea', index: true })
+  @sql.Column({ type: 'bytea', index: true })
   key!: Buffer;
 
-  @ForeignKeyColumn(() => UserTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   userId!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ array: true, type: 'character varying' })
+  @sql.Column({ type: 'character varying', array: true })
   permissions!: Permission[];
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

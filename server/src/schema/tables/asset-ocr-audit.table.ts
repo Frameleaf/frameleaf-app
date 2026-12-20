@@ -1,15 +1,15 @@
-import { Column, CreateDateColumn, Table } from '@frameleaf/sql-tools';
-import type { Generated } from '@frameleaf/sql-tools';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 
-@Table('asset_ocr_audit')
+/** Frameleaf 1.4.0 deletion audit log for OCR detection rows. */
+@sql.Table({ name: 'asset_ocr_audit' })
 export class AssetOcrAuditTable {
-  @PrimaryGeneratedUuidV7Column()
-  id!: Generated<string>;
+  @schema.PrimaryGeneratedUuidV7Column()
+  id!: sql.Generated<string>;
 
-  @Column({ type: 'uuid', index: true })
+  @sql.Column({ type: 'uuid', index: true })
   assetId!: string;
 
-  @CreateDateColumn({ default: () => 'clock_timestamp()', index: true })
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'clock_timestamp()', index: true })
   deletedAt!: Date;
 }

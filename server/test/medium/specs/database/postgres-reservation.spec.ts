@@ -17,7 +17,7 @@ describe.each([
   }) => {
     const observer = await getKyselyDB();
     const { rows } = await sql<{ name: string }>`select current_database() name`.execute(observer);
-    const url = canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name);
+    const url = canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name);
     const dispatched: string[] = [];
     const closed = Promise.withResolvers<void>();
     // The pinned runtime supports max_pipeline; its published Options omit this setting.
@@ -133,7 +133,7 @@ describe.each([
   it('refuses queries and duplicate releases from an old owner without exposing the current reservation', async ({
     onTestFinished,
   }) => {
-    const client = driver(process.env.IMMICH_TEST_POSTGRES_URL!, { max: 1, connect_timeout: 3 });
+    const client = driver(process.env.FRAMELEAF_TEST_POSTGRES_URL!, { max: 1, connect_timeout: 3 });
     onTestFinished(() => client.end({ timeout: 0 }));
     let old: postgres.ReservedSql | undefined;
     let current: postgres.ReservedSql | undefined;

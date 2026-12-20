@@ -11,21 +11,20 @@ export class AssetUploadInterceptor implements NestInterceptor {
   constructor(private service: AssetMediaService) {}
 
   async intercept(context: ExecutionContext, next: CallHandler<any>) {
-    const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const checksumHeader = fromMaybeArray(request.headers[RequestHeader.Checksum]);
 
-    const checksum = fromMaybeArray(req.headers[RequestHeader.Checksum]);
-    const response = await this.service.getUploadAssetIdByChecksum(req.user, checksum);
-    if (response && checksum) {
-      // FL-1852: answered when the form has said where the upload goes, before the file's bytes whenever it can be
-      (req as DuplicateUploadRequest).duplicateUpload = {
-        checksum,
-        answer: { status: AssetMediaStatus.DUPLICATE, id: response.id },
+    const existing = await this.service.getUploadAssetIdByChecksum(request.user, checksumHeader);
+    if (existing && checksumHeader) {
+      (request as DuplicateUploadRequest).duplicateUpload = {
+        checksum: checksumHeader,
+        answer: { status: AssetMediaStatus.DUPLICATE, id: existing.id },
       };
       return next.handle();
     }
-    // FL-813: an item the account deleted and asked not to have uploaded again is refused before its bytes are read
-    if (checksum) {
-      await this.service.refuseDeletedByOwner(req.user, [fromChecksum(checksum)]);
+
+    if (checksumHeader) {
+      await this.service.refuseDeletedByOwner(request.user, [fromChecksum(checksumHeader)]);
     }
 
     return next.handle();

@@ -128,7 +128,7 @@ it('closes a streamed target after its first value while retaining its SQL', asy
 
 const publication = () => {
   const generator = new SqlGenerator({ targetDir });
-  generator['results'] = { ExampleRepository: ['-- header', '-- query\nSELECT 1'] };
+  generator['results'].ExampleRepository = ['-- header', '-- query\nSELECT 1'];
   return generator;
 };
 

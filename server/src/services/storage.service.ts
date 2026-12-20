@@ -22,152 +22,113 @@ import { moveFileWithin } from 'src/utils/file-trash.js';
 import { discoverMediaLocation } from 'src/utils/media-location.js';
 import { FrameleafStartupError } from 'src/utils/misc.js';
 
-const docsMessage = `Please see https://frameleaf.app/docs/admin/system-integrity/#folder-checks-at-start-up for more information.`;
+const STARTUP_INTEGRITY_DOCS_URL =
+  'Please see https://frameleaf.app/docs/admin/system-integrity/#folder-checks-at-start-up for more information.';
+const ATTEMPT_SWEEP_INTERVAL_MS = 60_000;
+const MOUNT_MARKER_FILE = '.frameleaf';
+const LEGACY_MOUNT_MARKER_FILE = '.immich';
+const ATTEMPTS_SUBDIR = '.attempts';
+const GENERATED_CLEANUP_FOLDERS = [StorageFolder.Thumbnails, StorageFolder.EncodedVideo] as const;
+
+interface MountPaths {
+  folderPath: string;
+  internalPath: string;
+  externalPath: string;
+}
+
+const getMountPaths = (folder: StorageFolder): MountPaths => {
+  const folderPath = StorageCore.getBaseFolder(folder);
+  return {
+    folderPath,
+    internalPath: join(folderPath, MOUNT_MARKER_FILE),
+    externalPath: `<UPLOAD_LOCATION>/${folder}/${MOUNT_MARKER_FILE}`,
+  };
+};
+
+const isErrnoCode = (error: unknown, code: string): boolean => (error as NodeJS.ErrnoException)?.code === code;
+
+const resolvePreviousMediaLocation = (
+  savedLocation: string | undefined,
+  envMediaLocation: string | undefined,
+  currentLocation: string,
+  samplePath: string,
+): string => {
+  if (savedLocation) {
+    return savedLocation;
+  }
+  if (envMediaLocation) {
+    return currentLocation;
+  }
+  return samplePath.startsWith('upload/') ? 'upload' : '/usr/src/app/upload';
+};
+
+const hasInconsistentSamplePaths = (previousLocation: string, samples: { path: string }[]): boolean => {
+  const isWindowsPath = /^[a-z]:/i.test(previousLocation) || previousLocation.startsWith('\\\\');
+  const trimmedSource =
+    previousLocation.endsWith('/') || (isWindowsPath && previousLocation.endsWith('\\'))
+      ? previousLocation.slice(0, -1)
+      : previousLocation;
+  const validPrefixes = [`${trimmedSource}/`, ...(isWindowsPath ? [`${trimmedSource}\\`] : [])];
+  return samples.some(
+    ({ path }) => path !== trimmedSource && validPrefixes.every((prefix) => !path.startsWith(prefix)),
+  );
+};
 
 @Injectable()
 export class StorageService extends BaseService {
-  private attemptSweepTimer?: NodeJS.Timeout;
-  private attemptSweepActive?: Promise<void>;
+  private sweepTimer?: NodeJS.Timeout;
+  private activeSweep?: Promise<void>;
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
-  startAttemptSweep() {
-    this.attemptSweepTimer ??= setInterval(
+  startAttemptSweep(): void {
+    this.sweepTimer ??= setInterval(
       () => void this.sweepAttemptOutputs({ cooldownMs: ATTEMPT_SWEEP_COOLDOWN_MS }),
-      60_000,
+      ATTEMPT_SWEEP_INTERVAL_MS,
     );
-    this.attemptSweepTimer.unref();
+    this.sweepTimer.unref();
     void this.sweepAttemptOutputs({ cooldownMs: ATTEMPT_SWEEP_COOLDOWN_MS });
   }
 
   @OnEvent({ name: 'AppShutdown' })
-  async stopAttemptSweep() {
-    clearInterval(this.attemptSweepTimer);
-    this.attemptSweepTimer = undefined;
-    await this.attemptSweepActive;
+  async stopAttemptSweep(): Promise<void> {
+    clearInterval(this.sweepTimer);
+    this.sweepTimer = undefined;
+    await this.activeSweep;
     await closeAttemptSweep();
   }
 
   @OnEvent({ name: 'NightlyDatabaseCleanup' })
   sweepAttemptOutputs(options?: { cooldownMs?: number }): Promise<void> {
-    return (this.attemptSweepActive ??= this.physicalFileRepository
-      .sweepAttempts(
-        [StorageCore.getBaseFolder(StorageFolder.Thumbnails), StorageCore.getBaseFolder(StorageFolder.EncodedVideo)],
-        options,
-      )
-      .then((result) => {
-        if (result?.deleted) this.logger.log(`Attempt output cleanup: ${result.deleted} files removed`);
-      })
-      .catch((error) => {
-        this.logger.warn(`Attempt output cleanup deferred: ${error}`);
-      })
-      .finally(() => {
-        this.attemptSweepActive = undefined;
-      }));
-  }
-
-  private detectMediaLocation(): string {
-    return discoverMediaLocation(this.configRepository.getEnv().storage.mediaLocation, (path) =>
-      this.storageRepository.existsSync(path),
-    );
+    if (!this.activeSweep) {
+      const targetRoots = GENERATED_CLEANUP_FOLDERS.map((folder) => StorageCore.getBaseFolder(folder));
+      this.activeSweep = this.physicalFileRepository
+        .sweepAttempts(targetRoots, options)
+        .then((summary) => {
+          if (summary?.deleted) {
+            this.logger.log(`Attempt output cleanup: ${summary.deleted} files removed`);
+          }
+        })
+        .catch((error) => {
+          this.logger.warn(`Attempt output cleanup deferred: ${error}`);
+        })
+        .finally(() => {
+          this.activeSweep = undefined;
+        });
+    }
+    return this.activeSweep;
   }
 
   initializeMediaLocation(): void {
-    StorageCore.setMediaLocation(this.detectMediaLocation());
+    const configured = this.configRepository.getEnv().storage.mediaLocation;
+    const resolved = discoverMediaLocation(configured, (candidate) => this.storageRepository.existsSync(candidate));
+    StorageCore.setMediaLocation(resolved);
   }
 
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.StorageService })
-  async onBootstrap() {
+  async onBootstrap(): Promise<void> {
     this.initializeMediaLocation();
-
-    await this.databaseRepository.withLock(DatabaseLock.SystemFileMounts, async () => {
-      const flags =
-        (await this.systemMetadataRepository.get(SystemMetadataKey.SystemFlags)) ||
-        ({ mountChecks: {} } as SystemFlags);
-
-      if (!flags.mountChecks) {
-        flags.mountChecks = {};
-      }
-
-      let isUpdated = false;
-
-      this.logger.log(`Verifying system mount folder checks, current state: ${JSON.stringify(flags)}`);
-
-      try {
-        // check each folder exists and is writable
-        for (const folder of Object.values(StorageFolder)) {
-          if (!flags.mountChecks[folder]) {
-            this.logger.log(`Writing initial mount file for the ${folder} folder`);
-            await this.createMountFile(folder);
-          }
-
-          await this.verifyReadAccess(folder);
-          await this.verifyWriteAccess(folder);
-
-          if (!flags.mountChecks[folder]) {
-            flags.mountChecks[folder] = true;
-            isUpdated = true;
-          }
-        }
-
-        if (isUpdated) {
-          await this.systemMetadataRepository.set(SystemMetadataKey.SystemFlags, flags);
-          this.logger.log('Successfully enabled system mount folders checks');
-        }
-
-        this.logger.log('Successfully verified system mount folder checks');
-        // FL-1477: the built-in Imports folder exists from the first start, ready to copy an export into.
-        this.storageRepository.mkdirSync(StorageCore.getImportsFolder());
-      } catch (error) {
-        const envData = this.configRepository.getEnv();
-        if (envData.storage.ignoreMountCheckErrors) {
-          this.logger.error(error as Error);
-          this.logger.warn('Ignoring mount folder errors');
-        } else {
-          throw error;
-        }
-      }
-    });
-
-    await this.databaseRepository.withLock(DatabaseLock.MediaLocation, async () => {
-      const current = StorageCore.getMediaLocation();
-      const samples = await this.assetRepository.getFileSamples();
-      const savedValue = await this.systemMetadataRepository.get(SystemMetadataKey.MediaLocation);
-      if (samples.length > 0) {
-        const path = samples[0].path;
-
-        let previous = savedValue?.location || '';
-
-        if (!previous && this.configRepository.getEnv().storage.mediaLocation) {
-          previous = current;
-        }
-
-        if (!previous) {
-          previous = path.startsWith('upload/') ? 'upload' : '/usr/src/app/upload';
-        }
-
-        if (previous !== current) {
-          this.logger.log(`Media location changed (from=${previous}, to=${current})`);
-
-          const windowsSource = /^[a-z]:/i.test(previous) || previous.startsWith('\\\\');
-          const source =
-            previous.endsWith('/') || (windowsSource && previous.endsWith('\\')) ? previous.slice(0, -1) : previous;
-          const prefixes = [source + '/', ...(windowsSource ? [source + '\\'] : [])];
-          if (samples.some(({ path }) => path !== source && prefixes.every((prefix) => !path.startsWith(prefix)))) {
-            throw new Error(ErrorMessages.InconsistentMediaLocation);
-          }
-
-          this.logger.warn(
-            `Detected a change to media location, performing an automatic migration of file paths from ${previous} to ${current}, this may take awhile`,
-          );
-          await this.databaseRepository.migrateFilePaths(previous, current);
-        }
-      }
-
-      // Only set MediaLocation in systemMetadataRepository if needed
-      if (savedValue?.location !== current) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.MediaLocation, { location: current });
-      }
-    });
+    await this.verifySystemMountFolders();
+    await this.reconcileMediaLocation();
   }
 
   @OnJob({ name: JobName.FileDelete, queue: QueueName.BackgroundTask })
@@ -176,33 +137,26 @@ export class StorageService extends BaseService {
     if (removedAssetId && removedAssetOwnerId && !(await this.assetRepository.getById(removedAssetId))) {
       await this.eventRepository.emit('AssetDelete', { assetId: removedAssetId, userId: removedAssetOwnerId });
     }
-    const move = (from: string, to: string) => moveFileWithin(this.storageRepository, from, to);
-    // a file whose original registration changed while it was being trashed is still on disk: the job retries it
-    let retry: ConflictException | undefined;
 
-    // TODO: one job per file
-    for (const file of files) {
-      if (!file) {
+    const moveToTrash = (from: string, to: string) => moveFileWithin(this.storageRepository, from, to);
+    let deferredConflict: ConflictException | undefined;
+
+    for (const filePath of files) {
+      if (!filePath) {
         continue;
       }
 
       try {
         const retainedOriginal =
-          original?.path === file ? original : additionalOriginals?.find((item) => item.path === file);
-        // Every caller queues deletes for a path it believes it owns, but a
-        // deduplicated path is owned by whichever asset happens to be
-        // canonical — the dedup migration queued its duplicates' original
-        // paths without checking whether those paths were already shared
-        // master files, and unlinked the only copy. Refuse to delete anything
-        // a live row still names, whatever the caller intended.
-        // universal storage: an unreferenced original goes to the file trash, never unlinked
+          original?.path === filePath ? original : additionalOriginals?.find((item) => item.path === filePath);
+
         const { deleted, references } = await this.physicalFileRepository.deleteUnreferencedPath(
-          file,
-          () => this.storageRepository.unlink(file),
+          filePath,
+          () => this.storageRepository.unlink(filePath),
           {
             removedAssetId,
             trash: {
-              move,
+              move: moveToTrash,
               ...(retainedOriginal && {
                 original: {
                   checksum: Buffer.from(retainedOriginal.checksum, 'hex'),
@@ -217,119 +171,204 @@ export class StorageService extends BaseService {
         );
 
         if (!deleted) {
-          this.logger.debug(`Skipping delete for ${file}; ${references} reference(s) remain`);
+          this.logger.debug(`Skipping delete for ${filePath}; ${references} reference(s) remain`);
         }
       } catch (error: any) {
-        // a cancelled job stops here and its retry deletes the rest; only a file's own failure is skipped
         executionSignal()?.throwIfAborted();
         if (error instanceof ConflictException) {
-          retry = error;
+          deferredConflict = error;
           continue;
         }
         this.logger.warn('Unable to remove file from disk', error);
       }
     }
 
-    // tidying folders is best effort; it never fails the deletion
-    await this.removeEmptyFolders(files).catch((error) =>
-      this.logger.warn(`Unable to remove the folders the deleted files left empty: ${error}`),
-    );
-    if (retry) {
-      // the files already gone are no-ops on the retry; nothing is reported as removed that is not
-      throw retry;
+    await this.pruneEmptyGeneratedDirectories(files).catch((error) => {
+      this.logger.warn(`Unable to remove the folders the deleted files left empty: ${error}`);
+    });
+
+    if (deferredConflict) {
+      throw deferredConflict;
     }
+
     return JobStatus.Success;
   }
 
-  /**
-   * The generated-file folders a removal left empty, up to the owner's folder. A job's staging folder
-   * (`.attempts/<job>/<token>`) goes once that attempt is proven stopped; any other is left to the attempt sweep.
-   */
-  private async removeEmptyFolders(files: (string | null | undefined)[]) {
-    const roots = [StorageFolder.Thumbnails, StorageFolder.EncodedVideo].map((folder) =>
-      StorageCore.getBaseFolder(folder),
+  private async verifySystemMountFolders(): Promise<void> {
+    await this.databaseRepository.withLock(DatabaseLock.SystemFileMounts, async () => {
+      const storedFlags = await this.systemMetadataRepository.get(SystemMetadataKey.SystemFlags);
+      const flags: SystemFlags = {
+        mountChecks: {} as Record<StorageFolder, boolean>,
+        ...storedFlags,
+      } as SystemFlags;
+      flags.mountChecks ??= {} as Record<StorageFolder, boolean>;
+
+      let flagsModified = false;
+      this.logger.log(`Verifying system mount folder checks, current state: ${JSON.stringify(flags)}`);
+
+      try {
+        for (const folder of Object.values(StorageFolder)) {
+          if (!flags.mountChecks[folder]) {
+            this.logger.log(`Writing initial mount file for the ${folder} folder`);
+            await this.initializeMountMarker(folder);
+          }
+
+          await this.assertFolderReadable(folder);
+          await this.assertFolderWritable(folder);
+
+          if (!flags.mountChecks[folder]) {
+            flags.mountChecks[folder] = true;
+            flagsModified = true;
+          }
+        }
+
+        if (flagsModified) {
+          await this.systemMetadataRepository.set(SystemMetadataKey.SystemFlags, flags);
+          this.logger.log('Successfully enabled system mount folders checks');
+        }
+
+        this.logger.log('Successfully verified system mount folder checks');
+        this.storageRepository.mkdirSync(StorageCore.getImportsFolder());
+      } catch (error) {
+        if (this.configRepository.getEnv().storage.ignoreMountCheckErrors) {
+          this.logger.error(error as Error);
+          this.logger.warn('Ignoring mount folder errors');
+        } else {
+          throw error;
+        }
+      }
+    });
+  }
+
+  private async reconcileMediaLocation(): Promise<void> {
+    await this.databaseRepository.withLock(DatabaseLock.MediaLocation, async () => {
+      const activeLocation = StorageCore.getMediaLocation();
+      const sampleFiles = await this.assetRepository.getFileSamples();
+      const persisted = await this.systemMetadataRepository.get(SystemMetadataKey.MediaLocation);
+
+      if (sampleFiles.length > 0) {
+        const previousLocation = resolvePreviousMediaLocation(
+          persisted?.location,
+          this.configRepository.getEnv().storage.mediaLocation,
+          activeLocation,
+          sampleFiles[0].path,
+        );
+
+        if (previousLocation !== activeLocation) {
+          this.logger.log(`Media location changed (from=${previousLocation}, to=${activeLocation})`);
+          if (hasInconsistentSamplePaths(previousLocation, sampleFiles)) {
+            throw new Error(ErrorMessages.InconsistentMediaLocation);
+          }
+
+          this.logger.warn(
+            `Detected a change to media location, performing an automatic migration of file paths from ${previousLocation} to ${activeLocation}, this may take awhile`,
+          );
+          await this.databaseRepository.migrateFilePaths(previousLocation, activeLocation);
+        }
+      }
+
+      if (persisted?.location !== activeLocation) {
+        await this.systemMetadataRepository.set(SystemMetadataKey.MediaLocation, { location: activeLocation });
+      }
+    });
+  }
+
+  private async pruneEmptyGeneratedDirectories(files: (string | null | undefined)[]): Promise<void> {
+    const cleanupRoots = GENERATED_CLEANUP_FOLDERS.map((folder) => StorageCore.getBaseFolder(folder));
+    const candidateDirs = new Set(
+      files.filter((filePath): filePath is string => Boolean(filePath)).map((filePath) => dirname(filePath)),
     );
-    for (const folder of new Set(files.filter((file): file is string => !!file).map((file) => dirname(file)))) {
-      const root = roots.find((root) => folder.startsWith(root + sep));
-      const [owner, ...rest] = root ? relative(root, folder).split(sep) : [];
-      if (!root || !owner || rest.length === 0) {
+
+    for (const directory of candidateDirs) {
+      const matchedRoot = cleanupRoots.find((root) => directory.startsWith(`${root}${sep}`));
+      const [ownerSegment, ...nestedSegments] = matchedRoot ? relative(matchedRoot, directory).split(sep) : [];
+      if (!matchedRoot || !ownerSegment || nestedSegments.length === 0) {
         continue;
       }
+
       try {
-        const attempts = join(folder, '.attempts');
-        const claims = [];
-        for (const job of await this.storageRepository.readdir(attempts).catch(() => [])) {
-          for (const token of await this.storageRepository.readdir(join(attempts, job)).catch(() => [])) {
-            const identity = attemptIdentity(join(attempts, job, token, '_'));
-            if (identity) claims.push(identity);
+        await this.pruneStoppedAttemptDirs(directory);
+        const ownerRoot = join(matchedRoot, ownerSegment);
+        for (let cursor = directory; cursor !== ownerRoot; cursor = dirname(cursor)) {
+          if (!(await this.storageRepository.removeDirIfEmpty(cursor))) {
+            break;
           }
-        }
-        const stopped = await this.jobRepository.getStoppedClaims(claims);
-        for (const { jobId, token } of claims) {
-          if (stopped.has(`${jobId}/${token}`)) {
-            await this.storageRepository.removeEmptyDirs(join(attempts, jobId, token), true);
-            await this.storageRepository.removeDirIfEmpty(join(attempts, jobId));
-          }
-        }
-        await this.storageRepository.removeDirIfEmpty(attempts);
-        const ownerFolder = join(root, owner);
-        for (let dir = folder; dir !== ownerFolder; dir = dirname(dir)) {
-          if (!(await this.storageRepository.removeDirIfEmpty(dir))) break;
         }
       } catch (error) {
-        this.logger.warn(`Unable to remove empty folders in ${folder}: ${error}`);
+        this.logger.warn(`Unable to remove empty folders in ${directory}: ${error}`);
       }
     }
   }
 
-  private async verifyReadAccess(folder: StorageFolder) {
-    const { folderPath, internalPath, externalPath } = this.getMountFilePaths(folder);
+  private async pruneStoppedAttemptDirs(directory: string): Promise<void> {
+    const attemptsRoot = join(directory, ATTEMPTS_SUBDIR);
+    const jobEntries = await this.storageRepository.readdir(attemptsRoot).catch(() => []);
+    const claims: NonNullable<ReturnType<typeof attemptIdentity>>[] = [];
+
+    for (const jobDir of jobEntries) {
+      const tokenEntries = await this.storageRepository.readdir(join(attemptsRoot, jobDir)).catch(() => []);
+      for (const tokenDir of tokenEntries) {
+        const identity = attemptIdentity(join(attemptsRoot, jobDir, tokenDir, '_'));
+        if (identity) {
+          claims.push(identity);
+        }
+      }
+    }
+
+    const stoppedClaims = await this.jobRepository.getStoppedClaims(claims);
+    for (const { jobId, token } of claims) {
+      if (stoppedClaims.has(`${jobId}/${token}`)) {
+        await this.storageRepository.removeEmptyDirs(join(attemptsRoot, jobId, token), true);
+        await this.storageRepository.removeDirIfEmpty(join(attemptsRoot, jobId));
+      }
+    }
+
+    await this.storageRepository.removeDirIfEmpty(attemptsRoot);
+  }
+
+  private async assertFolderReadable(folder: StorageFolder): Promise<void> {
+    const { folderPath, internalPath, externalPath } = getMountPaths(folder);
     try {
       try {
         await this.storageRepository.readFile(internalPath);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        // A verified old marker proves the mount exists; never manufacture one on a missing mount.
-        const legacyPath = join(folderPath, '.immich');
-        await this.storageRepository.readFile(legacyPath);
-        await this.storageRepository.rename(legacyPath, internalPath);
+        if (!isErrnoCode(error, 'ENOENT')) {
+          throw error;
+        }
+        const legacyMarker = join(folderPath, LEGACY_MOUNT_MARKER_FILE);
+        await this.storageRepository.readFile(legacyMarker);
+        await this.storageRepository.rename(legacyMarker, internalPath);
       }
     } catch (error) {
       this.logger.error(`Failed to read (${internalPath}): ${error}`);
-      throw new FrameleafStartupError(`Failed to read: "${externalPath} (${internalPath}) - ${docsMessage}"`);
+      throw new FrameleafStartupError(
+        `Failed to read: "${externalPath} (${internalPath}) - ${STARTUP_INTEGRITY_DOCS_URL}"`,
+      );
     }
   }
 
-  private async createMountFile(folder: StorageFolder) {
-    const { folderPath, internalPath, externalPath } = this.getMountFilePaths(folder);
+  private async initializeMountMarker(folder: StorageFolder): Promise<void> {
+    const { folderPath, internalPath, externalPath } = getMountPaths(folder);
     try {
       this.storageRepository.mkdirSync(folderPath);
       await this.storageRepository.createFile(internalPath, Buffer.from(Date.now().toString()));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      if (isErrnoCode(error, 'EEXIST')) {
         this.logger.warn('Found existing mount file, skipping creation');
         return;
       }
       this.logger.error(`Failed to create ${internalPath}: ${error}`);
-      throw new FrameleafStartupError(`Failed to create "${externalPath} - ${docsMessage}"`);
+      throw new FrameleafStartupError(`Failed to create "${externalPath} - ${STARTUP_INTEGRITY_DOCS_URL}"`);
     }
   }
 
-  private async verifyWriteAccess(folder: StorageFolder) {
-    const { internalPath, externalPath } = this.getMountFilePaths(folder);
+  private async assertFolderWritable(folder: StorageFolder): Promise<void> {
+    const { internalPath, externalPath } = getMountPaths(folder);
     try {
       await this.storageRepository.overwriteFile(internalPath, Buffer.from(Date.now().toString()));
     } catch (error) {
       this.logger.error(`Failed to write ${internalPath}: ${error}`);
-      throw new FrameleafStartupError(`Failed to write "${externalPath} - ${docsMessage}"`);
+      throw new FrameleafStartupError(`Failed to write "${externalPath} - ${STARTUP_INTEGRITY_DOCS_URL}"`);
     }
-  }
-
-  private getMountFilePaths(folder: StorageFolder) {
-    const folderPath = StorageCore.getBaseFolder(folder);
-    const internalPath = join(folderPath, '.frameleaf');
-    const externalPath = `<UPLOAD_LOCATION>/${folder}/.frameleaf`;
-
-    return { folderPath, internalPath, externalPath };
   }
 }

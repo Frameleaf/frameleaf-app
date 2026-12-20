@@ -4,24 +4,22 @@ import { searchContextFor } from '$lib/frameleaf/search-context';
 import { pendingInvitations } from '$lib/frameleaf/shared-space';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
-import type { PageLoad } from './$types';
+import type { PageLoad as AlbumsIndexLoad } from './$types';
 
-export const load = (async ({ url, depends }) => {
-  await authenticate(url);
-  depends('album:data');
-  // Invitations are not memberships, so they are not in the tree; the spaces shelf only says how
-  // many are waiting. The shelf is still worth showing without that count, so its failure is quiet.
-  const [tree, invitations] = await Promise.all([
-    loadAlbumTree(searchContextFor(new URL(url.href)).query.filter.libraryScope),
+export const load: AlbumsIndexLoad = async (event) => {
+  await authenticate(event.url);
+  event.depends('album:data');
+
+  const activeScope = searchContextFor(new URL(event.url.href)).query.filter.libraryScope;
+  const [directoryTree, spaceInviteList, translate] = await Promise.all([
+    loadAlbumTree(activeScope),
     getSharedSpaceInvitations().catch(() => []),
+    getFormatter(),
   ]);
-  const $t = await getFormatter();
 
   return {
-    tree,
-    spaceInvitations: pendingInvitations(invitations).length,
-    meta: {
-      title: $t('albums'),
-    },
+    tree: directoryTree,
+    spaceInvitations: pendingInvitations(spaceInviteList).length,
+    meta: { title: translate('albums') },
   };
-}) satisfies PageLoad;
+};

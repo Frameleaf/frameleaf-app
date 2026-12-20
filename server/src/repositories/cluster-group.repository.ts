@@ -13,10 +13,9 @@ export class ClusterGroupRepository {
     this.db = publicationDatabase(this.db);
   }
 
-  async withMembershipChange<T>(userId: string, change: (sourceGroupId: string) => Promise<T>): Promise<T> {
+  async withMembershipChange<T>(userId: string, operation: (sourceGroupId: string) => Promise<T>): Promise<T> {
     return this.db.transaction().execute(async (tx) => {
-      // Serialize departures without blocking foreign keys when another account joins this group.
-      const group = await tx
+      const lockedGroup = await tx
         .selectFrom('cluster_group')
         .select('id')
         .where('id', '=', (eb) =>
@@ -24,17 +23,20 @@ export class ClusterGroupRepository {
         )
         .forNoKeyUpdate()
         .executeTakeFirst();
-      const user = await tx
+
+      const lockedUser = await tx
         .selectFrom('user')
         .select('clusterGroupId')
         .where('id', '=', userId)
         .where('deletedAt', 'is', null)
         .forUpdate()
         .executeTakeFirst();
-      if (!group || user?.clusterGroupId !== group.id) {
+
+      if (!lockedGroup || lockedUser?.clusterGroupId !== lockedGroup.id) {
         throw new ConflictException('Cluster membership changed; retry the operation');
       }
-      return publicationTransaction.run(tx, () => change(group.id));
+
+      return publicationTransaction.run(tx, () => operation(lockedGroup.id));
     });
   }
 
@@ -45,7 +47,7 @@ export class ClusterGroupRepository {
 
   @GenerateSql({ params: [{ clusterGroupId: DummyValue.UUID, userId: DummyValue.UUID }] })
   async hasOtherMembers({ clusterGroupId, userId }: { clusterGroupId: string; userId: string }): Promise<boolean> {
-    const member = await this.db
+    const match = await this.db
       .selectFrom('user')
       .select('user.id')
       .where('user.clusterGroupId', '=', clusterGroupId)
@@ -54,17 +56,16 @@ export class ClusterGroupRepository {
       .limit(1)
       .executeTakeFirst();
 
-    return !!member;
+    return match !== undefined;
   }
 
   @GenerateSql({ params: [{ clusterGroupId: DummyValue.UUID, userId: DummyValue.UUID }] })
-  createRequest(request: Insertable<ClusterGroupRequestTable>) {
+  createRequest(entry: Insertable<ClusterGroupRequestTable>) {
     return this.db
       .insertInto('cluster_group_request')
-      .values(request)
-      .onConflict((oc) =>
-        // the update is pointless, but required for the query to return the conflicting row
-        oc.columns(['clusterGroupId', 'userId']).doUpdateSet({ clusterGroupId: request.clusterGroupId }),
+      .values(entry)
+      .onConflict((conflict) =>
+        conflict.columns(['clusterGroupId', 'userId']).doUpdateSet({ clusterGroupId: entry.clusterGroupId }),
       )
       .returningAll()
       .returning(sql<boolean>`(xmax = 0)`.as('isInserted'))
@@ -82,12 +83,14 @@ export class ClusterGroupRepository {
   }
 
   @GenerateSql({ params: [{ userId: DummyValue.UUID, clusterGroupId: DummyValue.UUID }] })
-  searchRequests({ userId, clusterGroupId }: { userId?: string; clusterGroupId?: string } = {}) {
+  searchRequests(filters: { userId?: string; clusterGroupId?: string } = {}) {
+    const { userId, clusterGroupId } = filters;
+
     return this.db
       .selectFrom('cluster_group_request')
       .selectAll('cluster_group_request')
-      .$if(!!userId, (qb) => qb.where('cluster_group_request.userId', '=', userId!))
-      .$if(!!clusterGroupId, (qb) => qb.where('cluster_group_request.clusterGroupId', '=', clusterGroupId!))
+      .$if(Boolean(userId), (qb) => qb.where('cluster_group_request.userId', '=', userId!))
+      .$if(Boolean(clusterGroupId), (qb) => qb.where('cluster_group_request.clusterGroupId', '=', clusterGroupId!))
       .orderBy('cluster_group_request.createdAt', 'asc')
       .execute();
   }

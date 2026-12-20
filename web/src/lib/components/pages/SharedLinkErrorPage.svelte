@@ -1,61 +1,69 @@
 <script lang="ts">
-  import { withBase } from '$lib/utils/base-path';
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PublicShellFrame from '$lib/components/frameleaf/PublicShellFrame.svelte';
+  import { withBase } from '$lib/utils/base-path';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiClockOutline, mdiLinkOff } from '@mdi/js';
   import { t, type Translations } from 'svelte-i18n';
 
-  // FL-56: both the key and slug shared-link routes render this when the link cannot be opened (the
-  // `getMySharedLink`/`getAssetInfoFromParam` failure in `$lib/utils/shared-links.ts` throws and
-  // SvelteKit lands here). Own layout, no LibraryRail/TopBar/account menu; the prototype
-  // (`PublicViewer.jsx`) draws these states inside the public frame.
-  //
-  // SvelteKit reports every failed load as 500; the API's own status and reason are on the error
-  // (hooks.client.ts). A link that only ran out of time says so (`reason: 'expired'`); any other
-  // 4xx is "not available", never the raw API message; a server or network failure is not the
-  // link's fault, so it offers a retry.
-  const error = $derived(page.error as { code?: string | number; reason?: string } | null);
-  const code = $derived(Number(error?.code ?? page.status));
+  type ErrorPresentation = {
+    icon: string;
+    title: Translations;
+    body: Translations;
+    allowRetry: boolean;
+  };
 
-  type State = { icon: string; title: Translations; body: Translations; retry?: boolean };
-  const state: State = $derived.by(() => {
-    if (!code || code >= 500) {
+  const pageError = $derived(page.error as { code?: string | number; reason?: string } | null);
+  const statusCode = $derived(Number(pageError?.code ?? page.status));
+
+  const presentation = $derived.by((): ErrorPresentation => {
+    if (!statusCode || statusCode >= 500) {
       return {
         icon: mdiAlertCircleOutline,
         title: 'frameleaf_error_server_title',
         body: 'frameleaf_error_server_body',
-        retry: true,
+        allowRetry: true,
       };
     }
-    if (error?.reason === 'expired') {
-      return { icon: mdiClockOutline, title: 'frameleaf_public_expired_title', body: 'frameleaf_public_expired_body' };
+    if (pageError?.reason === 'expired') {
+      return {
+        icon: mdiClockOutline,
+        title: 'frameleaf_public_expired_title',
+        body: 'frameleaf_public_expired_body',
+        allowRetry: false,
+      };
     }
-    return { icon: mdiLinkOff, title: 'frameleaf_public_unavailable_title', body: 'frameleaf_public_unavailable_body' };
+    return {
+      icon: mdiLinkOff,
+      title: 'frameleaf_public_unavailable_title',
+      body: 'frameleaf_public_unavailable_body',
+      allowRetry: false,
+    };
   });
+
+  const handleRetry = () => location.reload();
+  const handleGoHome = () => location.assign(withBase('/'));
 </script>
 
 <svelte:head>
-  <title>{$t(state.title)}</title>
+  <title>{$t(presentation.title)}</title>
 </svelte:head>
 
-<!-- The card's own button is the way on, so the frame's footer link is left out when it is shown. -->
-<PublicShellFrame hero footer={!!state.retry}>
+<PublicShellFrame hero footer={presentation.allowRetry}>
   <div class="pv-state" role="status">
-    <Icon icon={state.icon} size="40" aria-hidden={true} />
-    <h1>{$t(state.title)}</h1>
-    <p>{$t(state.body)}</p>
-    {#if state.retry}
-      <Button variant="primary" onclick={() => location.reload()}>{$t('frameleaf_public_try_again')}</Button>
+    <Icon icon={presentation.icon} size="40" aria-hidden={true} />
+    <h1>{$t(presentation.title)}</h1>
+    <p>{$t(presentation.body)}</p>
+    {#if presentation.allowRetry}
+      <Button variant="primary" onclick={handleRetry}>{$t('frameleaf_public_try_again')}</Button>
     {:else}
-      <Button onclick={() => location.assign(withBase('/'))}>{$t('frameleaf_public_go_home')}</Button>
+      <Button onclick={handleGoHome}>{$t('frameleaf_public_go_home')}</Button>
     {/if}
   </div>
 </PublicShellFrame>
 
 <style>
-  /* The template's `.pv-state` (sharing.css). */
   .pv-state {
     display: flex;
     flex-direction: column;

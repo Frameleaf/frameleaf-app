@@ -38,7 +38,7 @@ describe(FrameleafAuthController.name, () => {
     expect(status).toBe(201);
     expect(body).toEqual({ url: 'https://id.test/auth' });
     expect(headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringContaining('immich_oauth_state=state-1')]),
+      expect.arrayContaining([expect.stringContaining('frameleaf_oauth_state=state-1')]),
     );
   });
 
@@ -58,7 +58,7 @@ describe(FrameleafAuthController.name, () => {
       .send({ url: 'https://photos.example.test/auth/login?code=1&state=s' });
     expect(status).toBe(201);
     expect(headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringContaining('immich_auth_type=password')]),
+      expect.arrayContaining([expect.stringContaining('frameleaf_auth_type=password')]),
     );
   });
 
@@ -80,7 +80,7 @@ describe(FrameleafAuthController.name, () => {
     expect(body).toMatchObject({ accessToken: 'token', userId: 'user-1' });
     expect(service.exchangeToken).toHaveBeenCalledWith({ token: 'header.payload.signature' }, expect.anything());
     expect(headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringContaining('immich_auth_type=password')]),
+      expect.arrayContaining([expect.stringContaining('frameleaf_auth_type=password')]),
     );
   });
 

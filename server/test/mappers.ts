@@ -16,31 +16,65 @@ import { StackFactory } from 'test/factories/stack.factory.js';
 import { UserFactory } from 'test/factories/user.factory.js';
 import { newUuid } from 'test/small.factory.js';
 
-export const getForStorageTemplate = (asset: ReturnType<AssetFactory['build']>) => {
-  return {
-    id: asset.id,
-    ownerId: asset.ownerId,
-    livePhotoVideoId: asset.livePhotoVideoId,
-    type: asset.type,
-    isExternal: asset.isExternal,
-    checksum: asset.checksum,
-    timeZone: asset.exifInfo.timeZone,
-    visibility: asset.visibility,
-    fileCreatedAt: asset.fileCreatedAt,
-    originalPath: asset.originalPath,
-    libraryPath: asset.libraryPath ?? null,
-    physicalOriginalFileId: asset.physicalOriginalFileId ?? null,
-    originalFileName: asset.originalFileName,
-    fileSizeInByte: asset.exifInfo.fileSizeInByte,
-    files: asset.files,
-    make: asset.exifInfo.make,
-    model: asset.exifInfo.model,
-    lensModel: asset.exifInfo.lensModel,
-    isEdited: asset.isEdited,
-  };
+type BuiltAlbum = ReturnType<AlbumFactory['build']>;
+type BuiltAsset = ReturnType<AssetFactory['build']>;
+type BuiltAssetFace = ReturnType<AssetFaceFactory['build']>;
+type BuiltMemory = ReturnType<MemoryFactory['build']>;
+type BuiltSharedLink = ReturnType<SharedLinkFactory['build']>;
+type BuiltStack = ReturnType<StackFactory['build']>;
+type BuiltUser = ReturnType<UserFactory['build']>;
+
+type FacialRecognitionAssetInput =
+  (Pick<Selectable<AssetTable>, 'ownerId' | 'visibility' | 'fileCreatedAt'> & { clusterGroupId?: string }) | null;
+
+const SYNTHETIC_FACE_EMBEDDING = '[1, 2, 3, 4]';
+const SYNTHETIC_FACE_SCORE = 0.2;
+const DEFAULT_DELETED_AT_ISO = '2024-01-01T00:00:00.000Z';
+
+export const getDehydrated = <T extends Record<string, unknown>>(entity: T): ShallowDehydrateObject<T> => {
+  const clone = structuredClone(entity);
+  for (const key of Object.keys(clone)) {
+    const field = clone[key];
+    if (field instanceof Date) {
+      clone[key as keyof T] = field.toISOString() as T[keyof T];
+    }
+  }
+  return clone as ShallowDehydrateObject<T>;
 };
 
-export const getAsDetectedFace = (face: ReturnType<AssetFaceFactory['build']>) => ({
+const dehydrateFaceWithPerson = (face: BuiltAssetFace) => ({
+  ...getDehydrated(face),
+  person: face.person ? getDehydrated(face.person) : null,
+});
+
+const dehydrateFiles = (files: BuiltAsset['files']) => files.map((file) => getDehydrated(file));
+
+const projectEditActions = (edits: BuiltAsset['edits']): AssetEditActionItem[] =>
+  edits.map(({ action, parameters }) => ({ action, parameters })) as AssetEditActionItem[];
+
+export const getForStorageTemplate = (asset: BuiltAsset) => ({
+  id: asset.id,
+  ownerId: asset.ownerId,
+  livePhotoVideoId: asset.livePhotoVideoId,
+  type: asset.type,
+  isExternal: asset.isExternal,
+  checksum: asset.checksum,
+  timeZone: asset.exifInfo.timeZone,
+  visibility: asset.visibility,
+  fileCreatedAt: asset.fileCreatedAt,
+  originalPath: asset.originalPath,
+  libraryPath: asset.libraryPath ?? null,
+  physicalOriginalFileId: asset.physicalOriginalFileId ?? null,
+  originalFileName: asset.originalFileName,
+  fileSizeInByte: asset.exifInfo.fileSizeInByte,
+  files: asset.files,
+  make: asset.exifInfo.make,
+  model: asset.exifInfo.model,
+  lensModel: asset.exifInfo.lensModel,
+  isEdited: asset.isEdited,
+});
+
+export const getAsDetectedFace = (face: BuiltAssetFace) => ({
   faces: [
     {
       boundingBox: {
@@ -49,19 +83,15 @@ export const getAsDetectedFace = (face: ReturnType<AssetFaceFactory['build']>) =
         x2: face.boundingBoxX2,
         y2: face.boundingBoxY2,
       },
-      embedding: '[1, 2, 3, 4]',
-      score: 0.2,
+      embedding: SYNTHETIC_FACE_EMBEDDING,
+      score: SYNTHETIC_FACE_SCORE,
     },
   ],
   imageHeight: face.imageHeight,
   imageWidth: face.imageWidth,
 });
 
-export const getForFacialRecognitionJob = (
-  face: ReturnType<AssetFaceFactory['build']>,
-  asset:
-    (Pick<Selectable<AssetTable>, 'ownerId' | 'visibility' | 'fileCreatedAt'> & { clusterGroupId?: string }) | null,
-) => ({
+export const getForFacialRecognitionJob = (face: BuiltAssetFace, asset: FacialRecognitionAssetInput) => ({
   ...face,
   asset: asset
     ? {
@@ -71,79 +101,70 @@ export const getForFacialRecognitionJob = (
         fileCreatedAt: asset.fileCreatedAt.toISOString(),
       }
     : null,
-  faceSearch: { faceId: face.id, embedding: '[1, 2, 3, 4]' },
+  faceSearch: {
+    faceId: face.id,
+    embedding: SYNTHETIC_FACE_EMBEDDING,
+  },
 });
 
-export const getForFaceSearch = (face: ReturnType<AssetFaceFactory['build']>, distance: number): FaceSearchResult => ({
+export const getForFaceSearch = (face: BuiltAssetFace, distance: number): FaceSearchResult => ({
   id: face.id,
   personGroupId: face.personGroupId,
   distance,
 });
 
-export const getDehydrated = <T extends Record<string, unknown>>(entity: T) => {
-  const copiedEntity = structuredClone(entity);
-  for (const [key, value] of Object.entries(copiedEntity)) {
-    if (value instanceof Date) {
-      Object.assign(copiedEntity, { [key]: value.toISOString() });
-    }
-  }
-
-  return copiedEntity as ShallowDehydrateObject<T>;
-};
-
-export const getForAlbum = (album: ReturnType<AlbumFactory['build']>) => ({
-  ...album,
-  assets: album.assets.map((asset) =>
-    getDehydrated({ ...getForAsset(asset), exifInfo: getDehydrated(asset.exifInfo) }),
-  ),
-  albumUsers: album.albumUsers.map((albumUser) => ({
-    ...albumUser,
-    createdAt: albumUser.createdAt.toISOString(),
-    user: getDehydrated(albumUser.user),
-  })),
-  sharedLinks: album.sharedLinks.map((sharedLink) => getDehydrated(sharedLink)),
+export const getForAsset = (asset: BuiltAsset) => ({
+  ...asset,
+  faces: asset.faces.map((face) => dehydrateFaceWithPerson(face)),
+  owner: getDehydrated(asset.owner),
+  stack: asset.stack
+    ? {
+        ...getDehydrated(asset.stack),
+        assets: asset.stack.assets.map((member) => getDehydrated(member)),
+      }
+    : null,
+  files: dehydrateFiles(asset.files),
+  exifInfo: asset.exifInfo ? getDehydrated(asset.exifInfo) : null,
+  edits: projectEditActions(asset.edits),
 });
 
-export const getForActivity = (activity: Selectable<ActivityTable> & { user: ReturnType<UserFactory['build']> }) => ({
+export const getForAlbum = (album: BuiltAlbum) => ({
+  ...album,
+  assets: album.assets.map((asset) =>
+    getDehydrated({
+      ...getForAsset(asset),
+      exifInfo: getDehydrated(asset.exifInfo),
+    }),
+  ),
+  albumUsers: album.albumUsers.map((membership) => ({
+    ...membership,
+    createdAt: membership.createdAt.toISOString(),
+    user: getDehydrated(membership.user),
+  })),
+  sharedLinks: album.sharedLinks.map((link) => getDehydrated(link)),
+});
+
+export const getForActivity = (activity: Selectable<ActivityTable> & { user: BuiltUser }) => ({
   ...activity,
   user: getDehydrated(activity.user),
 });
 
-export const getForAsset = (asset: ReturnType<AssetFactory['build']>) => {
-  return {
-    ...asset,
-    faces: asset.faces.map((face) => ({
-      ...getDehydrated(face),
-      person: face.person ? getDehydrated(face.person) : null,
-    })),
-    owner: getDehydrated(asset.owner),
-    stack: asset.stack
-      ? { ...getDehydrated(asset.stack), assets: asset.stack.assets.map((asset) => getDehydrated(asset)) }
-      : null,
-    files: asset.files.map((file) => getDehydrated(file)),
-    exifInfo: asset.exifInfo ? getDehydrated(asset.exifInfo) : null,
-    edits: asset.edits.map(({ action, parameters }) => ({ action, parameters })) as AssetEditActionItem[],
-  };
-};
-
-export const getForPartner = (
-  partner: Selectable<PartnerTable> & Record<'sharedWith' | 'sharedBy', ReturnType<UserFactory['build']>>,
-) => ({
+export const getForPartner = (partner: Selectable<PartnerTable> & Record<'sharedWith' | 'sharedBy', BuiltUser>) => ({
   ...partner,
   sharedBy: getDehydrated(partner.sharedBy),
   sharedWith: getDehydrated(partner.sharedWith),
 });
 
-export const getForMemory = (memory: ReturnType<MemoryFactory['build']>) => ({
+export const getForMemory = (memory: BuiltMemory) => ({
   ...memory,
-  // the repository reads each item's city beside it (FL-1394)
-  assets: memory.assets.map((asset) => ({ ...getDehydrated(asset), city: null as string | null })),
+  // Memory queries project each item's resolved city alongside the asset row.
+  assets: memory.assets.map((asset) => ({
+    ...getDehydrated(asset),
+    city: null as string | null,
+  })),
 });
 
-export const getForMetadataExtraction = (
-  asset: ReturnType<AssetFactory['build']>,
-  { clusterGroupId }: { clusterGroupId?: string } = {},
-) => ({
+export const getForMetadataExtraction = (asset: BuiltAsset, { clusterGroupId }: { clusterGroupId?: string } = {}) => ({
   id: asset.id,
   clusterGroupId: clusterGroupId ?? newUuid(),
   checksum: asset.checksum,
@@ -167,14 +188,11 @@ export const getForMetadataExtraction = (
   isEdited: asset.isEdited,
   width: asset.width,
   height: asset.height,
-  faces: asset.faces.map((face) => ({
-    ...getDehydrated(face),
-    person: face.person ? getDehydrated(face.person) : null,
-  })),
-  files: asset.files.map((file) => getDehydrated(file)),
+  faces: asset.faces.map((face) => dehydrateFaceWithPerson(face)),
+  files: dehydrateFiles(asset.files),
 });
 
-export const getForGenerateThumbnail = (asset: ReturnType<AssetFactory['build']>) => ({
+export const getForGenerateThumbnail = (asset: BuiltAsset) => ({
   id: asset.id,
   visibility: asset.visibility,
   originalFileName: asset.originalFileName,
@@ -185,9 +203,9 @@ export const getForGenerateThumbnail = (asset: ReturnType<AssetFactory['build']>
   checksum: asset.checksum,
   checksumAlgorithm: asset.checksumAlgorithm,
   isPrintBack: false,
-  files: asset.files.map((file) => getDehydrated(file)),
+  files: dehydrateFiles(asset.files),
   exifInfo: getDehydrated(asset.exifInfo),
-  edits: asset.edits.map(({ action, parameters }) => ({ action, parameters })) as AssetEditActionItem[],
+  edits: projectEditActions(asset.edits),
   videoStream: null as (VideoStreamInfo & { timeBase: number }) | null,
   audioStream: null as AudioStreamInfo | null,
   format: null as VideoFormat | null,
@@ -195,24 +213,24 @@ export const getForGenerateThumbnail = (asset: ReturnType<AssetFactory['build']>
   libraryThumbnailMode: null as LibraryThumbnailMode | null,
 });
 
-export const getForAssetFace = (face: ReturnType<AssetFaceFactory['build']>) => ({
+export const getForAssetFace = (face: BuiltAssetFace) => ({
   ...face,
   person: face.person ? getDehydrated(face.person) : null,
 });
 
-export const getForDetectedFaces = (asset: ReturnType<AssetFactory['build']>) => ({
+export const getForDetectedFaces = (asset: BuiltAsset) => ({
   id: asset.id,
   visibility: asset.visibility,
   checksum: asset.checksum,
   isFaceFolderExcluded: false,
   exifInfo: getDehydrated(asset.exifInfo),
   faces: asset.faces.map((face) => getDehydrated(face)),
-  // FL-1387: as the query does, only the unedited previews
-  files: asset.files.filter((file) => !file.isEdited).map((file) => getDehydrated(file)),
+  // Face detection reads unedited preview files only.
+  files: dehydrateFiles(asset.files.filter((file) => !file.isEdited)),
   edits: asset.edits,
 });
 
-export const getForSidecarWrite = (asset: ReturnType<AssetFactory['build']>) => ({
+export const getForSidecarWrite = (asset: BuiltAsset) => ({
   libraryReadOnly: null,
   id: asset.id,
   localDateTime: asset.localDateTime,
@@ -220,11 +238,11 @@ export const getForSidecarWrite = (asset: ReturnType<AssetFactory['build']>) => 
   originalPath: asset.originalPath,
   libraryPath: asset.libraryPath ?? null,
   physicalOriginalFileId: asset.physicalOriginalFileId ?? null,
-  files: asset.files.map((file) => getDehydrated(file)),
+  files: dehydrateFiles(asset.files),
   exifInfo: getDehydrated(asset.exifInfo),
 });
 
-export const getForAssetDeletion = (asset: ReturnType<AssetFactory['build']>) => ({
+export const getForAssetDeletion = (asset: BuiltAsset) => ({
   id: asset.id,
   type: asset.type,
   visibility: asset.visibility,
@@ -237,10 +255,9 @@ export const getForAssetDeletion = (asset: ReturnType<AssetFactory['build']>) =>
   checksum: asset.checksum,
   originalFileName: asset.originalFileName,
   isOffline: asset.isOffline,
-  // a deletion job runs on an asset in the trash
-  deletedAt: asset.deletedAt ?? new Date('2024-01-01T00:00:00.000Z'),
+  deletedAt: asset.deletedAt ?? new Date(DEFAULT_DELETED_AT_ISO),
   exifInfo: asset.exifInfo ? getDehydrated(asset.exifInfo) : null,
-  files: asset.files.map((file) => getDehydrated(file)),
+  files: dehydrateFiles(asset.files),
   stack: asset.stack
     ? {
         ...getDehydrated(asset.stack),
@@ -249,7 +266,7 @@ export const getForAssetDeletion = (asset: ReturnType<AssetFactory['build']>) =>
     : null,
 });
 
-export const getForStack = (stack: ReturnType<StackFactory['build']>) => ({
+export const getForStack = (stack: BuiltStack) => ({
   ...stack,
   assets: stack.assets.map((asset) => ({
     ...getDehydrated(asset),
@@ -257,13 +274,13 @@ export const getForStack = (stack: ReturnType<StackFactory['build']>) => ({
   })),
 });
 
-export const getForDuplicate = (asset: ReturnType<AssetFactory['build']>) =>
+export const getForDuplicate = (asset: BuiltAsset) =>
   ({
     ...getDehydrated(asset),
     exifInfo: getDehydrated(asset.exifInfo),
   }) as unknown as MapAsset;
 
-export const getForSharedLink = (sharedLink: ReturnType<SharedLinkFactory['build']>) => ({
+export const getForSharedLink = (sharedLink: BuiltSharedLink) => ({
   ...sharedLink,
   assets: sharedLink.assets.map((asset) => ({
     ...getDehydrated({ ...getForAsset(asset) }),

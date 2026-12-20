@@ -1,6 +1,7 @@
 {
   "name": "@frameleaf/e2e-auth-server",
-  "version": "0.1.0",
+  "version": "1.4.0",
+  "description": "Local OIDC identity provider for Frameleaf end-to-end tests",
   "private": true,
   "type": "module",
   "main": "auth-server.ts",
@@ -9,8 +10,8 @@
     "test": "node --test startup.test.mjs"
   },
   "devDependencies": {
-    "jose": "^6.2.12",
     "@types/oidc-provider": "^9.12.1",
+    "jose": "^6.2.12",
     "oidc-provider": "^9.12.2",
     "tsx": "^4.23.15"
   },

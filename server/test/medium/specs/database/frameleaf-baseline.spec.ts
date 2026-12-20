@@ -64,7 +64,7 @@ it('accepts the migrated catalog and supported CLIP widths without hiding other 
     const config = new ConfigRepository();
     const env = config.getEnv();
     const { rows } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = `/${rows[0].name}`;
     vi.spyOn(config, 'getEnv').mockReturnValue({
       ...env,

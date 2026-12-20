@@ -8,36 +8,50 @@ import {
   updateMyUser,
   updateUserAdmin,
 } from '@frameleaf/sdk';
-import { expect, test, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { asBearerAuth, utils } from 'src/utils.js';
 
-/** FL-71: accounts are managed in the Command Center's Users area; `/admin/users` redirects there. */
-const usersManager = '/user-settings?area=users&section=accounts';
-
-/** FL-516: one person is one page (About, Sign-in & security, What they've turned on); no tabs. */
-const roleOf = (page: Page) => page.getByRole('group', { name: 'Role' });
-/** Choosing a PIN for someone and signing out one device sit under Sign-in & security's Advanced. */
-const openSecurityAdvanced = (page: Page) =>
+const USERS_ROUTE = '/user-settings?area=users&section=accounts';
+const userDetailRoute = (userId: string) => `${USERS_ROUTE}&user=${userId}`;
+const roleButtons = (page: Page) => page.getByRole('group', { name: 'Role' });
+const expandSecurityAdvanced = (page: Page) =>
   page.locator('.account-security').locator('summary', { hasText: 'Advanced' }).click();
 
-/** FL-516: Add a person makes up a temporary password and shows it once. */
-const addPerson = async (page: Page, name: string, email: string) => {
+const initAdminSession = async (context: BrowserContext) => {
+  const owner = await utils.adminSetup();
+  await utils.setAuthCookies(context, owner.accessToken);
+  return owner;
+};
+
+const createPersonFromUi = async (page: Page, displayName: string, email: string) => {
   await page.getByRole('button', { name: 'Add a person', exact: true }).click();
-  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Name', { exact: true }).fill(displayName);
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Add person', exact: true }).click();
-  await expect(page.getByRole('heading', { name: `${name} is added` })).toBeVisible();
-  const shown = await page.locator('p.password code').innerText();
-  return shown.trim();
+  await expect(page.getByRole('heading', { name: `${displayName} is added` })).toBeVisible();
+  return (await page.locator('p.password code').innerText()).trim();
 };
 
-/** FL-76: whether the server says the account has a PIN (never the PIN itself). */
-const pinState = async (accessToken: string, id: string) => {
-  const { pinCode } = await getUserPinCodeStateAdmin({ id }, { headers: asBearerAuth(accessToken) });
-  return pinCode;
+const setPinInDialog = async (page: Page, code: string) => {
+  await page.getByRole('button', { name: 'Set PIN', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Set PIN' });
+  await modal.getByLabel('New six-digit PIN', { exact: true }).fill(code);
+  await modal.getByLabel('Confirm six-digit PIN', { exact: true }).fill(code);
+  await modal.getByRole('button', { name: 'Set PIN', exact: true }).click();
+  await expect(modal).toHaveCount(0);
 };
 
-test.describe('User Administration', () => {
+const clearPinInDialog = async (page: Page) => {
+  await page.getByRole('button', { name: 'Clear their PIN…', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Clear their PIN' });
+  await modal.getByRole('button', { name: 'Clear their PIN', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+};
+
+const hasPinCode = async (adminToken: string, userId: string) =>
+  (await getUserPinCodeStateAdmin({ id: userId }, { headers: asBearerAuth(adminToken) })).pinCode;
+
+test.describe('User administration', () => {
   test.beforeAll(() => {
     utils.initSdk();
   });
@@ -46,13 +60,11 @@ test.describe('User Administration', () => {
     await utils.resetDatabase();
   });
 
-  test('validate admin/users link', async ({ context, page }) => {
-    const admin = await utils.adminSetup();
-    await utils.setAuthCookies(context, admin.accessToken);
-
-    // FL-71: the old address opens the Command Center's Users manager (AccountsLibraries.jsx).
-    await page.goto(`/admin/users`);
+  test('redirects /admin/users into Command Center Users accounts view', async ({ context, page }) => {
+    await initAdminSession(context);
+    await page.goto('/admin/users');
     await page.waitForURL('**/user-settings?area=users&section=accounts');
+
     await expect(page).toHaveTitle(/Settings/);
     await expect(page.locator('.kit-page-heading').getByText('Server', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
@@ -60,149 +72,130 @@ test.describe('User Administration', () => {
     await expect(page.getByRole('button', { name: 'Add a person', exact: true })).toBeVisible();
   });
 
-  test('create user', async ({ context, page }) => {
-    const admin = await utils.adminSetup();
-    await utils.setAuthCookies(context, admin.accessToken);
+  test('creates a member with a temporary password and lists them in Users', async ({ context, page }) => {
+    await initAdminSession(context);
+    await page.goto(USERS_ROUTE);
 
-    // Create a new user from the Users manager's heading action
-    await page.goto(usersManager);
-    const password = await addPerson(page, 'Immich User', 'user@example.com');
-    expect(password.length).toBeGreaterThan(7);
+    const tempPassword = await createPersonFromUi(page, 'Frameleaf Member', 'user@example.com');
+    expect(tempPassword.length).toBeGreaterThan(7);
 
-    // the temporary password signs them in, and they must choose their own
-    const session = await login({
-      loginCredentialDto: { email: 'user@example.com', password, capabilities: ['password_change'] },
+    const auth = await login({
+      loginCredentialDto: { email: 'user@example.com', password: tempPassword, capabilities: ['password_change'] },
     });
-    expect(session.shouldChangePassword).toBe(true);
+    expect(auth.shouldChangePassword).toBe(true);
+
     await page.getByRole('button', { name: 'Back to Users' }).click();
-    // the prototype's list: one row per person, "email · role"
     await expect(page.getByText('user@example.com · Member', { exact: true })).toBeVisible();
   });
 
-  test('promote to admin', async ({ context, page }) => {
-    const admin = await utils.adminSetup();
-    await utils.setAuthCookies(context, admin.accessToken);
-
-    const user = await utils.userSetup(admin.accessToken, {
+  test('promotes a member account to Administrator', async ({ context, page }) => {
+    const owner = await initAdminSession(context);
+    const member = await utils.userSetup(owner.accessToken, {
       name: 'Admin 2',
       email: 'admin2@example.com',
       password: 'password',
     });
+    expect(member.isAdmin).toBe(false);
 
-    expect(user.isAdmin).toBe(false);
-
-    await page.goto(`${usersManager}&user=${user.userId}`);
-
-    // FL-516: the role is a Member / Administrator choice in About, saved with the rest of About.
-    await expect(roleOf(page).getByRole('button', { name: 'Member' })).toHaveAttribute('aria-pressed', 'true');
-    await roleOf(page).getByRole('button', { name: 'Administrator' }).click();
+    await page.goto(userDetailRoute(member.userId));
+    await expect(roleButtons(page).getByRole('button', { name: 'Member' })).toHaveAttribute('aria-pressed', 'true');
+    await roleButtons(page).getByRole('button', { name: 'Administrator' }).click();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
     await expect
-      .poll(async () => {
-        const userAdmin = await getUserAdmin({ id: user.userId }, { headers: asBearerAuth(admin.accessToken) });
-        return userAdmin.isAdmin;
-      })
+      .poll(
+        async () => (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).isAdmin,
+      )
       .toBe(true);
   });
 
-  test('revoke admin access', async ({ context, page }) => {
-    const admin = await utils.adminSetup();
-    await utils.setAuthCookies(context, admin.accessToken);
-
-    const user = await utils.userSetup(admin.accessToken, {
+  test('demotes an administrator account back to Member', async ({ context, page }) => {
+    const owner = await initAdminSession(context);
+    const coAdmin = await utils.userSetup(owner.accessToken, {
       name: 'Admin 2',
       email: 'admin2@example.com',
       password: 'password',
       isAdmin: true,
     });
+    expect(coAdmin.isAdmin).toBe(true);
 
-    expect(user.isAdmin).toBe(true);
-
-    await page.goto(`${usersManager}&user=${user.userId}`);
-
-    await expect(roleOf(page).getByRole('button', { name: 'Administrator' })).toHaveAttribute('aria-pressed', 'true');
-    await roleOf(page).getByRole('button', { name: 'Member' }).click();
+    await page.goto(userDetailRoute(coAdmin.userId));
+    await expect(roleButtons(page).getByRole('button', { name: 'Administrator' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await roleButtons(page).getByRole('button', { name: 'Member' }).click();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
     await expect
-      .poll(async () => {
-        const userAdmin = await getUserAdmin({ id: user.userId }, { headers: asBearerAuth(admin.accessToken) });
-        return userAdmin.isAdmin;
-      })
+      .poll(
+        async () => (await getUserAdmin({ id: coAdmin.userId }, { headers: asBearerAuth(owner.accessToken) })).isAdmin,
+      )
       .toBe(false);
   });
 
-  // FL-538: what they have stays; nothing new can be added until the switch is turned off.
-  test('pause new uploads for one person', async ({ context, page }) => {
-    const admin = await utils.adminSetup();
-    await utils.setAuthCookies(context, admin.accessToken);
-    const user = await utils.userSetup(admin.accessToken, {
+  test('pauses and resumes uploads for a single member', async ({ context, page }) => {
+    const owner = await initAdminSession(context);
+    const member = await utils.userSetup(owner.accessToken, {
       name: 'Paused Person',
       email: 'paused@example.com',
       password: 'password',
     });
 
-    await page.goto(`${usersManager}&user=${user.userId}`);
-    await page.getByRole('switch', { name: 'Pause new uploads' }).click();
+    await page.goto(userDetailRoute(member.userId));
+    const pauseSwitch = page.getByRole('switch', { name: 'Pause new uploads' });
+    await pauseSwitch.click();
     await expect
-      .poll(async () => {
-        const userAdmin = await getUserAdmin({ id: user.userId }, { headers: asBearerAuth(admin.accessToken) });
-        return userAdmin.uploadsPaused;
-      })
+      .poll(
+        async () =>
+          (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).uploadsPaused,
+      )
       .toBe(true);
-    await expect(utils.createAsset(user.accessToken)).rejects.toThrow('HTTP 403');
+    await expect(utils.createAsset(member.accessToken)).rejects.toThrow('HTTP 403');
 
-    await page.getByRole('switch', { name: 'Pause new uploads' }).click();
+    await pauseSwitch.click();
     await expect
-      .poll(async () => {
-        const userAdmin = await getUserAdmin({ id: user.userId }, { headers: asBearerAuth(admin.accessToken) });
-        return userAdmin.uploadsPaused;
-      })
+      .poll(
+        async () =>
+          (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).uploadsPaused,
+      )
       .toBe(false);
-    await expect(utils.createAsset(user.accessToken)).resolves.toHaveProperty('id');
+    await expect(utils.createAsset(member.accessToken)).resolves.toHaveProperty('id');
   });
 
-  test.describe('FL-76 account lifecycle', () => {
-    // FL-516: Add a person no longer asks for a PIN (the prototype's page); an administrator can set
-    // one right after, from Sign-in & security, and it unlocks the new account's Locked folder.
-    test('add a person, then set their PIN', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
+  test.describe('Account security and lifecycle controls', () => {
+    test('provisions a user and configures an initial PIN that unlocks their session', async ({ context, page }) => {
+      await initAdminSession(context);
+      await page.goto(USERS_ROUTE);
 
-      await page.goto(usersManager);
-      const password = await addPerson(page, 'PIN User', 'pin-user@example.com');
+      const tempPassword = await createPersonFromUi(page, 'PIN User', 'pin-user@example.com');
       await page.getByRole('button', { name: 'Open their page' }).click();
-      // the person opens in place of the list, under their own name (prototype People.jsx)
       await expect(page.getByRole('heading', { name: 'PIN User', level: 1 })).toBeVisible();
 
-      await openSecurityAdvanced(page);
-      await page.getByRole('button', { name: 'Set PIN', exact: true }).click();
-      const setDialog = page.getByRole('dialog', { name: 'Set PIN' });
-      await setDialog.getByLabel('New six-digit PIN', { exact: true }).fill('123456');
-      await setDialog.getByLabel('Confirm six-digit PIN', { exact: true }).fill('123456');
-      await setDialog.getByRole('button', { name: 'Set PIN', exact: true }).click();
+      await expandSecurityAdvanced(page);
+      await setPinInDialog(page, '123456');
       await expect(page.getByText('PIN is set', { exact: true })).toBeVisible();
 
       const { accessToken } = await login({
-        loginCredentialDto: { email: 'pin-user@example.com', password, capabilities: ['password_change'] },
+        loginCredentialDto: {
+          email: 'pin-user@example.com',
+          password: tempPassword,
+          capabilities: ['password_change'],
+        },
       });
-      // the temporary password comes first (FL-2100)
       await updateMyUser({ userUpdateMeDto: { password: 'a-new-password' } }, { headers: asBearerAuth(accessToken) });
       await unlockAuthSession({ sessionUnlockDto: { pinCode: '123456' } }, { headers: asBearerAuth(accessToken) });
     });
 
-    // FL-516: space and the folder name on disk are edited in place on the person's page.
-    test('edit the storage quota and storage label', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+    test('updates decimal GB storage quota and disk storage label', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'Quota User',
         email: 'quota-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
+      await page.goto(userDetailRoute(member.userId));
       await page.getByLabel('Space for Quota User').selectOption('50');
       await page
         .getByRole('region', { name: 'What they’ve turned on' })
@@ -213,141 +206,111 @@ test.describe('User Administration', () => {
 
       await expect
         .poll(async () => {
-          const { quotaSizeInBytes, storageLabel } = await getUserAdmin(
-            { id: user.userId },
-            { headers: asBearerAuth(admin.accessToken) },
-          );
-          return { quotaSizeInBytes, storageLabel };
+          const record = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+          return { quotaSizeInBytes: record.quotaSizeInBytes, storageLabel: record.storageLabel };
         })
-        // D5: the quota field is decimal GB
         .toEqual({ quotaSizeInBytes: 50 * 1000 ** 3, storageLabel: 'quota-user' });
     });
 
-    // FL-76: delete keeps the account for the recovery delay (typed email to confirm); it is then
-    // found under the Deleted filter and restored.
-    test('delete an account with the recovery delay, find it under Deleted and restore it', async ({
+    test('soft-deletes an account with email confirmation, locates it under Deleted, and restores it', async ({
       context,
       page,
     }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'Leaving User',
         email: 'leaving-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
+      await page.goto(userDetailRoute(member.userId));
       await page.getByRole('button', { name: 'Remove…', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Remove this person' });
-      await expect(dialog.getByText(/Leaving User is signed out everywhere and can’t sign in again\./)).toBeVisible();
-      const confirm = dialog.getByRole('button', { name: 'Remove this person', exact: true });
-      await expect(confirm).toBeDisabled();
-      await dialog.getByLabel('Type the account email to confirm').fill('leaving-user@example.com');
-      await confirm.click();
-      await expect(dialog).toHaveCount(0);
 
-      await expect
-        .poll(async () => {
-          const { deletedAt, status } = await getUserAdmin(
-            { id: user.userId },
-            { headers: asBearerAuth(admin.accessToken) },
-          );
-          return { deleted: !!deletedAt, status };
-        })
-        .toEqual({ deleted: true, status: 'deleted' });
+      const removeModal = page.getByRole('dialog', { name: 'Remove this person' });
+      await expect(
+        removeModal.getByText(/Leaving User is signed out everywhere and can’t sign in again\./),
+      ).toBeVisible();
+      const confirmRemove = removeModal.getByRole('button', { name: 'Remove this person', exact: true });
+      await expect(confirmRemove).toBeDisabled();
+      await removeModal.getByLabel('Type the account email to confirm').fill('leaving-user@example.com');
+      await confirmRemove.click();
+      await expect(removeModal).toHaveCount(0);
 
-      // the list keeps an account being removed, after the others, marked Deleted, so it can be restored
-      await page.goto(usersManager);
-      const list = page.getByRole('region', { name: 'Users' });
-      await expect(list.getByText('Deleted', { exact: true })).toBeVisible();
-      await list.getByRole('button', { name: 'Open Leaving User', exact: true }).click();
+      const readStatus = async () => {
+        const record = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+        return { deleted: Boolean(record.deletedAt), status: record.status };
+      };
+      await expect.poll(readStatus).toEqual({ deleted: true, status: 'deleted' });
+
+      await page.goto(USERS_ROUTE);
+      const usersRegion = page.getByRole('region', { name: 'Users' });
+      await expect(usersRegion.getByText('Deleted', { exact: true })).toBeVisible();
+      await usersRegion.getByRole('button', { name: 'Open Leaving User', exact: true }).click();
 
       await page.getByRole('button', { name: 'Restore account', exact: true }).click();
-      const restore = page.getByRole('dialog', { name: 'Restore Leaving User' });
-      await restore.getByRole('button', { name: 'Restore account', exact: true }).click();
-      await expect(restore).toHaveCount(0);
+      const restoreModal = page.getByRole('dialog', { name: 'Restore Leaving User' });
+      await restoreModal.getByRole('button', { name: 'Restore account', exact: true }).click();
+      await expect(restoreModal).toHaveCount(0);
 
-      await expect
-        .poll(async () => {
-          const { deletedAt, status } = await getUserAdmin(
-            { id: user.userId },
-            { headers: asBearerAuth(admin.accessToken) },
-          );
-          return { deleted: !!deletedAt, status };
-        })
-        .toEqual({ deleted: false, status: 'active' });
+      await expect.poll(readStatus).toEqual({ deleted: false, status: 'active' });
     });
 
-    // FL-76: resetting a password issues a temporary one, shown once, that signs the account in.
-    test('reset an account password', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+    test('issues a one-time reset password that requires rotation at sign-in', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'Forgetful User',
         email: 'forgetful-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
+      await page.goto(userDetailRoute(member.userId));
       await page.getByRole('button', { name: 'Reset password', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Reset password' });
-      await dialog.getByRole('button', { name: 'Generate temporary password' }).click();
 
-      const issued = dialog.getByLabel('Temporary password', { exact: true });
-      await expect(issued).toBeVisible();
-      const issuedText = await issued.textContent();
-      const temporary = issuedText?.trim() ?? '';
-      expect(temporary.length).toBeGreaterThan(0);
-      await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-      await expect(dialog).toHaveCount(0);
+      const resetModal = page.getByRole('dialog', { name: 'Reset password' });
+      await resetModal.getByRole('button', { name: 'Generate temporary password' }).click();
 
-      const session = await login({
+      const tempField = resetModal.getByLabel('Temporary password', { exact: true });
+      await expect(tempField).toBeVisible();
+      const issuedPassword = ((await tempField.textContent()) ?? '').trim();
+      expect(issuedPassword.length).toBeGreaterThan(0);
+
+      await resetModal.getByRole('button', { name: 'Done', exact: true }).click();
+      await expect(resetModal).toHaveCount(0);
+
+      const auth = await login({
         loginCredentialDto: {
           email: 'forgetful-user@example.com',
-          password: temporary,
+          password: issuedPassword,
           capabilities: ['password_change'],
         },
       });
-      expect(session.shouldChangePassword).toBe(true);
+      expect(auth.shouldChangePassword).toBe(true);
     });
 
-    // FL-76: an administrator sets a PIN (entered twice) and resets it from the Security tab.
-    test('set and reset an account PIN', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+    test('sets and clears an account PIN through the security drawer', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'PIN Reset User',
         email: 'pin-reset-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
+      await page.goto(userDetailRoute(member.userId));
       await expect(page.getByText('No PIN set', { exact: true })).toBeVisible();
 
-      await openSecurityAdvanced(page);
-      await page.getByRole('button', { name: 'Set PIN', exact: true }).click();
-      const setDialog = page.getByRole('dialog', { name: 'Set PIN' });
-      await setDialog.getByLabel('New six-digit PIN', { exact: true }).fill('246810');
-      await setDialog.getByLabel('Confirm six-digit PIN', { exact: true }).fill('246810');
-      await setDialog.getByRole('button', { name: 'Set PIN', exact: true }).click();
-      await expect(setDialog).toHaveCount(0);
+      await expandSecurityAdvanced(page);
+      await setPinInDialog(page, '246810');
       await expect(page.getByText('PIN is set', { exact: true })).toBeVisible();
-      await expect.poll(() => pinState(admin.accessToken, user.userId)).toBe(true);
+      await expect.poll(() => hasPinCode(owner.accessToken, member.userId)).toBe(true);
 
-      await page.getByRole('button', { name: 'Clear their PIN…', exact: true }).click();
-      const resetDialog = page.getByRole('dialog', { name: 'Clear their PIN' });
-      await resetDialog.getByRole('button', { name: 'Clear their PIN', exact: true }).click();
-      await expect(resetDialog).toHaveCount(0);
+      await clearPinInDialog(page);
       await expect(page.getByText('No PIN set', { exact: true })).toBeVisible();
-      await expect.poll(() => pinState(admin.accessToken, user.userId)).toBe(false);
+      await expect.poll(() => hasPinCode(owner.accessToken, member.userId)).toBe(false);
     });
 
-    // FL-76: an account created with a PIN through the API shows it on the Security tab, and the reset clears it.
-    test('reset the PIN of an account created with one', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const created = await createUserAdmin(
+    test('clears a PIN provisioned via the admin API', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const seeded = await createUserAdmin(
         {
           userAdminCreateDto: {
             name: 'Created PIN User',
@@ -356,36 +319,29 @@ test.describe('User Administration', () => {
             pinCode: '123456',
           },
         },
-        { headers: asBearerAuth(admin.accessToken) },
+        { headers: asBearerAuth(owner.accessToken) },
       );
 
-      await page.goto(`${usersManager}&user=${created.id}`);
+      await page.goto(userDetailRoute(seeded.id));
       await expect(page.getByText('PIN is set', { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Clear their PIN…', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Clear their PIN' });
-      await dialog.getByRole('button', { name: 'Clear their PIN', exact: true }).click();
-      await expect(dialog).toHaveCount(0);
-      await expect.poll(() => pinState(admin.accessToken, created.id)).toBe(false);
+      await clearPinInDialog(page);
+      await expect.poll(() => hasPinCode(owner.accessToken, seeded.id)).toBe(false);
     });
 
-    // FL-516: About saves only what changed, so a role another administrator changed while the page
-    // was open is never put back by an unrelated edit.
-    test('keep a role changed elsewhere when saving another field', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+    test('preserves concurrent role promotions when saving unrelated profile changes', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'Stale User',
         email: 'stale-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
-      await expect(roleOf(page).getByRole('button', { name: 'Member' })).toHaveAttribute('aria-pressed', 'true');
+      await page.goto(userDetailRoute(member.userId));
+      await expect(roleButtons(page).getByRole('button', { name: 'Member' })).toHaveAttribute('aria-pressed', 'true');
 
-      // another administrator promotes the account while this page is open
       await updateUserAdmin(
-        { id: user.userId, userAdminUpdateDto: { isAdmin: true } },
-        { headers: asBearerAuth(admin.accessToken) },
+        { id: member.userId, userAdminUpdateDto: { isAdmin: true } },
+        { headers: asBearerAuth(owner.accessToken) },
       );
 
       await page.getByLabel('Name', { exact: true }).fill('Renamed User');
@@ -393,72 +349,68 @@ test.describe('User Administration', () => {
 
       await expect
         .poll(async () => {
-          const after = await getUserAdmin({ id: user.userId }, { headers: asBearerAuth(admin.accessToken) });
-          return { name: after.name, isAdmin: after.isAdmin };
+          const record = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+          return { name: record.name, isAdmin: record.isAdmin };
         })
         .toEqual({ name: 'Renamed User', isAdmin: true });
     });
 
-    // FL-76: an administrator signs one of another account's devices out from its Security tab.
-    test("sign out another account's device", async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+    test('revokes a member device session without affecting the administrator session', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'Device User',
         email: 'device-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
-      await openSecurityAdvanced(page);
+      await page.goto(userDetailRoute(member.userId));
+      await expandSecurityAdvanced(page);
       await page.locator('.account-security').getByRole('button', { name: 'Sign out', exact: true }).click();
-      const confirm = page.getByRole('dialog', { name: 'Sign out device' });
-      await confirm.getByRole('button', { name: 'Sign out', exact: true }).click();
-      await expect(confirm).toHaveCount(0);
+
+      const modal = page.getByRole('dialog', { name: 'Sign out device' });
+      await modal.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await expect(modal).toHaveCount(0);
       await expect(page.getByText('No signed-in devices.', { exact: true })).toBeVisible();
 
-      await expect(getMyUser({ headers: asBearerAuth(user.accessToken) })).rejects.toThrow();
-      // the administrator's own session is untouched
-      await getMyUser({ headers: asBearerAuth(admin.accessToken) });
+      await expect(getMyUser({ headers: asBearerAuth(member.accessToken) })).rejects.toThrow();
+      await getMyUser({ headers: asBearerAuth(owner.accessToken) });
     });
 
-    // FL-76: skipping recovery removes the account at once; it never shows up to be restored.
-    test('permanently delete an account, skipping recovery', async ({ context, page }) => {
-      const admin = await utils.adminSetup();
-      await utils.setAuthCookies(context, admin.accessToken);
-      const user = await utils.userSetup(admin.accessToken, {
+    test('permanently deletes an account immediately when recovery is skipped', async ({ context, page }) => {
+      const owner = await initAdminSession(context);
+      const member = await utils.userSetup(owner.accessToken, {
         name: 'Removed User',
         email: 'removed-user@example.com',
         password: 'password',
       });
 
-      await page.goto(`${usersManager}&user=${user.userId}`);
+      await page.goto(userDetailRoute(member.userId));
       await page.getByRole('button', { name: 'Remove…', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Remove this person' });
-      await dialog.getByLabel('Skip recovery and permanently remove this account').check();
+
+      const removeModal = page.getByRole('dialog', { name: 'Remove this person' });
+      await removeModal.getByLabel('Skip recovery and permanently remove this account').check();
       await expect(
-        dialog.getByText(
+        removeModal.getByText(
           'The account, its original photos and videos, and its owned library entries will be removed. This cannot be undone.',
         ),
       ).toBeVisible();
-      const confirm = dialog.getByRole('button', { name: 'Permanently delete', exact: true });
-      await expect(confirm).toBeDisabled();
-      await dialog.getByLabel('Type the account email to confirm').fill('removed-user@example.com');
-      await confirm.click();
-      await expect(dialog).toHaveCount(0);
 
-      // removal is queued at once: the account is either being removed or already gone
+      const confirmDelete = removeModal.getByRole('button', { name: 'Permanently delete', exact: true });
+      await expect(confirmDelete).toBeDisabled();
+      await removeModal.getByLabel('Type the account email to confirm').fill('removed-user@example.com');
+      await confirmDelete.click();
+      await expect(removeModal).toHaveCount(0);
+
       await expect
         .poll(async () => {
           try {
-            const { status } = await getUserAdmin({ id: user.userId }, { headers: asBearerAuth(admin.accessToken) });
-            return status;
+            return (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).status;
           } catch {
             return 'gone';
           }
         })
         .toMatch(/^(removing|gone)$/);
-      await expect(getMyUser({ headers: asBearerAuth(user.accessToken) })).rejects.toThrow();
+      await expect(getMyUser({ headers: asBearerAuth(member.accessToken) })).rejects.toThrow();
     });
   });
 });

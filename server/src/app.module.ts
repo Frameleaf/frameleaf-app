@@ -48,9 +48,14 @@ import { StorageService } from 'src/services/storage.service.js';
 import { getKyselyConfig } from 'src/utils/database.js';
 import { configureUserAgent } from 'src/utils/fetch.js';
 
-const common = [...repositories, ...services, GlobalExceptionFilter];
+const runtimeConfig = new ConfigRepository().getEnv();
 
-const commonMiddleware = [
+// eslint-disable-next-line unicorn/no-top-level-side-effects
+configureUserAgent();
+
+const coreProviders = [...repositories, ...services, GlobalExceptionFilter];
+
+const baseRequestPipeline = [
   { provide: APP_FILTER, useClass: GlobalExceptionFilter },
   { provide: APP_PIPE, useClass: ZodValidationPipe },
   { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
@@ -58,35 +63,54 @@ const commonMiddleware = [
   { provide: APP_INTERCEPTOR, useClass: ErrorInterceptor },
 ];
 
-// FL-161: the rate limits run before authentication, so failed sign-ins and bad credentials count too.
-const apiMiddleware = [
+const apiRequestPipeline = [
   FileUploadInterceptor,
-  ...commonMiddleware,
+  ...baseRequestPipeline,
   { provide: APP_GUARD, useClass: RateLimitGuard },
   { provide: APP_GUARD, useClass: AuthGuard },
-  // FL-360: refuses library writes while a Frameleaf Manager library move holds the pause
   { provide: APP_GUARD, useClass: LibraryMoveFenceGuard },
   { provide: APP_INTERCEPTOR, useClass: LibraryMoveFenceGuard },
-  // FL-161: counts a failed password (401) against the email or shared link it was tried for
   { provide: APP_INTERCEPTOR, useClass: RateLimitFailureInterceptor },
-  // FL-1210: records that this release served a request, for Frameleaf Manager's update rollback
   { provide: APP_INTERCEPTOR, useClass: ServedMarkerInterceptor },
   { provide: APP_INTERCEPTOR, useClass: PrivateJsonCacheInterceptor },
 ];
 
-const configRepository = new ConfigRepository();
-const { cls, database, metrics } = configRepository.getEnv();
-
-const moduleImports = (role: DatabasePoolRole) => [
-  ClsModule.forRoot(cls.config),
-  KyselyModule.forRootAsync({
-    useFactory: () =>
-      getKyselyConfig(database.config, metrics?.enabled, readDatabasePoolSize() ?? automaticDatabasePoolSize(role)),
-  }),
+const maintenanceProviders = [
+  ConfigRepository,
+  LoggingRepository,
+  StorageRepository,
+  ProcessRepository,
+  DatabaseRepository,
+  UserRepository,
+  SystemMetadataRepository,
+  AppRepository,
+  MaintenanceHealthRepository,
+  MaintenanceWebsocketRepository,
+  DatabaseBackupService,
+  MaintenanceWorkerService,
+  BuddyBackupRepository,
+  CloudBackupKeyRepository,
+  BuddyBackupRecoveryService,
+  ...baseRequestPipeline,
+  { provide: APP_GUARD, useClass: MaintenanceAuthGuard },
+  { provide: IWorker, useValue: FrameleafWorker.Maintenance },
 ];
 
-// eslint-disable-next-line unicorn/no-top-level-side-effects
-configureUserAgent();
+function createDatabaseImports(role: DatabasePoolRole) {
+  return [
+    ClsModule.forRoot(runtimeConfig.cls.config),
+    KyselyModule.forRootAsync({
+      useFactory: () =>
+        getKyselyConfig(
+          runtimeConfig.database.config,
+          runtimeConfig.metrics?.enabled,
+          readDatabasePoolSize() ?? automaticDatabasePoolSize(role),
+        ),
+    }),
+  ];
+}
+
+const OFFLINE_IMPORT_SUBCOMMANDS = ['import-immich', 'import-library'] as const;
 
 export class BaseModule implements OnModuleInit, OnModuleDestroy {
   constructor(
@@ -100,11 +124,9 @@ export class BaseModule implements OnModuleInit, OnModuleDestroy {
     logger.setAppName(this.worker);
   }
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
     this.queueService.setServices(services);
 
-    // FL-161: the handshake's origin is checked and its arrival (`frameleafVia`) read before the
-    // session is, so remote access follows the same sign-in rule as every other request.
     this.websocketRepository.setAuthFn(async (client) => {
       const { auth, via } = await this.authService.authenticateWebsocket(client.request.headers);
       client.data.frameleafVia = via;
@@ -115,41 +137,22 @@ export class BaseModule implements OnModuleInit, OnModuleDestroy {
     await this.eventRepository.emit('AppBootstrap');
   }
 
-  async onModuleDestroy() {
+  async onModuleDestroy(): Promise<void> {
     await this.eventRepository.emit('AppShutdown');
   }
 }
 
 @Module({
-  imports: [...moduleImports('api'), ScheduleModule.forRoot()],
+  imports: [...createDatabaseImports('api'), ScheduleModule.forRoot()],
   controllers: [...controllers],
-  providers: [...common, ...apiMiddleware, { provide: IWorker, useValue: FrameleafWorker.Api }],
+  providers: [...coreProviders, ...apiRequestPipeline, { provide: IWorker, useValue: FrameleafWorker.Api }],
 })
 export class ApiModule extends BaseModule {}
 
 @Module({
-  imports: [...moduleImports('maintenance')],
+  imports: [...createDatabaseImports('maintenance')],
   controllers: [MaintenanceWorkerController],
-  providers: [
-    ConfigRepository,
-    LoggingRepository,
-    StorageRepository,
-    ProcessRepository,
-    DatabaseRepository,
-    UserRepository,
-    SystemMetadataRepository,
-    AppRepository,
-    MaintenanceHealthRepository,
-    MaintenanceWebsocketRepository,
-    DatabaseBackupService,
-    MaintenanceWorkerService,
-    BuddyBackupRepository,
-    CloudBackupKeyRepository,
-    BuddyBackupRecoveryService,
-    ...commonMiddleware,
-    { provide: APP_GUARD, useClass: MaintenanceAuthGuard },
-    { provide: IWorker, useValue: FrameleafWorker.Maintenance },
-  ],
+  providers: maintenanceProviders,
 })
 export class MaintenanceModule {
   constructor(
@@ -160,20 +163,20 @@ export class MaintenanceModule {
     logger.setAppName(this.worker);
   }
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
     await this.maintenanceWorkerService.init();
   }
 }
 
 @Module({
-  imports: [...moduleImports('microservices')],
-  providers: [...common, { provide: IWorker, useValue: FrameleafWorker.Microservices }, SchedulerRegistry],
+  imports: [...createDatabaseImports('microservices')],
+  providers: [...coreProviders, { provide: IWorker, useValue: FrameleafWorker.Microservices }, SchedulerRegistry],
 })
 export class MicroservicesModule extends BaseModule {}
 
 @Module({
-  imports: [...moduleImports('admin')],
-  providers: [...common, ...commandsAndQuestions, MaintenanceHealthRepository, SchedulerRegistry],
+  imports: [...createDatabaseImports('admin')],
+  providers: [...coreProviders, ...commandsAndQuestions, MaintenanceHealthRepository, SchedulerRegistry],
 })
 export class ImmichAdminModule implements OnModuleInit, OnModuleDestroy {
   constructor(
@@ -183,15 +186,15 @@ export class ImmichAdminModule implements OnModuleInit, OnModuleDestroy {
     private storageService: StorageService,
   ) {}
 
-  async onModuleInit() {
-    if (process.argv.includes('import-immich') || process.argv.includes('import-library')) {
+  async onModuleInit(): Promise<void> {
+    if (OFFLINE_IMPORT_SUBCOMMANDS.some((command) => process.argv.includes(command))) {
       await this.databaseService.initialize({ allowInactiveImport: true });
     }
     this.storageService.initializeMediaLocation();
     this.jobRepository.setup(services);
   }
 
-  async onModuleDestroy() {
+  async onModuleDestroy(): Promise<void> {
     await this.service.cleanup();
   }
 }

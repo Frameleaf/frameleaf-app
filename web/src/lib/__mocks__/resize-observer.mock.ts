@@ -1,10 +1,13 @@
 import { vi } from 'vitest';
 
-export const getResizeObserverMock = () =>
-  vi.fn(function () {
-    return {
-      disconnect: vi.fn(),
-      observe: vi.fn(),
-      unobserve: vi.fn(),
-    };
+const createResizeObserverStub = () => ({
+  observe: vi.fn(),
+  unobserve: vi.fn(),
+  disconnect: vi.fn(),
+});
+
+export function getResizeObserverMock() {
+  return vi.fn(function MockResizeObserver() {
+    return createResizeObserverStub();
   });
+}

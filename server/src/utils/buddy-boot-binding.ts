@@ -9,7 +9,6 @@ import { BUDDY_UUID } from './buddy-backup-crypto.ts';
 import { buddyRecoveryTarget, readBuddyRecovery } from './buddy-backup-recovery.ts';
 import { writeBuddyFile } from './buddy-backup-vault.ts';
 import { BuddyBootDeclarationSchema, readBuddyBootConfiguration } from './buddy-boot-configuration.ts';
-import { ENV_ALIASES, resolveEnvAliases } from './env-aliases.ts';
 import { EnvSchema } from './environment-schema.ts';
 import { parseWorkerSelection } from './environment-values.ts';
 import { discoverMediaLocation } from './media-location.ts';
@@ -126,11 +125,10 @@ const readBootBinding = async (path: string, bytes?: Buffer): Promise<BootBindin
 };
 
 const replacementBootIdentity = async (bindingFile: string, env: NodeJS.ProcessEnv) => {
-  const { env: local } = resolveEnvAliases(env);
-  const directories = local.FRAMELEAF_IDENTITY_DIR
-    ? [local.FRAMELEAF_IDENTITY_DIR]
-    : (local.FRAMELEAF_MEDIA_LOCATION ? [local.FRAMELEAF_MEDIA_LOCATION] : ['/data', '/usr/src/app/upload']).map(
-        (root) => join(root, 'frameleaf', 'identity'),
+  const directories = env.FRAMELEAF_IDENTITY_DIR
+    ? [env.FRAMELEAF_IDENTITY_DIR]
+    : (env.FRAMELEAF_MEDIA_LOCATION ? [env.FRAMELEAF_MEDIA_LOCATION] : ['/data', '/usr/src/app/upload']).map((root) =>
+        join(root, 'frameleaf', 'identity'),
       );
   const directory = dirname(bindingFile);
   if (!directories.includes(directory)) throw refusal();
@@ -212,8 +210,7 @@ const validateMountProfile = async (
 ) => {
   if (!binding.mountService) return;
   // Use normal startup discovery, then prove the exact original mounted directory below.
-  if (discoverMediaLocation(resolveEnvAliases(env).env.FRAMELEAF_MEDIA_LOCATION, existsSync) !== storageRoot)
-    throw refusal();
+  if (discoverMediaLocation(env.FRAMELEAF_MEDIA_LOCATION, existsSync) !== storageRoot) throw refusal();
   const roots = binding.mountService.roots.map((root) => root.path);
   for (const root of binding.mountService.roots) {
     await buddyRecoveryTarget(root.path, roots, []);
@@ -237,8 +234,7 @@ const bootEnvironmentOverlay = (
   env: NodeJS.ProcessEnv,
 ) => {
   const prospective = { ...env };
-  const current = resolveEnvAliases(env).env;
-  const parsed = EnvSchema.safeParse(current);
+  const parsed = EnvSchema.safeParse(env);
   if (!parsed.success) throw refusal();
   const helpLinks = parseHelpLinks(parsed.data);
   const helpValues: Record<string, string | undefined> = {
@@ -248,18 +244,17 @@ const bootEnvironmentOverlay = (
     FRAMELEAF_SOURCE_URL: helpLinks.sourceUrl,
   };
   // Keep treats the include/exclude pair as one local deployment profile.
-  const keepWorkers = binding.mode === 'keep' && workerKeys.some((key) => current[key] !== undefined);
+  const keepWorkers = binding.mode === 'keep' && workerKeys.some((key) => env[key] !== undefined);
   for (const key of binding.environmentKeys) {
     if (keepWorkers && workerKeys.includes(key)) continue;
-    const aliases = ENV_ALIASES.filter((alias) => alias.current === key).map((alias) => alias.legacy);
-    const existing = (Object.hasOwn(helpValues, key) ? helpValues[key] : current[key]) !== undefined;
+    const existing = (Object.hasOwn(helpValues, key) ? helpValues[key] : env[key]) !== undefined;
     if (binding.mode === 'keep' && existing) continue;
     const entry = configuration.entries.find((entry) => entry.key === key)!;
-    for (const name of [key, ...aliases]) delete prospective[name];
+    delete prospective[key];
     if (entry.state === 'value')
       prospective[key] = Array.isArray(entry.value) ? entry.value.join(',') : String(entry.value);
   }
-  const checked = EnvSchema.safeParse(resolveEnvAliases(prospective).env);
+  const checked = EnvSchema.safeParse(prospective);
   if (!checked.success) throw refusal();
   parseHelpLinks(checked.data);
   if (binding.workerService) parseWorkerSelection(checked.data);
@@ -404,14 +399,11 @@ export const loadBuddyBootBinding = async () => {
         if (current.marker.action?.buddyRecoveryId !== binding.recoveryId) throw refusal();
         return;
       }
-      // All IO and validation have finished. Apply only selected canonical/alias names.
+      // All IO and validation have finished. Apply only selected canonical names.
       // Actual database *_FILE sources remain untouched without a matching service adapter.
       for (const key of binding.environmentKeys) {
-        const aliases = ENV_ALIASES.filter((alias) => alias.current === key).map((alias) => alias.legacy);
-        for (const name of [key, ...aliases]) {
-          if (prospective[name] === undefined) delete process.env[name];
-          else process.env[name] = prospective[name];
-        }
+        if (prospective[key] === undefined) delete process.env[key];
+        else process.env[key] = prospective[key];
       }
     });
   } catch {

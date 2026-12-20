@@ -1,7 +1,7 @@
 {
   "name": "@frameleaf/sql-tools",
-  "description": "Kysely-based tools and utilities for managing postgres schema",
-  "version": "0.6.3-frameleaf.1",
+  "description": "Kysely-based tools and utilities for managing PostgreSQL 19 schema",
+  "version": "1.4.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -30,6 +30,8 @@
     "postgres": "^3.4.9"
   },
   "scripts": {
-    "check": "node --check dist/index.js && node --check dist/cli.js"
+    "build": "rm -rf dist && (command -v tsc >/dev/null 2>&1 && tsc -p tsconfig.json || ../sdk/node_modules/.bin/tsc -p tsconfig.json)",
+    "check": "node --check dist/index.js && node --check dist/cli.js",
+    "test": "node --test test/*.test.mjs"
   }
 }

@@ -82,7 +82,7 @@
       <div class="flex w-full place-content-center place-items-center py-8">
         <LoadingSpinner />
       </div>
-      <p class="text-center text-sm text-immich-fg/60 dark:text-immich-dark-fg/60">
+      <p class="text-center text-sm text-dark/60">
         {$t('admin.machine_learning_image_description_requeue_modal_loading')}
       </p>
     {:then _}
@@ -91,45 +91,45 @@
       {:else if estimate}
         <dl class="flex flex-col gap-3 text-sm">
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_total_assets')}
             </dt>
             <dd class="font-medium">{estimate.totalAssets.toLocaleString($locale)}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_with_description')}
             </dt>
             <dd class="font-medium">{estimate.withDescription.toLocaleString($locale)}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_without_description')}
             </dt>
             <dd class="font-medium">{estimate.withoutDescription.toLocaleString($locale)}</dd>
           </div>
           <hr class="border-primary/20" />
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_rolling_avg')}
             </dt>
             <dd class="font-medium">{estimate.rollingAvgSeconds.toFixed(1)}s</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_estimated_total')}
             </dt>
             <dd class="font-medium">{formatDuration(estimate.estimatedTotalSeconds)}</dd>
           </div>
           <hr class="border-primary/20" />
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_active_backend')}
             </dt>
             <dd class="text-xs font-medium tabular-nums">{estimate.activeBackend}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.machine_learning_image_description_requeue_modal_active_model')}
             </dt>
             <dd class="text-xs font-medium tabular-nums">{estimate.activeModel}</dd>

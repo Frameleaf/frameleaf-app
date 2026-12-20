@@ -71,7 +71,6 @@ import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
 import { ICloudWeeklyService } from 'src/services/icloud-weekly.service.js';
 import { LocalEffectsPendingError, MediaRecoveryService } from 'src/services/media-recovery.service.js';
 import { checkAccess } from 'src/utils/access.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { executionDelay } from 'src/utils/execution-signal.js';
 import { maskAppleAccount } from 'src/utils/icloud-identity.js';
 import { hasWeeklyAuthorityInput, isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
@@ -452,8 +451,8 @@ export class ICloudSyncService {
   }
 
   private checkLimits(config: ICloudConnection['config']) {
-    const limit = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
-    const concurrency = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_CONCURRENCY') ?? ICLOUD_MAX_CONCURRENCY);
+    const limit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+    const concurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
     if (
       !Number.isSafeInteger(limit) ||
       limit < config.stagingBytes ||

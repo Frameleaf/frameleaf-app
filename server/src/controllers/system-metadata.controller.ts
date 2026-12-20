@@ -19,7 +19,11 @@ import { SystemMetadataService } from 'src/services/system-metadata.service.js';
 @ApiTags(ApiTag.SystemMetadata)
 @Controller('system-metadata')
 export class SystemMetadataController {
-  constructor(private service: SystemMetadataService) {}
+  constructor(private readonly systemMetadataService: SystemMetadataService) {}
+
+  // ---------------------------------------------------------------------------
+  // Admin Onboarding & First-Run Setup
+  // ---------------------------------------------------------------------------
 
   @Get('admin-onboarding')
   @Authenticated({ permission: Permission.SystemMetadataRead, admin: true })
@@ -29,7 +33,7 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getAdminOnboarding(): Promise<AdminOnboardingUpdateDto> {
-    return this.service.getAdminOnboarding();
+    return this.systemMetadataService.getAdminOnboarding();
   }
 
   @Post('admin-onboarding')
@@ -40,8 +44,8 @@ export class SystemMetadataController {
     description: 'Update the admin onboarding status.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  updateAdminOnboarding(@Body() dto: AdminOnboardingUpdateDto): Promise<void> {
-    return this.service.updateAdminOnboarding(dto);
+  updateAdminOnboarding(@Body() body: AdminOnboardingUpdateDto): Promise<void> {
+    return this.systemMetadataService.updateAdminOnboarding(body);
   }
 
   @Get('frameleaf-setup')
@@ -52,7 +56,7 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   getFrameleafSetup(): Promise<FrameleafSetupResponseDto> {
-    return this.service.getFrameleafSetup();
+    return this.systemMetadataService.getFrameleafSetup();
   }
 
   @Put('frameleaf-setup')
@@ -62,8 +66,8 @@ export class SystemMetadataController {
     description: 'Save the per-step first-run setup progress. Passwords are never accepted.',
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
-  updateFrameleafSetup(@Body() dto: FrameleafSetupUpdateDto): Promise<FrameleafSetupResponseDto> {
-    return this.service.updateFrameleafSetup(dto);
+  updateFrameleafSetup(@Body() body: FrameleafSetupUpdateDto): Promise<FrameleafSetupResponseDto> {
+    return this.systemMetadataService.updateFrameleafSetup(body);
   }
 
   @Post('frameleaf-setup/finish')
@@ -75,7 +79,7 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   finishFrameleafSetup(): Promise<FrameleafSetupResponseDto> {
-    return this.service.finishFrameleafSetup();
+    return this.systemMetadataService.finishFrameleafSetup();
   }
 
   @Get('frameleaf-setup/library')
@@ -86,7 +90,7 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   getFrameleafSetupLibrary(): Promise<FrameleafSetupLibraryResponseDto> {
-    return this.service.getFrameleafSetupLibrary();
+    return this.systemMetadataService.getFrameleafSetupLibrary();
   }
 
   @Get('frameleaf-setup/storage')
@@ -97,8 +101,12 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
   })
   getFrameleafSetupStorage(): Promise<FrameleafSetupStorageResponseDto> {
-    return this.service.getFrameleafSetupStorage();
+    return this.systemMetadataService.getFrameleafSetupStorage();
   }
+
+  // ---------------------------------------------------------------------------
+  // Background Task States
+  // ---------------------------------------------------------------------------
 
   @Get('reverse-geocoding-state')
   @Authenticated({ permission: Permission.SystemMetadataRead, admin: true })
@@ -108,7 +116,7 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getReverseGeocodingState(): Promise<ReverseGeocodingStateResponseDto> {
-    return this.service.getReverseGeocodingState();
+    return this.systemMetadataService.getReverseGeocodingState();
   }
 
   @Get('version-check-state')
@@ -119,6 +127,6 @@ export class SystemMetadataController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getVersionCheckState(): Promise<VersionCheckStateResponseDto> {
-    return this.service.getVersionCheckState();
+    return this.systemMetadataService.getVersionCheckState();
   }
 }

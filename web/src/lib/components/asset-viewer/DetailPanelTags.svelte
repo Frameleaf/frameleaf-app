@@ -1,21 +1,14 @@
 <script lang="ts">
   /**
-   * The information panel's tags (FL-36, audit V-25), ported from `TagsSection` in
-   * `design/frameleaf/template/src/MediaViewer.jsx:3190-3343` and `.mv-chips`, `.mv-tag`,
-   * `.mv-combobox`, `.mv-listbox` (media-viewer.css:1543-1641): the item's tags as chips with a
-   * remove button, "No tags yet." when it has none, and an "Add a tag" combobox that suggests the
-   * account's tags and offers "Create “…”" for a new one. T opens the panel on this box.
-   *
-   * Adding writes through `bulkTagAssets` (creating the tag first with `upsertTags` when it is new),
-   * removing through `untagAssets`. The panel never keeps its own tag list: after either change it
-   * refetches the asset so what is shown is what the server stored. A failed change is reported in
-   * place with a retry, because a tag or untag that never reached a verdict is safe to repeat; a stale
-   * asset is reloaded instead.
+   * Information panel Tags section (FL-36, audit V-15, V-25).
+   * Displays assigned tags as removable chips and provides an autocomplete combobox
+   * that suggests existing account tags or creates a new tag on demand.
    */
   import OnEvents from '$lib/components/OnEvents.svelte';
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
   import { tagSuggestions, type TagSuggestion } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
+  import { invalidateTags, loadAllTags } from '$lib/frameleaf/tag-store';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -23,299 +16,321 @@
   import { handlePromiseError } from '$lib/utils';
   import { removeTag, tagAssets } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { invalidateTags, loadAllTags } from '$lib/frameleaf/tag-store';
   import { getAssetInfo, upsertTags, type AssetResponseDto, type TagResponseDto } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiClose, mdiPlus, mdiTagOutline, mdiTagPlusOutline } from '@mdi/js';
-  import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  interface Props {
+  type TagMutation = { kind: 'add'; option: TagSuggestion } | { kind: 'remove'; tagId: string };
+
+  type DetailPanelTagsProps = {
     asset: AssetResponseDto;
     isOwner: boolean;
-    /** Lets the viewer take the updated asset, so the change is not stranded in the panel. */
+    /** Propagates the refreshed asset back to the viewer. */
     onAssetRefresh?: (asset: AssetResponseDto) => void;
-  }
-
-  let { asset = $bindable(), isOwner, onAssetRefresh }: Props = $props();
-
-  const listId = $props.id();
-
-  const tags = $derived(asset.tags ?? []);
-  const canEdit = $derived(isOwner && !asset.isTrashed && !authManager.isSharedLink);
-
-  let failure = $state<InlineEditFailure | null>(null);
-  let isSaving = $state(false);
-  /** The change that failed, so a retry repeats that change and not another one. */
-  let pending = $state<{ kind: 'add'; option: TagSuggestion } | { kind: 'remove'; tagId: string } | null>(null);
-
-  let allTags = $state<TagResponseDto[] | null>(null);
-  let query = $state('');
-  let open = $state(false);
-  let active = $state(0);
-  let input: HTMLInputElement | undefined = $state();
-
-  let alive = true;
-  let generation = 0;
-  let previousAssetId: string | undefined;
-  onDestroy(() => {
-    alive = false;
-  });
-  $effect.pre(() => {
-    if (asset.id === previousAssetId) {
-      return;
-    }
-    previousAssetId = asset.id;
-    generation++;
-    failure = null;
-    pending = null;
-    isSaving = false;
-    query = '';
-    open = false;
-    active = 0;
-  });
-  const captureView = () => {
-    const owner = generation;
-    const isCurrentSession = authManager.captureSession();
-    return () => alive && owner === generation && isCurrentSession();
   };
 
-  const options = $derived(
-    tagSuggestions(
-      allTags ?? [],
-      tags.map((tag) => tag.id),
-      query,
-    ),
-  );
+  let { asset = $bindable(), isOwner, onAssetRefresh }: DetailPanelTagsProps = $props();
 
-  const loadTags = async () => {
-    if (allTags) {
+  const listboxId = $props.id();
+
+  const assignedTags = $derived(asset.tags ?? []);
+  const editable = $derived(isOwner && !asset.isTrashed && !authManager.isSharedLink);
+
+  let editError = $state<InlineEditFailure | null>(null);
+  let saving = $state(false);
+  let retryMutation = $state<TagMutation | null>(null);
+
+  let catalogTags = $state<TagResponseDto[] | null>(null);
+  let searchText = $state('');
+  let menuOpen = $state(false);
+  let activeOptionIndex = $state(0);
+  let inputEl: HTMLInputElement | undefined = $state();
+
+  let mounted = true;
+  let viewEpoch = 0;
+  let trackedAssetId: string | undefined;
+
+  $effect(() => () => {
+    mounted = false;
+  });
+
+  $effect.pre(() => {
+    const currentId = asset.id;
+    if (currentId === trackedAssetId) {
       return;
     }
-    const isCurrent = captureView();
+    trackedAssetId = currentId;
+    viewEpoch += 1;
+    editError = null;
+    retryMutation = null;
+    saving = false;
+    searchText = '';
+    menuOpen = false;
+    activeOptionIndex = 0;
+  });
+
+  function guardActiveView() {
+    const epoch = viewEpoch;
+    const isSameSession = authManager.captureSession();
+    return () => mounted && epoch === viewEpoch && isSameSession();
+  }
+
+  const suggestionList = $derived(
+    tagSuggestions(
+      catalogTags ?? [],
+      assignedTags.map((entry) => entry.id),
+      searchText,
+    ),
+  );
+  const recoveryAction = $derived(editError ? inlineEditRecovery(editError) : null);
+  const retryHandler = $derived.by(() => {
+    const mutation = retryMutation;
+    if (recoveryAction !== 'retry' || !mutation) {
+      return undefined;
+    }
+    return () => handlePromiseError(applyTagMutation(mutation));
+  });
+
+  async function ensureCatalogLoaded() {
+    if (catalogTags) {
+      return;
+    }
+    const isStillCurrent = guardActiveView();
     try {
       const loaded = await loadAllTags();
-      if (isCurrent()) {
-        allTags = loaded;
+      if (isStillCurrent()) {
+        catalogTags = loaded;
       }
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         handleError(error, $t('errors.frameleaf_tags_unable_to_load'));
       }
     }
-  };
+  }
 
-  // T asks for this box (V-15); take focus once it renders.
+  // V-15: focus the combobox when the viewer receives the T shortcut.
   $effect(() => {
-    if (assetViewerManager.focusRequest !== 'tags' || !input) {
+    if (assetViewerManager.focusRequest !== 'tags' || !inputEl) {
       return;
     }
     assetViewerManager.focusRequest = null;
-    input.focus();
+    inputEl.focus();
   });
 
-  const refresh = async (isCurrent = captureView()) => {
-    const updated = await getAssetInfo({ id: asset.id });
-    if (!isCurrent()) {
+  async function fetchFreshAsset(isStillCurrent = guardActiveView()) {
+    const refreshed = await getAssetInfo({ id: asset.id });
+    if (!isStillCurrent()) {
       return;
     }
-    asset = updated;
-    onAssetRefresh?.(updated);
-  };
+    asset = refreshed;
+    onAssetRefresh?.(refreshed);
+  }
 
-  const run = async (change: NonNullable<typeof pending>) => {
-    const id = asset.id;
-    const isCurrent = captureView();
-    isSaving = true;
-    pending = change;
+  async function applyTagMutation(mutation: TagMutation) {
+    const assetId = asset.id;
+    const isStillCurrent = guardActiveView();
+    saving = true;
+    retryMutation = mutation;
+
     try {
-      if (change.kind === 'add') {
-        let tagId = change.option.id;
-        if (change.option.create) {
-          const [created] = await upsertTags({ tagUpsertDto: { tags: [change.option.id] } });
+      if (mutation.kind === 'add') {
+        let tagId = mutation.option.id;
+        if (mutation.option.create) {
+          const [created] = await upsertTags({ tagUpsertDto: { tags: [mutation.option.id] } });
           invalidateTags();
-          if (!isCurrent()) {
+          if (!isStillCurrent()) {
             return;
           }
-          allTags = allTags ? [...allTags, created] : [created];
+          catalogTags = catalogTags ? [...catalogTags, created] : [created];
           tagId = created.id;
         }
-        await tagAssets({ tagIds: [tagId], assetIds: [id], showNotification: false });
-        if (!isCurrent()) {
+
+        await tagAssets({ tagIds: [tagId], assetIds: [assetId], showNotification: false });
+        if (!isStillCurrent()) {
           return;
         }
-        toastManager.primary(change.option.create ? $t('frameleaf_info_tag_created') : $t('frameleaf_info_tag_added'));
+        toastManager.primary(
+          mutation.option.create ? $t('frameleaf_info_tag_created') : $t('frameleaf_info_tag_added'),
+        );
       } else {
-        await removeTag({ tagIds: [change.tagId], assetIds: [id], showNotification: false });
-        if (!isCurrent()) {
+        await removeTag({ tagIds: [mutation.tagId], assetIds: [assetId], showNotification: false });
+        if (!isStillCurrent()) {
           return;
         }
         toastManager.primary($t('frameleaf_info_tag_removed'));
       }
-      failure = null;
-      pending = null;
-      eventManager.emit('AssetsTag', [id]);
-      await refresh(isCurrent);
+
+      editError = null;
+      retryMutation = null;
+      eventManager.emit('AssetsTag', [assetId]);
+      await fetchFreshAsset(isStillCurrent);
     } catch (error) {
-      if (!isCurrent()) {
+      if (!isStillCurrent()) {
         return;
       }
-      failure = classifyInlineEditError(error);
+      editError = classifyInlineEditError(error);
       handleError(
         error,
-        change.kind === 'add' ? $t('frameleaf_info_error_add_tag') : $t('frameleaf_info_error_remove_tag'),
+        mutation.kind === 'add' ? $t('frameleaf_info_error_add_tag') : $t('frameleaf_info_error_remove_tag'),
       );
     } finally {
-      if (isCurrent()) {
-        isSaving = false;
+      if (isStillCurrent()) {
+        saving = false;
       }
     }
-  };
+  }
 
-  const choose = (option: TagSuggestion) => {
-    query = '';
-    open = false;
-    active = 0;
-    handlePromiseError(run({ kind: 'add', option }));
-  };
+  function pickSuggestion(option: TagSuggestion) {
+    searchText = '';
+    menuOpen = false;
+    activeOptionIndex = 0;
+    handlePromiseError(applyTagMutation({ kind: 'add', option }));
+  }
 
-  const reload = async () => {
-    const isCurrent = captureView();
+  async function reloadAsset() {
+    const isStillCurrent = guardActiveView();
     try {
-      await refresh(isCurrent);
-      if (!isCurrent()) {
+      await fetchFreshAsset(isStillCurrent);
+      if (!isStillCurrent()) {
         return;
       }
-      failure = null;
-      pending = null;
+      editError = null;
+      retryMutation = null;
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         handleError(error, $t('frameleaf_info_error_reload_failed'));
       }
     }
-  };
+  }
 
-  const onKeydown = (event: KeyboardEvent) => {
-    // The box keeps its keys: nothing typed here reaches the viewer's shortcuts (MediaViewer.jsx:3293).
+  function handleComboboxKeydown(event: KeyboardEvent) {
     event.stopPropagation();
+
     switch (event.key) {
       case 'ArrowDown': {
         event.preventDefault();
-        open = true;
-        active = Math.min(options.length - 1, active + 1);
+        menuOpen = true;
+        activeOptionIndex = Math.min(suggestionList.length - 1, activeOptionIndex + 1);
         break;
       }
       case 'ArrowUp': {
         event.preventDefault();
-        active = Math.max(0, active - 1);
+        activeOptionIndex = Math.max(0, activeOptionIndex - 1);
         break;
       }
       case 'Enter': {
         event.preventDefault();
-        const option = options.at(active);
-        if (option) {
-          choose(option);
+        const chosen = suggestionList.at(activeOptionIndex);
+        if (chosen) {
+          pickSuggestion(chosen);
         }
         break;
       }
       case 'Escape': {
         event.preventDefault();
-        if (open || query) {
-          open = false;
-          query = '';
+        if (menuOpen || searchText) {
+          menuOpen = false;
+          searchText = '';
         } else {
-          input?.blur();
+          inputEl?.blur();
         }
         break;
       }
     }
-  };
+  }
 
-  const onAssetsTag = async (ids: string[]) => {
-    if (!ids.includes(asset.id) || isSaving) {
+  async function handleAssetsTagEvent(assetIds: string[]) {
+    if (!assetIds.includes(asset.id) || saving) {
       return;
     }
-    const isCurrent = captureView();
+    const isStillCurrent = guardActiveView();
     try {
-      await refresh(isCurrent);
+      await fetchFreshAsset(isStillCurrent);
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         handleError(error, $t('frameleaf_info_error_reload_failed'));
       }
     }
-  };
+  }
 </script>
 
-<OnEvents {onAssetsTag} />
+<OnEvents onAssetsTag={handleAssetsTagEvent} />
 
-{#if tags.length > 0 || canEdit}
+{#if assignedTags.length > 0 || editable}
   <section class="fl-info-tags" data-testid="detail-panel-tags">
     <div class="fl-info-heading-row">
       <h3 class="fl-info-heading">{$t('tags')}</h3>
     </div>
+
     <div class="fl-chips">
-      {#each tags as tag (tag.id)}
+      {#each assignedTags as entry (entry.id)}
         <span class="fl-tag">
           <Icon icon={mdiTagOutline} size="13" aria-hidden />
-          <a href={Route.tags({ path: tag.value })}>{tag.value}</a>
-          {#if canEdit}
+          <a href={Route.tags({ path: entry.value })}>{entry.value}</a>
+          {#if editable}
             <button
               type="button"
-              aria-label={$t('frameleaf_info_remove_tag', { values: { name: tag.value } })}
-              disabled={isSaving}
-              onclick={() => handlePromiseError(run({ kind: 'remove', tagId: tag.id }))}
+              aria-label={$t('frameleaf_info_remove_tag', { values: { name: entry.value } })}
+              disabled={saving}
+              onclick={() => handlePromiseError(applyTagMutation({ kind: 'remove', tagId: entry.id }))}
             >
               <Icon icon={mdiClose} size="13" aria-hidden />
             </button>
           {/if}
         </span>
       {/each}
-      {#if tags.length === 0}
+
+      {#if assignedTags.length === 0}
         <span class="fl-no-tags">{$t('frameleaf_info_no_tags')}</span>
       {/if}
     </div>
-    {#if canEdit}
+
+    {#if editable}
       <div class="fl-combobox fl-continuous-corners">
         <Icon icon={mdiTagPlusOutline} size="16" aria-hidden />
         <input
-          bind:this={input}
-          bind:value={query}
+          bind:this={inputEl}
+          bind:value={searchText}
           data-mv-focus="tags"
           role="combobox"
           aria-label={$t('frameleaf_info_add_tag')}
-          aria-expanded={open && options.length > 0}
-          aria-controls={listId}
+          aria-expanded={menuOpen && suggestionList.length > 0}
+          aria-controls={listboxId}
           aria-autocomplete="list"
-          aria-activedescendant={open && options.at(active) ? `${listId}-${active}` : undefined}
+          aria-activedescendant={menuOpen && suggestionList.at(activeOptionIndex)
+            ? `${listboxId}-${activeOptionIndex}`
+            : undefined}
           placeholder={$t('frameleaf_info_add_tag')}
-          disabled={isSaving}
+          disabled={saving}
           onfocus={() => {
-            open = true;
-            handlePromiseError(loadTags());
+            menuOpen = true;
+            handlePromiseError(ensureCatalogLoaded());
           }}
-          onblur={() => setTimeout(() => (open = false), 120)}
+          onblur={() => setTimeout(() => (menuOpen = false), 120)}
           oninput={() => {
-            open = true;
-            active = 0;
+            menuOpen = true;
+            activeOptionIndex = 0;
           }}
-          onkeydown={onKeydown}
+          onkeydown={handleComboboxKeydown}
         />
-        {#if open && options.length > 0}
+
+        {#if menuOpen && suggestionList.length > 0}
           <ul
             class="fl-listbox fl-continuous-corners"
             role="listbox"
-            id={listId}
+            id={listboxId}
             aria-label={$t('frameleaf_info_tag_suggestions')}
           >
-            {#each options as option, index (`${option.create ? 'new' : 'tag'}:${option.id}`)}
+            {#each suggestionList as option, index (`${option.create ? 'new' : 'tag'}:${option.id}`)}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <li
-                id="{listId}-{index}"
+                id="{listboxId}-{index}"
                 role="option"
-                aria-selected={index === active}
-                class:active={index === active}
+                aria-selected={index === activeOptionIndex}
+                class:active={index === activeOptionIndex}
                 onmousedown={(event) => event.preventDefault()}
-                onclick={() => choose(option)}
+                onclick={() => pickSuggestion(option)}
               >
                 <Icon icon={option.create ? mdiPlus : mdiTagOutline} size="14" aria-hidden />
                 {option.create ? $t('frameleaf_info_create_tag', { values: { name: option.label } }) : option.label}
@@ -325,21 +340,19 @@
         {/if}
       </div>
     {/if}
-    {#if failure}
+
+    {#if editError}
       <ViewerInlineEditError
-        {failure}
-        busy={isSaving}
-        onRetry={inlineEditRecovery(failure) === 'retry' && pending
-          ? () => handlePromiseError(run(pending!))
-          : undefined}
-        onReload={inlineEditRecovery(failure) === 'reload' ? () => handlePromiseError(reload()) : undefined}
+        failure={editError}
+        busy={saving}
+        onRetry={retryHandler}
+        onReload={recoveryAction === 'reload' ? () => handlePromiseError(reloadAsset()) : undefined}
       />
     {/if}
   </section>
 {/if}
 
 <style>
-  /* The label is the card's shared .fl-info-heading (DetailPanel, media-viewer.css:979-989). */
   .fl-chips {
     display: flex;
     flex-wrap: wrap;
@@ -393,7 +406,6 @@
   .fl-no-tags {
     margin: 0;
     color: var(--fl-viewer-muted);
-    /* The same size as the People and Pets lines above it. */
     font-size: var(--fl-font-size);
   }
 

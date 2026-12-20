@@ -1,4 +1,4 @@
-#! /usr/bin/env node
+#!/usr/bin/env node
 import { AssetVisibility } from '@frameleaf/sdk';
 import { Command, Option } from 'commander';
 import os from 'node:os';
@@ -8,19 +8,9 @@ import { login, logout } from 'src/commands/auth.js';
 import { buildLockedDecryptCommand } from 'src/commands/locked.js';
 import { migrate } from 'src/commands/migrate/index.js';
 import { serverInfo } from 'src/commands/server-info.js';
-import { applyCliEnvAliases, preferExisting } from 'src/env-aliases.js';
 import { version } from '../package.json';
 
-// FL-294: deprecated IMMICH_* variables still work; a conflicting pair stops here
-if (applyCliEnvAliases(process.env, (message) => console.error(message)).length > 0) {
-  process.exit(1);
-}
-
-// a login saved by an earlier version stays where it is until the new directory exists
-const defaultConfigDirectory = preferExisting(
-  path.join(os.homedir(), '.config/frameleaf/'),
-  path.join(os.homedir(), '.config/immich/'),
-);
+const defaultConfigDirectory = path.join(os.homedir(), '.config/frameleaf/');
 const defaultConcurrency = Math.max(1, os.cpus().length - 1);
 
 const program = new Command()
@@ -129,8 +119,7 @@ program
   .addOption(
     new Option('-l, --ledger <path>', 'Path to the resumable SQLite ledger/audit file')
       .env('FRAMELEAF_MIGRATE_LEDGER')
-      // a resumable ledger from an earlier version is kept
-      .default(preferExisting('./frameleaf-migrate.sqlite', './immich-migrate.sqlite')),
+      .default('./frameleaf-migrate.sqlite'),
   )
   .addOption(
     new Option('-c, --concurrency <number>', 'Number of assets to transfer in parallel')
@@ -164,7 +153,6 @@ program
   )
   .action((options) => migrate(options));
 
-const locked = program.command('locked').description('Work with encrypted Locked files');
-locked.addCommand(buildLockedDecryptCommand());
+program.command('locked').description('Work with encrypted Locked files').addCommand(buildLockedDecryptCommand());
 
 program.parse(process.argv);

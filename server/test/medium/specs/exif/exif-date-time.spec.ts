@@ -5,61 +5,66 @@ import { DB } from 'src/schema/index.js';
 import { ExifTestContext, testAssetsDir } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let database: Kysely<DB>;
+let db: Kysely<DB>;
 
-const setup = async (testAssetPath: string) => {
-  const ctx = new ExifTestContext(database);
+function isoDate(value: string): Date {
+  return DateTime.fromISO(value).toJSDate();
+}
 
-  const { user } = await ctx.newUser();
-  const originalPath = resolve(testAssetsDir, testAssetPath);
-  const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath });
+async function extractDateFixture(relativeAssetPath: string) {
+  const context = new ExifTestContext(db);
+  const { user } = await context.newUser();
+  const { asset } = await context.newAsset({
+    ownerId: user.id,
+    originalPath: resolve(testAssetsDir, relativeAssetPath),
+  });
 
-  return { ctx, sut: ctx.sut, asset };
-};
+  await context.sut.handleMetadataExtraction({ id: asset.id });
+
+  return {
+    context,
+    dates: await context.getDates(asset.id),
+  };
+}
 
 beforeAll(async () => {
-  database = await getKyselyDB();
+  db = await getKyselyDB();
 });
 
-describe('exif date time', () => {
-  it('should prioritize DateTimeOriginal', async () => {
-    const { ctx, sut, asset } = await setup('metadata/dates/date-priority-test.jpg');
+describe('EXIF timestamp extraction', () => {
+  it('prefers DateTimeOriginal over competing date tags', async () => {
+    const { dates } = await extractDateFixture('metadata/dates/date-priority-test.jpg');
+    const expectedTimestamp = isoDate('2023-02-02T02:00:00.000Z');
 
-    await sut.handleMetadataExtraction({ id: asset.id });
-
-    await expect(ctx.getDates(asset.id)).resolves.toEqual({
+    expect(dates).toEqual({
       timeZone: null,
-      dateTimeOriginal: DateTime.fromISO('2023-02-02T02:00:00.000Z').toJSDate(),
-      localDateTime: DateTime.fromISO('2023-02-02T02:00:00.000Z').toJSDate(),
-      fileCreatedAt: DateTime.fromISO('2023-02-02T02:00:00.000Z').toJSDate(),
+      dateTimeOriginal: expectedTimestamp,
+      localDateTime: expectedTimestamp,
+      fileCreatedAt: expectedTimestamp,
     });
   });
 
-  it('should extract GPSDateTime with GPS coordinates ', async () => {
-    const { ctx, sut, asset } = await setup('metadata/dates/gps-datetime.jpg');
+  it('derives local time and timezone from GPSDateTime and coordinates', async () => {
+    const { dates } = await extractDateFixture('metadata/dates/gps-datetime.jpg');
+    const utcTimestamp = isoDate('2023-11-15T12:30:00.000Z');
 
-    await sut.handleMetadataExtraction({ id: asset.id });
-
-    await expect(ctx.getDates(asset.id)).resolves.toEqual({
+    expect(dates).toEqual({
       timeZone: 'America/Los_Angeles',
-      dateTimeOriginal: DateTime.fromISO('2023-11-15T12:30:00.000Z').toJSDate(),
-      localDateTime: DateTime.fromISO('2023-11-15T04:30:00.000Z').toJSDate(),
-      fileCreatedAt: DateTime.fromISO('2023-11-15T12:30:00.000Z').toJSDate(),
+      dateTimeOriginal: utcTimestamp,
+      localDateTime: isoDate('2023-11-15T04:30:00.000Z'),
+      fileCreatedAt: utcTimestamp,
     });
   });
 
-  it('should ignore the TimeCreated tag', async () => {
-    const { ctx, sut, asset } = await setup('metadata/dates/time-created.jpg');
+  it('falls back to filesystem mtime when only TimeCreated is present', async () => {
+    const { context, dates } = await extractDateFixture('metadata/dates/time-created.jpg');
+    const fallbackMtime = context.getMockStats().mtime;
 
-    await sut.handleMetadataExtraction({ id: asset.id });
-
-    const stats = ctx.getMockStats();
-
-    await expect(ctx.getDates(asset.id)).resolves.toEqual({
+    expect(dates).toEqual({
       timeZone: null,
-      dateTimeOriginal: stats.mtime,
-      localDateTime: stats.mtime,
-      fileCreatedAt: stats.mtime,
+      dateTimeOriginal: fallbackMtime,
+      localDateTime: fallbackMtime,
+      fileCreatedAt: fallbackMtime,
     });
   });
 });

@@ -1,37 +1,45 @@
-import { Selectable } from 'kysely';
-import { SessionTable } from 'src/schema/tables/session.table.js';
-import { SessionLike } from 'test/factories/types.js';
+import type { Selectable } from 'kysely';
+import type { SessionTable } from 'src/schema/tables/session.table.js';
+import type { SessionLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+function createSessionRow(overrides: SessionLike): Selectable<SessionTable> {
+  return {
+    id: newUuid(),
+    userId: newUuid(),
+    parentId: null,
+    token: Buffer.from('abc123'),
+    oauthSid: newUuid(),
+    oauthBearerToken: 'oauth-bearer-token',
+    deviceOS: 'android',
+    deviceType: 'mobile',
+    appVersion: null,
+    isPendingSyncReset: false,
+    expiresAt: null,
+    pinExpiresAt: null,
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class SessionFactory {
-  private constructor(private value: Selectable<SessionTable>) {}
+  readonly #row: Selectable<SessionTable>;
 
-  static create(dto: SessionLike = {}) {
-    return SessionFactory.from(dto).build();
+  private constructor(row: Selectable<SessionTable>) {
+    this.#row = row;
   }
 
-  static from(dto: SessionLike = {}) {
-    return new SessionFactory({
-      appVersion: null,
-      createdAt: newDate(),
-      deviceOS: 'android',
-      deviceType: 'mobile',
-      expiresAt: null,
-      id: newUuid(),
-      isPendingSyncReset: false,
-      parentId: null,
-      pinExpiresAt: null,
-      token: Buffer.from('abc123'),
-      updateId: newUuidV7(),
-      updatedAt: newDate(),
-      userId: newUuid(),
-      oauthSid: newUuid(),
-      oauthBearerToken: 'oauth-bearer-token',
-      ...dto,
-    });
+  static from(overrides: SessionLike = {}): SessionFactory {
+    return new SessionFactory(createSessionRow(overrides));
   }
 
-  build() {
-    return { ...this.value };
+  static create(overrides: SessionLike = {}) {
+    return SessionFactory.from(overrides).build();
+  }
+
+  build(): Selectable<SessionTable> {
+    return { ...this.#row };
   }
 }

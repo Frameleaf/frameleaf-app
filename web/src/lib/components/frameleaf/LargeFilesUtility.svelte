@@ -4,137 +4,148 @@
   import LargeFilesReview from '$lib/components/frameleaf/LargeFilesReview.svelte';
   import { AssetAction } from '$lib/constants';
   import Portal from '$lib/elements/Portal.svelte';
+  import type { UtilityData } from '$lib/frameleaf/utilities-load';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { getNextAsset, getPreviousAsset, navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import { getAssetInfo, type AssetResponseDto } from '@frameleaf/sdk';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { UtilityData } from '$lib/frameleaf/utilities-load';
-  type PageData = Extract<UtilityData, { tool: 'large-files' }>;
 
-  /**
-   * Settings → Utilities → Large files (FL-47): the Frameleaf review from the design template.
-   * `/utilities/large-files/photos/:id` keeps its URL contract: it opens the full viewer over the
-   * largest items still in the library, and moving one to the trash there shows the next one.
-   */
+  type LargeFilesPageData = Extract<UtilityData, { tool: 'large-files' }>;
+
   interface Props {
-    data: PageData;
+    data: LargeFilesPageData;
   }
 
-  let { data }: Props = $props();
+  const { data }: Props = $props();
 
-  const assets = $derived(data.assets);
-  const trashed = new SvelteSet<string>();
-  const removed = new SvelteSet<string>();
+  const items = $derived(data.assets);
+  const trashedIds = new SvelteSet<string>();
+  const removedIds = new SvelteSet<string>();
 
-  /** What the viewer steps through: largest first, without what went to the trash or was deleted. */
-  const inLibrary = $derived(assets.filter((asset) => !trashed.has(asset.id) && !removed.has(asset.id)));
+  const remainingAssets = $derived(items.filter((item) => !trashedIds.has(item.id) && !removedIds.has(item.id)));
+  const filmstripItems = $derived(remainingAssets.map((item) => toTimelineAsset(item)));
 
-  /** Bumped by every open and close, so a slower earlier open cannot show its asset afterwards. */
-  let openRequest = 0;
+  const viewerCursor = $derived({
+    current: assetViewerManager.asset!,
+    nextAsset: getNextAsset(remainingAssets, assetViewerManager.asset),
+    previousAsset: getPreviousAsset(remainingAssets, assetViewerManager.asset),
+  });
 
-  const onOpen = async (asset: AssetResponseDto) => {
-    const request = ++openRequest;
-    const isCurrentSession = authManager.captureSession();
-    const isCurrent = () => request === openRequest && isCurrentSession();
+  let openSequence = 0;
+
+  const openAssetInViewer = async (target: AssetResponseDto) => {
+    const seq = ++openSequence;
+    const isSessionValid = authManager.captureSession();
+    const isStillActive = () => seq === openSequence && isSessionValid();
+
     try {
-      const info = await getAssetInfo({ ...authManager.params, id: asset.id });
-      if (!isCurrent()) {
+      const detailed = await getAssetInfo({ ...authManager.params, id: target.id });
+      if (!isStillActive()) {
         return false;
       }
-      // Show the asset only once the URL points at it, so a failed navigation leaves nothing open.
-      await navigate({ targetRoute: 'current', assetId: asset.id });
-      if (!isCurrent() || page.url.searchParams.get('assetId') !== asset.id) {
+
+      await navigate({ targetRoute: 'current', assetId: target.id });
+      if (!isStillActive() || page.url.searchParams.get('assetId') !== target.id) {
         return false;
       }
-      assetViewerManager.setAsset(info);
+
+      assetViewerManager.setAsset(detailed);
       return true;
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillActive()) {
         handleError(error, $t('errors.failed_to_load_asset'));
       }
       return false;
     }
   };
 
-  const onRandom = async () => {
-    if (inLibrary.length === 0) {
+  const pickRandomAsset = async () => {
+    if (remainingAssets.length === 0) {
       return undefined;
     }
-    const asset = inLibrary[Math.floor(Math.random() * inLibrary.length)];
-    return (await onOpen(asset)) ? asset : undefined;
+    const chosen = remainingAssets[Math.floor(Math.random() * remainingAssets.length)];
+    return (await openAssetInViewer(chosen)) ? chosen : undefined;
   };
 
-  const assetCursor = $derived({
-    current: assetViewerManager.asset!,
-    nextAsset: getNextAsset(inLibrary, assetViewerManager.asset),
-    previousAsset: getPreviousAsset(inLibrary, assetViewerManager.asset),
-  });
-
-  const preAction = async (payload: Action) => {
-    // A permanent delete (trash turned off) moves on the same way.
-    if (payload.type === AssetAction.TRASH || payload.type === AssetAction.DELETE) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-      (await navigateToAsset(assetCursor.nextAsset)) ||
-        (await navigateToAsset(assetCursor.previousAsset)) ||
-        assetViewerManager.showAssetViewer(false);
+  const handleBeforeViewerAction = async (action: Action) => {
+    if (action.type !== AssetAction.TRASH && action.type !== AssetAction.DELETE) {
+      return;
+    }
+    const movedNext = await navigateToAsset(viewerCursor.nextAsset);
+    if (movedNext) {
+      return;
+    }
+    const movedPrev = await navigateToAsset(viewerCursor.previousAsset);
+    if (!movedPrev) {
+      assetViewerManager.showAssetViewer(false);
     }
   };
-  onDestroy(() => {
-    openRequest++;
+
+  const handleCloseViewer = () => {
+    openSequence += 1;
     assetViewerManager.showAssetViewer(false);
-  });
+    handlePromiseError(navigate({ targetRoute: 'current', assetId: null }));
+  };
+
+  const handleAssetUpdated = (updated: AssetResponseDto) => {
+    assetViewerManager.setAsset(updated);
+  };
+
   $effect(() => {
-    const id = page.url.searchParams.get('assetId');
-    if (!id) {
+    return () => {
+      openSequence += 1;
+      assetViewerManager.showAssetViewer(false);
+    };
+  });
+
+  $effect(() => {
+    const queryAssetId = page.url.searchParams.get('assetId');
+    if (!queryAssetId) {
       assetViewerManager.showAssetViewer(false);
       return;
     }
-    let active = true;
-    void getAssetInfo({ ...authManager.params, id })
-      .then((asset) => {
-        if (active) {
-          assetViewerManager.setAsset(asset);
+    let mounted = true;
+    void getAssetInfo({ ...authManager.params, id: queryAssetId })
+      .then((detailed) => {
+        if (mounted) {
+          assetViewerManager.setAsset(detailed);
         }
       })
       .catch(() => {
-        if (active) {
+        if (mounted) {
           assetViewerManager.showAssetViewer(false);
         }
       });
     return () => {
-      active = false;
+      mounted = false;
     };
   });
 </script>
 
-<LargeFilesReview {assets} {trashed} {removed} onOpen={(asset) => void onOpen(asset)} />
+<LargeFilesReview
+  assets={items}
+  trashed={trashedIds}
+  removed={removedIds}
+  onOpen={(asset) => void openAssetInViewer(asset)}
+/>
 
 {#if assetViewerManager.isViewing}
   {#await import('$lib/components/asset-viewer/AssetViewer.svelte') then { default: AssetViewer }}
     <Portal target="body">
       <AssetViewer
-        cursor={assetCursor}
-        filmstripAssets={inLibrary.map((asset) => toTimelineAsset(asset))}
-        showNavigation={inLibrary.length > 1}
-        {onRandom}
-        {preAction}
-        onClose={() => {
-          openRequest++;
-          assetViewerManager.showAssetViewer(false);
-          handlePromiseError(navigate({ targetRoute: 'current', assetId: null }));
-        }}
-        onAssetUpdate={(updatedAsset) => {
-          // assetCursor is derived from `assetViewerManager.asset`; push the refreshed asset into
-          // the manager so the cursor recomputes and the viewer reflects the change.
-          assetViewerManager.setAsset(updatedAsset);
-        }}
+        cursor={viewerCursor}
+        filmstripAssets={filmstripItems}
+        showNavigation={remainingAssets.length > 1}
+        onRandom={pickRandomAsset}
+        preAction={handleBeforeViewerAction}
+        onClose={handleCloseViewer}
+        onAssetUpdate={handleAssetUpdated}
       />
     </Portal>
   {/await}

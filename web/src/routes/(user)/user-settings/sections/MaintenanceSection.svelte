@@ -1,18 +1,4 @@
 <script lang="ts">
-  /**
-   * Maintenance (FL-71, FL-81): the template's `Maintenance.jsx` sections — maintenance mode and
-   * integrity checks — in the Command Center (the saved backups are on Backup › On this server, FL-362); the old `/admin/maintenance`
-   * page only redirects here. An integrity report (`?report=<type>`) opens inside its section.
-   */
-  import { page } from '$app/state';
-  import IntegrityReportSection from './IntegrityReportSection.svelte';
-  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
-  import MaintenanceIntegrityPanel from '$lib/components/frameleaf/MaintenanceIntegrityPanel.svelte';
-  import MaintenanceModeCard from '$lib/components/frameleaf/MaintenanceModeCard.svelte';
-  import OnEvents from '$lib/components/OnEvents.svelte';
-  import { Route } from '$lib/route';
-  import { handleCreateJob } from '$lib/services/job.service';
   import {
     getIntegrityCheckRuns,
     getIntegrityReportSummary,
@@ -27,143 +13,141 @@
   import { onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
+  import { page } from '$app/state';
+  import OnEvents from '$lib/components/OnEvents.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import MaintenanceIntegrityPanel from '$lib/components/frameleaf/MaintenanceIntegrityPanel.svelte';
+  import MaintenanceModeCard from '$lib/components/frameleaf/MaintenanceModeCard.svelte';
+  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
+  import { Route } from '$lib/route';
+  import { handleCreateJob } from '$lib/services/job.service';
+  import IntegrityReportSection from './IntegrityReportSection.svelte';
 
-  type Props = {
+  interface MaintenanceSectionProps {
     section: 'mode' | 'integrity';
-  };
+  }
 
-  const { section }: Props = $props();
-
-  const report = $derived(Object.values(IntegrityReport).find((type) => type === page.url.searchParams.get('report')));
-
-  let integrityReport: IntegrityReportSummaryResponseDto | undefined = $state();
-  /** FL-81 (CC-21): when each check last ran; the panel works without it. */
-  let runs: IntegrityCheckRunsResponseDto | undefined = $state();
-  const loadRuns = () =>
-    getIntegrityCheckRuns()
-      .then((result) => (runs = result))
-      .catch(() => {
-        // "Last run" stays out; the findings still show.
-      });
-  let integrityFailed = $state(false);
-  const failed = $derived(section === 'integrity' && integrityFailed);
-
-  const loadIntegrity = () => {
-    integrityFailed = false;
-    void getIntegrityReportSummary()
-      .then((summary) => (integrityReport = summary))
-      .catch(() => (integrityFailed = true));
-  };
-  onMount(() => {
-    loadIntegrity();
-    void loadRuns();
-  });
-
-  const reportTypes: IntegrityReport[] = [
+  const INTEGRITY_TYPES: IntegrityReport[] = [
     IntegrityReport.UntrackedFile,
     IntegrityReport.MissingFile,
     IntegrityReport.ChecksumMismatch,
   ];
 
-  const jobNames: Record<IntegrityReport, ManualJobName> = {
+  const CHECK_JOB_MAP: Record<IntegrityReport, ManualJobName> = {
     [IntegrityReport.UntrackedFile]: ManualJobName.IntegrityUntrackedFiles,
     [IntegrityReport.MissingFile]: ManualJobName.IntegrityMissingFiles,
     [IntegrityReport.ChecksumMismatch]: ManualJobName.IntegrityChecksumMismatch,
   };
 
-  const refreshJobNames: Record<IntegrityReport, ManualJobName> = {
+  const REFRESH_JOB_MAP: Record<IntegrityReport, ManualJobName> = {
     [IntegrityReport.UntrackedFile]: ManualJobName.IntegrityUntrackedFilesRefresh,
     [IntegrityReport.MissingFile]: ManualJobName.IntegrityMissingFilesRefresh,
     [IntegrityReport.ChecksumMismatch]: ManualJobName.IntegrityChecksumMismatchRefresh,
   };
 
-  const activeJobs = new SvelteSet<ManualJobName>();
-
-  const getReportTypeTranslation = (report: IntegrityReport): Translations => {
-    switch (report) {
-      case IntegrityReport.UntrackedFile: {
-        return 'admin.maintenance_integrity_untracked_file';
-      }
-      case IntegrityReport.MissingFile: {
-        return 'admin.maintenance_integrity_missing_file';
-      }
-      case IntegrityReport.ChecksumMismatch: {
-        return 'admin.maintenance_integrity_checksum_mismatch';
-      }
-    }
+  const REPORT_TITLE_KEYS: Record<IntegrityReport, Translations> = {
+    [IntegrityReport.UntrackedFile]: 'admin.maintenance_integrity_untracked_file',
+    [IntegrityReport.MissingFile]: 'admin.maintenance_integrity_missing_file',
+    [IntegrityReport.ChecksumMismatch]: 'admin.maintenance_integrity_checksum_mismatch',
   };
 
-  const getReportTypeDescriptionKey = (report: IntegrityReport): Translations => {
-    switch (report) {
-      case IntegrityReport.UntrackedFile: {
-        return 'admin.maintenance_integrity_untracked_file_description';
-      }
-      case IntegrityReport.MissingFile: {
-        return 'admin.maintenance_integrity_missing_file_description';
-      }
-      case IntegrityReport.ChecksumMismatch: {
-        return 'admin.maintenance_integrity_checksum_mismatch_description';
-      }
-    }
+  const REPORT_DESC_KEYS: Record<IntegrityReport, Translations> = {
+    [IntegrityReport.UntrackedFile]: 'admin.maintenance_integrity_untracked_file_description',
+    [IntegrityReport.MissingFile]: 'admin.maintenance_integrity_missing_file_description',
+    [IntegrityReport.ChecksumMismatch]: 'admin.maintenance_integrity_checksum_mismatch_description',
   };
 
-  const updateReports = async () => {
-    // Only the integrity queue is read, not every queue's counts, every two seconds.
+  const { section }: MaintenanceSectionProps = $props();
+
+  const selectedReport = $derived(
+    Object.values(IntegrityReport).find((kind) => kind === page.url.searchParams.get('report')),
+  );
+
+  let reportSummary = $state<IntegrityReportSummaryResponseDto | undefined>();
+  let lastCheckRuns = $state<IntegrityCheckRunsResponseDto | undefined>();
+  let summaryLoadError = $state(false);
+  const runningJobs = new SvelteSet<ManualJobName>();
+
+  const showError = $derived(section === 'integrity' && summaryLoadError);
+
+  const fetchCheckRuns = () =>
+    getIntegrityCheckRuns()
+      .then((res) => {
+        lastCheckRuns = res;
+      })
+      .catch(() => {});
+
+  const fetchSummary = () => {
+    summaryLoadError = false;
+    void getIntegrityReportSummary()
+      .then((res) => {
+        reportSummary = res;
+      })
+      .catch(() => {
+        summaryLoadError = true;
+      });
+  };
+
+  onMount(() => {
+    fetchSummary();
+    void fetchCheckRuns();
+  });
+
+  const titleKeyForReport = (kind: IntegrityReport): Translations => REPORT_TITLE_KEYS[kind];
+  const descriptionKeyForReport = (kind: IntegrityReport): Translations => REPORT_DESC_KEYS[kind];
+
+  async function pollIntegrityQueue() {
     const { active, waiting, delayed } = (await getQueue({ name: QueueName.IntegrityCheck })).statistics;
-    // A check that is queued but not picked up yet is running too, or its results would be read early.
     if (active + waiting + delayed > 0) {
-      activeJobs.add(ManualJobName.IntegrityUntrackedFilesRefresh);
-    } else if (activeJobs.size > 0) {
-      activeJobs.clear();
-      integrityReport = await getIntegrityReportSummary();
-      void loadRuns();
+      runningJobs.add(ManualJobName.IntegrityUntrackedFilesRefresh);
+    } else if (runningJobs.size > 0) {
+      runningJobs.clear();
+      reportSummary = await getIntegrityReportSummary();
+      void fetchCheckRuns();
     }
-  };
+  }
 
-  // Only the integrity checks follow the running checks; the section can change without a remount.
   $effect(() => {
     if (section !== 'integrity') {
       return;
     }
-    const interval = setInterval(() => void updateReports(), 2000);
-
-    return () => clearInterval(interval);
+    const timer = setInterval(() => void pollIntegrityQueue(), 2000);
+    return () => clearInterval(timer);
   });
 
-  const onJobCreate = ({ dto }: { dto: JobCreateDto }) => {
-    if (!(Object.values(jobNames).includes(dto.name) || Object.values(refreshJobNames).includes(dto.name))) {
-      return;
+  const handleJobCreated = ({ dto }: { dto: JobCreateDto }) => {
+    const isIntegrityJob =
+      Object.values(CHECK_JOB_MAP).includes(dto.name) || Object.values(REFRESH_JOB_MAP).includes(dto.name);
+    if (isIntegrityJob) {
+      runningJobs.add(dto.name);
     }
-
-    // A check started before the first poll still counts, or a quick run would never be re-read.
-    activeJobs.add(dto.name);
   };
 </script>
 
-<OnEvents {onJobCreate} onIntegrityReportDeleted={loadIntegrity} />
+<OnEvents onJobCreate={handleJobCreated} onIntegrityReportDeleted={fetchSummary} />
 
 {#if section === 'mode'}
   <MaintenanceModeCard
     backupsHref={Route.systemMaintenance({ section: 'backups' })}
     integrityHref={Route.systemMaintenance({ section: 'integrity' })}
   />
-{:else if failed}
-  <InlineError message={$t('frameleaf_cc_section_load_failed')} onRetry={loadIntegrity} />
-{:else if section === 'integrity' && report}
-  <IntegrityReportSection type={report} />
-{:else if section === 'integrity' && integrityReport}
+{:else if showError}
+  <InlineError message={$t('frameleaf_cc_section_load_failed')} onRetry={fetchSummary} />
+{:else if section === 'integrity' && selectedReport}
+  <IntegrityReportSection type={selectedReport} />
+{:else if section === 'integrity' && reportSummary}
   <MaintenanceIntegrityPanel
-    {reportTypes}
-    {integrityReport}
-    {runs}
-    {jobNames}
-    {activeJobs}
-    {getReportTypeTranslation}
-    {getReportTypeDescriptionKey}
-    onCheck={(type) => void handleCreateJob({ name: jobNames[type] })}
+    reportTypes={INTEGRITY_TYPES}
+    integrityReport={reportSummary}
+    runs={lastCheckRuns}
+    jobNames={CHECK_JOB_MAP}
+    activeJobs={runningJobs}
+    getReportTypeTranslation={titleKeyForReport}
+    getReportTypeDescriptionKey={descriptionKeyForReport}
+    onCheck={(kind) => void handleCreateJob({ name: CHECK_JOB_MAP[kind] })}
     onCheckAll={() => {
-      for (const name of Object.values(jobNames)) {
-        void handleCreateJob({ name });
+      for (const job of Object.values(CHECK_JOB_MAP)) {
+        void handleCreateJob({ name: job });
       }
     }}
   />

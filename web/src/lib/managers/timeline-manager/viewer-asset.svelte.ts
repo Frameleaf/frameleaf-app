@@ -2,10 +2,14 @@ import type { CommonPosition } from '$lib/utils/layout-utils';
 import type { TimelineMonth } from './timeline-month.svelte';
 import type { TimelineAsset } from './types';
 
-type FlowHost = { month: TimelineMonth; owner: TimelineMonth };
+type FlowHost = {
+  month: TimelineMonth;
+  owner: TimelineMonth;
+};
 
-const samePosition = (a: CommonPosition | undefined, b: CommonPosition | undefined) =>
-  a === b || (!!a && !!b && a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height);
+const positionsMatch = (a: CommonPosition | undefined, b: CommonPosition | undefined): boolean =>
+  a === b ||
+  (Boolean(a && b) && a!.top === b!.top && a!.left === b!.left && a!.width === b!.width && a!.height === b!.height);
 
 export class ViewerAsset {
   #position: CommonPosition | undefined = $state.raw();
@@ -18,44 +22,41 @@ export class ViewerAsset {
   }
 
   /**
-   * Where the tile sits, measured from the first row of its own month. A tile that a later month
-   * lays out (a Years or All row running across a month boundary, FL-143) is still measured from
-   * its own month, so everything that places it — scrolling to it, the scroll anchor, which tiles
-   * are near the viewport — needs no special case.
+   * Position relative to the first row of the asset's own month. Tiles laid out inside a
+   * later month's continuous flow are translated back into their owner month's coordinate
+   * space so scrolling, anchoring, and viewport culling stay uniform.
    */
   get position(): CommonPosition | undefined {
-    const position = this.#position;
+    const pos = this.#position;
     const host = this.#host;
-    if (!position || !host) {
-      return position;
+    if (!pos || !host) {
+      return pos;
     }
-    const offset = host.month.top + host.month.groupHeaderHeight - (host.owner.top + host.owner.groupHeaderHeight);
-    return { ...position, top: position.top + offset };
+    const deltaTop = host.month.top + host.month.groupHeaderHeight - (host.owner.top + host.owner.groupHeaderHeight);
+    return { ...pos, top: pos.top + deltaTop };
   }
 
-  set position(position: CommonPosition | undefined) {
-    // A flow lays a month out again whenever a neighbour changes (FL-143); a tile that did not move
-    // keeps its position, so it is not drawn again.
-    if (!this.#host && samePosition(this.#position, position)) {
+  set position(next: CommonPosition | undefined) {
+    if (!this.#host && positionsMatch(this.#position, next)) {
       return;
     }
-    this.#position = position;
+    this.#position = next;
     this.#host = undefined;
   }
 
-  /** The later month whose rows this tile is laid out and drawn in, if any (FL-143). */
+  /** Host month rendering this tile when carried across a month flow boundary. */
   get flowHost(): TimelineMonth | undefined {
     return this.#host?.month;
   }
 
-  /** For a tile a later month lays out: where it sits, measured from that month's first row. */
+  /** Coordinates relative to the host month's first row when carried in a flow. */
   get flowPosition(): CommonPosition | undefined {
     return this.#host ? this.#position : undefined;
   }
 
-  /** Lay the tile out in a later month's rows: `position` is measured from `host`'s first row. */
-  placeInFlow(host: TimelineMonth, owner: TimelineMonth, position: CommonPosition) {
-    if (this.#host?.month === host && this.#host.owner === owner && samePosition(this.#position, position)) {
+  /** Places this tile in a later host month's flow using coordinates relative to `host`. */
+  placeInFlow(host: TimelineMonth, owner: TimelineMonth, position: CommonPosition): void {
+    if (this.#host?.month === host && this.#host.owner === owner && positionsMatch(this.#position, position)) {
       return;
     }
     this.#position = position;

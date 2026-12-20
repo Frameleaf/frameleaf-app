@@ -23,6 +23,7 @@ export interface UserListFilter {
   id?: string;
   withDeleted?: boolean;
 }
+
 export interface UserStatsQueryResponse {
   userId: string;
   userName: string;
@@ -31,23 +32,25 @@ export interface UserStatsQueryResponse {
   usage: number;
   usagePhotos: number;
   usageVideos: number;
-  /** The part of the counts above that is partner copies of photos still in their source library. */
+  /** Portion of counts above originating from partner copies whose source asset is still live. */
   copyPhotos: number;
   copyVideos: number;
   copyUsage: number;
   copyUsagePhotos: number;
   copyUsageVideos: number;
   quotaSizeInBytes: number | null;
-  /** When one of the account's sessions was last used, or null when it has none. */
+  /** Most recent session activity timestamp for the account, or null when none exists. */
   lastActiveAt: Date | null;
 }
-/** FL-71: the account that owns a queue job's subject (an asset, person, library or the account itself). */
+
+/** Owning account resolved for a queue job subject (asset, person group, library, or user). */
 export interface JobSubjectOwner {
   subjectId: string;
   ownerId: string;
   ownerName: string;
 }
-/** FL-71 (CC-10): one saved change of an account's own preferences. */
+
+/** Single recorded entry in an account's preference change history. */
 export interface UserPreferenceHistoryRow {
   id: string;
   createdAt: Date;
@@ -60,21 +63,34 @@ export interface UserPreferenceHistoryRow {
   }>;
   omittedChanges: number;
 }
-/** How many preference history entries an account keeps. */
-export const USER_PREFERENCE_HISTORY_LIMIT = 50;
+
 export interface UserFindOptions {
   withDeleted?: boolean;
 }
-const withMetadata = (eb: ExpressionBuilder<DB, 'user'>) => {
-  return jsonArrayFrom(
+
+/** Maximum preference history entries retained per account. */
+export const USER_PREFERENCE_HISTORY_LIMIT = 50;
+
+const AUTHORITY_MUTATION_FIELDS = [
+  'pinCode',
+  'deletedAt',
+  'isAdmin',
+  'status',
+  'password',
+  'clusterGroupId',
+  'importClaimPending',
+  'uploadsPaused',
+] as const;
+
+const selectUserMetadata = (eb: ExpressionBuilder<DB, 'user'>) =>
+  jsonArrayFrom(
     eb
       .selectFrom('user_metadata')
       .select(['user_metadata.key', 'user_metadata.value'])
       .whereRef('user.id', '=', 'user_metadata.userId'),
   ).as('metadata');
-};
-// Aggregate attachments per asset so file variants never multiply logical photo counts.
-const originalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COALESCE((
+
+const totalAssetOriginalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COALESCE((
   SELECT sum(file."sizeInBytes") FROM public.asset_original original
   JOIN public.physical_file file ON file.id = original."physicalFileId"
   WHERE original."assetId" = asset.id
@@ -82,7 +98,12 @@ const originalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COA
   SELECT sum(companion.size) FROM public.asset_companion_file companion
   WHERE companion."assetId" = asset.id AND companion.kind = 'ios-unadjusted'
 ), 0)`;
-const joinedOriginalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COALESCE(original.bytes, 0)`;
+
+const joinedAssetOriginalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COALESCE(original.bytes, 0)`;
+
+const hasAuthorityFieldChange = (dto: Updateable<UserTable>): boolean =>
+  AUTHORITY_MUTATION_FIELDS.some((field) => Object.hasOwn(dto, field));
+
 @Injectable()
 export class UserRepository {
   constructor(
@@ -91,18 +112,20 @@ export class UserRepository {
   ) {
     this.db = publicationDatabase(this.db);
   }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.BOOLEAN] })
   get(userId: string, options: UserFindOptions) {
-    options ||= {};
+    const resolvedOptions = options || {};
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
+      .select(selectUserMetadata)
       .where('user.id', '=', userId)
-      .$if(!options.withDeleted, (eb) => eb.where('user.deletedAt', 'is', null))
+      .$if(!resolvedOptions.withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
       .executeTakeFirst();
   }
-  /** `db` is a transaction when the read must be consistent with a write that follows (FL-67). */
+
+  /** Reads all user metadata entries, optionally using a caller-supplied transaction. */
   getMetadata(userId: string, db: Kysely<DB> = this.db) {
     return db
       .selectFrom('user_metadata')
@@ -110,30 +133,22 @@ export class UserRepository {
       .where('user_metadata.userId', '=', userId)
       .execute() as Promise<UserMetadataItem[]>;
   }
-  /**
-   * FL-1484: of `userIds`, the people who keep AI work on their photos at home (Your preferences › Where
-   * your photos are processed). Their photos are never sent to Frameleaf Cloud for AI work.
-   */
+
+  /** Identifies users who opted out of cloud AI processing. */
   getCloudProcessingOptOuts(userIds?: readonly string[], db: Kysely<DB> = this.db): Promise<Set<string>> {
     return cloudProcessingOptOuts(db, userIds);
   }
-  /** FL-232: private, revisioned pin references; hydration always rechecks current access. */
+
+  /** Reads an account's revisioned pinned-collections metadata record. */
   getPinnedCollections(userId: string) {
     return this.db
       .selectFrom('user_metadata')
       .select(['value', 'updateId'])
       .where('userId', '=', userId)
       .where('key', '=', UserMetadataKey.PinnedCollections)
-      .executeTakeFirst() as Promise<
-      | {
-          value: {
-            pins: StoredPinnedCollection[];
-          };
-          updateId: string;
-        }
-      | undefined
-    >;
+      .executeTakeFirst() as Promise<{ value: { pins: StoredPinnedCollection[] }; updateId: string } | undefined>;
   }
+
   setPinnedCollections(userId: string, pins: StoredPinnedCollection[], expectedRevision: string | null) {
     if (expectedRevision !== null) {
       return this.db
@@ -145,35 +160,39 @@ export class UserRepository {
         .returning('updateId')
         .executeTakeFirst();
     }
+
     return this.db
       .insertInto('user_metadata')
       .values({ userId, key: UserMetadataKey.PinnedCollections, value: { pins } })
-      .onConflict((oc) => oc.columns(['userId', 'key']).doNothing())
+      .onConflict((conflict) => conflict.columns(['userId', 'key']).doNothing())
       .returning('updateId')
       .executeTakeFirst();
   }
+
   @GenerateSql()
   getAdmin() {
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
+      .select(selectUserMetadata)
       .where('user.isAdmin', '=', true)
       .where('user.deletedAt', 'is', null)
       .executeTakeFirst();
   }
-  /** FL-155: every administrator that is not deleted, oldest first. */
+
+  /** Lists all non-deleted administrator accounts ordered oldest first. */
   @GenerateSql()
   getAdmins() {
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
+      .select(selectUserMetadata)
       .where('user.isAdmin', '=', true)
       .where('user.deletedAt', 'is', null)
       .orderBy('user.createdAt', 'asc')
       .execute();
   }
+
   @GenerateSql()
   getFileSamples() {
     return this.db
@@ -183,6 +202,7 @@ export class UserRepository {
       .limit(sql.lit(3))
       .execute();
   }
+
   @GenerateSql()
   async hasAdmin(): Promise<boolean> {
     const admin = await this.db
@@ -191,12 +211,10 @@ export class UserRepository {
       .where('user.isAdmin', '=', true)
       .where('user.deletedAt', 'is', null)
       .executeTakeFirst();
-    return !!admin;
+    return Boolean(admin);
   }
-  /**
-   * FL-76: whether an account has a Locked PIN, for the administrator's account detail. Only the
-   * presence is read, never the hash; deleted accounts are included so their detail still says it.
-   */
+
+  /** Reports whether an account has a PIN configured without reading its hash, or undefined if missing. */
   async hasPinCode(id: string): Promise<boolean | undefined> {
     const row = await this.db
       .selectFrom('user')
@@ -205,22 +223,14 @@ export class UserRepository {
       .executeTakeFirst();
     return row === undefined ? undefined : Boolean(row.hasPinCode);
   }
-  /**
-   * FL-71: the owning account of each id that names an asset, person (its group), library or account,
-   * for the Job manager's Account column. Ids naming nothing, or a person several accounts share, are
-   * left out.
-   */
+
+  /** Resolves unique owning accounts for queue job subject ids across assets, people, libraries, and users. */
   async getJobSubjectOwners(ids: string[]): Promise<JobSubjectOwner[]> {
     if (ids.length === 0) {
       return [];
     }
-    // One array parameter for every table, so a long job list never approaches the protocol's
-    // 65,535-parameter limit.
-    const { rows } = await sql<
-      JobSubjectOwner & {
-        owners: number;
-      }
-    >`
+
+    const { rows } = await sql<JobSubjectOwner & { owners: number }>`
       WITH "ids" AS (SELECT unnest(${ids}::uuid[]) AS "id"),
       "subject" AS (
         SELECT "asset"."id" AS "subjectId", "asset"."ownerId" FROM "asset" JOIN "ids" ON "ids"."id" = "asset"."id"
@@ -236,26 +246,25 @@ export class UserRepository {
       FROM (SELECT DISTINCT "subjectId", "ownerId" FROM "subject") AS "subject"
       JOIN "user" ON "user"."id" = "subject"."ownerId"
     `.execute(this.db);
-    // A person shared through a cluster group belongs to each of its members: no one account.
+
     return rows
       .filter(({ owners }) => Number(owners) === 1)
       .map(({ subjectId, ownerId, ownerName }) => ({ subjectId, ownerId, ownerName }));
   }
-  /**
-   * FL-71 (CC-10): adds one preferences change to the account's own history and keeps only its
-   * newest USER_PREFERENCE_HISTORY_LIMIT entries.
-   */
+
+  /** Records a preference change entry and prunes older entries beyond `USER_PREFERENCE_HISTORY_LIMIT`. */
   async addPreferenceHistory(entry: {
     userId: string;
     deviceLabel: string | null;
     changes: UserPreferenceHistoryRow['changes'];
     omittedChanges: number;
   }): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
+    return this.db.transaction().execute(async (tx) => {
       await sql`
         INSERT INTO public.user_preference_history ("userId", "deviceLabel", changes, "omittedChanges")
         VALUES (${entry.userId}::uuid, ${entry.deviceLabel}, ${JSON.stringify(entry.changes)}::text::jsonb, ${entry.omittedChanges})
-      `.execute(trx);
+      `.execute(tx);
+
       await sql`
         DELETE FROM public.user_preference_history
         WHERE "userId" = ${entry.userId}::uuid
@@ -265,29 +274,21 @@ export class UserRepository {
             ORDER BY "createdAt" DESC, id DESC
             LIMIT ${USER_PREFERENCE_HISTORY_LIMIT}
           )
-      `.execute(trx);
+      `.execute(tx);
       return true;
     });
   }
-  /**
-   * FL-71 (CC-10): a deleted account leaves no preference history behind, nor (FL-47) its utility
-   * activity. Skipped (never blocking the delete) while the fork schema is not writable, like
-   * `forgetRecipient`.
-   */
+
+  /** Deletes preference history and utility activity rows belonging to `userId`. */
   async deletePreferenceHistory(userId: string): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`DELETE FROM public.user_preference_history WHERE "userId" = ${userId}::uuid`.execute(trx);
-      await sql`DELETE FROM public.utility_activity WHERE "userId" = ${userId}::uuid`.execute(trx);
+    return this.db.transaction().execute(async (tx) => {
+      await sql`DELETE FROM public.user_preference_history WHERE "userId" = ${userId}::uuid`.execute(tx);
+      await sql`DELETE FROM public.utility_activity WHERE "userId" = ${userId}::uuid`.execute(tx);
       return true;
     });
   }
-  /**
-   * FL-71 (CC-10), FL-55: fork rows of accounts that no longer exist, left behind when an account
-   * was removed while the fork schema was not writable. Preference history of a removed account
-   * goes; recipient groups it owned go, and it leaves everyone else's. FL-57/FL-58: its face
-   * correction history, merge-suggestion answers and pet recognition run go too. Returns what was
-   * removed, or undefined while the fork schema is still not writable.
-   */
+
+  /** Cleans up orphaned auxiliary rows for removed accounts and expired utility activity entries. */
   async sweepRemovedAccountForkRows(): Promise<
     | {
         preferenceHistory: number;
@@ -300,20 +301,22 @@ export class UserRepository {
       }
     | undefined
   > {
-    return this.db.transaction().execute(async (trx) => {
+    return this.db.transaction().execute(async (tx) => {
       const history = await sql`
         DELETE FROM public.user_preference_history AS history
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = history."userId")
-      `.execute(trx);
+      `.execute(tx);
+
       const groups = await sql`
         DELETE FROM public.recipient_group AS recipient_group
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = recipient_group."ownerId")
-      `.execute(trx);
-      // FL-91: a Studio workspace layout left by an account removed during a handoff.
+      `.execute(tx);
+
       const layouts = await sql`
         DELETE FROM public.studio_workspace_layout AS layout
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = layout."userId")
-      `.execute(trx);
+      `.execute(tx);
+
       await sql`
         UPDATE public.recipient_group
         SET "userIds" = ARRAY(
@@ -325,34 +328,38 @@ export class UserRepository {
           SELECT 1 FROM unnest("userIds") AS member
           WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = member)
         )
-      `.execute(trx);
-      // FL-47: utility activity of a removed account, and any past its retention window.
+      `.execute(tx);
+
       const activity = await sql`
         DELETE FROM public.utility_activity AS activity
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = activity."userId")
            OR activity."createdAt" < clock_timestamp() - make_interval(days => ${UTILITY_ACTIVITY_RETENTION_DAYS})
-      `.execute(trx);
-      // FL-62: the removed account's memory show-less rules and memory curation.
+      `.execute(tx);
+
       const showLess = await sql`
         DELETE FROM public.memory_show_less AS rule
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = rule."userId")
-      `.execute(trx);
+      `.execute(tx);
+
       const curations = await sql`
         DELETE FROM public.memory_curation AS curation
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = curation."ownerId")
-      `.execute(trx);
+      `.execute(tx);
+
       let peopleAndPets = 0;
-      for (const table of [
+      const ownedAuxiliaryTables = [
         sql`public.face_correction`,
         sql`public.person_merge_verdict`,
         sql`public.pet_recognition_run`,
-      ]) {
+      ];
+      for (const table of ownedAuxiliaryTables) {
         const removed = await sql`
           DELETE FROM ${table} AS owned
           WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = owned."ownerId")
-        `.execute(trx);
+        `.execute(tx);
         peopleAndPets += Number(removed.numAffectedRows ?? 0);
       }
+
       return {
         preferenceHistory: Number(history.numAffectedRows ?? 0),
         recipientGroups: Number(groups.numAffectedRows ?? 0),
@@ -364,7 +371,8 @@ export class UserRepository {
       };
     });
   }
-  /** FL-71 (CC-10): the account's own preference history, newest first. */
+
+  /** Lists an account's preference history newest first. */
   async getPreferenceHistory(userId: string): Promise<UserPreferenceHistoryRow[]> {
     const { rows } = await sql<UserPreferenceHistoryRow>`
       SELECT id, "createdAt", "deviceLabel", changes, "omittedChanges"
@@ -375,6 +383,7 @@ export class UserRepository {
     `.execute(this.db);
     return rows;
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getForPinCode(id: string) {
     return this.db
@@ -384,6 +393,7 @@ export class UserRepository {
       .where('user.deletedAt', 'is', null)
       .executeTakeFirstOrThrow();
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getForChangePassword(id: string) {
     return this.db
@@ -394,7 +404,7 @@ export class UserRepository {
       .executeTakeFirstOrThrow();
   }
 
-  /** A retried setup must never replace a password already chosen, even from another valid session. */
+  /** Sets the initial local password for an admin account only while no password exists and the setup session is live. */
   setInitialLocalPassword(
     userId: string,
     password: string,
@@ -417,11 +427,11 @@ export class UserRepository {
       )`,
       )
       .returning(columns.userAdmin)
-      .returning(withMetadata)
+      .returning(selectUserMetadata)
       .executeTakeFirst();
   }
 
-  /** FL-793: the account's authenticator row (set up or on), if any. */
+  /** Fetches the account's two-factor authentication record, if present. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getTwoFactor(userId: string) {
     return this.db
@@ -431,14 +441,14 @@ export class UserRepository {
       .executeTakeFirst();
   }
 
-  /** FL-793: a new, not yet confirmed, authenticator secret; refused (undefined) while one is on. */
+  /** Stores an unconfirmed authenticator secret while two-factor authentication is not yet enabled. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   setPendingTwoFactor(userId: string, secret: string) {
     return this.db
       .insertInto('user_two_factor')
       .values({ userId, secret })
-      .onConflict((oc) =>
-        oc
+      .onConflict((conflict) =>
+        conflict
           .column('userId')
           .doUpdateSet({ secret, pendingSecret: null, lastUsedStep: null, createdAt: sql`now()` })
           .where('user_two_factor.enabledAt', 'is', null),
@@ -447,43 +457,37 @@ export class UserRepository {
       .executeTakeFirst();
   }
 
-  /**
-   * FL-793: record `step` as used, only when it is newer than the last one, so a code works once even
-   * when two sign-ins race. False: the step was already used.
-   */
+  /** Atomically consumes a TOTP time step strictly greater than the previously accepted step. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER] })
   async useTwoFactorStep(userId: string, step: number): Promise<boolean> {
-    const row = await this.db
+    const stepText = String(step);
+    const updated = await this.db
       .updateTable('user_two_factor')
-      .set({ lastUsedStep: String(step) })
+      .set({ lastUsedStep: stepText })
       .where('userId', '=', userId)
-      .where((eb) => eb.or([eb('lastUsedStep', 'is', null), eb('lastUsedStep', '<', String(step))]))
+      .where((eb) => eb.or([eb('lastUsedStep', 'is', null), eb('lastUsedStep', '<', stepText)]))
       .returning('userId')
       .executeTakeFirst();
-    return !!row;
+    return Boolean(updated);
   }
 
-  /** FL-793: a new phone's key while the account moves to it; only while two-step sign-in is on. */
+  /** Stages a replacement authenticator secret for an already-enabled two-factor account. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   async setPendingTwoFactorMove(userId: string, pendingSecret: string): Promise<boolean> {
-    const row = await this.db
+    const updated = await this.db
       .updateTable('user_two_factor')
       .set({ pendingSecret })
       .where('userId', '=', userId)
       .where('enabledAt', 'is not', null)
       .returning('userId')
       .executeTakeFirst();
-    return !!row;
+    return Boolean(updated);
   }
 
-  /**
-   * FL-793: switch to the new phone's key, confirmed by its code's `step`. Only the pending key that was
-   * checked (`expected`) is swapped in, so a move started again meanwhile is not confirmed by an older code.
-   * `enabledAt` stays, so recovery codes and trusted browsers keep working.
-   */
+  /** Promotes `expected` from `pendingSecret` to active `secret` when verified by `step`. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER, DummyValue.STRING] })
   async confirmTwoFactorMove(userId: string, step: number, expected: string): Promise<boolean> {
-    const row = await this.db
+    const updated = await this.db
       .updateTable('user_two_factor')
       .set({ secret: expected, pendingSecret: null, lastUsedStep: String(step) })
       .where('userId', '=', userId)
@@ -491,37 +495,37 @@ export class UserRepository {
       .where('pendingSecret', '=', expected)
       .returning('userId')
       .executeTakeFirst();
-    return !!row;
+    return Boolean(updated);
   }
 
-  /** FL-793: turn on two-step sign-in with its first code's step and fresh recovery codes. */
+  /** Enables two-factor authentication and writes fresh recovery code hashes in one transaction. */
   async enableTwoFactor(userId: string, step: number, codeHashes: Buffer[]): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      const row = await trx
+    return this.db.transaction().execute(async (tx) => {
+      const enabled = await tx
         .updateTable('user_two_factor')
         .set({ enabledAt: sql`now()`, lastUsedStep: String(step) })
         .where('userId', '=', userId)
         .where('enabledAt', 'is', null)
         .returning('userId')
         .executeTakeFirst();
-      if (!row) {
+      if (!enabled) {
         return false;
       }
-      await this.replaceRecoveryCodes(userId, codeHashes, trx);
+      await this.replaceRecoveryCodes(userId, codeHashes, tx);
       return true;
     });
   }
 
-  /** FL-793: turn two-step sign-in off (or drop an unfinished setup) and its recovery codes. */
+  /** Removes two-factor authentication configuration and recovery codes, returning whether it had been enabled. */
   async deleteTwoFactor(userId: string): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      await trx.deleteFrom('user_recovery_code').where('userId', '=', userId).execute();
-      const row = await trx
+    return this.db.transaction().execute(async (tx) => {
+      await tx.deleteFrom('user_recovery_code').where('userId', '=', userId).execute();
+      const deleted = await tx
         .deleteFrom('user_two_factor')
         .where('userId', '=', userId)
         .returning('enabledAt')
         .executeTakeFirst();
-      return !!row?.enabledAt;
+      return Boolean(deleted?.enabledAt);
     });
   }
 
@@ -536,10 +540,10 @@ export class UserRepository {
       .execute();
   }
 
-  /** FL-793: spend a recovery code; false when it is wrong or already used. */
+  /** Marks a matching unused recovery code hash as spent. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.BUFFER] })
   async useRecoveryCode(userId: string, codeHash: Buffer): Promise<boolean> {
-    const row = await this.db
+    const spent = await this.db
       .updateTable('user_recovery_code')
       .set({ usedAt: sql`now()` })
       .where('userId', '=', userId)
@@ -547,7 +551,7 @@ export class UserRepository {
       .where('usedAt', 'is', null)
       .returning('id')
       .executeTakeFirst();
-    return !!row;
+    return Boolean(spent);
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -561,7 +565,7 @@ export class UserRepository {
     return Number(row.count);
   }
 
-  /** FL-538: who a still-usable "choose a password" link belongs to, by the link's SHA-256. */
+  /** Looks up an active user owning a non-expired password-setup link hash. */
   @GenerateSql({ params: [DummyValue.BUFFER] })
   async getByPasswordLink(hash: Buffer) {
     const user = await this.db
@@ -572,14 +576,14 @@ export class UserRepository {
       .where('deletedAt', 'is', null)
       .where('status', '=', UserStatus.Active)
       .executeTakeFirst();
-    if (user?.importClaimPending && !(await canRedeemImportedAccountClaim(this.db, user.id))) return;
+
+    if (user?.importClaimPending && !(await canRedeemImportedAccountClaim(this.db, user.id))) {
+      return;
+    }
     return user;
   }
 
-  /**
-   * FL-538: use a "choose a password" link once. The link is cleared in the same statement that sets
-   * the password, so a second use (or a race) finds nothing.
-   */
+  /** Consumes a password-setup link once and updates the account's password hash. */
   @GenerateSql({ params: [DummyValue.BUFFER, DummyValue.STRING] })
   redeemPasswordLink(hash: Buffer, hashedPassword: string) {
     return this.db
@@ -600,7 +604,7 @@ export class UserRepository {
       .executeTakeFirst();
   }
 
-  /** The account lock binds the claim, activation and removal of any stale authentication material. */
+  /** Atomically activates an imported account claim and clears inherited sessions, API keys, links, and bindings. */
   redeemImportedAccountClaim(hash: Buffer, hashedPassword: string) {
     return this.db.transaction().execute(async (tx) => {
       const candidate = await tx
@@ -612,8 +616,12 @@ export class UserRepository {
         .where('status', '=', UserStatus.Active)
         .forUpdate()
         .executeTakeFirst();
-      if (!candidate || !(await canRedeemImportedAccountClaim(tx, candidate.id))) return;
-      const user = await tx
+
+      if (!candidate || !(await canRedeemImportedAccountClaim(tx, candidate.id))) {
+        return;
+      }
+
+      const claimed = await tx
         .updateTable('user')
         .set({
           password: hashedPassword,
@@ -633,12 +641,16 @@ export class UserRepository {
         .where('status', '=', UserStatus.Active)
         .returning(['id', sql<string>`coalesce(email, '')`.as('email')])
         .executeTakeFirst();
-      if (!user) return;
-      await tx.deleteFrom('session').where('userId', '=', user.id).execute();
-      await tx.deleteFrom('api_key').where('userId', '=', user.id).execute();
-      await tx.deleteFrom('shared_link').where('userId', '=', user.id).execute();
-      await sql`DELETE FROM public.frameleaf_account_link WHERE "userId"=${user.id}`.execute(tx);
-      return user;
+
+      if (!claimed) {
+        return;
+      }
+
+      await tx.deleteFrom('session').where('userId', '=', claimed.id).execute();
+      await tx.deleteFrom('api_key').where('userId', '=', claimed.id).execute();
+      await tx.deleteFrom('shared_link').where('userId', '=', claimed.id).execute();
+      await sql`DELETE FROM public.frameleaf_account_link WHERE "userId"=${claimed.id}`.execute(tx);
+      return claimed;
     });
   }
 
@@ -655,55 +667,31 @@ export class UserRepository {
       .executeTakeFirst();
   }
 
-  /**
-   * `withDeleted` (FL-76): the email is unique across soft-deleted accounts too, so a duplicate check
-   * before an insert or update must see them. Sign-in never passes it.
-   */
   @GenerateSql({ params: [DummyValue.EMAIL] })
-  getByEmail(
-    email: string,
-    options?: {
-      withPassword?: boolean;
-      withDeleted?: boolean;
-    },
-  ) {
+  getByEmail(email: string, options?: { withPassword?: boolean; withDeleted?: boolean }) {
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
-      .$if(!!options?.withPassword, (eb) => eb.select('password'))
+      .select(selectUserMetadata)
+      .$if(Boolean(options?.withPassword), (qb) => qb.select('password'))
       .where('email', '=', email)
       .$if(!options?.withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
       .executeTakeFirst();
   }
 
-  /**
-   * FL-790: the account with this username, ignoring case (the `user_username_uq` index). `withDeleted`:
-   * usernames stay unique across soft-deleted accounts too, as email does.
-   */
   @GenerateSql({ params: [DummyValue.STRING] })
-  getByUsername(
-    username: string,
-    options?: {
-      withPassword?: boolean;
-      withDeleted?: boolean;
-    },
-  ) {
+  getByUsername(username: string, options?: { withPassword?: boolean; withDeleted?: boolean }) {
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
-      .$if(!!options?.withPassword, (eb) => eb.select('password'))
+      .select(selectUserMetadata)
+      .$if(Boolean(options?.withPassword), (qb) => qb.select('password'))
       .where(sql<string>`lower("user"."username")`, '=', username.toLowerCase())
       .$if(!options?.withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
       .executeTakeFirst();
   }
 
   @GenerateSql({ params: [DummyValue.STRING] })
-  /**
-   * `withDeleted` (FL-76): the unique constraint on `storageLabel` covers soft-deleted accounts too, so
-   * a duplicate check before an insert or update must see them.
-   */
   getByStorageLabel(storageLabel: string, withDeleted = false) {
     return this.db
       .selectFrom('user')
@@ -712,22 +700,19 @@ export class UserRepository {
       .$if(!withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
       .executeTakeFirst();
   }
+
   @GenerateSql({ params: [DummyValue.STRING] })
   getByOAuthId(oauthId: string) {
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
+      .select(selectUserMetadata)
       .where('user.oauthId', '=', oauthId)
       .where('user.deletedAt', 'is', null)
       .executeTakeFirst();
   }
-  /** FL-814: the guardian table, kept out of the shared `DB` type (TS2590). */
-  private guardianDb() {
-    return this.db.withTables<UserGuardianTables>();
-  }
 
-  /** FL-814: a child's guardians, oldest first. */
+  /** Lists guardian user ids for a child account, oldest first. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getGuardianIds(childId: string): Promise<string[]> {
     const rows = await this.guardianDb()
@@ -740,13 +725,14 @@ export class UserRepository {
     return rows.map(({ guardianId }) => guardianId);
   }
 
-  /** FL-814: the guardians of several children at once, for a list of accounts. */
+  /** Groups guardian user ids by child account id. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async getGuardianIdsByChild(childIds: string[]): Promise<Map<string, string[]>> {
-    const map = new Map<string, string[]>();
+    const grouped = new Map<string, string[]>();
     if (childIds.length === 0) {
-      return map;
+      return grouped;
     }
+
     const rows = await this.guardianDb()
       .selectFrom('user_guardian')
       .select(['childId', 'guardianId'])
@@ -754,13 +740,19 @@ export class UserRepository {
       .orderBy('createdAt')
       .orderBy('guardianId')
       .execute();
+
     for (const { childId, guardianId } of rows) {
-      map.set(childId, [...(map.get(childId) ?? []), guardianId]);
+      const list = grouped.get(childId);
+      if (list) {
+        list.push(guardianId);
+      } else {
+        grouped.set(childId, [guardianId]);
+      }
     }
-    return map;
+    return grouped;
   }
 
-  /** FL-814: whether `guardianId` is one of the child's guardians. */
+  /** Checks whether `guardianId` is assigned as a guardian for `childId`. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
   async isGuardian(guardianId: string, childId: string): Promise<boolean> {
     const row = await this.guardianDb()
@@ -769,37 +761,45 @@ export class UserRepository {
       .where('childId', '=', childId)
       .where('guardianId', '=', guardianId)
       .executeTakeFirst();
-    return !!row;
+    return Boolean(row);
   }
 
-  /** FL-814: make these the child's guardians; returns who was added and who was removed. */
+  /** Replaces a child account's guardian list transactionally and returns added and removed ids. */
   async setGuardians(childId: string, guardianIds: string[]): Promise<{ added: string[]; removed: string[] }> {
-    const wanted = [...new Set(guardianIds)];
-    return this.db.transaction().execute(async (trx) => {
-      const db = trx.withTables<UserGuardianTables>();
-      const current = (
-        await db.selectFrom('user_guardian').select('guardianId').where('childId', '=', childId).forUpdate().execute()
-      ).map(({ guardianId }) => guardianId);
-      const added = wanted.filter((id) => !current.includes(id));
-      const removed = current.filter((id) => !wanted.includes(id));
+    const desired = [...new Set(guardianIds)];
+    return this.db.transaction().execute(async (tx) => {
+      const guardianTx = tx.withTables<UserGuardianTables>();
+      const existingRows = await guardianTx
+        .selectFrom('user_guardian')
+        .select('guardianId')
+        .where('childId', '=', childId)
+        .forUpdate()
+        .execute();
+
+      const current = existingRows.map(({ guardianId }) => guardianId);
+      const added = desired.filter((id) => !current.includes(id));
+      const removed = current.filter((id) => !desired.includes(id));
+
       if (removed.length > 0) {
-        await db
+        await guardianTx
           .deleteFrom('user_guardian')
           .where('childId', '=', childId)
           .where('guardianId', 'in', removed)
           .execute();
       }
+
       if (added.length > 0) {
-        await db
+        await guardianTx
           .insertInto('user_guardian')
           .values(added.map((guardianId) => ({ childId, guardianId })))
           .execute();
       }
+
       return { added, removed };
     });
   }
 
-  /** FL-814: accounts whose access ended by `now`, not removed. */
+  /** Lists non-deleted accounts whose access window ended at or before `now`. */
   @GenerateSql({ params: [new Date('2027-01-01')] })
   getAccessEnded(now: Date) {
     return this.db
@@ -814,6 +814,7 @@ export class UserRepository {
   getDeletedAfter(target: DateTime) {
     return this.db.selectFrom('user').select(['id']).where('user.deletedAt', '<', target.toJSDate()).execute();
   }
+
   @GenerateSql(
     { name: 'with deleted', params: [{ withDeleted: true }] },
     { name: 'without deleted', params: [{ withDeleted: false }] },
@@ -822,18 +823,14 @@ export class UserRepository {
     return this.db
       .selectFrom('user')
       .select(columns.userAdmin)
-      .select(withMetadata)
+      .select(selectUserMetadata)
       .$if(!withDeleted, (qb) => qb.where('user.deletedAt', 'is', null))
-      .$if(!!id, (eb) => eb.where('user.id', '=', id!))
+      .$if(Boolean(id), (qb) => qb.where('user.id', '=', id!))
       .orderBy('createdAt', 'desc')
       .execute();
   }
 
-  /**
-   * FL-865: the people one person already shares with, and themselves: partners either way, everyone
-   * in an album or space they are in (owners included, invitations not), and their household (the
-   * same cluster group). Deleted accounts and deleted albums count for nothing.
-   */
+  /** Lists accounts visible to `userId` (self, partners, shared album members, and household cluster peers). */
   @GenerateSql({ params: [DummyValue.UUID] })
   getVisibleUsers(userId: string) {
     return this.db
@@ -875,24 +872,23 @@ export class UserRepository {
       .orderBy('user.name')
       .execute();
   }
+
   async create(dto: Insertable<UserTable>) {
     return this.db
       .insertInto('user')
       .values(dto)
       .returning(columns.userAdmin)
-      .returning(withMetadata)
+      .returning(selectUserMetadata)
       .executeTakeFirstOrThrow();
   }
+
   async setPinCodeAndLockSessions(
     id: string,
-    verified: {
-      pinCode: string | null;
-      password: string | null;
-    },
+    verified: { pinCode: string | null; password: string | null },
     pinCode: string | null,
   ): Promise<boolean> {
-    return this.db.transaction().execute(async (db) => {
-      const user = await db
+    return this.db.transaction().execute(async (tx) => {
+      const owner = await tx
         .selectFrom('user')
         .select('user.id')
         .where('user.id', '=', asUuid(id))
@@ -901,16 +897,14 @@ export class UserRepository {
         .where(sql<boolean>`"user"."password" is not distinct from ${verified.password}`)
         .forUpdate()
         .executeTakeFirst();
-      if (!user) {
+
+      if (!owner) {
         return false;
       }
-      // Match elevation/grant admission's owner-before-session order. New sessions' owner FK
-      // also waits for this owner lock; no old elevation can survive the committed mutation.
-      await db.selectFrom('session').select('id').where('userId', '=', asUuid(id)).orderBy('id').forUpdate().execute();
-      await db.updateTable('user').set({ pinCode }).where('id', '=', asUuid(id)).execute();
-      // Only sessions elevated right now change, as in SessionRepository.lockAll: rewriting the others
-      // would move their updatedAt, which Signed-in devices shows as their last activity (FL-2103).
-      await db
+
+      await tx.selectFrom('session').select('id').where('userId', '=', asUuid(id)).orderBy('id').forUpdate().execute();
+      await tx.updateTable('user').set({ pinCode }).where('id', '=', asUuid(id)).execute();
+      await tx
         .updateTable('session')
         .set({ pinExpiresAt: null })
         .where('userId', '=', asUuid(id))
@@ -919,21 +913,15 @@ export class UserRepository {
       return true;
     });
   }
+
   update(id: string, dto: Updateable<UserTable>) {
-    const authorityChange =
-      Object.hasOwn(dto, 'pinCode') ||
-      Object.hasOwn(dto, 'deletedAt') ||
-      Object.hasOwn(dto, 'isAdmin') ||
-      Object.hasOwn(dto, 'status') ||
-      Object.hasOwn(dto, 'password') ||
-      Object.hasOwn(dto, 'clusterGroupId') ||
-      Object.hasOwn(dto, 'importClaimPending') ||
-      Object.hasOwn(dto, 'uploadsPaused');
-    const write = async (db: Kysely<DB>) => {
-      if (authorityChange) {
-        await db.selectFrom('user').select('id').where('id', '=', asUuid(id)).forUpdate().execute();
+    const needsAuthorityLock = hasAuthorityFieldChange(dto);
+    const applyUpdate = async (executor: Kysely<DB>) => {
+      if (needsAuthorityLock) {
+        await executor.selectFrom('user').select('id').where('id', '=', asUuid(id)).forUpdate().execute();
       }
-      return db
+
+      return executor
         .updateTable('user')
         .set({
           ...dto,
@@ -947,15 +935,14 @@ export class UserRepository {
         .where('user.id', '=', asUuid(id))
         .where('user.deletedAt', 'is', null)
         .returning(columns.userAdmin)
-        .returning(withMetadata)
+        .returning(selectUserMetadata)
         .executeTakeFirstOrThrow();
     };
-    return authorityChange ? this.db.transaction().execute(write) : write(this.db);
+
+    return needsAuthorityLock ? this.db.transaction().execute(applyUpdate) : applyUpdate(this.db);
   }
-  /**
-   * Whether the user's profile picture was copied from a photo that is Locked now (FL-53). Such a
-   * picture is never served; `replaceLockedProfileImages` gives the user another one.
-   */
+
+  /** Reports whether the user's profile image originates from a currently locked asset. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async hasLockedProfileImageSource(id: string): Promise<boolean> {
     const row = await this.db
@@ -964,9 +951,10 @@ export class UserRepository {
       .where('user.id', '=', asUuid(id))
       .where(isLockedAssetId(sql.ref('user.profileImageAssetId')))
       .executeTakeFirst();
-    return !!row;
+    return Boolean(row);
   }
-  /** Users whose profile picture was copied from a photo that is Locked now (FL-53). */
+
+  /** Lists non-deleted users whose profile image asset is currently locked. */
   @GenerateSql()
   getLockedProfileImageSources() {
     return this.db
@@ -977,24 +965,11 @@ export class UserRepository {
       .where('user.deletedAt', 'is', null)
       .execute();
   }
-  /**
-   * The photo a profile picture is copied from in place of one that became Locked (owner decisions 2
-   * and 4, FL-53). A profile picture is seen by everyone on the server, so only a photo of the user's
-   * own that anyone may see: an image on the Timeline, not Locked, trashed or sensitive. Photos marked
-   * as Best Photos first, the highest score first, then the newest. Undefined when there is none.
-   *
-   * The owner's first choice, a face crop of the person the user is, does not apply yet: no account is
-   * linked to a person.
-   */
+
+  /** Selects the highest-ranked public timeline photo to replace a locked profile image source. */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async getProfileImageReplacement(userId: string): Promise<
-    | {
-        id: string;
-        path: string;
-      }
-    | undefined
-  > {
-    const scores = await getBestPhotoScoreTable(this.db);
+  async getProfileImageReplacement(userId: string): Promise<{ id: string; path: string } | undefined> {
+    const scoreTable = await getBestPhotoScoreTable(this.db);
     return this.db
       .selectFrom('asset')
       .innerJoin('asset_file', (join) =>
@@ -1008,26 +983,21 @@ export class UserRepository {
       .where(isUnlockedAsset())
       .where('asset.deletedAt', 'is', null)
       .where(sql<boolean>`not ${nsfwAssetIdExists(sql.ref('asset.id'))}`)
-      .orderBy(bestPhotoRank(scores, sql.ref('asset.id')), 'desc')
+      .orderBy(bestPhotoRank(scoreTable, sql.ref('asset.id')), 'desc')
       .orderBy('asset.fileCreatedAt', 'desc')
       .orderBy('asset_file.isEdited', 'desc')
       .limit(1)
       .executeTakeFirst();
   }
-  /**
-   * Replaces a profile picture copied from the Locked photo `lockedAssetId`, unless the user set
-   * another picture in the meantime. Whether it replaced it.
-   */
+
+  /** Conditionally replaces a user's profile image only while it still points to `lockedAssetId`. */
   @GenerateSql({
     params: [DummyValue.UUID, DummyValue.UUID, { profileImagePath: DummyValue.STRING, profileImageAssetId: null }],
   })
   async replaceLockedProfileImage(
     id: string,
     lockedAssetId: string,
-    value: {
-      profileImagePath: string;
-      profileImageAssetId: string | null;
-    },
+    value: { profileImagePath: string; profileImageAssetId: string | null },
   ): Promise<boolean> {
     const result = await this.db
       .updateTable('user')
@@ -1037,28 +1007,32 @@ export class UserRepository {
       .executeTakeFirst();
     return Number(result.numUpdatedRows) > 0;
   }
+
   async updateAll(dto: Updateable<UserTable>) {
-    const write = async (db: Kysely<DB>) => {
-      await db.updateTable('user').set(dto).execute();
+    const apply = async (executor: Kysely<DB>) => {
+      await executor.updateTable('user').set(dto).execute();
     };
+
     if (Object.hasOwn(dto, 'pinCode') || Object.hasOwn(dto, 'deletedAt')) {
-      await this.db.transaction().execute(write);
+      await this.db.transaction().execute(apply);
     } else {
-      await write(this.db);
+      await apply(this.db);
     }
   }
+
   restore(id: string) {
-    return this.db.transaction().execute(async (db) => {
-      await db.selectFrom('user').select('id').where('id', '=', asUuid(id)).forUpdate().execute();
-      return db
+    return this.db.transaction().execute(async (tx) => {
+      await tx.selectFrom('user').select('id').where('id', '=', asUuid(id)).forUpdate().execute();
+      return tx
         .updateTable('user')
         .set({ status: UserStatus.Active, deletedAt: null })
         .where('user.id', '=', asUuid(id))
         .returning(columns.userAdmin)
-        .returning(withMetadata)
+        .returning(selectUserMetadata)
         .executeTakeFirstOrThrow();
     });
   }
+
   insertPartnerLockedNotice(userId: string): Promise<boolean> {
     return this.insertMetadataIfAbsent(userId, UserMetadataKey.PartnerLockedNotice, {
       flaggedAt: new Date().toISOString(),
@@ -1074,7 +1048,7 @@ export class UserRepository {
     const inserted = await this.db
       .insertInto('user_metadata')
       .values({ userId, key, value })
-      .onConflict((oc) => oc.columns(['userId', 'key']).doNothing())
+      .onConflict((conflict) => conflict.columns(['userId', 'key']).doNothing())
       .returning('key')
       .executeTakeFirst();
     return inserted !== undefined;
@@ -1082,27 +1056,17 @@ export class UserRepository {
 
   async upsertMetadata<T extends keyof UserMetadata>(
     id: string,
-    {
-      key,
-      value,
-    }: {
-      key: T;
-      value: UserMetadata[T];
-    },
+    { key, value }: { key: T; value: UserMetadata[T] },
     transaction?: Transaction<DB>,
   ) {
-    const write = async (db: Kysely<DB>) => {
-      await db
+    const write = async (executor: Kysely<DB>) => {
+      await executor
         .insertInto('user_metadata')
         .values({ userId: id, key, value })
-        .onConflict((oc) =>
-          oc.columns(['userId', 'key']).doUpdateSet({
-            key,
-            value,
-          }),
-        )
+        .onConflict((conflict) => conflict.columns(['userId', 'key']).doUpdateSet({ key, value }))
         .execute();
     };
+
     if (transaction) {
       await write(transaction);
     } else if (key === UserMetadataKey.Preferences) {
@@ -1111,54 +1075,62 @@ export class UserRepository {
       await write(this.db);
     }
   }
+
   async deleteMetadata<T extends keyof UserMetadata>(id: string, key: T) {
-    const write = async (db: Kysely<DB>) => {
-      await db.deleteFrom('user_metadata').where('userId', '=', id).where('key', '=', key).execute();
+    const remove = async (executor: Kysely<DB>) => {
+      await executor.deleteFrom('user_metadata').where('userId', '=', id).where('key', '=', key).execute();
     };
+
     if (key === UserMetadataKey.Preferences) {
-      await this.db.transaction().execute(write);
+      await this.db.transaction().execute(remove);
     } else {
-      await write(this.db);
+      await remove(this.db);
     }
   }
+
   delete(user: { id: string }, hard?: boolean) {
-    return this.db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (tx) => {
       if (!hard) {
-        await db.selectFrom('user').select('id').where('id', '=', user.id).forUpdate().execute();
-        return db.updateTable('user').set({ deletedAt: new Date() }).where('id', '=', user.id).execute();
+        await tx.selectFrom('user').select('id').where('id', '=', user.id).forUpdate().execute();
+        return tx.updateTable('user').set({ deletedAt: new Date() }).where('id', '=', user.id).execute();
       }
-      // Journal writers lock project before owner. Match that order rather than taking the
-      // account row first and deadlocking a publication that is waiting for quota admission.
-      const projects = await db
+
+      const initialProjects = await tx
         .selectFrom('studio_project')
         .select('id')
         .where('ownerId', '=', user.id)
         .orderBy('id')
         .execute();
-      for (const project of projects) {
-        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`buddy-studio:${project.id}`},0))`.execute(db);
-        await db.selectFrom('studio_project').select('id').where('id', '=', project.id).forUpdate().execute();
+
+      for (const project of initialProjects) {
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`buddy-studio:${project.id}`},0))`.execute(tx);
+        await tx.selectFrom('studio_project').select('id').where('id', '=', project.id).forUpdate().execute();
       }
-      await db.selectFrom('user').select('id').where('id', '=', user.id).forUpdate().execute();
-      const current = await db
+
+      await tx.selectFrom('user').select('id').where('id', '=', user.id).forUpdate().execute();
+
+      const verifiedProjects = await tx
         .selectFrom('studio_project')
         .select('id')
         .where('ownerId', '=', user.id)
         .orderBy('id')
         .execute();
-      if (current.map((row) => row.id).join(',') !== projects.map((row) => row.id).join(','))
+
+      if (verifiedProjects.map(({ id }) => id).join(',') !== initialProjects.map(({ id }) => id).join(',')) {
         throw new ConflictException('Studio projects changed; retry account deletion');
-      // The current project locks and owner lock fence new intents. Orphan handles are
-      // independent of account/project cascades and also require acknowledged cleanup.
-      const { rows: pending } = await sql`SELECT id FROM public.studio_import_publication
+      }
+
+      const { rows: pendingImports } = await sql`SELECT id FROM public.studio_import_publication
         WHERE "ownerId"=${user.id}::uuid AND ("stagedPath" IS NOT NULL OR "targetPath" IS NOT NULL) LIMIT 1`.execute(
-        db,
+        tx,
       );
-      if (pending.length > 0)
+      if (pendingImports.length > 0) {
         throw new ConflictException('Studio import cleanup is pending; retry account deletion after cleanup');
-      const result = await db.deleteFrom('user').where('id', '=', user.id).execute();
+      }
+
+      const result = await tx.deleteFrom('user').where('id', '=', user.id).execute();
       await sql`DELETE FROM public.studio_import_publication WHERE "ownerId"=${user.id}::uuid
-        AND "stagedPath" IS NULL AND "targetPath" IS NULL`.execute(db);
+        AND "stagedPath" IS NULL AND "targetPath" IS NULL`.execute(tx);
       return result;
     });
   }
@@ -1173,94 +1145,89 @@ export class UserRepository {
 
   @GenerateSql()
   getUserStats() {
-    return (
-      this.db
-        .selectFrom('user')
-        .leftJoin('asset', (join) => join.onRef('asset.ownerId', '=', 'user.id').on('asset.deletedAt', 'is', null))
-        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-        // FL-1213: attachment bytes summed once per asset in a join, not three correlated lookups per asset
-        .leftJoin(
-          (eb) =>
-            eb
-              .selectFrom('asset_original as original')
-              .innerJoin('physical_file as file', 'file.id', 'original.physicalFileId')
-              // only uploads count toward usage; an external library's attachments never do
-              .innerJoin('asset as uploaded', (join) =>
-                join.onRef('uploaded.id', '=', 'original.assetId').on('uploaded.libraryId', 'is', null),
-              )
-              .select((eb) => ['original.assetId', eb.fn.sum<number>('file.sizeInBytes').as('bytes')])
-              .groupBy('original.assetId')
-              .as('original'),
-          (join) => join.onRef('original.assetId', '=', 'asset.id'),
-        )
-        // A partner copy whose source is still live is the same photo again; it counts in its account,
-        // and the server totals subtract it (`copy*`) so a shared photo is counted once.
-        // ponytail: a copy whose visibility was overridden away from its source's still counts as a copy
-        .leftJoin(
-          sql<{ assetId: string }>`(SELECT origin."assetId" FROM public.asset_origin origin
+    return this.db
+      .selectFrom('user')
+      .leftJoin('asset', (join) => join.onRef('asset.ownerId', '=', 'user.id').on('asset.deletedAt', 'is', null))
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .leftJoin(
+        (eb) =>
+          eb
+            .selectFrom('asset_original as original')
+            .innerJoin('physical_file as file', 'file.id', 'original.physicalFileId')
+            .innerJoin('asset as uploaded', (join) =>
+              join.onRef('uploaded.id', '=', 'original.assetId').on('uploaded.libraryId', 'is', null),
+            )
+            .select((innerEb) => ['original.assetId', innerEb.fn.sum<number>('file.sizeInBytes').as('bytes')])
+            .groupBy('original.assetId')
+            .as('original'),
+        (join) => join.onRef('original.assetId', '=', 'asset.id'),
+      )
+      .leftJoin(
+        sql<{ assetId: string }>`(SELECT origin."assetId" FROM public.asset_origin origin
             JOIN public.asset source ON source.id = origin."sourceAssetId" AND source."deletedAt" IS NULL)`.as('copy'),
-          (join) => join.onRef('copy.assetId', '=', 'asset.id'),
-        )
-        .select(['user.id as userId', 'user.name as userName', 'user.quotaSizeInBytes'])
-        .select((eb) => {
-          const onlyCopies = (copies: boolean) => (copies ? [eb('copy.assetId', 'is not', null)] : []);
-          const count = (type: AssetType, copies = false) =>
-            eb.fn.countAll<number>().filterWhere(
+        (join) => join.onRef('copy.assetId', '=', 'asset.id'),
+      )
+      .select(['user.id as userId', 'user.name as userName', 'user.quotaSizeInBytes'])
+      .select((eb) => {
+        const copyFilter = (onlyCopies: boolean) => (onlyCopies ? [eb('copy.assetId', 'is not', null)] : []);
+        const countByType = (type: AssetType, onlyCopies = false) =>
+          eb.fn
+            .countAll<number>()
+            .filterWhere(
               eb.and([
-                // first, so the Locked lookup below only runs for copies
-                ...onlyCopies(copies),
+                ...copyFilter(onlyCopies),
                 eb('asset.type', '=', sql.lit(type)),
                 eb('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden)),
-                // an administrator's per-user counts never include Locked media (FL-34)
                 isNotLockedAsset(eb),
               ]),
             );
-          const usage = (type?: AssetType, copies = false) =>
-            eb.fn.coalesce(
-              eb.fn
-                .sum<number>(joinedOriginalBytes)
-                .filterWhere(
-                  eb.and([
-                    eb('asset.libraryId', 'is', null),
-                    ...(type ? [eb('asset.type', '=', sql.lit(type))] : []),
-                    ...onlyCopies(copies),
-                  ]),
-                ),
-              eb.lit(0),
-            );
-          return [
-            count(AssetType.Image).as('photos'),
-            count(AssetType.Video).as('videos'),
-            usage().as('usage'),
-            usage(AssetType.Image).as('usagePhotos'),
-            usage(AssetType.Video).as('usageVideos'),
-            count(AssetType.Image, true).as('copyPhotos'),
-            count(AssetType.Video, true).as('copyVideos'),
-            usage(undefined, true).as('copyUsage'),
-            usage(AssetType.Image, true).as('copyUsagePhotos'),
-            usage(AssetType.Video, true).as('copyUsageVideos'),
-            // When a signed-in device of the account was last used, for "Last active …" on Users
-            eb
-              .selectFrom('session')
-              .select((eb) => eb.fn.max('session.updatedAt').as('lastActiveAt'))
-              .whereRef('session.userId', '=', 'user.id')
-              .as('lastActiveAt'),
-          ];
-        })
-        .groupBy('user.id')
-        .orderBy('user.createdAt', 'asc')
-        .execute()
-    );
+        const sumUsage = (type?: AssetType, onlyCopies = false) =>
+          eb.fn.coalesce(
+            eb.fn
+              .sum<number>(joinedAssetOriginalBytes)
+              .filterWhere(
+                eb.and([
+                  eb('asset.libraryId', 'is', null),
+                  ...(type ? [eb('asset.type', '=', sql.lit(type))] : []),
+                  ...copyFilter(onlyCopies),
+                ]),
+              ),
+            eb.lit(0),
+          );
+
+        return [
+          countByType(AssetType.Image).as('photos'),
+          countByType(AssetType.Video).as('videos'),
+          sumUsage().as('usage'),
+          sumUsage(AssetType.Image).as('usagePhotos'),
+          sumUsage(AssetType.Video).as('usageVideos'),
+          countByType(AssetType.Image, true).as('copyPhotos'),
+          countByType(AssetType.Video, true).as('copyVideos'),
+          sumUsage(undefined, true).as('copyUsage'),
+          sumUsage(AssetType.Image, true).as('copyUsagePhotos'),
+          sumUsage(AssetType.Video, true).as('copyUsageVideos'),
+          eb
+            .selectFrom('session')
+            .select((sessionEb) => sessionEb.fn.max('session.updatedAt').as('lastActiveAt'))
+            .whereRef('session.userId', '=', 'user.id')
+            .as('lastActiveAt'),
+        ];
+      })
+      .groupBy('user.id')
+      .orderBy('user.createdAt', 'asc')
+      .execute();
   }
+
   @GenerateSql()
   async getCount(): Promise<number> {
-    const result = await this.db
+    const row = await this.db
       .selectFrom('user')
       .select((eb) => eb.fn.countAll().as('count'))
       .where('user.deletedAt', 'is', null)
       .executeTakeFirstOrThrow();
-    return Number(result.count);
+    return Number(row.count);
   }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER] })
   async updateUsage(id: string, delta: number): Promise<void> {
     await this.db
@@ -1270,22 +1237,29 @@ export class UserRepository {
       .where('user.deletedAt', 'is', null)
       .execute();
   }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async syncUsage(id?: string) {
-    const query = this.db
+    await this.db
       .updateTable('user')
       .set({
         quotaUsageInBytes: (eb) =>
           eb
             .selectFrom('asset')
             .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-            .select((eb) => eb.fn.coalesce(eb.fn.sum<number>(originalBytes), eb.lit(0)).as('usage'))
+            .select((innerEb) =>
+              innerEb.fn.coalesce(innerEb.fn.sum<number>(totalAssetOriginalBytes), innerEb.lit(0)).as('usage'),
+            )
             .where('asset.libraryId', 'is', null)
             .where('asset.ownerId', '=', eb.ref('user.id')),
         updatedAt: new Date(),
       })
       .where('user.deletedAt', 'is', null)
-      .$if(id !== undefined, (eb) => eb.where('user.id', '=', asUuid(id!)));
-    await query.execute();
+      .$if(id !== undefined, (qb) => qb.where('user.id', '=', asUuid(id!)))
+      .execute();
+  }
+
+  private guardianDb() {
+    return this.db.withTables<UserGuardianTables>();
   }
 }

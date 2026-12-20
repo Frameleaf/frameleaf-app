@@ -15,7 +15,6 @@ import { recordSyncIdentity, releaseSyncClaim } from 'src/repositories/icloud-id
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import { DB } from 'src/schema/index.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import {
   parseICloudAlbum,
   parseICloudRelation,
@@ -1069,8 +1068,8 @@ export class ICloudSyncRepository {
         return claimed;
       }
 
-      const maxConcurrency = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_CONCURRENCY') ?? ICLOUD_MAX_CONCURRENCY);
-      const maxStagingBytes = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
+      const maxConcurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
+      const maxStagingBytes = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
       // Match service configuration validation: malformed administrator limits deny
       // new admission. Already committed cleanup above must remain recoverable.
       if (

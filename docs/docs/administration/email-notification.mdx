@@ -1,48 +1,49 @@
 # Email Notifications
 
-Frameleaf supports the option to send notifications via Email for the following events:
+Frameleaf can dispatch transactional emails for key account and sharing events:
 
-- Creating a new user
-- Notifying a user when they get added to a shared album
-- Informing other users about the addition of new assets to a shared album
+- New account invitations and welcome notices
+- Shared album invitations
+- New photos or videos added to a shared album
 
-## SMTP settings
+## Configuring SMTP Delivery {#smtp-settings}
 
-Open **Settings → Notifications → Email delivery** on the web and enter the details of your SMTP server.
+Navigate to **Settings → Notifications → Email delivery** in the web app and enter your mail server host, port, security mode, sender address, and credentials.
 
-You can use [this guide](/guides/smtp-gmail) to use Gmail's SMTP server.
+For provider-specific setup instructions, see:
 
-You can use [this guide](/guides/smtp-microsoft365) to use Microsoft's SMTP server.
+- [Gmail SMTP guide](/guides/smtp-gmail)
+- [Microsoft 365 SMTP guide](/guides/smtp-microsoft365)
 
-## Links in emails
+## Links in Emails {#links-in-emails}
 
-Emails link back to your server (the album, or the sign-in page for a new account) using the first address the server knows:
+Outgoing messages link recipients back to your server (for example to open an album or complete sign-in) using the highest-priority address configured:
 
-1. The **Public server URL** set in **Settings → Frameleaf Cloud → Remote access** (`server.externalDomain` in a config file). It needs no cloud link or plan.
-2. For a server linked to Frameleaf Cloud, the HTTPS address Frameleaf Cloud published for it.
+1. **Public server URL** from **Settings → Frameleaf Cloud → Remote access** (`server.externalDomain` in a config file). This works standalone without linking to Frameleaf Cloud.
+2. The published HTTPS endpoint assigned to a server linked with Frameleaf Cloud.
 
-When the server has neither, emails are sent without a link and ask the recipient to open Frameleaf on their server instead. Set a Public server URL if you want links in emails. Without either address, a link inserted into custom wording (`{baseUrl}` in a config file template) is left out, so links built from it become relative and don't work in email; set a Public server URL before using it.
+If neither address is configured, Frameleaf sends emails without clickable links and instructs recipients to open the server directly. Custom templates that reference `{baseUrl}` will render broken relative URLs unless one of these addresses is configured first.
 
-## User's notifications settings
+## Per-User Notification Preferences {#users-notifications-settings}
 
-Each person manages their own emails in **Settings → Notifications → Emails you receive** on the web:
+Individual users control their own inbox preferences under **Settings → Notifications → Emails you receive**:
 
-- **Send me emails**: turns all of their email notifications on or off.
-- **When someone shares with you**: an email when albums and photos are shared with them.
-- **Album updates**: an email when an album shared with them gets new photos.
+- **Send me emails:** Master switch for all email notifications.
+- **When someone shares with you:** Alerts when albums or media are shared with the account.
+- **Album updates:** Digests when collaborators add items to shared albums.
 
-Save the changes after changing these options.
+Click **Save** after modifying any toggle.
 
-## Notification templates
+## Customizing Email Templates {#notification-templates}
 
-In **Settings → Notifications → Email delivery**, **The emails themselves** lets you change the wording of the **Welcome email**, the **Album invitation email** and the **Album update email**. Write the text and use **Insert** to add the person's name, the album name, a link and so on; **Preview with sample names** shows the result. Leaving it empty uses the standard wording.
+Under **Settings → Notifications → Email delivery → The emails themselves**, administrators can customize the copy of the **Welcome email**, **Album invitation email**, and **Album update email**. Use **Insert** to place dynamic fields (recipient name, album title, server link) and **Preview with sample names** to check rendering. Clearing a custom template restores Frameleaf's default copy.
 
-In a [config file](/install/config-file) the same emails are the HTML templates under `templates.email`, where inserted items are written as tags:
+When managing configuration through a [config file](/install/config-file), supply HTML templates under `templates.email` with these placeholders:
 
-| Template               | Available tags                                                             |
+| Template               | Supported placeholders                                                     |
 | ---------------------- | -------------------------------------------------------------------------- |
 | Welcome email template | `{username}`, `{password}`, `{displayName}`, `{baseUrl}`                   |
 | Invite album template  | `{senderName}`, `{recipientName}`, `{albumId}`, `{albumName}`, `{baseUrl}` |
 | Update album template  | `{recipientName}`, `{albumId}`, `{albumName}`, `{baseUrl}`                 |
 
-The welcome email never contains the new account's password, so `{password}` is always empty. Tell the person their password yourself, or create the account with an emailed link so they choose their own.
+For security, welcome emails never embed plaintext passwords—`{password}` always evaluates to an empty string. Deliver temporary passwords out of band, or create accounts with an emailed setup link so users choose their own password.

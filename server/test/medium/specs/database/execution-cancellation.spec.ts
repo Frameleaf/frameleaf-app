@@ -38,7 +38,7 @@ it('cancels underlying PostgreSQL work and rolls back before reusing its connect
 }, 10_000);
 
 it('terminates a real PostgreSQL session when cleanup hangs, releasing its advisory lock before restart', async () => {
-  const connection = { connectionType: 'url' as const, url: process.env.IMMICH_TEST_POSTGRES_URL! };
+  const connection = { connectionType: 'url' as const, url: process.env.FRAMELEAF_TEST_POSTGRES_URL! };
   const restarted = Promise.withResolvers<void>();
   const restart = vi.fn(() => restarted.resolve());
   const client = boundExecutionReservations(createPostgres({ maxConnections: 1, connection }), restart);
@@ -85,7 +85,7 @@ it('terminates a real PostgreSQL session when cleanup hangs, releasing its advis
 }, 10_000);
 
 it('bounds real exhausted-pool waiters and releases late grants without executing cancelled work', async () => {
-  const connection = { connectionType: 'url' as const, url: process.env.IMMICH_TEST_POSTGRES_URL! };
+  const connection = { connectionType: 'url' as const, url: process.env.FRAMELEAF_TEST_POSTGRES_URL! };
   const client = boundExecutionReservations(createPostgres({ maxConnections: 1, connection }), vi.fn());
   const controller = new AbortController();
   try {
@@ -174,7 +174,7 @@ it('releases video frame locks after cancellation without permitting further ord
 }, 10_000);
 
 it('grants the next reservation after one whose own connect was refused (FL-1845)', async () => {
-  const target = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const target = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   // The first connection is told there are too many clients; every later one reaches PostgreSQL.
   const fields = Buffer.from('SFATAL\0C53300\0Msorry, too many clients already\0\0');
   const refusal = Buffer.alloc(5);
@@ -208,7 +208,7 @@ it('grants the next reservation after one whose own connect was refused (FL-1845
 }, 15_000);
 
 it('keeps the pool when a transaction loses its session (FL-1845)', async () => {
-  const connection = { connectionType: 'url' as const, url: process.env.IMMICH_TEST_POSTGRES_URL! };
+  const connection = { connectionType: 'url' as const, url: process.env.FRAMELEAF_TEST_POSTGRES_URL! };
   const restart = vi.fn();
   const client = boundExecutionReservations(createPostgres({ maxConnections: 1, connection }), restart);
   const observer = createPostgres({ maxConnections: 1, connection });

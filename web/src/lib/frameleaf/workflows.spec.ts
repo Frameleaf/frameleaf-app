@@ -24,7 +24,7 @@ import {
 } from '$lib/frameleaf/workflows';
 
 const method = (name: string, schema?: Record<string, unknown>, uiHints: string[] = []): PluginMethodResponseDto => ({
-  key: `immich-plugin-core#${name}`,
+  key: `frameleaf-plugin-core#${name}`,
   name,
   title: name,
   description: '',
@@ -62,7 +62,7 @@ const imported = {
   trigger: 'AssetCreate',
   source: 'another-server',
   steps: [
-    { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'], future: 1 }, note: 'keep' },
+    { method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'], future: 1 }, note: 'keep' },
     { method: 'third-party#faces', config: { minimum: 2 }, enabled: false },
   ],
 };
@@ -122,7 +122,7 @@ describe('import and export', () => {
       steps: [
         {
           id: 'id-a',
-          method: 'immich-plugin-core#webhook',
+          method: 'frameleaf-plugin-core#webhook',
           config: { url: 'https://a.test' },
           enabled: true,
           extra: {},
@@ -130,7 +130,7 @@ describe('import and export', () => {
         },
         {
           id: 'id-b',
-          method: 'immich-plugin-core#webhook',
+          method: 'frameleaf-plugin-core#webhook',
           config: { url: 'https://b.test' },
           enabled: true,
           extra: {},
@@ -169,7 +169,7 @@ describe('import and export', () => {
   it('keeps the signed webhook id when editing its public JSON fields', () => {
     const draft = draftFromDocument({
       trigger: 'AssetCreate',
-      steps: [{ method: 'immich-plugin-core#webhook', config: { url: 'https://old.test' } }],
+      steps: [{ method: 'frameleaf-plugin-core#webhook', config: { url: 'https://old.test' } }],
     });
     draft.steps[0] = { ...draft.steps[0], id: 'signed-webhook', storedSecrets: ['secret'] };
 
@@ -186,7 +186,7 @@ describe('import and export', () => {
   it('refuses to replace a signed webhook when its JSON step id is removed', () => {
     const document = {
       trigger: 'AssetCreate',
-      steps: [{ method: 'immich-plugin-core#webhook', config: { url: 'https://old.test' } }],
+      steps: [{ method: 'frameleaf-plugin-core#webhook', config: { url: 'https://old.test' } }],
     };
     const draft = draftFromDocument(document);
     draft.steps[0] = { ...draft.steps[0], id: 'signed-webhook', storedSecrets: ['secret'] };
@@ -199,7 +199,7 @@ describe('import and export', () => {
       trigger: 'AssetCreate',
       enabled: true,
       steps: [
-        { method: 'immich-plugin-core#webhook', config: { url: 'https://h.test', headerValue: 'Bearer s3cret' } },
+        { method: 'frameleaf-plugin-core#webhook', config: { url: 'https://h.test', headerValue: 'Bearer s3cret' } },
       ],
     });
     const exported = exportDraft(draft);
@@ -238,11 +238,11 @@ describe('workflowProblems', () => {
 
   it('lets a Frameleaf event feed only the webhook step (FL-819)', () => {
     const events = [{ trigger: 'CloudBackupFailed', event: 'cloud.backup.failed' }];
-    const hook = step('immich-plugin-core#webhook', { url: 'https://hooks.example.test' });
+    const hook = step('frameleaf-plugin-core#webhook', { url: 'https://hooks.example.test' });
     expect(workflowProblems(draft([hook], 'CloudBackupFailed'), methods, triggers, events)).toEqual([]);
     expect(
       workflowProblems(
-        draft([step('immich-plugin-core#assetTypeFilter', { allowedTypes: ['IMAGE'] }), hook], 'CloudBackupFailed'),
+        draft([step('frameleaf-plugin-core#assetTypeFilter', { allowedTypes: ['IMAGE'] }), hook], 'CloudBackupFailed'),
         methods,
         triggers,
         events,
@@ -268,7 +268,7 @@ describe('workflowProblems', () => {
   it('reports an unknown method and keeps checking the other steps', () => {
     expect(
       workflowProblems(
-        draft([step('third-party#faces', {}), step('immich-plugin-core#webhook', {})]),
+        draft([step('third-party#faces', {}), step('frameleaf-plugin-core#webhook', {})]),
         methods,
         triggers,
       ),
@@ -280,24 +280,24 @@ describe('workflowProblems', () => {
 
   it('follows the installed schema when it changes', () => {
     const config = { url: 'https://h.test', retries: 5 };
-    expect(workflowProblems(draft([step('immich-plugin-core#webhook', config)]), methods, triggers)).toEqual([
+    expect(workflowProblems(draft([step('frameleaf-plugin-core#webhook', config)]), methods, triggers)).toEqual([
       { step: 0, message: expect.stringContaining('outside the allowed range') },
     ]);
     const relaxed = [method('webhook', { type: 'object', properties: { url: { type: 'string' } } })];
-    expect(workflowProblems(draft([step('immich-plugin-core#webhook', config)]), relaxed, triggers)).toEqual([]);
+    expect(workflowProblems(draft([step('frameleaf-plugin-core#webhook', config)]), relaxed, triggers)).toEqual([]);
   });
 
   it('counts a stored credential as present', () => {
     const schema = { type: 'object', properties: { headerValue: { type: 'string' } }, required: ['headerValue'] };
     const secretMethods = [method('webhook', schema)];
     expect(
-      workflowProblems(draft([step('immich-plugin-core#webhook', {}, ['headerValue'])]), secretMethods, triggers),
+      workflowProblems(draft([step('frameleaf-plugin-core#webhook', {}, ['headerValue'])]), secretMethods, triggers),
     ).toEqual([]);
-    expect(workflowProblems(draft([step('immich-plugin-core#webhook', {})]), secretMethods, triggers)).toHaveLength(1);
+    expect(workflowProblems(draft([step('frameleaf-plugin-core#webhook', {})]), secretMethods, triggers)).toHaveLength(1);
   });
 
   it('finds versioned method names', () => {
-    expect(findMethod(methods, 'immich-plugin-core@2.0.1#webhook')?.name).toBe('webhook');
+    expect(findMethod(methods, 'frameleaf-plugin-core@2.0.1#webhook')?.name).toBe('webhook');
   });
 });
 

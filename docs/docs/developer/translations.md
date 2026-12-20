@@ -1,21 +1,31 @@
-# Translations
+# Localization and Translations
 
-Frameleaf translations are contributed by pull request to the [Frameleaf repository](https://github.com/Frameleaf/frameleaf-app). English (`i18n/en.json`) is the source; every other language has its own file in `i18n/`, named by its language code.
+All Frameleaf UI strings, server notifications, and transactional email templates are translated via pull requests in the [Frameleaf repository](https://github.com/Frameleaf/frameleaf-app). English (`i18n/en.json`) serves as the canonical web catalog, with each target locale stored in its own JSON file under `i18n/`.
 
-## Contributing translations
+## Adding or Updating Translations {#contributing-translations}
 
-1. Copy the repository to your GitHub account and create a branch for your translation.
-2. Add or update the file for your language in `i18n/`, using the keys from `i18n/en.json`. The languages offered in Settings must contain every English key: `en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `sv`, `da` and `nb_NO`. Add translations for all of these when adding a message. Other language files may be incomplete and fall back to English.
-3. Open a pull request against the repository describing the language and what changed.
+1. Fork the repository and create a branch for your translation updates.
+2. Edit the target locale files under `i18n/`, matching keys defined in `i18n/en.json`. Every language exposed in Settings must stay 100% complete across all English keys: `en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `sv`, `da`, and `nb_NO`. Whenever a pull request adds or rewords a user-facing string, ship all ten translations in the same PR.
+3. Open a pull request summarizing the languages and strings updated.
 
-Keep argument names, rich-text tags and select values unchanged. Translate complete messages rather than joining translated fragments, and use the target language's plural forms. Preserve product names, URLs and code examples. Portuguese (`pt`) uses European Portuguese; `nb_NO` uses Norwegian Bokmål.
+**Translation rules:**
 
-Run `pnpm --filter frameleaf-web exec vitest run src/lib/i18n.spec.ts src/lib/i18n-catalogues.spec.ts` to check language loading, completeness and message compatibility. These checks also run in the web test suite.
+- Preserve argument names, rich-text tags, and `select` option keys untouched.
+- Translate whole sentences rather than concatenating fragments, using natural plural forms for each language.
+- Leave product names (such as `Frameleaf`), URLs, and code snippets in English and uninflected.
+- Use European Portuguese for `pt` and Norwegian Bokmål for `nb_NO`.
 
-Server-generated account notifications use the English templates in `server/src/utils/notification-locale.ts` and the translated templates in `server/src/utils/notification-translations.json`. Add every offered language when adding a notification template, using `nb-NO` for Bokmål. These templates use simple `{argument}` replacement, not ICU. Keep their placeholders unchanged and run the server's `notification-locale.spec.ts` tests. Choosing a language in setup or Settings also saves the language for future account notifications. An account that has never chosen one takes the language the app is shown in, the first time the app opens in a language other than English. Device-specific notification preferences remain separate.
+Verify web catalog completeness and message syntax with:
 
-Emails the server sends use the English text in `server/src/emails/translations/en.json` and the translations in `server/src/emails/translations/locales.json`, keyed by the same language codes as notifications. They are written in the account's notification language, and in English for an account that has none yet. Like notifications, they use simple `{argument}` replacement. Add every offered language when adding an email message and run the server's `email.repository.spec.ts` tests. An administrator's own email wording, and gallery emails to a studio's clients, are sent as written.
+```bash
+pnpm --filter frameleaf-web exec vitest run src/lib/i18n.spec.ts src/lib/i18n-catalogues.spec.ts
+```
 
-## International message format
+### Server Notifications and Transactional Emails
 
-Plurals, numbers, dates and other locale specific message formats can be handled by using the [ICU message format](https://unicode-org.github.io/icu/userguide/format_parse/messages/). Internally, this is handled by the [intl-messageformat](https://www.npmjs.com/package/intl-messageformat) library. Their [documentation](https://formatjs.io/docs/intl-messageformat/) includes common, editable examples via a "live editor" feature, which can be useful to test and debug message formats.
+- **Account notifications:** Canonical English templates live in `server/src/utils/notification-locale.ts`, and translations live in `server/src/utils/notification-translations.json` (note the hyphenated `nb-NO` key for Bokmål). Notification templates use simple `{placeholder}` substitution rather than ICU syntax. Keep every offered locale updated and verify with `notification-locale.spec.ts`. Selecting a language during setup or in Settings saves the account's notification language; accounts without an explicit choice inherit the first non-English language opened in the app.
+- **Server emails:** English strings live in `server/src/emails/translations/en.json`, with translations in `server/src/emails/translations/locales.json` using the same locale keys and `{placeholder}` format as notifications. Update all offered locales together and verify with `email.repository.spec.ts`. Custom administrator email copy and studio client gallery emails are delivered verbatim.
+
+## ICU Message Syntax {#international-message-format}
+
+Web translations format plurals, numbers, and dates using [ICU MessageFormat](https://unicode-org.github.io/icu/userguide/format_parse/messages/), parsed at runtime by [`intl-messageformat`](https://www.npmjs.com/package/intl-messageformat). Use the interactive examples in the [FormatJS documentation](https://formatjs.io/docs/intl-messageformat/) to validate complex plural or select expressions.

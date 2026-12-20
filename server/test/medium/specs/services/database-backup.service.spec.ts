@@ -32,7 +32,7 @@ const ROUTINE = /^frameleaf-db-backup-\d{8}T\d{6}-v[\d.]+-pg\d+(?:\.\d+)*(?:(?:a
 const currentDatabase = async (db: Kysely<DB>) =>
   (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows[0]!.name;
 
-const urlFor = (database: string) => canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, database);
+const urlFor = (database: string) => canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, database);
 
 const gunzipText = async (file: string) => {
   let text = '';

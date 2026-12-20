@@ -1,62 +1,60 @@
-import {
-  BeforeUpdateTrigger,
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { UpdateIdColumn } from 'src/decorators.js';
-import { session_updated_at } from 'src/schema/functions.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
+import * as fn from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table({ name: 'session' })
-@BeforeUpdateTrigger({ name: 'session_updatedAt', scope: 'row', function: session_updated_at })
-export class SessionTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+const UPDATED_AT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  name: 'session_updatedAt',
+  scope: 'row',
+  function: fn.session_updated_at,
+};
 
-  @Column({ type: 'bytea', index: true })
+/** Frameleaf 1.4.0 authenticated device sessions, lock PIN windows, and OAuth token linkage. */
+@sql.Table({ name: 'session' })
+@sql.BeforeUpdateTrigger(UPDATED_AT_TRIGGER)
+export class SessionTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  @sql.Column({ type: 'bytea', index: true })
   token!: Buffer;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  expiresAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  expiresAt!: sql.Timestamp | null;
 
-  @ForeignKeyColumn(() => UserTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   userId!: string;
 
-  @ForeignKeyColumn(() => SessionTable, { onUpdate: 'CASCADE', onDelete: 'CASCADE', nullable: true })
+  @sql.ForeignKeyColumn(() => SessionTable, { nullable: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   parentId!: string | null;
 
-  @Column({ default: '' })
-  deviceType!: Generated<string>;
+  @sql.Column({ type: 'character varying', default: '' })
+  deviceType!: sql.Generated<string>;
 
-  @Column({ default: '' })
-  deviceOS!: Generated<string>;
+  @sql.Column({ type: 'character varying', default: '' })
+  deviceOS!: sql.Generated<string>;
 
-  @Column({ nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   appVersion!: string | null;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 
-  @Column({ type: 'boolean', default: false })
-  isPendingSyncReset!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isPendingSyncReset!: sql.Generated<boolean>;
 
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  pinExpiresAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  pinExpiresAt!: sql.Timestamp | null;
 
-  @Column({ nullable: true, index: true })
+  @sql.Column({ type: 'character varying', nullable: true, index: true })
   oauthSid!: string | null;
 
-  @Column({ nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   oauthBearerToken!: string | null;
 }

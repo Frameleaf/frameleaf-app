@@ -1,12 +1,12 @@
-import esbuild from 'esbuild';
+import { build } from 'esbuild';
 
-esbuild.build({
+await build({
   entryPoints: ['src/index.ts', 'src/cli.ts', 'src/host-functions.ts'],
   outdir: 'dist',
   bundle: true,
-  sourcemap: false,
-  minify: false,
   format: 'esm',
   platform: 'node',
   target: ['es2020'],
+  sourcemap: false,
+  minify: false,
 });

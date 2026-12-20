@@ -13,7 +13,6 @@ import { ICloudConnection, ICloudResource } from 'src/repositories/icloud-sync.r
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { DB } from 'src/schema/index.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { identityRoleOf, parseCloudIdentifier } from 'src/utils/icloud-identity.js';
 import { resourcesForICloudAsset } from 'src/utils/icloud-records.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -627,8 +626,8 @@ export class ICloudAuditRepository {
         FROM public.icloud_resource WHERE "connectionId"=${connection.id}::uuid AND status NOT IN ('finalized','removed')`.execute(
         db,
       );
-      const globalLimit = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_STAGING_BYTES') ?? 100 * 1024 ** 3);
-      const concurrency = Number(readAliasedEnv('FRAMELEAF_ICLOUD_MAX_CONCURRENCY') ?? ICLOUD_MAX_CONCURRENCY);
+      const globalLimit = Number(process.env.FRAMELEAF_ICLOUD_MAX_STAGING_BYTES || 100 * 1024 ** 3);
+      const concurrency = Number(process.env.FRAMELEAF_ICLOUD_MAX_CONCURRENCY || ICLOUD_MAX_CONCURRENCY);
       const {
         rows: [global],
       } = await sql<{

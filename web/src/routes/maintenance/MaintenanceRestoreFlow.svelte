@@ -2,18 +2,18 @@
   import RestoreFlowDetectInstall from './RestoreFlowDetectInstall.svelte';
   import RestoreFlowSelectBackup from './RestoreFlowSelectBackup.svelte';
 
-  type Props = {
+  interface RestoreFlowProps {
     end: () => void;
     expectedVersion: string;
-  };
+  }
 
-  const { end, expectedVersion }: Props = $props();
+  let { end, expectedVersion }: RestoreFlowProps = $props();
 
-  let stage = $state(0);
+  let activeStep = $state<'detect' | 'select'>('detect');
 </script>
 
-{#if stage === 0}
-  <RestoreFlowDetectInstall next={() => stage++} {end} />
+{#if activeStep === 'detect'}
+  <RestoreFlowDetectInstall next={() => (activeStep = 'select')} {end} />
 {:else}
-  <RestoreFlowSelectBackup previous={() => stage--} {end} {expectedVersion} />
+  <RestoreFlowSelectBackup previous={() => (activeStep = 'detect')} {end} {expectedVersion} />
 {/if}

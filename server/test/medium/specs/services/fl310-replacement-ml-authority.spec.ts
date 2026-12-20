@@ -341,7 +341,7 @@ describe('FL310 replacement ML authority regression', () => {
           .set({ origin: 'default', destinationId: replacementRow.id })
           .where('workload', '=', MlWorkload.Enrichment)
           .execute();
-        const connection = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+        const connection = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
         const { stdout: containerOutput } = await execute('docker', [
           'ps',
           '--filter',
@@ -504,7 +504,7 @@ describe('FL310 replacement ML authority regression', () => {
         expect(workers[1].bodies).toHaveLength(0);
         expect(workers[0].bodies).toHaveLength(2);
         expect(worker.getLocalUrls()).toEqual([replacement]);
-        const restartUrl = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+        const restartUrl = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
         restartUrl.pathname = `/${replacementName}`;
         const { stdout: restarted } = await execute(
           process.execPath,
@@ -512,7 +512,7 @@ describe('FL310 replacement ML authority regression', () => {
           {
             env: {
               ...process.env,
-              IMMICH_TEST_POSTGRES_URL: restartUrl.href,
+              FRAMELEAF_TEST_POSTGRES_URL: restartUrl.href,
               FRAMELEAF_CONFIG_FILE: mode === 'file' ? filename : undefined,
               IMMICH_CONFIG_FILE: undefined,
               FRAMELEAF_LOG_LEVEL: 'fatal',

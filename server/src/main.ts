@@ -1,36 +1,61 @@
-/** Load replacement-local recovery authority before any application/configuration import. */
-async function start() {
-  const command = process.argv[2];
-  if ((command === 'frameleaf-admin' || command === 'immich-admin') && process.argv[3] === 'prepare-library-import') {
-    const [option, path, ...rest] = process.argv.slice(4);
-    if (option !== '--config' || !path || rest.length > 0) throw new Error('Invalid preparation arguments');
-    const { prepareLibraryImport } = await import('./library-import/prepare-command.js');
-    console.log(JSON.stringify(await prepareLibraryImport(path)));
-    return;
+const ADMIN_COMMAND = 'frameleaf-admin';
+
+async function handlePrepareLibraryImport(args: string[]): Promise<void> {
+  const [flag, configPath, ...trailing] = args;
+  if (flag !== '--config' || !configPath || trailing.length > 0) {
+    throw new Error('Invalid preparation arguments');
   }
-  if ((command === 'frameleaf-admin' || command === 'immich-admin') && process.argv[3] === 'import-library') {
-    const { loadLibraryImportConfig, parseLibraryImportArguments } = await import('./library-import/command-input.js');
-    const { enterImportExecutionLock } = await import('./library-import/execution-lock.js');
-    const args = parseLibraryImportArguments(process.argv.slice(4));
-    const config = await loadLibraryImportConfig(args.configPath);
-    if (!(await enterImportExecutionLock(config.stateDirectory))) return;
-  }
-  if ((command === 'frameleaf-admin' || command === 'immich-admin') && process.argv[3] === 'buddy-backup') {
-    // FL-509: the offline command reports its own safe messages and usage; binding failures stay generic.
-    const { runBuddyBackupCommand } = await import('./utils/buddy-backup-offline.js');
-    await runBuddyBackupCommand(process.argv.slice(4));
-    return;
-  }
-  // Other admin/deprecated commands retain their existing dispatch, without an overlay.
-  if (!command) {
+  const { prepareLibraryImport } = await import('./library-import/prepare-command.js');
+  const outcome = await prepareLibraryImport(configPath);
+  console.log(JSON.stringify(outcome));
+}
+
+async function acquireLibraryImportLock(args: string[]): Promise<boolean> {
+  const { loadLibraryImportConfig, parseLibraryImportArguments } = await import('./library-import/command-input.js');
+  const { enterImportExecutionLock } = await import('./library-import/execution-lock.js');
+  const parsed = parseLibraryImportArguments(args);
+  const config = await loadLibraryImportConfig(parsed.configPath);
+  return enterImportExecutionLock(config.stateDirectory);
+}
+
+async function handleBuddyBackup(args: string[]): Promise<void> {
+  const { runBuddyBackupCommand } = await import('./utils/buddy-backup-offline.js');
+  await runBuddyBackupCommand(args);
+}
+
+/** Frameleaf 1.4.0 process entrypoint dispatching offline admin subcommands and server supervision. */
+async function launch(): Promise<void> {
+  const [command, subcommand, ...rest] = process.argv.slice(2);
+
+  if (command === ADMIN_COMMAND) {
+    switch (subcommand) {
+      case 'prepare-library-import': {
+        await handlePrepareLibraryImport(rest);
+        return;
+      }
+      case 'import-library': {
+        if (!(await acquireLibraryImportLock(rest))) {
+          return;
+        }
+        break;
+      }
+      case 'buddy-backup': {
+        await handleBuddyBackup(rest);
+        return;
+      }
+      default: {
+        break;
+      }
+    }
+  } else if (!command) {
     const { loadBuddyBootBinding } = await import('./utils/buddy-boot-binding.js');
     await loadBuddyBootBinding();
   }
+
   await import('./supervisor.js');
 }
 
-void start().catch(() => {
-  // Never print private paths, historical values, parser issues or secret-derived digests.
+void launch().catch(() => {
   console.error('Frameleaf startup configuration could not be validated');
   process.exitCode = 1;
 });

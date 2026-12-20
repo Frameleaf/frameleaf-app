@@ -5,29 +5,26 @@ import type {
   WorkflowType,
 } from '@frameleaf/sdk';
 
-type DeepPartial<T> = T extends Date
+type RecursivePartial<T> = T extends Date
   ? T
   : T extends Record<string, unknown>
-    ? { [K in keyof T]?: DeepPartial<T[K]> }
-    : T extends Array<infer R>
-      ? DeepPartial<R>[]
+    ? { [K in keyof T]?: RecursivePartial<T[K]> }
+    : T extends Array<infer Item>
+      ? Array<RecursivePartial<Item>>
       : T;
 
 /**
- * FL-819: the event types a step can run on. `EventV1` (a Frameleaf event, such as a finished Studio
- * export) is not in the published `WorkflowType` enum, whose closed list older native apps decode, so
- * it is named here as a plain string.
+ * Event payload types supported by workflow steps.
+ * `EventV1` covers Frameleaf-native system events without altering the published `WorkflowType` enum.
  */
 export type WorkflowEventType = `${WorkflowType}` | 'EventV1';
 
 export type WorkflowEventMap = {
   AssetV1: AssetV1;
   EventV1: EventV1;
-  // [WorkflowType.AssetPersonV1]: AssetPersonV1;
 } & { [K in WorkflowEventType]: unknown };
 
-export type WorkflowEventData<T extends WorkflowEventType> =
-  WorkflowEventMap[T];
+export type WorkflowEventData<T extends WorkflowEventType> = WorkflowEventMap[T];
 
 export enum WorkflowTrigger {
   AssetCreate = 'AssetCreate',
@@ -35,28 +32,24 @@ export enum WorkflowTrigger {
   Schedule = 'Schedule',
   AssetMetadataExtraction = 'AssetMetadataExtraction',
   AssetTagged = 'AssetTagged',
-  // PersonRecognized = 'PersonRecognized',
-  // FL-819: Frameleaf events. They run `EventV1` steps (only the webhook) and are listed by the
-  // automation discovery endpoint in `eventTriggers`, never in the published `WorkflowTrigger` enum.
   StudioExportCompleted = 'StudioExportCompleted',
   CloudBackupCompleted = 'CloudBackupCompleted',
   CloudBackupFailed = 'CloudBackupFailed',
   ClientsGalleryApproved = 'ClientsGalleryApproved',
   CloudJobCompleted = 'CloudJobCompleted',
-  // FL-1974: photo triggers newer than the published enum; discovery lists them in `photoTriggers`
   PersonNamed = 'PersonNamed',
   AssetFavorited = 'AssetFavorited',
   AssetAddedToAlbum = 'AssetAddedToAlbum',
 }
 
-/** FL-1974: triggers for photos kept out of the published `WorkflowTrigger` enum, so strict clients never meet them. */
+/** Photo triggers advertised via discovery rather than the legacy closed `WorkflowTrigger` enum. */
 export const NEWER_PHOTO_TRIGGERS = [
   WorkflowTrigger.PersonNamed,
   WorkflowTrigger.AssetFavorited,
   WorkflowTrigger.AssetAddedToAlbum,
 ] as const;
 
-/** FL-819: the triggers that are Frameleaf events rather than something that happened to a photo. */
+/** Frameleaf-native event triggers that dispatch `EventV1` payloads. */
 export const FRAMELEAF_EVENT_TRIGGERS = [
   WorkflowTrigger.StudioExportCompleted,
   WorkflowTrigger.CloudBackupCompleted,
@@ -66,6 +59,18 @@ export const FRAMELEAF_EVENT_TRIGGERS = [
 ] as const;
 
 export type FrameleafEventTrigger = (typeof FRAMELEAF_EVENT_TRIGGERS)[number];
+
+export type ConfigValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ConfigValue[]
+  | { [key: string]: ConfigValue };
+
+export type WorkflowStepConfig = {
+  [key: string]: ConfigValue;
+};
 
 export type WorkflowEventPayload<
   T extends WorkflowEventType,
@@ -83,33 +88,52 @@ export type WorkflowEventPayload<
   };
 };
 
-export type WorkflowChanges<T extends WorkflowEventType> = DeepPartial<
-  WorkflowEventData<T>
->;
+export type WorkflowChanges<T extends WorkflowEventType> = RecursivePartial<WorkflowEventData<T>>;
 
 export type WorkflowResponse<T extends WorkflowEventType> = {
   workflow?: {
-    /** stop the workflow */
+    /** Set to `false` to halt subsequent steps in the workflow. */
     continue?: boolean;
   };
   changes?: WorkflowChanges<T>;
-  /** data to be passed to the next workflow step */
+  /** Key-value data forwarded to downstream workflow steps. */
   data?: Record<string, unknown>;
-  /** update step config */
+  /** Updated configuration persisted for this step. */
   config?: WorkflowStepConfig;
 };
 
-export type WorkflowStepConfig = {
-  [key: string]: ConfigValue;
+export type AssetExifV1 = {
+  make: string | null;
+  model: string | null;
+  exifImageWidth: number | null;
+  exifImageHeight: number | null;
+  fileSizeInByte: number | null;
+  orientation: string | null;
+  dateTimeOriginal: string | null;
+  modifyDate: string | null;
+  lensModel: string | null;
+  fNumber: number | null;
+  focalLength: number | null;
+  iso: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  description: string | null;
+  fps: number | null;
+  exposureTime: string | null;
+  livePhotoCID: string | null;
+  timeZone: string | null;
+  projectionType: string | null;
+  profileDescription: string | null;
+  colorspace: string | null;
+  bitsPerSample: number | null;
+  autoStackId: string | null;
+  rating: number | null;
+  tags: string[] | null;
+  updatedAt: string | null;
 };
-
-export type ConfigValue =
-  | string
-  | number
-  | boolean
-  | null
-  | ConfigValue[]
-  | { [key: string]: ConfigValue };
 
 export type AssetV1 = {
   asset: {
@@ -120,7 +144,7 @@ export type AssetV1 = {
     fileCreatedAt: string;
     fileModifiedAt: string;
     isFavorite: boolean;
-    checksum: Buffer; // sha1 checksum
+    checksum: Buffer;
     livePhotoVideoId: string | null;
     updatedAt: string;
     createdAt: string;
@@ -135,58 +159,20 @@ export type AssetV1 = {
     visibility: AssetVisibility;
     isEdited: boolean;
     tags: TagResponseDto[];
-    exifInfo: {
-      make: string | null;
-      model: string | null;
-      exifImageWidth: number | null;
-      exifImageHeight: number | null;
-      fileSizeInByte: number | null;
-      orientation: string | null;
-      dateTimeOriginal: string | null;
-      modifyDate: string | null;
-      lensModel: string | null;
-      fNumber: number | null;
-      focalLength: number | null;
-      iso: number | null;
-      latitude: number | null;
-      longitude: number | null;
-      city: string | null;
-      state: string | null;
-      country: string | null;
-      description: string | null;
-      fps: number | null;
-      exposureTime: string | null;
-      livePhotoCID: string | null;
-      timeZone: string | null;
-      projectionType: string | null;
-      profileDescription: string | null;
-      colorspace: string | null;
-      bitsPerSample: number | null;
-      autoStackId: string | null;
-      rating: number | null;
-      tags: string[] | null;
-      updatedAt: string | null;
-    } | null;
+    exifInfo: AssetExifV1 | null;
   };
 };
 
 /**
- * FL-819: what a Frameleaf event sends. Each event lists its own `detail` fields; none names a Locked
- * or hidden photo, another account's data, a file path or a credential.
+ * Payload emitted for Frameleaf system events.
+ * Detail fields are intentionally restricted to safe, non-sensitive scalar values.
  */
 export type EventV1 = {
-  /** The event name, for example `cloud.backup.failed`. */
+  /** Event identifier, e.g. `cloud.backup.failed`. */
   event: string;
-  /** Stable for one occurrence: a receiver can ignore a second delivery with the same id. */
+  /** Idempotency identifier for this event occurrence. */
   deliveryId: string;
   occurredAt: string;
   subject: { kind: string; id: string; name: string | null };
   detail: Record<string, string | number | boolean | null>;
 };
-
-// export type AssetPersonV1 = AssetV1 & {
-//   person: {
-//     id: string;
-//     name: string;
-//   };
-// };

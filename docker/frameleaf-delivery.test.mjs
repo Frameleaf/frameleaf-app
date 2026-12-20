@@ -57,11 +57,11 @@ for (const [filename, project, rootless] of [
     const ml = config.services["frameleaf-machine-learning"];
     assert.equal(
       server.image,
-      "ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+      "ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
     );
     assert.equal(
       ml.image,
-      "ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+      "ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
     );
     assert.equal(server.container_name, "frameleaf_server");
     assert.equal(ml.container_name, "frameleaf_machine_learning");
@@ -517,7 +517,7 @@ test("Compose resolves all deployment files and hardware overlays without a daem
       "DB_PASSWORD=fixture-only",
       "DB_USERNAME=postgres",
       "DB_DATABASE_NAME=frameleaf",
-      "IMMICH_VERSION=frameleaf-v3.1.0-7",
+      "FRAMELEAF_VERSION=frameleaf-v3.1.0-7",
     ].join("\n");
     writeFileSync(resolve(directory, ".env"), env);
     // The isolated DOCKER_CONFIG keeps user credentials and contexts out of the run, but
@@ -589,7 +589,7 @@ test("Compose resolves all deployment files and hardware overlays without a daem
         "    extends:",
         "      file: hwaccel.ml.yml",
         "      service: cuda",
-        "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${IMMICH_VERSION}-cuda",
+        "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION}-cuda",
         "",
       ].join("\n"),
     );
@@ -608,24 +608,16 @@ test("Compose resolves all deployment files and hardware overlays without a daem
         .reservations.devices[0].driver,
       "nvidia",
     );
-    // FL-294: the .env above is an unchanged Immich one (IMMICH_VERSION). FRAMELEAF_VERSION is the
-    // name to use now and wins when both are set.
     for (const [versionLines, tag] of [
       [["FRAMELEAF_VERSION=frameleaf-v3.2.0-1"], "frameleaf-v3.2.0-1"],
-      [
-        [
-          "IMMICH_VERSION=frameleaf-v3.1.0-7",
-          "FRAMELEAF_VERSION=frameleaf-v3.2.0-1",
-        ],
-        "frameleaf-v3.2.0-1",
-      ],
+      [[], "latest"],
     ]) {
       writeFileSync(
         resolve(directory, ".env"),
         [
           ...env
             .split("\n")
-            .filter((line) => !line.startsWith("IMMICH_VERSION=")),
+            .filter((line) => !line.startsWith("FRAMELEAF_VERSION=")),
           ...versionLines,
         ].join("\n"),
       );

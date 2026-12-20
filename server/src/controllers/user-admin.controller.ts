@@ -26,7 +26,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.UsersAdmin)
 @Controller('admin/users')
 export class UserAdminController {
-  constructor(private service: UserAdminService) {}
+  constructor(private readonly userAdminService: UserAdminService) {}
+
+  // ---------------------------------------------------------------------------
+  // User Account Directory & Lifecycle
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.AdminUserRead, admin: true })
@@ -35,8 +39,8 @@ export class UserAdminController {
     description: 'Search for users.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchUsersAdmin(@Auth() auth: AuthDto, @Query() dto: UserAdminSearchDto): Promise<UserAdminResponseDto[]> {
-    return this.service.search(auth, dto);
+  searchUsersAdmin(@Auth() auth: AuthDto, @Query() query: UserAdminSearchDto): Promise<UserAdminResponseDto[]> {
+    return this.userAdminService.search(auth, query);
   }
 
   @Post()
@@ -46,8 +50,8 @@ export class UserAdminController {
     description: 'Create a new user.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createUserAdmin(@Auth() auth: AuthDto, @Body() createUserDto: UserAdminCreateDto): Promise<UserAdminResponseDto> {
-    return this.service.create(auth, createUserDto);
+  createUserAdmin(@Auth() auth: AuthDto, @Body() body: UserAdminCreateDto): Promise<UserAdminResponseDto> {
+    return this.userAdminService.create(auth, body);
   }
 
   @Get(':id')
@@ -57,8 +61,8 @@ export class UserAdminController {
     description: 'Retrieve  a specific user by their ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getUserAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserAdminResponseDto> {
-    return this.service.get(auth, id);
+  getUserAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<UserAdminResponseDto> {
+    return this.userAdminService.get(auth, params.id);
   }
 
   @Put(':id')
@@ -74,10 +78,10 @@ export class UserAdminController {
   })
   updateUserAdmin(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UserAdminUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: UserAdminUpdateDto,
   ): Promise<UserAdminResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.userAdminService.update(auth, params.id, body);
   }
 
   @Patch(':id')
@@ -85,23 +89,10 @@ export class UserAdminController {
   @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
   updateUserAdminV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UserAdminUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: UserAdminUpdateDto,
   ): Promise<UserAdminResponseDto> {
-    return this.service.update(auth, id, dto);
-  }
-
-  @Post(':id/password-link')
-  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Email a link to choose a password',
-    description:
-      'Email the person a single-use link (valid 7 days) to choose their own password. The administrator never sees it. Needs email to be set up and a public address.',
-    history: new HistoryBuilder().added('v3.2.1'),
-  })
-  sendUserPasswordLinkAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.sendPasswordLink(auth, id);
+    return this.userAdminService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -113,45 +104,40 @@ export class UserAdminController {
   })
   deleteUserAdmin(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UserAdminDeleteDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: UserAdminDeleteDto,
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<UserAdminResponseDto> {
-    return this.service.delete(auth, id, dto, loginDetails);
+    return this.userAdminService.delete(auth, params.id, body, loginDetails);
   }
 
-  @Get(':id/calendar-heatmap')
-  @Authenticated({ permission: Permission.AdminUserRead, admin: true })
+  @Post(':id/restore')
+  @Authenticated({ permission: Permission.AdminUserDelete, admin: true })
+  @HttpCode(HttpStatus.OK)
   @Endpoint({
-    summary: 'Retrieve calendar heatmap activity',
-    description: 'Retrieve activity counts for a specified period, in a calendar heatmap format.',
-    history: new HistoryBuilder().added('v3').stable('v3'),
+    summary: 'Restore a deleted user',
+    description: 'Restore a previously deleted user.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getUserCalendarHeatmapAdmin(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: CalendarHeatmapDto,
-  ): Promise<CalendarHeatmapResponseDto> {
-    return this.service.getCalendarHeatmap(auth, id, dto);
+  restoreUserAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<UserAdminResponseDto> {
+    return this.userAdminService.restore(auth, params.id);
   }
 
-  // FL-76: the account detail's Activity tab. What administrators did to this account and its
-  // libraries, newest first, recorded by the services that made each change.
-  // (A line comment: a JSDoc block here is published as the endpoint summary.)
-  @Get(':id/history')
-  @Authenticated({ permission: Permission.AdminUserRead, admin: true })
+  // ---------------------------------------------------------------------------
+  // Credentials, Sessions & Sign-In Recovery
+  // ---------------------------------------------------------------------------
+
+  @Post(':id/password-link')
+  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
+  @HttpCode(HttpStatus.NO_CONTENT)
   @Endpoint({
-    summary: 'Retrieve user history',
+    summary: 'Email a link to choose a password',
     description:
-      'What administrators did to a specific user and their libraries, newest first: account creation, profile, role, quota and storage label changes, password and PIN resets, signed-out devices, preference changes, deletion and restore, and library changes and scans. Page with `before` and `take`.',
-    history: new HistoryBuilder().added('v3').stable('v3'),
+      'Email the person a single-use link (valid 7 days) to choose their own password. The administrator never sees it. Needs email to be set up and a public address.',
+    history: new HistoryBuilder().added('v3.2.1'),
   })
-  getUserHistoryAdmin(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: UserAdminHistorySearchDto,
-  ): Promise<UserAdminHistoryResponseDto> {
-    return this.service.getHistory(auth, id, dto);
+  sendUserPasswordLinkAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.userAdminService.sendPasswordLink(auth, params.id);
   }
 
   @Get(':id/sessions')
@@ -161,14 +147,10 @@ export class UserAdminController {
     description: 'Retrieve all sessions for a specific user.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getUserSessionsAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SessionResponseDto[]> {
-    return this.service.getSessions(auth, id);
+  getUserSessionsAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<SessionResponseDto[]> {
+    return this.userAdminService.getSessions(auth, params.id);
   }
 
-  // FL-76: `SessionService.delete` only checks `Permission.AuthDeviceDelete` over the caller's
-  // own sessions, so an administrator could never revoke a foreign session through it. This is
-  // the explicit, audited admin path the account detail's Security tab needs instead.
-  // (A line comment: a JSDoc block here is published as the endpoint summary.)
   @Delete(':id/sessions/:sessionId')
   @Authenticated({ permission: Permission.AdminSessionDelete, admin: true })
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -177,8 +159,8 @@ export class UserAdminController {
     description: 'Delete a specific session for a specific user, signing that device out.',
     history: new HistoryBuilder().added('v3').stable('v3'),
   })
-  deleteUserSessionAdmin(@Auth() auth: AuthDto, @Param() { id, sessionId }: UserAdminSessionParamDto): Promise<void> {
-    return this.service.deleteSession(auth, id, sessionId);
+  deleteUserSessionAdmin(@Auth() auth: AuthDto, @Param() params: UserAdminSessionParamDto): Promise<void> {
+    return this.userAdminService.deleteSession(auth, params.id, params.sessionId);
   }
 
   @Get(':id/pin-code')
@@ -190,9 +172,9 @@ export class UserAdminController {
   })
   getUserPinCodeStateAdmin(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
+    @Param() params: UUIDParamDto,
   ): Promise<UserAdminPinCodeStateResponseDto> {
-    return this.service.getPinCodeState(auth, id);
+    return this.userAdminService.getPinCodeState(auth, params.id);
   }
 
   @Delete(':id/two-factor')
@@ -204,8 +186,8 @@ export class UserAdminController {
       'Turn off two-step sign-in for someone who lost their authenticator and recovery codes. Recorded in the account history.',
     history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
   })
-  resetUserTwoFactorAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.resetTwoFactor(auth, id);
+  resetUserTwoFactorAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.userAdminService.resetTwoFactor(auth, params.id);
   }
 
   @Post(':id/reset-sign-in')
@@ -217,8 +199,8 @@ export class UserAdminController {
       'For someone who can’t get in: emails them a link to choose a new password, removes their authenticator and passkeys, and signs out every session. Needs email set up on this server. Recorded in the account history.',
     history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
   })
-  resetUserSignInAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.resetSignIn(auth, id);
+  resetUserSignInAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.userAdminService.resetSignIn(auth, params.id);
   }
 
   @Delete(':id/passkeys')
@@ -230,8 +212,43 @@ export class UserAdminController {
       'Remove every passkey of someone who lost a device and can’t sign in to remove it. Sessions they started are signed out. Recorded in the account history.',
     history: new HistoryBuilder().added('v3.4.0').beta('v3.4.0'),
   })
-  removeUserPasskeysAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.removePasskeys(auth, id);
+  removeUserPasskeysAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.userAdminService.removePasskeys(auth, params.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Activity, Statistics & User Preferences
+  // ---------------------------------------------------------------------------
+
+  @Get(':id/calendar-heatmap')
+  @Authenticated({ permission: Permission.AdminUserRead, admin: true })
+  @Endpoint({
+    summary: 'Retrieve calendar heatmap activity',
+    description: 'Retrieve activity counts for a specified period, in a calendar heatmap format.',
+    history: new HistoryBuilder().added('v3').stable('v3'),
+  })
+  getUserCalendarHeatmapAdmin(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: CalendarHeatmapDto,
+  ): Promise<CalendarHeatmapResponseDto> {
+    return this.userAdminService.getCalendarHeatmap(auth, params.id, query);
+  }
+
+  @Get(':id/history')
+  @Authenticated({ permission: Permission.AdminUserRead, admin: true })
+  @Endpoint({
+    summary: 'Retrieve user history',
+    description:
+      'What administrators did to a specific user and their libraries, newest first: account creation, profile, role, quota and storage label changes, password and PIN resets, signed-out devices, preference changes, deletion and restore, and library changes and scans. Page with `before` and `take`.',
+    history: new HistoryBuilder().added('v3').stable('v3'),
+  })
+  getUserHistoryAdmin(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: UserAdminHistorySearchDto,
+  ): Promise<UserAdminHistoryResponseDto> {
+    return this.userAdminService.getHistory(auth, params.id, query);
   }
 
   @Get(':id/statistics')
@@ -243,10 +260,10 @@ export class UserAdminController {
   })
   getUserStatisticsAdmin(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Query() dto: AssetStatsDto,
+    @Param() params: UUIDParamDto,
+    @Query() query: AssetStatsDto,
   ): Promise<AssetStatsResponseDto> {
-    return this.service.getStatistics(auth, id, dto);
+    return this.userAdminService.getStatistics(auth, params.id, query);
   }
 
   @Get(':id/preferences')
@@ -256,8 +273,8 @@ export class UserAdminController {
     description: 'Retrieve the preferences of a specific user.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getUserPreferencesAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserPreferencesResponseDto> {
-    return this.service.getPreferences(auth, id);
+  getUserPreferencesAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<UserPreferencesResponseDto> {
+    return this.userAdminService.getPreferences(auth, params.id);
   }
 
   @Put(':id/preferences')
@@ -273,10 +290,10 @@ export class UserAdminController {
   })
   updateUserPreferencesAdmin(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UserPreferencesUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: UserPreferencesUpdateDto,
   ): Promise<UserPreferencesResponseDto> {
-    return this.service.updatePreferences(auth, id, dto);
+    return this.userAdminService.updatePreferences(auth, params.id, body);
   }
 
   @Patch(':id/preferences')
@@ -284,21 +301,9 @@ export class UserAdminController {
   @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
   updateUserPreferencesAdminV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: UserPreferencesUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: UserPreferencesUpdateDto,
   ): Promise<UserPreferencesResponseDto> {
-    return this.service.updatePreferences(auth, id, dto);
-  }
-
-  @Post(':id/restore')
-  @Authenticated({ permission: Permission.AdminUserDelete, admin: true })
-  @HttpCode(HttpStatus.OK)
-  @Endpoint({
-    summary: 'Restore a deleted user',
-    description: 'Restore a previously deleted user.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  restoreUserAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserAdminResponseDto> {
-    return this.service.restore(auth, id);
+    return this.userAdminService.updatePreferences(auth, params.id, body);
   }
 }

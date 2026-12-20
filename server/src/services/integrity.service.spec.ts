@@ -6,8 +6,8 @@ import { Readable } from 'node:stream';
 import { ChecksumAlgorithm, IntegrityReport, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { IntegrityService, csvText } from 'src/services/integrity.service.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
-
+import { type ServiceMocks, newTestService } from 'test/utils.js';
+// Hoisted file-retention mock
 const { retainFile } = vi.hoisted(() => ({ retainFile: vi.fn() }));
 
 // The never-replace move is proved on real files in media-health-roots.spec.ts; here only its wiring is.
@@ -28,19 +28,16 @@ describe(csvText.name, () => {
   });
 });
 
-describe(IntegrityService.name, () => {
-  let sut: IntegrityService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(IntegrityService));
+describe('IntegrityService', runIntegrityServiceSpecs);
+function runIntegrityServiceSpecs() {
+  let sut!: IntegrityService, mocks!: ServiceMocks;
+  beforeEach(resetIntegrityMocks);
+  function resetIntegrityMocks() {
+    const harness = newTestService(IntegrityService);
+    sut = harness.sut;
+    mocks = harness.mocks;
     retainFile.mockReset();
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
+  }
   describe('Library care → Audit database and file references (FL-69)', () => {
     const config = (integrityAudit: boolean) =>
       ({
@@ -389,85 +386,6 @@ describe(IntegrityService.name, () => {
       expect(mocks.integrityReport.create).not.toHaveBeenCalled();
     });
   });
-
-  describe('handleUntrackedRefresh', () => {
-    beforeEach(() => {
-      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
-    });
-
-    it('should delete a report whose path is now referenced by an asset', async () => {
-      const path = '/data/upload/admin/ab/asset.mov';
-      mocks.integrityReport.getTrackedPaths.mockResolvedValue([{ path }] as never);
-
-      await sut.handleUntrackedRefresh({ items: [{ reportId: 'report-id', path }] });
-
-      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['report-id']);
-      expect(mocks.storage.stat).not.toHaveBeenCalled();
-    });
-
-    it('should keep a report whose path is still untracked and present on disk', async () => {
-      mocks.storage.stat.mockResolvedValue({} as never);
-
-      await sut.handleUntrackedRefresh({ items: [{ reportId: 'report-id', path: '/data/upload/orphan.mov' }] });
-
-      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
-    });
-
-    it('should not query for references when the batch is empty', async () => {
-      await sut.handleUntrackedRefresh({ items: [] });
-
-      expect(mocks.integrityReport.getTrackedPaths).not.toHaveBeenCalled();
-      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('deleteIntegrityReport', () => {
-    it('unlinks an untracked path only through the reference-counted guard', async () => {
-      const path = '/data/upload/orphan.mov';
-      mocks.integrityReport.getById.mockResolvedValue({ path } as never);
-      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
-      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (_path, unlink) => {
-        await unlink();
-        return { deleted: true, references: 0 };
-      });
-
-      await sut.deleteIntegrityReport('user-id', 'report-id');
-
-      expect(mocks.physicalFile.deleteUnreferencedPath).toHaveBeenCalledWith(path, expect.any(Function), {
-        trash: { move: expect.any(Function) },
-      });
-      expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(path);
-      expect(mocks.integrityReport.deleteById).toHaveBeenCalledWith('report-id');
-    });
-
-    it('moves a registered original to the file trash, never unlinking it (FL-412)', async () => {
-      const path = '/data/upload/user/stored.jpg';
-      mocks.integrityReport.getById.mockResolvedValue({ path } as never);
-      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
-      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (_path, _unlink, options) => {
-        await options!.trash!.move(path, '/data/file-trash/id/stored.jpg');
-        return { deleted: true, references: 0, trashed: true };
-      });
-
-      await sut.deleteIntegrityReport('user-id', 'report-id');
-
-      expect(retainFile).toHaveBeenCalledExactlyOnceWith(path, '/data/file-trash/id/stored.jpg');
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-    });
-
-    it('never unlinks a path something references, such as a shared original', async () => {
-      const path = '/data/library/primary/shared.jpg';
-      mocks.integrityReport.getById.mockResolvedValue({ path } as never);
-      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
-      mocks.physicalFile.deleteUnreferencedPath.mockResolvedValue({ deleted: false, references: 2 });
-
-      await sut.deleteIntegrityReport('user-id', 'report-id');
-
-      expect(mocks.storage.unlink).not.toHaveBeenCalled();
-      expect(mocks.integrityReport.deleteById).toHaveBeenCalledWith('report-id');
-    });
-  });
-
   describe('encrypted Locked files (FL-721, spec §8.3)', () => {
     let directory: string;
     let sealed: string;
@@ -581,52 +499,6 @@ describe(IntegrityService.name, () => {
       expect(mocks.storage.unlink).not.toHaveBeenCalled();
     });
   });
-
-  describe('handleDeleteIntegrityReports', () => {
-    it('unlinks report paths only through the reference-counted guard', async () => {
-      const referenced = '/data/upload/admin/ab/asset.mov';
-      const untracked = '/data/upload/orphan.mov';
-      mocks.storage.unlink.mockResolvedValue();
-      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
-      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (path, unlink) => {
-        if (path === referenced) {
-          return { deleted: false, references: 1 };
-        }
-        await unlink();
-        return { deleted: true, references: 0 };
-      });
-
-      await sut.handleDeleteIntegrityReports({
-        reports: [
-          { id: 'tracked-report', path: referenced },
-          { id: 'untracked-report', path: untracked },
-        ] as never,
-      });
-
-      expect(mocks.physicalFile.deleteUnreferencedPath).toHaveBeenCalledTimes(2);
-      // FL-412: a registered original among them would go to the file trash
-      expect(mocks.physicalFile.deleteUnreferencedPath).toHaveBeenCalledWith(untracked, expect.any(Function), {
-        trash: { move: expect.any(Function) },
-      });
-      expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(untracked);
-      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['tracked-report', 'untracked-report']);
-    });
-  });
-
-  describe('handleDeleteAllIntegrityReports', () => {
-    beforeEach(() => {
-      mocks.integrityReport.streamIntegrityReportsByProperty.mockReturnValue((function* () {})() as never);
-    });
-
-    it('should query all property types when no type specified', async () => {
-      await sut.handleDeleteAllIntegrityReports({});
-
-      expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith(undefined, undefined);
-      expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith('assetId', undefined);
-      expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith('fileAssetId', undefined);
-    });
-  });
-
   describe('integrity check runs (FL-81 CC-21)', () => {
     it('reports when each check last ran, null for one that never has', async () => {
       mocks.systemMetadata.get.mockResolvedValue({
@@ -1241,4 +1113,126 @@ describe(IntegrityService.name, () => {
       );
     });
   });
-});
+
+  it('constructs the service instance', () => {
+    expect(sut).toBeDefined();
+  });
+
+  describe('handleUntrackedRefresh', () => {
+    beforeEach(() => {
+      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
+    });
+
+    it('prunes reports whose file path has since become tracked by an asset', async () => {
+      const trackedPath = '/data/upload/admin/ab/asset.mov';
+      mocks.integrityReport.getTrackedPaths.mockResolvedValue([{ path: trackedPath }] as never);
+
+      await sut.handleUntrackedRefresh({ items: [{ reportId: 'rep-1', path: trackedPath }] });
+
+      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['rep-1']);
+      expect(mocks.storage.stat).not.toHaveBeenCalled();
+    });
+
+    it('retains reports for paths that remain untracked and still exist on disk', async () => {
+      mocks.storage.stat.mockResolvedValue({} as never);
+
+      await sut.handleUntrackedRefresh({ items: [{ reportId: 'rep-2', path: '/data/upload/orphan.mov' }] });
+
+      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
+    });
+
+    it('short-circuits without querying tracked paths for an empty batch', async () => {
+      await sut.handleUntrackedRefresh({ items: [] });
+
+      expect(mocks.integrityReport.getTrackedPaths).not.toHaveBeenCalled();
+      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteIntegrityReport', () => {
+    it('routes untracked file deletion through the reference-counted guard', async () => {
+      const orphanPath = '/data/upload/orphan.mov';
+      mocks.integrityReport.getById.mockResolvedValue({ path: orphanPath } as never);
+      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
+      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (_target, performUnlink) => {
+        await performUnlink();
+        return { deleted: true, references: 0 };
+      });
+
+      await sut.deleteIntegrityReport('user-1', 'rep-1');
+
+      expect(mocks.physicalFile.deleteUnreferencedPath).toHaveBeenCalledWith(orphanPath, expect.any(Function), {
+        trash: { move: expect.any(Function) },
+      });
+      expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(orphanPath);
+      expect(mocks.integrityReport.deleteById).toHaveBeenCalledWith('rep-1');
+    });
+
+    it('retains registered originals in file trash instead of unlinking (FL-412)', async () => {
+      const registeredPath = '/data/upload/user/stored.jpg';
+      mocks.integrityReport.getById.mockResolvedValue({ path: registeredPath } as never);
+      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
+      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (_target, _unlink, opts) => {
+        await opts!.trash!.move(registeredPath, '/data/file-trash/id/stored.jpg');
+        return { deleted: true, references: 0, trashed: true };
+      });
+
+      await sut.deleteIntegrityReport('user-1', 'rep-2');
+
+      expect(retainFile).toHaveBeenCalledExactlyOnceWith(registeredPath, '/data/file-trash/id/stored.jpg');
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+    });
+
+    it('skips unlinking when other records still reference the path', async () => {
+      const sharedPath = '/data/library/primary/shared.jpg';
+      mocks.integrityReport.getById.mockResolvedValue({ path: sharedPath } as never);
+      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
+      mocks.physicalFile.deleteUnreferencedPath.mockResolvedValue({ deleted: false, references: 2 });
+
+      await sut.deleteIntegrityReport('user-1', 'rep-3');
+
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+      expect(mocks.integrityReport.deleteById).toHaveBeenCalledWith('rep-3');
+    });
+  });
+
+  describe('batch integrity report deletion', () => {
+    it('unlinks only unreferenced paths via the reference-counted guard and deletes both reports', async () => {
+      const stillReferenced = '/data/upload/admin/ab/asset.mov';
+      const unreferenced = '/data/upload/orphan.mov';
+      mocks.storage.unlink.mockResolvedValue();
+      mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
+      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (candidatePath, performUnlink) => {
+        if (candidatePath === stillReferenced) {
+          return { deleted: false, references: 1 };
+        }
+        await performUnlink();
+        return { deleted: true, references: 0 };
+      });
+
+      await sut.handleDeleteIntegrityReports({
+        reports: [
+          { id: 'tracked-rep', path: stillReferenced },
+          { id: 'untracked-rep', path: unreferenced },
+        ] as never,
+      });
+
+      expect(mocks.physicalFile.deleteUnreferencedPath).toHaveBeenCalledTimes(2);
+      expect(mocks.physicalFile.deleteUnreferencedPath).toHaveBeenCalledWith(unreferenced, expect.any(Function), {
+        trash: { move: expect.any(Function) },
+      });
+      expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(unreferenced);
+      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['tracked-rep', 'untracked-rep']);
+    });
+
+    it('streams all property buckets when handleDeleteAllIntegrityReports receives no filter', async () => {
+      mocks.integrityReport.streamIntegrityReportsByProperty.mockReturnValue((function* () {})() as never);
+
+      await sut.handleDeleteAllIntegrityReports({});
+
+      expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith(undefined, undefined);
+      expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith('assetId', undefined);
+      expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith('fileAssetId', undefined);
+    });
+  });
+}

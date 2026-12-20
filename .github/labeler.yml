@@ -1,31 +1,36 @@
-cli:
-  - changed-files:
-      - any-glob-to-any-file:
-          - packages/cli/src/**
+# Frameleaf 1.4.0 pull request path-labeling rules
+cli: [{ changed-files: [{ any-glob-to-any-file: ['packages/cli/src/**'] }] }]
 
 documentation:
-  - changed-files:
-      - any-glob-to-any-file:
-          - docs/docs/**
-          - docs/src/**
-          - docs/static/**
+  [
+    {
+      changed-files:
+        [
+          {
+            any-glob-to-any-file:
+              ['docs/docs/**', 'docs/src/**', 'docs/static/**'],
+          },
+        ],
+    },
+  ]
 
 🖥️web:
-  - changed-files:
-      - any-glob-to-any-file:
-          - web/src/**
-          - web/static/**
+  [
+    {
+      changed-files:
+        [{ any-glob-to-any-file: ['web/src/**', 'web/static/**'] }],
+    },
+  ]
 
 🗄️server:
-  - changed-files:
-      - any-glob-to-any-file:
-          - server/src/**
-          - server/test/**
+  [
+    {
+      changed-files:
+        [{ any-glob-to-any-file: ['server/src/**', 'server/test/**'] }],
+    },
+  ]
 
 🧠machine-learning:
-  - changed-files:
-      - any-glob-to-any-file:
-          - machine-learning/**
+  [{ changed-files: [{ any-glob-to-any-file: ['machine-learning/**'] }] }]
 
-changelog:translation:
-  - head-branch: ['^chore/translations$']
+changelog:translation: [{ head-branch: ['^chore/translations$'] }]

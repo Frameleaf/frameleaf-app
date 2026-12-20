@@ -6,141 +6,109 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB, wait } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.AlbumToAssetsV1];
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+let sharedDb: Kysely<DB>;
+
+const createLinkHarness = async (database: Kysely<DB> = sharedDb) => {
+  const sync = new SyncTestContext(database);
+  const account = await sync.newSyncAuthUser();
+  return { ...account, sync };
 };
 
-beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+const completeFrame = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
+
+const linkFrame = (type: SyncEntityType, albumId: string, assetId: string) => ({
+  ack: expect.any(String),
+  data: { albumId, assetId },
+  type,
 });
 
-describe(SyncRequestType.AlbumToAssetsV1, () => {
-  it('should detect and sync the first album to asset relation', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user2.id });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-    await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id });
+beforeAll(async () => {
+  sharedDb = await getKyselyDB();
+});
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+describe('AlbumToAssetsV1 sync stream', () => {
+  it('emits an album-asset link for a shared album owned by another user', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { user: peer } = await sync.newUser();
+    const { asset } = await sync.newAsset({ ownerId: peer.id });
+    const { album } = await sync.newAlbum({ ownerId: peer.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id });
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    const frames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(frames).toEqual([linkFrame(SyncEntityType.AlbumToAssetV1, album.id, asset.id), completeFrame()]);
+
+    await sync.syncAckAll(auth, frames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should sync album to asset for owned albums', async () => {
-    const { auth, ctx } = await setup();
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    const { album } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+  it('emits an album-asset link for an album owned by the requesting user', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { asset } = await sync.newAsset({ ownerId: auth.user.id });
+    const { album } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const frames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(frames).toEqual([linkFrame(SyncEntityType.AlbumToAssetV1, album.id, asset.id), completeFrame()]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    await sync.syncAckAll(auth, frames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync the album to asset for shared albums', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-    await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+  it('emits an album-asset link when the requesting user contributes an asset to a shared album', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { user: peer } = await sync.newUser();
+    const { asset } = await sync.newAsset({ ownerId: auth.user.id });
+    const { album } = await sync.newAlbum({ ownerId: peer.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+    await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id, role: AlbumUserRole.Editor });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const frames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(frames).toEqual([linkFrame(SyncEntityType.AlbumToAssetV1, album.id, asset.id), completeFrame()]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    await sync.syncAckAll(auth, frames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync album to asset for an album owned by another user', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user2.id });
-    const { album } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+  it('omits album-asset links for albums the requesting user cannot access', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { user: peer } = await sync.newUser();
+    const { asset } = await sync.newAsset({ ownerId: peer.id });
+    const { album } = await sync.newAlbum({ ownerId: peer.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should backfill album to assets when a user shares an album with you', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
-    const { asset: album1Asset } = await ctx.newAsset({ ownerId: user2.id });
-    const { asset: album2Asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    // Backfill album
-    const { album: album2 } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: album2.id, assetId: album2Asset.id });
+  it('backfills existing album-asset links when another user shares an older album', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { user: peer } = await sync.newUser();
+    const { asset: peerAsset } = await sync.newAsset({ ownerId: peer.id });
+    const { asset: ownAsset } = await sync.newAsset({ ownerId: auth.user.id });
+
+    const { album: backfillAlbum } = await sync.newAlbum({ ownerId: peer.id });
+    await sync.newAlbumAsset({ albumId: backfillAlbum.id, assetId: ownAsset.id });
     await wait(2);
-    const { album: album1 } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: album1.id, assetId: album1Asset.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album1.id,
-          assetId: album1Asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+    const { album: ownAlbum } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: ownAlbum.id, assetId: peerAsset.id });
+
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([
+      linkFrame(SyncEntityType.AlbumToAssetV1, ownAlbum.id, peerAsset.id),
+      completeFrame(),
     ]);
+    await sync.syncAckAll(auth, initialFrames);
 
-    // ack initial album to asset sync
-    await ctx.syncAckAll(auth, response);
+    await sync.newAlbumUser({ albumId: backfillAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
 
-    // add user to backfill album
-    await ctx.newAlbumUser({ albumId: album2.id, userId: auth.user.id, role: AlbumUserRole.Editor });
-
-    // should backfill the album to asset relation
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(newResponse).toEqual([
+    const backfillFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(backfillFrames).toEqual([
       {
         ack: expect.any(String),
-        data: expect.objectContaining({
-          albumId: album2.id,
-          assetId: album2Asset.id,
-        }),
+        data: expect.objectContaining({ albumId: backfillAlbum.id, assetId: ownAsset.id }),
         type: SyncEntityType.AlbumToAssetBackfillV1,
       },
       {
@@ -148,198 +116,138 @@ describe(SyncRequestType.AlbumToAssetsV1, () => {
         data: {},
         type: SyncEntityType.SyncAckV1,
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
 
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    await sync.syncAckAll(auth, backfillFrames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not resend an already-acked item when backfill resumes', async () => {
-    const { auth, ctx } = await setup();
-    const { user: user2 } = await ctx.newUser();
+  it('skips already-acknowledged backfill links when resuming a partial backfill', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { user: peer } = await sync.newUser();
 
-    // backfill needs assets with an older updateId
-    const { asset: sharedAsset1 } = await ctx.newAsset({ ownerId: user2.id });
+    const { asset: firstSharedAsset } = await sync.newAsset({ ownerId: peer.id });
     await wait(2);
-    const { asset: sharedAsset2 } = await ctx.newAsset({ ownerId: user2.id });
-
+    const { asset: secondSharedAsset } = await sync.newAsset({ ownerId: peer.id });
     await wait(2);
 
-    const { album: sharedAlbum } = await ctx.newAlbum({ ownerId: user2.id });
-    await ctx.newAlbumAsset({ albumId: sharedAlbum.id, assetId: sharedAsset1.id });
+    const { album: sharedAlbum } = await sync.newAlbum({ ownerId: peer.id });
+    await sync.newAlbumAsset({ albumId: sharedAlbum.id, assetId: firstSharedAsset.id });
     await wait(2);
-    await ctx.newAlbumAsset({ albumId: sharedAlbum.id, assetId: sharedAsset2.id });
-
+    await sync.newAlbumAsset({ albumId: sharedAlbum.id, assetId: secondSharedAsset.id });
     await wait(2);
 
-    // backfill needs an initial ack, otherwise it syncs everything
-    const { asset: ownedAsset } = await ctx.newAsset({ ownerId: auth.user.id });
-    const { album: ownedAlbum } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: ownedAlbum.id, assetId: ownedAsset.id });
+    const { asset: baselineAsset } = await sync.newAsset({ ownerId: auth.user.id });
+    const { album: baselineAlbum } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: baselineAlbum.id, assetId: baselineAsset.id });
 
-    const setupResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    await ctx.syncAckAll(auth, setupResponse);
+    const baselineFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    await sync.syncAckAll(auth, baselineFrames);
 
-    // share album to trigger backfill
-    await ctx.newAlbumUser({ albumId: sharedAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
+    await sync.newAlbumUser({ albumId: sharedAlbum.id, userId: auth.user.id, role: AlbumUserRole.Editor });
 
-    const response1 = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response1).toEqual([
-      // receive both
-      expect.objectContaining({ data: { albumId: sharedAlbum.id, assetId: sharedAsset1.id } }),
-      expect.objectContaining({ data: { albumId: sharedAlbum.id, assetId: sharedAsset2.id } }),
+    const firstBackfillAttempt = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(firstBackfillAttempt).toEqual([
+      expect.objectContaining({ data: { albumId: sharedAlbum.id, assetId: firstSharedAsset.id } }),
+      expect.objectContaining({ data: { albumId: sharedAlbum.id, assetId: secondSharedAsset.id } }),
       expect.objectContaining({ type: SyncEntityType.SyncAckV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
 
-    // ack 1st
-    await ctx.sut.setAcks(auth, { acks: [response1[0].ack] });
+    await sync.sut.setAcks(auth, { acks: [firstBackfillAttempt[0].ack] });
 
-    const response2 = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response2).toEqual([
-      // receive 2nd
-      expect.objectContaining({ data: { albumId: sharedAlbum.id, assetId: sharedAsset2.id } }),
+    const resumedBackfill = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(resumedBackfill).toEqual([
+      expect.objectContaining({ data: { albumId: sharedAlbum.id, assetId: secondSharedAsset.id } }),
       expect.objectContaining({ type: SyncEntityType.SyncAckV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeFrame(),
     ]);
 
-    await ctx.syncAckAll(auth, response2);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    await sync.syncAckAll(auth, resumedBackfill);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted album to asset relation', async () => {
-    const { auth, ctx } = await setup();
-    const albumRepo = ctx.get(AlbumRepository);
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    const { album } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+  it('emits a delete event when an asset is removed from an album', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { asset } = await sync.newAsset({ ownerId: auth.user.id });
+    const { album } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([linkFrame(SyncEntityType.AlbumToAssetV1, album.id, asset.id), completeFrame()]);
+    await sync.syncAckAll(auth, initialFrames);
 
-    await ctx.syncAckAll(auth, response);
-    await albumRepo.removeAssetIds(album.id, [asset.id]);
+    await sync.get(AlbumRepository).removeAssetIds(album.id, [asset.id]);
     await wait(2);
 
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(newResponse).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetDeleteV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const deleteFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(deleteFrames).toEqual([linkFrame(SyncEntityType.AlbumToAssetDeleteV1, album.id, asset.id), completeFrame()]);
 
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    await sync.syncAckAll(auth, deleteFrames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted album to asset relation when an asset is deleted', async () => {
-    const { auth, ctx } = await setup();
-    const assetRepo = ctx.get(AssetRepository);
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    const { album } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+  it('emits a delete event when the linked asset itself is deleted', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { asset } = await sync.newAsset({ ownerId: auth.user.id });
+    const { album } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([linkFrame(SyncEntityType.AlbumToAssetV1, album.id, asset.id), completeFrame()]);
+    await sync.syncAckAll(auth, initialFrames);
 
-    await ctx.syncAckAll(auth, response);
-    await assetRepo.remove({ id: asset.id });
+    await sync.get(AssetRepository).remove({ id: asset.id });
     await wait(2);
 
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(newResponse).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetDeleteV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const deleteFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(deleteFrames).toEqual([linkFrame(SyncEntityType.AlbumToAssetDeleteV1, album.id, asset.id), completeFrame()]);
 
-    await ctx.syncAckAll(auth, newResponse);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+    await sync.syncAckAll(auth, deleteFrames);
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync a deleted album to asset relation when the album is deleted', async () => {
-    const { auth, ctx } = await setup();
-    const albumRepo = ctx.get(AlbumRepository);
-    const { asset } = await ctx.newAsset({ ownerId: auth.user.id });
-    const { album } = await ctx.newAlbum({ ownerId: auth.user.id });
-    await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+  it('does not emit a link delete event when the parent album is deleted', async () => {
+    const { auth, sync } = await createLinkHarness();
+    const { asset } = await sync.newAsset({ ownerId: auth.user.id });
+    const { album } = await sync.newAlbum({ ownerId: auth.user.id });
+    await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-    expect(response).toEqual([
-      {
-        ack: expect.any(String),
-        data: {
-          albumId: album.id,
-          assetId: asset.id,
-        },
-        type: SyncEntityType.AlbumToAssetV1,
-      },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
-    ]);
+    const initialFrames = await sync.syncStream(auth, REQUEST_TYPES);
+    expect(initialFrames).toEqual([linkFrame(SyncEntityType.AlbumToAssetV1, album.id, asset.id), completeFrame()]);
+    await sync.syncAckAll(auth, initialFrames);
 
-    await ctx.syncAckAll(auth, response);
-    await albumRepo.delete(album.id);
+    await sync.get(AlbumRepository).delete(album.id);
     await wait(2);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumToAssetsV1]);
+
+    await sync.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  describe('Locked media (FL-32)', () => {
-    it("should not sync another member's Locked asset", async () => {
-      const { auth, ctx } = await setup();
-      const { user: user2 } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: user2.id, visibility: AssetVisibility.Locked });
-      const { album } = await ctx.newAlbum({ ownerId: user2.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-      await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id });
+  describe('Locked media visibility (FL-32)', () => {
+    it('withholds links pointing to another member Locked asset', async () => {
+      const { auth, sync } = await createLinkHarness();
+      const { user: peer } = await sync.newUser();
+      const { asset } = await sync.newAsset({ ownerId: peer.id, visibility: AssetVisibility.Locked });
+      const { album } = await sync.newAlbum({ ownerId: peer.id });
+      await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+      await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id });
 
-      const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-      expect(response.map(({ type }) => type)).not.toContain(SyncEntityType.AlbumToAssetV1);
-      expect(response.at(-1)).toEqual(expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }));
+      const frames = await sync.syncStream(auth, REQUEST_TYPES);
+      expect(frames.map((frame) => frame.type)).not.toContain(SyncEntityType.AlbumToAssetV1);
+      expect(frames.at(-1)).toEqual(completeFrame());
     });
 
-    it("should sync the user's own Locked asset in somebody else's album", async () => {
-      const { auth, ctx } = await setup();
-      const { user: user2 } = await ctx.newUser();
-      const { asset } = await ctx.newAsset({ ownerId: auth.user.id, visibility: AssetVisibility.Locked });
-      const { album } = await ctx.newAlbum({ ownerId: user2.id });
-      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
-      await ctx.newAlbumUser({ albumId: album.id, userId: auth.user.id });
+    it('includes links pointing to the requesting user own Locked asset in another user album', async () => {
+      const { auth, sync } = await createLinkHarness();
+      const { user: peer } = await sync.newUser();
+      const { asset } = await sync.newAsset({ ownerId: auth.user.id, visibility: AssetVisibility.Locked });
+      const { album } = await sync.newAlbum({ ownerId: peer.id });
+      await sync.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+      await sync.newAlbumUser({ albumId: album.id, userId: auth.user.id });
 
-      const response = await ctx.syncStream(auth, [SyncRequestType.AlbumToAssetsV1]);
-      expect(response).toEqual(
+      const frames = await sync.syncStream(auth, REQUEST_TYPES);
+      expect(frames).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             type: SyncEntityType.AlbumToAssetV1,

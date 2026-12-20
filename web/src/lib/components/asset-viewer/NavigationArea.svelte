@@ -2,12 +2,12 @@
   import type { Snippet } from 'svelte';
 
   interface Props {
-    onClick: (e: MouseEvent) => void;
+    onClick: (event: MouseEvent) => void;
     label: string;
     children?: Snippet;
   }
 
-  let { onClick, label, children }: Props = $props();
+  const { onClick, label, children }: Props = $props();
 </script>
 
 <button type="button" class="fl-viewer-arrow" aria-label={label} onclick={onClick}>
@@ -15,12 +15,11 @@
 </button>
 
 <style>
-  /* media-viewer.css:377-399: a small frosted rounded square that stays quiet until it is pointed at or focused. */
+  /* Frosted rounded navigation arrow at the edge of the viewer canvas. */
   .fl-viewer-arrow {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* A full target on every device: the arrow is alone at the edge of the photo. */
     width: var(--fl-control-target);
     height: var(--fl-control-target);
     margin: auto var(--fl-space-4);
@@ -49,10 +48,7 @@
     outline-offset: var(--fl-focus-offset);
   }
 
-  /*
-   * Touch-only devices swipe between items, so the arrows leave the photo; they stay in the page
-   * for a screen reader or a switch, which cannot swipe the photo.
-   */
+  /* Hide visual arrow on touch-only viewports while keeping it reachable for assistive tech. */
   @media (hover: none) and (pointer: coarse) {
     .fl-viewer-arrow:not(:focus-visible) {
       position: absolute;

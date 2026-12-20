@@ -67,7 +67,7 @@ describe('queue connection recovery and repeated database pressure', () => {
     const template = await getKyselyDB();
     try {
       const { rows } = await sql<{ name: string }>`select current_database() name`.execute(template);
-      url = canonicalDatabaseUrl(process.env.IMMICH_TEST_POSTGRES_URL!, rows[0].name);
+      url = canonicalDatabaseUrl(process.env.FRAMELEAF_TEST_POSTGRES_URL!, rows[0].name);
     } finally {
       await template.destroy();
     }

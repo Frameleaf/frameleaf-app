@@ -250,7 +250,7 @@ it('recovers after reconnect and keeps metadata outside ordinary status', async 
   await store.seal();
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
   await db.destroy();
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = `/${name}`;
   db = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: url.href }));
   const recovered = new LibrarySourceArchive(wrap(db), context);

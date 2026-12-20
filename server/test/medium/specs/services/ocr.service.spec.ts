@@ -15,36 +15,71 @@ import { useRealJobPublication } from 'test/fixtures/job-publication.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  const service = newMediumService(OcrService, {
-    database: db || defaultDatabase,
+const createOcrHarness = (db: Kysely<DB> = sharedDb) => {
+  const harness = newMediumService(OcrService, {
+    database: db,
     real: [AssetRepository, AssetJobRepository, ConfigRepository, OcrRepository, SystemMetadataRepository],
     mock: [JobRepository, LoggingRepository, MachineLearningRepository, MlDestinationRepository],
   });
-  useRealJobPublication(service.ctx.database, service.ctx.getMock(JobRepository), [service.sut]);
-  return service;
+  useRealJobPublication(harness.ctx.database, harness.ctx.getMock(JobRepository), [harness.sut]);
+  return harness;
 };
 
+const seedAssetWithPreview = async (ctx: ReturnType<typeof createOcrHarness>['ctx']) => {
+  const { user } = await ctx.newUser();
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+  return asset;
+};
+
+const findOcrSearchEntry = (db: Kysely<DB>, assetId: string) =>
+  db.selectFrom('ocr_search').selectAll().where('assetId', '=', assetId).executeTakeFirst();
+
+const findOcrJobTimestamp = (db: Kysely<DB>, assetId: string) =>
+  db.selectFrom('asset_job_status').select('asset_job_status.ocrAt').where('assetId', '=', assetId).executeTakeFirst();
+
+const buildExpectedOcrBox = (
+  assetId: string,
+  text: string,
+  boxScore: number,
+  textScore: number,
+  coords: readonly [number, number, number, number, number, number, number, number],
+) => ({
+  assetId,
+  boxScore,
+  id: expect.any(String),
+  updateId: expect.any(String),
+  updatedAt: expect.any(Date),
+  text,
+  textScore,
+  isVisible: true,
+  x1: coords[0],
+  y1: coords[1],
+  x2: coords[2],
+  y2: coords[3],
+  x3: coords[4],
+  y3: coords[5],
+  x4: coords[6],
+  y4: coords[7],
+});
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(OcrService.name, () => {
-  it('should work', () => {
-    const { sut } = setup();
+  it('constructs the OCR service cleanly', () => {
+    const { sut } = createOcrHarness();
     expect(sut).toBeDefined();
   });
 
-  it('should parse asset', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+  it('persists single-region OCR detections, search text, and job status', async () => {
+    const { sut, ctx } = createOcrHarness();
+    const asset = await seedAssetWithPreview(ctx);
 
-    const machineLearningMock = ctx.getMock(MachineLearningRepository);
-    machineLearningMock.ocr.mockResolvedValue({
+    ctx.getMock(MachineLearningRepository).ocr.mockResolvedValue({
       box: [10, 10, 50, 10, 50, 50, 10, 50],
       boxScore: [0.99],
       text: ['Test OCR'],
@@ -53,199 +88,79 @@ describe(OcrService.name, () => {
 
     await expect(sut.handleOcr({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
-    const ocrRepository = ctx.get(OcrRepository);
-    await expect(ocrRepository.getByAssetId(asset.id)).resolves.toEqual([
-      {
-        assetId: asset.id,
-        boxScore: 0.99,
-        id: expect.any(String),
-        updateId: expect.any(String),
-        updatedAt: expect.any(Date),
-        text: 'Test OCR',
-        textScore: 0.95,
-        isVisible: true,
-        x1: 10,
-        y1: 10,
-        x2: 50,
-        y2: 10,
-        x3: 50,
-        y3: 50,
-        x4: 10,
-        y4: 50,
-      },
+    await expect(ctx.get(OcrRepository).getByAssetId(asset.id)).resolves.toEqual([
+      buildExpectedOcrBox(asset.id, 'Test OCR', 0.99, 0.95, [10, 10, 50, 10, 50, 50, 10, 50]),
     ]);
-    await expect(
-      ctx.database.selectFrom('ocr_search').selectAll().where('assetId', '=', asset.id).executeTakeFirst(),
-    ).resolves.toEqual({
+    await expect(findOcrSearchEntry(ctx.database, asset.id)).resolves.toEqual({
       assetId: asset.id,
       text: 'Test OCR',
     });
-    await expect(
-      ctx.database
-        .selectFrom('asset_job_status')
-        .select('asset_job_status.ocrAt')
-        .where('assetId', '=', asset.id)
-        .executeTakeFirst(),
-    ).resolves.toEqual({ ocrAt: expect.any(Date) });
+    await expect(findOcrJobTimestamp(ctx.database, asset.id)).resolves.toEqual({ ocrAt: expect.any(Date) });
   });
 
-  it('should handle multiple boxes', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+  it('stores multiple detected bounding boxes and concatenates searchable text', async () => {
+    const { sut, ctx } = createOcrHarness();
+    const asset = await seedAssetWithPreview(ctx);
 
-    const machineLearningMock = ctx.getMock(MachineLearningRepository);
-    machineLearningMock.ocr.mockResolvedValue({
-      box: Array.from({ length: 8 * 5 }, (_, i) => i),
-      boxScore: [0.7, 0.67, 0.65, 0.62, 0.6],
-      text: ['One', 'Two', 'Three', 'Four', 'Five'],
-      textScore: [0.9, 0.89, 0.88, 0.87, 0.86],
+    const detectedWords = ['One', 'Two', 'Three', 'Four', 'Five'] as const;
+    const boxScores = [0.7, 0.67, 0.65, 0.62, 0.6] as const;
+    const textScores = [0.9, 0.89, 0.88, 0.87, 0.86] as const;
+
+    ctx.getMock(MachineLearningRepository).ocr.mockResolvedValue({
+      box: Array.from({ length: 8 * detectedWords.length }, (_, idx) => idx),
+      boxScore: [...boxScores],
+      text: [...detectedWords],
+      textScore: [...textScores],
     });
 
     await expect(sut.handleOcr({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
-    const ocrRepository = ctx.get(OcrRepository);
-    await expect(ocrRepository.getByAssetId(asset.id)).resolves.toEqual([
-      {
-        assetId: asset.id,
-        boxScore: 0.7,
-        id: expect.any(String),
-        updateId: expect.any(String),
-        updatedAt: expect.any(Date),
-        text: 'One',
-        textScore: 0.9,
-        isVisible: true,
-        x1: 0,
-        y1: 1,
-        x2: 2,
-        y2: 3,
-        x3: 4,
-        y3: 5,
-        x4: 6,
-        y4: 7,
-      },
-      {
-        assetId: asset.id,
-        boxScore: 0.67,
-        id: expect.any(String),
-        updateId: expect.any(String),
-        updatedAt: expect.any(Date),
-        text: 'Two',
-        textScore: 0.89,
-        isVisible: true,
-        x1: 8,
-        y1: 9,
-        x2: 10,
-        y2: 11,
-        x3: 12,
-        y3: 13,
-        x4: 14,
-        y4: 15,
-      },
-      {
-        assetId: asset.id,
-        boxScore: 0.65,
-        id: expect.any(String),
-        updateId: expect.any(String),
-        updatedAt: expect.any(Date),
-        text: 'Three',
-        textScore: 0.88,
-        isVisible: true,
-        x1: 16,
-        y1: 17,
-        x2: 18,
-        y2: 19,
-        x3: 20,
-        y3: 21,
-        x4: 22,
-        y4: 23,
-      },
-      {
-        assetId: asset.id,
-        boxScore: 0.62,
-        id: expect.any(String),
-        updateId: expect.any(String),
-        updatedAt: expect.any(Date),
-        text: 'Four',
-        textScore: 0.87,
-        isVisible: true,
-        x1: 24,
-        y1: 25,
-        x2: 26,
-        y2: 27,
-        x3: 28,
-        y3: 29,
-        x4: 30,
-        y4: 31,
-      },
-      {
-        assetId: asset.id,
-        boxScore: 0.6,
-        id: expect.any(String),
-        updateId: expect.any(String),
-        updatedAt: expect.any(Date),
-        text: 'Five',
-        textScore: 0.86,
-        isVisible: true,
-        x1: 32,
-        y1: 33,
-        x2: 34,
-        y2: 35,
-        x3: 36,
-        y3: 37,
-        x4: 38,
-        y4: 39,
-      },
-    ]);
-    await expect(
-      ctx.database.selectFrom('ocr_search').selectAll().where('assetId', '=', asset.id).executeTakeFirst(),
-    ).resolves.toEqual({
+    const expectedRows = detectedWords.map((word, index) => {
+      const base = index * 8;
+      return buildExpectedOcrBox(asset.id, word, boxScores[index], textScores[index], [
+        base,
+        base + 1,
+        base + 2,
+        base + 3,
+        base + 4,
+        base + 5,
+        base + 6,
+        base + 7,
+      ]);
+    });
+
+    await expect(ctx.get(OcrRepository).getByAssetId(asset.id)).resolves.toEqual(expectedRows);
+    await expect(findOcrSearchEntry(ctx.database, asset.id)).resolves.toEqual({
       assetId: asset.id,
       text: 'One Two Three Four Five',
     });
-    await expect(
-      ctx.database
-        .selectFrom('asset_job_status')
-        .select('asset_job_status.ocrAt')
-        .where('assetId', '=', asset.id)
-        .executeTakeFirst(),
-    ).resolves.toEqual({ ocrAt: expect.any(Date) });
+    await expect(findOcrJobTimestamp(ctx.database, asset.id)).resolves.toEqual({ ocrAt: expect.any(Date) });
   });
 
-  it('should handle no boxes', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+  it('completes cleanly and stamps job status when OCR finds no text regions', async () => {
+    const { sut, ctx } = createOcrHarness();
+    const asset = await seedAssetWithPreview(ctx);
 
-    const machineLearningMock = ctx.getMock(MachineLearningRepository);
-    machineLearningMock.ocr.mockResolvedValue({ box: [], boxScore: [], text: [], textScore: [] });
+    ctx.getMock(MachineLearningRepository).ocr.mockResolvedValue({
+      box: [],
+      boxScore: [],
+      text: [],
+      textScore: [],
+    });
 
     await expect(sut.handleOcr({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
-    const ocrRepository = ctx.get(OcrRepository);
-    await expect(ocrRepository.getByAssetId(asset.id)).resolves.toEqual([]);
-    await expect(
-      ctx.database.selectFrom('ocr_search').selectAll().where('assetId', '=', asset.id).executeTakeFirst(),
-    ).resolves.toBeUndefined();
-    await expect(
-      ctx.database
-        .selectFrom('asset_job_status')
-        .select('asset_job_status.ocrAt')
-        .where('assetId', '=', asset.id)
-        .executeTakeFirst(),
-    ).resolves.toEqual({ ocrAt: expect.any(Date) });
+    await expect(ctx.get(OcrRepository).getByAssetId(asset.id)).resolves.toEqual([]);
+    await expect(findOcrSearchEntry(ctx.database, asset.id)).resolves.toBeUndefined();
+    await expect(findOcrJobTimestamp(ctx.database, asset.id)).resolves.toEqual({ ocrAt: expect.any(Date) });
   });
 
-  it('should update existing results', async () => {
-    const { sut, ctx } = setup();
-    const { user } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Preview, path: 'preview.jpg' });
+  it('replaces previously stored OCR entries when a re-run produces no detections', async () => {
+    const { sut, ctx } = createOcrHarness();
+    const asset = await seedAssetWithPreview(ctx);
+    const mlRepo = ctx.getMock(MachineLearningRepository);
 
-    const machineLearningMock = ctx.getMock(MachineLearningRepository);
-    machineLearningMock.ocr.mockResolvedValue({
+    mlRepo.ocr.mockResolvedValue({
       box: [10, 10, 50, 10, 50, 50, 10, 50],
       boxScore: [0.99],
       text: ['Test OCR'],
@@ -253,13 +168,10 @@ describe(OcrService.name, () => {
     });
     await expect(sut.handleOcr({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
-    machineLearningMock.ocr.mockResolvedValue({ box: [], boxScore: [], text: [], textScore: [] });
+    mlRepo.ocr.mockResolvedValue({ box: [], boxScore: [], text: [], textScore: [] });
     await expect(sut.handleOcr({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
-    const ocrRepository = ctx.get(OcrRepository);
-    await expect(ocrRepository.getByAssetId(asset.id)).resolves.toEqual([]);
-    await expect(
-      ctx.database.selectFrom('ocr_search').selectAll().where('assetId', '=', asset.id).executeTakeFirst(),
-    ).resolves.toBeUndefined();
+    await expect(ctx.get(OcrRepository).getByAssetId(asset.id)).resolves.toEqual([]);
+    await expect(findOcrSearchEntry(ctx.database, asset.id)).resolves.toBeUndefined();
   });
 });

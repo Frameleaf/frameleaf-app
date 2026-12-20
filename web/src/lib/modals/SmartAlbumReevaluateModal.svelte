@@ -97,7 +97,7 @@
       <div class="flex w-full place-content-center place-items-center py-8">
         <LoadingSpinner />
       </div>
-      <p class="text-center text-sm text-immich-fg/60 dark:text-immich-dark-fg/60">
+      <p class="text-center text-sm text-dark/60">
         {$t('admin.smart_albums_reevaluate_modal_loading')}
       </p>
     {:then _}
@@ -106,13 +106,13 @@
       {:else if estimate}
         <dl class="flex flex-col gap-3 text-sm">
           <div class="flex justify-between">
-            <dt class="text-immich-fg/70 dark:text-immich-dark-fg/70">
+            <dt class="text-dark/70">
               {$t('admin.smart_albums_reevaluate_modal_eligible_assets')}
             </dt>
             <dd class="font-medium">{estimate.totalAssets.toLocaleString($locale)}</dd>
           </div>
         </dl>
-        <p class="mt-4 text-sm text-immich-fg/60 dark:text-immich-dark-fg/60">
+        <p class="mt-4 text-sm text-dark/60">
           {$t('admin.smart_albums_reevaluate_modal_description')}
         </p>
       {/if}

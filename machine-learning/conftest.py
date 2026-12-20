@@ -1,14 +1,20 @@
+"""Shared pytest fixtures for Frameleaf ML unit, session, and integration tests."""
+
+from __future__ import annotations
+
 import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Iterator
+from typing import Any
 from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from frameleaf_ml.config import log  # noqa: E402
-from frameleaf_ml.main import app  # noqa: E402
+from frameleaf_ml.config import log
+from frameleaf_ml.main import app
 
 
 @pytest.fixture
@@ -24,12 +30,11 @@ def mock_get_model() -> Iterator[mock.Mock]:
 
 @pytest.fixture(autouse=True)
 def isolated_thread_pool() -> Iterator[None]:
-    # Each test models a fresh worker, including tests that call main.run without entering an ASGI lifespan.
+    """Reset module-level executors around each test to model a fresh worker process."""
     with mock.patch("frameleaf_ml.main.thread_pool", None), mock.patch("frameleaf_ml.main.load_pool", None):
         yield
 
 
-# Native factory tests also own this module's executor; never overlap their lifespan with a shared client.
 @pytest.fixture
 def deployed_app() -> Iterator[TestClient]:
     with TestClient(app) as client:
@@ -38,8 +43,9 @@ def deployed_app() -> Iterator[TestClient]:
 
 @pytest.fixture(scope="session")
 def responses() -> dict[str, Any]:
-    responses: dict[str, Any] = json.load(open("responses.json", "r"))
-    return responses
+    with Path("responses.json").open(encoding="utf-8") as stream:
+        payload: dict[str, Any] = json.load(stream)
+    return payload
 
 
 @pytest.fixture(scope="session")
@@ -99,15 +105,13 @@ def clip_tokenizer_cfg() -> dict[str, Any]:
 
 
 @pytest.fixture(scope="function")
-def providers(request: pytest.FixtureRequest) -> Iterator[mock.Mock]:
+def providers(request: pytest.FixtureRequest) -> Iterator[list[str]]:
     marker = request.node.get_closest_marker("providers")
     if marker is None:
         raise ValueError("Missing marker 'providers'")
-
-    providers = marker.args[0]
-    with mock.patch("frameleaf_ml.sessions.ort.ort.get_available_providers") as mocked:
-        mocked.return_value = providers
-        yield providers
+    provider_list: list[str] = marker.args[0]
+    with mock.patch("frameleaf_ml.sessions.ort.ort.get_available_providers", return_value=provider_list):
+        yield provider_list
 
 
 @pytest.fixture(scope="function")
@@ -117,7 +121,7 @@ def ort_pybind() -> Iterator[mock.Mock]:
 
 
 @pytest.fixture(scope="function")
-def ov_device_ids(request: pytest.FixtureRequest, ort_pybind: mock.Mock) -> Iterator[mock.Mock]:
+def ov_device_ids(request: pytest.FixtureRequest, ort_pybind: mock.Mock) -> mock.Mock:
     marker = request.node.get_closest_marker("ov_device_ids")
     if marker is None:
         raise ValueError("Missing marker 'ov_device_ids'")
@@ -133,14 +137,14 @@ def ort_session() -> Iterator[mock.Mock]:
 
 @pytest.fixture(scope="function")
 def stub_session() -> Callable[..., mock.Mock]:
-    def _make(shape: tuple[Any, ...], outputs: Any = None, name: str = "input.1") -> mock.Mock:
+    def _build(shape: tuple[Any, ...], outputs: Any = None, name: str = "input.1") -> mock.Mock:
         session = mock.Mock()
         session.get_inputs.return_value = [SimpleNamespace(name=name, shape=shape)]
         if outputs is not None:
             session.run.return_value = outputs
         return session
 
-    return _make
+    return _build
 
 
 @pytest.fixture(scope="function")
@@ -152,14 +156,14 @@ def rmtree() -> Iterator[mock.Mock]:
 
 @pytest.fixture(scope="function")
 def path() -> Iterator[mock.Mock]:
-    path = mock.MagicMock()
-    path.exists.return_value = True
-    path.is_dir.return_value = True
-    path.is_file.return_value = True
-    path.with_suffix.return_value = path
-    path.return_value = path
+    mock_path = mock.MagicMock()
+    mock_path.exists.return_value = True
+    mock_path.is_dir.return_value = True
+    mock_path.is_file.return_value = True
+    mock_path.with_suffix.return_value = mock_path
+    mock_path.return_value = mock_path
 
-    with mock.patch("frameleaf_ml.models.base.Path", return_value=path) as mocked:
+    with mock.patch("frameleaf_ml.models.base.Path", return_value=mock_path) as mocked:
         yield mocked
 
 
@@ -188,7 +192,7 @@ def snapshot_download() -> Iterator[mock.Mock]:
 
 
 @pytest.fixture
-def synthetic_clip_cache(tmp_path):
+def synthetic_clip_cache(tmp_path: Path) -> tuple[str, Path, dict[str, str]]:
     import numpy as np
     import onnx
     from onnx import TensorProto, helper, numpy_helper
@@ -196,31 +200,33 @@ def synthetic_clip_cache(tmp_path):
 
     from frameleaf_ml.staging import RECEIPT, cache_hashes
 
-    name = "ViT-B-32__openai"
-    cache = tmp_path / "cache" / "clip" / name
-    textual = cache / "textual"
-    textual.mkdir(parents=True)
+    model_name = "ViT-B-32__openai"
+    cache_root = tmp_path / "cache" / "clip" / model_name
+    textual_dir = cache_root / "textual"
+    textual_dir.mkdir(parents=True)
+
     weights = numpy_helper.from_array(np.ones((4, 2), dtype=np.float32), name="weights")
-    model = helper.make_model(
-        helper.make_graph(
-            [
-                helper.make_node("Cast", ["text"], ["float"], to=TensorProto.FLOAT),
-                helper.make_node("MatMul", ["float", "weights"], ["embedding"]),
-            ],
-            "synthetic-clip",
-            [helper.make_tensor_value_info("text", TensorProto.INT32, [1, 4])],
-            [helper.make_tensor_value_info("embedding", TensorProto.FLOAT, [1, 2])],
-            [weights],
-        ),
-        opset_imports=[helper.make_opsetid("", 17)],
-        ir_version=9,
+    graph = helper.make_graph(
+        [
+            helper.make_node("Cast", ["text"], ["float"], to=TensorProto.FLOAT),
+            helper.make_node("MatMul", ["float", "weights"], ["embedding"]),
+        ],
+        "synthetic-clip",
+        [helper.make_tensor_value_info("text", TensorProto.INT32, [1, 4])],
+        [helper.make_tensor_value_info("embedding", TensorProto.FLOAT, [1, 2])],
+        [weights],
     )
-    onnx.save(model, textual / "model.onnx")
+    onnx.save(
+        helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=9),
+        textual_dir / "model.onnx",
+    )
+
     tokenizer = Tokenizer(models.WordLevel({"<pad>": 0, "<unk>": 1, "frameleaf": 2, "fixture": 3}, unk_token="<unk>"))
     tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
-    tokenizer.save(str(textual / "tokenizer.json"))
-    (textual / "tokenizer_config.json").write_text(json.dumps({"pad_token": "<pad>"}))
-    (cache / "config.json").write_text(json.dumps({"text_cfg": {"context_length": 4}}))
-    hashes = cache_hashes(cache)
-    (cache / RECEIPT).write_text(json.dumps(hashes))
-    return name, cache, hashes
+    tokenizer.save(str(textual_dir / "tokenizer.json"))
+    (textual_dir / "tokenizer_config.json").write_text(json.dumps({"pad_token": "<pad>"}), encoding="utf-8")
+    (cache_root / "config.json").write_text(json.dumps({"text_cfg": {"context_length": 4}}), encoding="utf-8")
+
+    hashes = cache_hashes(cache_root)
+    (cache_root / RECEIPT).write_text(json.dumps(hashes), encoding="utf-8")
+    return model_name, cache_root, hashes

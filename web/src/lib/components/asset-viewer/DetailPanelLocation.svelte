@@ -1,273 +1,295 @@
 <script lang="ts">
-  import { placeNames } from '$lib/utils/place-names';
   /**
-   * The information panel's inline location edit (FL-36).
-   *
-   * Ported from the location row and `LocationDialog` in
-   * `design/frameleaf/template/src/MediaViewer.jsx`. The edit is the template's "Edit location"
-   * dialog (`ViewerLocationDialog`, audit V-24: place names, coordinates and a pin map), and the
-   * write is `updateAsset`. The row adds the design's second line (the coordinates) and
-   * the OpenStreetMap deep link beneath it.
-   *
-   * A failed save reports in place: retry replays the same change, a stale asset is reloaded
-   * instead of rewritten, and a rejected or forbidden point is stated without a retry.
+   * Information panel location section (FL-36, FL-354, FL-794, FL-1019, V-24).
+   * Displays named place, reverse-geocoded place, coordinates, landmarks, OpenStreetMap link,
+   * and optional inferred location insight, with inline edit dialog and error recovery.
    */
-  import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
+  import NamedPlaceDialog from '$lib/components/frameleaf/NamedPlaceDialog.svelte';
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
+  import ViewerLocationDialog from '$lib/components/frameleaf/ViewerLocationDialog.svelte';
   import { coordinateLabel, coordinatesOf, locationLabel, osmLink } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
   import { landmarkHref, landmarkKind } from '$lib/frameleaf/landmarks';
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
-  import NamedPlaceDialog from '$lib/components/frameleaf/NamedPlaceDialog.svelte';
-  import ViewerLocationDialog from '$lib/components/frameleaf/ViewerLocationDialog.svelte';
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { locationPatch } from '$lib/frameleaf/viewer-location';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
+  import { placeNames } from '$lib/utils/place-names';
   import { dismissAssetLocationInsight, getAssetInfo, updateAsset, type AssetResponseDto } from '@frameleaf/sdk';
   import { Icon, modalManager } from '@frameleaf/ui';
   import { mdiMapMarkerOutline, mdiMapMarkerPlusOutline, mdiOpenInNew, mdiPencil } from '@mdi/js';
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  type LocationChange = Exclude<ReturnType<typeof locationPatch>, 'invalid' | null>;
+  type LocationPatchValue = Exclude<ReturnType<typeof locationPatch>, 'invalid' | null>;
 
-  type Props = {
+  type DetailPanelLocationProps = {
     isOwner: boolean;
-    /** FL-794: may change the place (the owner, or someone changing details through a shared space). */
+    /** FL-794: allows editing for the owner or an authorized shared-space collaborator. */
     canEdit?: boolean;
     asset: AssetResponseDto;
-    /** Lets the viewer take the updated asset, so the change is not stranded in the panel. */
+    /** Propagates the updated asset back to the viewer. */
     onAssetRefresh?: (asset: AssetResponseDto) => void;
   };
 
-  let { isOwner, canEdit = isOwner, asset = $bindable(), onAssetRefresh }: Props = $props();
+  let { isOwner, canEdit, asset = $bindable(), onAssetRefresh }: DetailPanelLocationProps = $props();
 
-  let failure = $state<InlineEditFailure | null>(null);
-  let isSaving = $state(false);
-  let isDismissing = $state(false);
-  let dismissFailed = $state(false);
-  /** The last change the person saved, so a retryable failure can replay exactly that change. */
-  let pending = $state<LocationChange | null>(null);
-
-  const point = $derived(coordinatesOf(asset.exifInfo));
-  const place = $derived(locationLabel(asset.exifInfo));
-  const coordinates = $derived(coordinateLabel(point));
-  const mapLink = $derived(osmLink(point));
-  // FL-354: the landmark the item was taken at; the server lists the best label first.
-  const landmarks = $derived(
-    (asset.landmarks ?? []).filter((item, index) => index === 0 || item.inference === 'visual').slice(0, 2),
-  );
-  // FL-1019: the place this person named, above the town. Never on a shared link.
-  const namedPlace = $derived(authManager.isSharedLink ? null : (asset.namedPlace?.name ?? null));
-  const canNamePlace = $derived(isOwner && !!point && !namedPlace && !authManager.isSharedLink);
-  const insight = $derived(point ? asset.locationInsight : undefined);
-  const insightMapLink = $derived(libraryReferenceUrl(insight?.mapsUrl));
+  const editable = $derived(canEdit ?? isOwner);
   const insightHeadingId = $props.id();
 
-  let alive = true;
-  let generation = 0;
-  let previousAssetId: string | undefined;
-  onDestroy(() => {
-    alive = false;
+  let editError = $state<InlineEditFailure | null>(null);
+  let saving = $state(false);
+  let dismissingInsight = $state(false);
+  let dismissInsightFailed = $state(false);
+  let retryChange = $state<LocationPatchValue | null>(null);
+
+  const coordinatesPoint = $derived(coordinatesOf(asset.exifInfo));
+  const placeSummary = $derived(locationLabel(asset.exifInfo));
+  const formattedCoords = $derived(coordinateLabel(coordinatesPoint));
+  const openStreetMapUrl = $derived(osmLink(coordinatesPoint));
+
+  // FL-354: keep the primary landmark and at most one visually inferred distant landmark.
+  const displayedLandmarks = $derived(
+    (asset.landmarks ?? []).filter((entry, index) => index === 0 || entry.inference === 'visual').slice(0, 2),
+  );
+
+  // FL-1019: user-defined named place, omitted on shared links.
+  const userNamedPlace = $derived(authManager.isSharedLink ? null : (asset.namedPlace?.name ?? null));
+  const canCreateNamedPlace = $derived(
+    isOwner && Boolean(coordinatesPoint) && !userNamedPlace && !authManager.isSharedLink,
+  );
+
+  const locationInsight = $derived(coordinatesPoint ? asset.locationInsight : undefined);
+  const insightMapsUrl = $derived(libraryReferenceUrl(locationInsight?.mapsUrl));
+  const hasLocationContent = $derived(Boolean(placeSummary || formattedCoords || displayedLandmarks.length > 0));
+  const recoveryAction = $derived(editError ? inlineEditRecovery(editError) : null);
+  const retryHandler = $derived.by(() => {
+    const change = retryChange;
+    if (recoveryAction !== 'retry' || !change) {
+      return undefined;
+    }
+    return () => handlePromiseError(applyLocationChange(change));
   });
+
+  let mounted = true;
+  let viewEpoch = 0;
+  let trackedAssetId: string | undefined;
+
+  $effect(() => () => {
+    mounted = false;
+  });
+
   $effect.pre(() => {
-    if (asset.id === previousAssetId) {
+    const currentId = asset.id;
+    if (currentId === trackedAssetId) {
       return;
     }
-    previousAssetId = asset.id;
-    generation++;
-    failure = null;
-    isSaving = false;
-    pending = null;
-    isDismissing = false;
-    dismissFailed = false;
+    trackedAssetId = currentId;
+    viewEpoch += 1;
+    editError = null;
+    saving = false;
+    retryChange = null;
+    dismissingInsight = false;
+    dismissInsightFailed = false;
   });
-  const captureView = () => {
-    const owner = generation;
-    const isCurrentSession = authManager.captureSession();
-    return () => alive && owner === generation && isCurrentSession();
-  };
 
-  const fail = (error: unknown, change: LocationChange | null) => {
-    failure = classifyInlineEditError(error);
-    pending = change;
-  };
+  function guardActiveView() {
+    const epoch = viewEpoch;
+    const isSameSession = authManager.captureSession();
+    return () => mounted && epoch === viewEpoch && isSameSession();
+  }
 
-  /**
-   * FL-1019: only the asset read carries the named place, so it is read again after a place or this
-   * item's location changes. The rest of the panel is left as it is if that fails.
-   */
-  const refreshNamedPlace = async () => {
+  function recordFailure(error: unknown, change: LocationPatchValue | null) {
+    editError = classifyInlineEditError(error);
+    retryChange = change;
+  }
+
+  async function syncNamedPlace() {
     if (authManager.isSharedLink) {
       return;
     }
-    const isCurrent = captureView();
+    const isStillCurrent = guardActiveView();
     try {
-      const fresh = await getAssetInfo({ id: asset.id });
-      if (
-        fresh &&
-        isCurrent() &&
-        (fresh.namedPlace?.id !== asset.namedPlace?.id || fresh.namedPlace?.name !== asset.namedPlace?.name)
-      ) {
-        asset = fresh;
-        onAssetRefresh?.(fresh);
+      const latest = await getAssetInfo({ id: asset.id });
+      if (!latest || !isStillCurrent()) {
+        return;
+      }
+      const changed =
+        latest.namedPlace?.id !== asset.namedPlace?.id || latest.namedPlace?.name !== asset.namedPlace?.name;
+      if (changed) {
+        asset = latest;
+        onAssetRefresh?.(latest);
       }
     } catch {
-      // the name catches up the next time the item is opened
+      // Named place metadata catches up on the next asset open.
     }
-  };
-  let seenRevision = namedPlaces.revision;
+  }
+
+  let observedPlacesRevision = namedPlaces.revision;
   $effect(() => {
-    const revision = namedPlaces.revision;
-    if (revision !== seenRevision) {
-      seenRevision = revision;
-      untrack(() => void refreshNamedPlace());
+    const currentRevision = namedPlaces.revision;
+    if (currentRevision !== observedPlacesRevision) {
+      observedPlacesRevision = currentRevision;
+      untrack(() => void syncNamedPlace());
     }
   });
 
-  const namePlace = () => {
-    if (!point) {
+  function openNamePlaceDialog() {
+    if (!coordinatesPoint) {
       return;
     }
     void namedPlaces.load();
     void modalManager.show(NamedPlaceDialog, {
-      point: { latitude: point.lat, longitude: point.lng },
+      point: { latitude: coordinatesPoint.lat, longitude: coordinatesPoint.lng },
       where: placeNames(asset.exifInfo).city ?? undefined,
     });
-  };
+  }
 
-  const dismissInsight = async () => {
-    if (!isOwner || !insight || isDismissing) {
+  async function dismissLocationInsight() {
+    if (!isOwner || !locationInsight || dismissingInsight) {
       return;
     }
-    const isCurrent = captureView();
-    isDismissing = true;
+    const isStillCurrent = guardActiveView();
+    dismissingInsight = true;
     try {
       await dismissAssetLocationInsight({ id: asset.id });
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         asset = { ...asset, locationInsight: undefined };
-        dismissFailed = false;
+        dismissInsightFailed = false;
         onAssetRefresh?.(asset);
       }
     } catch {
-      if (isCurrent()) {
-        dismissFailed = true;
+      if (isStillCurrent()) {
+        dismissInsightFailed = true;
       }
     } finally {
-      if (isCurrent()) {
-        isDismissing = false;
+      if (isStillCurrent()) {
+        dismissingInsight = false;
       }
     }
-  };
+  }
 
-  const save = async (change: LocationChange) => {
-    const isCurrent = captureView();
-    isSaving = true;
+  async function applyLocationChange(change: LocationPatchValue) {
+    const isStillCurrent = guardActiveView();
+    saving = true;
     try {
       const updated =
         (await saveThroughSpace(asset, change)) ?? (await updateAsset({ id: asset.id, updateAssetDto: change }));
-      if (!isCurrent()) {
+      if (!isStillCurrent()) {
         return;
       }
       asset = updated;
-      failure = null;
-      pending = null;
+      editError = null;
+      retryChange = null;
       onAssetRefresh?.(asset);
-      void refreshNamedPlace();
+      void syncNamedPlace();
     } catch (error) {
-      if (!isCurrent()) {
+      if (!isStillCurrent()) {
         return;
       }
-      fail(error, change);
+      recordFailure(error, change);
       handleError(error, $t('errors.unable_to_change_location'));
     } finally {
-      if (isCurrent()) {
-        isSaving = false;
+      if (isStillCurrent()) {
+        saving = false;
       }
     }
-  };
+  }
 
-  // V-24: the template's "Edit location" dialog, which saves through `updateAsset` itself.
-  const onAction = async () => {
-    const isCurrent = captureView();
+  async function openLocationEditor() {
+    const isStillCurrent = guardActiveView();
     const updated = await modalManager.show(ViewerLocationDialog, {
       asset,
       onError: (error: unknown, change: ReturnType<typeof locationPatch>) => {
-        if (isCurrent()) {
-          fail(error, change && change !== 'invalid' ? change : null);
+        if (isStillCurrent()) {
+          recordFailure(error, change && change !== 'invalid' ? change : null);
         }
       },
     });
-    if (!updated || !isCurrent()) {
+
+    if (!updated || !isStillCurrent()) {
       return;
     }
     asset = updated;
-    failure = null;
-    pending = null;
+    editError = null;
+    retryChange = null;
     onAssetRefresh?.(asset);
-    void refreshNamedPlace();
-  };
+    void syncNamedPlace();
+  }
 
-  const reload = async () => {
-    const isCurrent = captureView();
+  async function reloadAsset() {
+    const isStillCurrent = guardActiveView();
     try {
-      const updated = await getAssetInfo({ id: asset.id });
-      if (!isCurrent()) {
+      const refreshed = await getAssetInfo({ id: asset.id });
+      if (!isStillCurrent()) {
         return;
       }
-      asset = updated;
-      failure = null;
-      pending = null;
+      asset = refreshed;
+      editError = null;
+      retryChange = null;
       onAssetRefresh?.(asset);
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         handleError(error, $t('frameleaf_info_error_reload_failed'));
       }
     }
-  };
+  }
 </script>
 
 <div data-testid="frameleaf-info-location">
-  {#if place || coordinates || landmarks.length > 0}
+  {#if hasLocationContent}
     <button
       type="button"
       class="flex w-full place-items-start justify-between gap-4 py-4 text-start"
-      onclick={canEdit ? onAction : undefined}
-      title={canEdit ? $t('edit_location') : ''}
-      class:hover:text-primary={canEdit}
+      class:hover:text-primary={editable}
+      title={editable ? $t('edit_location') : ''}
+      onclick={editable ? openLocationEditor : undefined}
     >
       <div class="flex gap-4">
         <div><Icon icon={mdiMapMarkerOutline} size="24" /></div>
 
         <div class="min-w-0">
-          {#if namedPlace}
-            <p data-testid="frameleaf-info-named-place">{namedPlace}</p>
-            {#if place}<p class="text-sm text-gray-500 dark:text-gray-400">{place}</p>{/if}
+          {#if userNamedPlace}
+            <p data-testid="frameleaf-info-named-place">{userNamedPlace}</p>
+            {#if placeSummary}<p class="text-sm text-gray-500 dark:text-gray-400">{placeSummary}</p>{/if}
           {:else}
-            <p>{place ?? $t('frameleaf_info_no_location')}</p>
+            <p>{placeSummary ?? $t('frameleaf_info_no_location')}</p>
           {/if}
-          {#if coordinates}
-            <p class="text-sm text-gray-500 dark:text-gray-400">{coordinates}</p>
-          {:else if canEdit}
-            <!-- No GPS, only an inferred landmark: keep the way to add one in view (prototype MediaViewer). -->
+
+          {#if formattedCoords}
+            <p class="text-sm text-gray-500 dark:text-gray-400">{formattedCoords}</p>
+          {:else if editable}
             <p class="text-sm text-gray-500 dark:text-gray-400">{$t('add_a_location')}</p>
           {/if}
         </div>
       </div>
 
-      {#if canEdit}
+      {#if editable}
         <div>
           <Icon icon={mdiPencil} size="20" />
         </div>
       {/if}
     </button>
 
-    {#each landmarks as landmark (landmark.id)}
+    {#each displayedLandmarks as landmark (landmark.id)}
+      {@const titleKey =
+        landmark.inference === 'visual'
+          ? 'frameleaf_landmark_visual'
+          : landmark.inference === 'temporal'
+            ? 'frameleaf_landmark_inferred_at'
+            : 'frameleaf_landmark_at'}
+      {@const subtitleKey =
+        landmark.inference === 'visual'
+          ? 'frameleaf_landmark_inference_visual'
+          : landmark.inference === 'temporal'
+            ? 'frameleaf_landmark_inference_temporal'
+            : landmarkKind(landmark.kind).labelKey}
       <a
         href={landmarkHref(landmark.id)}
         class="flex items-center gap-4 pb-4 hover:text-primary"
@@ -275,40 +297,27 @@
       >
         <LandmarkBadge {landmark} size={24} />
         <div class="min-w-0">
-          <p>
-            {$t(
-              landmark.inference === 'visual'
-                ? 'frameleaf_landmark_visual'
-                : landmark.inference === 'temporal'
-                  ? 'frameleaf_landmark_inferred_at'
-                  : 'frameleaf_landmark_at',
-              { values: { name: landmark.name } },
-            )}
-          </p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">
-            {$t(
-              landmark.inference === 'visual'
-                ? 'frameleaf_landmark_inference_visual'
-                : landmark.inference === 'temporal'
-                  ? 'frameleaf_landmark_inference_temporal'
-                  : landmarkKind(landmark.kind).labelKey,
-            )}
-          </p>
+          <p>{$t(titleKey, { values: { name: landmark.name } })}</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">{$t(subtitleKey)}</p>
         </div>
       </a>
     {/each}
 
-    {#if canNamePlace}
-      <button type="button" class="ms-10 mb-3 flex items-center gap-1 text-sm hover:text-primary" onclick={namePlace}>
+    {#if canCreateNamedPlace}
+      <button
+        type="button"
+        class="ms-10 mb-3 flex items-center gap-1 text-sm hover:text-primary"
+        onclick={openNamePlaceDialog}
+      >
         <Icon icon={mdiMapMarkerPlusOutline} size="15" aria-hidden />
         {$t('frameleaf_named_places_name_this')}
       </button>
     {/if}
 
-    {#if mapLink}
+    {#if openStreetMapUrl}
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve this is an external link -->
       <a
-        href={mapLink}
+        href={openStreetMapUrl}
         target="_blank"
         rel="noopener noreferrer"
         class="ms-10 inline-flex items-center gap-1 text-sm hover:text-primary"
@@ -317,12 +326,12 @@
         {$t('open_in_openstreetmap')}
       </a>
     {/if}
-  {:else if canEdit}
+  {:else if editable}
     <button
       type="button"
       class="flex w-full place-items-start justify-between gap-4 rounded-lg py-4 text-start hover:text-primary"
-      onclick={onAction}
       title={$t('add_location')}
+      onclick={openLocationEditor}
     >
       <div class="flex gap-4">
         <div><Icon icon={mdiMapMarkerOutline} size="24" /></div>
@@ -334,60 +343,70 @@
     </button>
   {/if}
 
-  {#if failure}
+  {#if editError}
     <ViewerInlineEditError
-      {failure}
-      busy={isSaving}
-      onRetry={inlineEditRecovery(failure) === 'retry' && pending
-        ? () => handlePromiseError(save(pending!))
-        : undefined}
-      onReload={inlineEditRecovery(failure) === 'reload' ? () => handlePromiseError(reload()) : undefined}
+      failure={editError}
+      busy={saving}
+      onRetry={retryHandler}
+      onReload={recoveryAction === 'reload' ? () => handlePromiseError(reloadAsset()) : undefined}
     />
   {/if}
 
-  {#if insight}
+  {#if locationInsight}
     <section class="suggestion" aria-labelledby={insightHeadingId}>
       <div class="heading">
         <h4 id={insightHeadingId}>{$t('frameleaf_location_insight_title')}</h4>
         <em class="inferred">{$t('frameleaf_location_insight_inferred')}</em>
       </div>
+
       <p>
-        {$t(insight.relation === 'at' ? 'frameleaf_location_insight_at' : 'frameleaf_location_insight_near', {
-          values: { name: insight.name },
+        {$t(locationInsight.relation === 'at' ? 'frameleaf_location_insight_at' : 'frameleaf_location_insight_near', {
+          values: { name: locationInsight.name },
         })}
       </p>
-      {#if insight.address}<p class="muted">{insight.address}</p>{/if}
+
+      {#if locationInsight.address}
+        <p class="muted">{locationInsight.address}</p>
+      {/if}
+
       <p class="muted">{$t('frameleaf_location_insight_inference')}</p>
-      {#if insightMapLink}
+
+      {#if insightMapsUrl}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve this is an external link -->
-        <a href={insightMapLink} target="_blank" rel="noopener noreferrer" class="hover:text-primary">
+        <a href={insightMapsUrl} target="_blank" rel="noopener noreferrer" class="hover:text-primary">
           {$t('frameleaf_location_insight_open_maps')}
         </a>
       {/if}
+
       <p class="muted source">
         <span>{$t('frameleaf_location_insight_source')}</span>
-        {#each insight.attributions as attribution (attribution)}
+        {#each locationInsight.attributions as attribution (attribution)}
           {@const href = libraryReferenceUrl(attribution.uri)}
           {#if href}
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve this is an external link -->
             <a {href} target="_blank" rel="noopener noreferrer" class="hover:text-primary">
               {attribution.displayName}
             </a>
-          {:else}<span>{attribution.displayName}</span>{/if}
+          {:else}
+            <span>{attribution.displayName}</span>
+          {/if}
         {/each}
       </p>
+
       {#if isOwner}
-        {#if !dismissFailed}
+        {#if !dismissInsightFailed}
           <div>
-            <Button disabled={isDismissing} onclick={dismissInsight}>
-              {isDismissing ? $t('frameleaf_location_insight_dismissing') : $t('frameleaf_location_insight_dismiss')}
+            <Button disabled={dismissingInsight} onclick={dismissLocationInsight}>
+              {dismissingInsight
+                ? $t('frameleaf_location_insight_dismissing')
+                : $t('frameleaf_location_insight_dismiss')}
             </Button>
           </div>
         {:else}
           <InlineError
             message={$t('frameleaf_location_insight_dismiss_failed')}
-            onRetry={dismissInsight}
-            retrying={isDismissing}
+            onRetry={dismissLocationInsight}
+            retrying={dismissingInsight}
             compact
           />
         {/if}
@@ -407,20 +426,23 @@
     font-size: var(--fl-font-callout);
     overflow-wrap: anywhere;
   }
+
   .suggestion h4 {
     font-weight: 600;
   }
+
   .heading {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
   }
+
   .muted {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
-  /* The prototype's blue "Inferred" pill beside the heading. */
+
   .inferred {
     padding: var(--fl-space-half) var(--fl-space-2);
     border-radius: var(--fl-radius-pill);
@@ -430,7 +452,7 @@
     font-style: normal;
     font-weight: 500;
   }
-  /* "From Google Maps · Parks Canada": one line, a dot between each source. */
+
   .source > :global(* + *)::before {
     content: ' · ';
     color: var(--fl-muted);

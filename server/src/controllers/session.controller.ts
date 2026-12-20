@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -16,7 +16,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Sessions)
 @Controller('sessions')
 export class SessionController {
-  constructor(private service: SessionService) {}
+  constructor(private readonly sessionService: SessionService) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection Operations
+  // ---------------------------------------------------------------------------
 
   @Post()
   @Authenticated({ permission: Permission.SessionCreate })
@@ -25,8 +29,8 @@ export class SessionController {
     description: 'Create a session as a child to the current session. This endpoint is used for casting.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createSession(@Auth() auth: AuthDto, @Body() dto: SessionCreateDto): Promise<SessionCreateResponseDto> {
-    return this.service.create(auth, dto);
+  createSession(@Auth() auth: AuthDto, @Body() body: SessionCreateDto): Promise<SessionCreateResponseDto> {
+    return this.sessionService.create(auth, body);
   }
 
   @Get()
@@ -37,7 +41,7 @@ export class SessionController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   getSessions(@Auth() auth: AuthDto): Promise<SessionResponseDto[]> {
-    return this.service.getAll(auth);
+    return this.sessionService.getAll(auth);
   }
 
   @Delete()
@@ -49,37 +53,22 @@ export class SessionController {
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
   deleteAllSessions(@Auth() auth: AuthDto): Promise<void> {
-    return this.service.deleteAll(auth);
+    return this.sessionService.deleteAll(auth);
   }
 
-  @Put(':id')
-  @Authenticated({ permission: Permission.SessionUpdate })
-  @Endpoint({
-    summary: 'Update a session',
-    description: 'Update a specific session identified by id.',
-    history: new HistoryBuilder()
-      .added('v1')
-      .beta('v1')
-      .stable('v2')
-      .deprecated('v3', { replacementId: 'updateSession' }),
-  })
-  updateSession(
-    @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: SessionUpdateDto,
-  ): Promise<SessionResponseDto> {
-    return this.service.update(auth, id, dto);
-  }
+  // ---------------------------------------------------------------------------
+  // Individual Session Operations
+  // ---------------------------------------------------------------------------
 
   @Patch(':id')
   @ApiExcludeEndpoint()
   @Authenticated({ permission: Permission.SessionUpdate })
   updateSessionV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: SessionUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: SessionUpdateDto,
   ): Promise<SessionResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.sessionService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -90,8 +79,8 @@ export class SessionController {
     description: 'Delete a specific session by id.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteSession(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
+  deleteSession(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.sessionService.delete(auth, params.id);
   }
 
   @Post(':id/lock')
@@ -102,7 +91,7 @@ export class SessionController {
     description: 'Lock a specific session by id.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  lockSession(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.lock(auth, id);
+  lockSession(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.sessionService.lock(auth, params.id);
   }
 }

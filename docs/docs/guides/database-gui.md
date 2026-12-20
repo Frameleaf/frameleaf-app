@@ -1,22 +1,22 @@
-# Database GUI
+# Inspecting the Database with pgAdmin
 
-A short guide on connecting [pgAdmin](https://www.pgadmin.org/) to Frameleaf.
+This guide adds a temporary [pgAdmin](https://www.pgadmin.org/) container alongside your Frameleaf Compose stack so you can browse tables and run read-only inspection queries from a browser.
 
-## 1. Install pgAdmin
+## 1. Create an overlay Compose file
 
-Add a file `docker-compose-pgadmin.yml` next to your `docker-compose.yml` with the following content:
+Place `docker-compose-pgadmin.yml` in the same folder as your `docker-compose.yml` and replace the placeholder credentials:
 
-```
+```yaml title="docker-compose-pgadmin.yml"
 services:
   pgadmin:
     image: dpage/pgadmin4
     container_name: pgadmin4_container
     restart: always
     ports:
-      - "8888:80"
+      - '8888:80'
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@example.com
-      PGADMIN_DEFAULT_PASSWORD: strong-password
+      PGADMIN_DEFAULT_PASSWORD: replace-with-strong-password
     volumes:
       - pgadmin-data:/var/lib/pgadmin
 
@@ -24,21 +24,22 @@ volumes:
   pgadmin-data:
 ```
 
-Change the values of `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` in this file.
+Launch Frameleaf together with pgAdmin:
 
-Run `docker compose -f docker-compose.yml -f docker-compose-pgadmin.yml up` to start Frameleaf along with `pgAdmin`.
+```bash
+docker compose -f docker-compose.yml -f docker-compose-pgadmin.yml up -d
+```
 
-## 2. Add a Server
+## 2. Register the Frameleaf PostgreSQL server
 
-Open [localhost:8888](http://localhost:8888) and login with the default credentials from above.
+1. Browse to [http://localhost:8888](http://localhost:8888) and sign in with the `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` values above.
+2. Right-click **Servers** → **Register → Server...** and enter the connection settings under the **Connection** tab.
 
-Right click on `Servers` and click on `Register >> Server..` then enter the values below in the `Connection` tab.
-
-:::note
-The parameters used here match those specified in the example `.env` file. If you have changed your `.env` file, you'll need to adjust accordingly.
+:::note[Match your `.env` credentials]
+The table below assumes the default values from `example.env`; substitute your own `DB_DATABASE_NAME`, `DB_USERNAME`, and `DB_PASSWORD` if you customized them.
 :::
 
-| Name                 | Value                |
+| pgAdmin field        | Default value        |
 | -------------------- | -------------------- |
 | Host name/address    | `frameleaf_postgres` |
 | Port                 | `5432`               |
@@ -46,4 +47,4 @@ The parameters used here match those specified in the example `.env` file. If yo
 | Username             | `postgres`           |
 | Password             | `postgres`           |
 
-Click on "Save" to connect to the Frameleaf database.
+3. Click **Save** to open the connection to Frameleaf's PostgreSQL database.

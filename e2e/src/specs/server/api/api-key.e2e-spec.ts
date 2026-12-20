@@ -1,265 +1,201 @@
-import { LoginResponseDto, Permission, createApiKey } from '@frameleaf/sdk';
+import { createApiKey, LoginResponseDto, Permission } from '@frameleaf/sdk';
 import { createUserDto } from 'src/fixtures.js';
 import { errorDto } from 'src/responses.js';
 import { app, asBearerAuth, utils } from 'src/utils.js';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-const create = (accessToken: string, permissions: Permission[]) =>
-  createApiKey({ apiKeyCreateDto: { name: 'api key', permissions } }, { headers: asBearerAuth(accessToken) });
+const issueKey = (token: string, permissions: Permission[], name = 'managed key') =>
+  createApiKey({ apiKeyCreateDto: { name, permissions } }, { headers: asBearerAuth(token) });
 
-describe('/api-keys', () => {
-  let admin: LoginResponseDto;
-  let user: LoginResponseDto;
+const keyFields = (name: string, permissions: Permission[]) => ({
+  id: expect.any(String),
+  name,
+  permissions,
+  designPermissions: [],
+  mediaPermissions: [],
+  createdAt: expect.any(String),
+  updatedAt: expect.any(String),
+  lastUsedAt: null,
+  // FL-655: keys created directly via API do not carry a browser sign-in source.
+  signedInFrom: null,
+});
+
+const bearer = (session: LoginResponseDto) => ({ Authorization: `Bearer ${session.accessToken}` });
+
+describe('/api-keys API', () => {
+  let adminSession: LoginResponseDto;
+  let memberSession: LoginResponseDto;
 
   beforeAll(async () => {
     await utils.resetDatabase();
-
-    admin = await utils.adminSetup();
-    user = await utils.userSetup(admin.accessToken, createUserDto.user1);
+    adminSession = await utils.adminSetup();
+    memberSession = await utils.userSetup(adminSession.accessToken, createUserDto.user1);
   });
 
   beforeEach(async () => {
     await utils.resetDatabase(['api_key']);
   });
 
-  describe('POST /api-keys', () => {
-    it('should work with apiKey.create', async () => {
-      const { secret } = await create(user.accessToken, [Permission.ApiKeyCreate, Permission.ApiKeyRead]);
-      const { status, body } = await request(app)
+  describe('creating keys (POST /api-keys)', () => {
+    it('creates a key with bearer auth and full permissions', async () => {
+      const res = await request(app)
         .post('/api-keys')
-        .set('x-api-key', secret)
-        .send({
-          name: 'API Key',
-          permissions: [Permission.ApiKeyRead],
-        });
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'API Key',
-        permissions: [Permission.ApiKeyRead],
-        designPermissions: [],
-        mediaPermissions: [],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        lastUsedAt: null,
-        // FL-655: a key made by hand was not added by signing in from Save to Frameleaf
-        signedInFrom: null,
+        .set(bearer(adminSession))
+        .send({ name: 'Admin Key', permissions: [Permission.All] });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
+        ...keyFields('Admin Key', [Permission.All]),
         secret: expect.any(String),
-        // TODO: remove in v4
         apiKey: expect.any(Object),
       });
-      expect(status).toBe(201);
     });
 
-    it('should not create an api key with all permissions', async () => {
-      const { secret } = await create(user.accessToken, [Permission.ApiKeyCreate]);
-      const { status, body } = await request(app)
+    it('allows delegated creation when the calling key holds apiKey.create and requested scopes', async () => {
+      const parent = await issueKey(memberSession.accessToken, [Permission.ApiKeyCreate, Permission.ApiKeyRead]);
+      const res = await request(app)
         .post('/api-keys')
-        .set('x-api-key', secret)
-        .send({ name: 'API Key', permissions: [Permission.All] });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Cannot grant permissions you do not have'));
-    });
+        .set('x-api-key', parent.secret)
+        .send({ name: 'Scoped Key', permissions: [Permission.ApiKeyRead] });
 
-    it('should not create an api key with more permissions', async () => {
-      const { secret } = await create(user.accessToken, [Permission.ApiKeyCreate]);
-      const { status, body } = await request(app)
-        .post('/api-keys')
-        .set('x-api-key', secret)
-        .send({ name: 'API Key', permissions: [Permission.ApiKeyRead] });
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Cannot grant permissions you do not have'));
-    });
-
-    it('should create an api key', async () => {
-      const { status, body } = await request(app)
-        .post('/api-keys')
-        .send({ name: 'API Key', permissions: [Permission.All] })
-        .set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'API Key',
-        permissions: [Permission.All],
-        designPermissions: [],
-        mediaPermissions: [],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        lastUsedAt: null,
-        // FL-655: a key made by hand was not added by signing in from Save to Frameleaf
-        signedInFrom: null,
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
+        ...keyFields('Scoped Key', [Permission.ApiKeyRead]),
         secret: expect.any(String),
-        // TODO: remove in v4
         apiKey: expect.any(Object),
       });
-      expect(status).toEqual(201);
+    });
+
+    it.each([
+      { label: 'wildcard permission', requested: [Permission.All] },
+      { label: 'unheld scope', requested: [Permission.ApiKeyRead] },
+    ])('rejects privilege escalation when requesting $label', async ({ requested }) => {
+      const narrow = await issueKey(memberSession.accessToken, [Permission.ApiKeyCreate]);
+      const res = await request(app)
+        .post('/api-keys')
+        .set('x-api-key', narrow.secret)
+        .send({ name: 'Escalated Key', permissions: requested });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('Cannot grant permissions you do not have'));
     });
   });
 
-  describe('GET /api-keys', () => {
-    it('should start off empty', async () => {
-      const { status, body } = await request(app).get('/api-keys').set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toEqual([]);
-      expect(status).toEqual(200);
-    });
+  describe('listing, reading, updating, and deleting keys', () => {
+    it('returns an empty list initially and includes created keys afterwards', async () => {
+      const emptyRes = await request(app).get('/api-keys').set(bearer(adminSession));
+      expect(emptyRes.status).toBe(200);
+      expect(emptyRes.body).toEqual([]);
 
-    it('should return a list of api keys', async () => {
-      const [apiKey1, apiKey2, apiKey3] = await Promise.all([
-        create(admin.accessToken, [Permission.All]),
-        create(admin.accessToken, [Permission.All]),
-        create(admin.accessToken, [Permission.All]),
+      const created = await Promise.all([
+        issueKey(adminSession.accessToken, [Permission.All]),
+        issueKey(adminSession.accessToken, [Permission.All]),
+        issueKey(adminSession.accessToken, [Permission.All]),
       ]);
 
-      const { status, body } = await request(app).get('/api-keys').set('Authorization', `Bearer ${admin.accessToken}`);
-      expect(body).toHaveLength(3);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: apiKey1.id }),
-          expect.objectContaining({ id: apiKey2.id }),
-          expect.objectContaining({ id: apiKey3.id }),
-        ]),
+      const listRes = await request(app).get('/api-keys').set(bearer(adminSession));
+      expect(listRes.status).toBe(200);
+      expect(listRes.body).toHaveLength(3);
+      expect(listRes.body).toEqual(expect.arrayContaining(created.map(({ id }) => expect.objectContaining({ id }))));
+    });
+
+    it('fetches, updates, and deletes an individual key', async () => {
+      const created = await issueKey(memberSession.accessToken, [Permission.All], 'initial key');
+
+      const getRes = await request(app).get(`/api-keys/${created.id}`).set(bearer(memberSession));
+      expect(getRes.status).toBe(200);
+      expect(getRes.body).toEqual(keyFields('initial key', [Permission.All]));
+
+      const updatedScopes = [Permission.ActivityCreate, Permission.ActivityRead, Permission.ActivityUpdate];
+      const putRes = await request(app)
+        .put(`/api-keys/${created.id}`)
+        .set(bearer(memberSession))
+        .send({ name: 'renamed key', permissions: updatedScopes });
+      expect(putRes.status).toBe(200);
+      expect(putRes.body).toEqual(keyFields('renamed key', updatedScopes));
+
+      const delRes = await request(app).delete(`/api-keys/${created.id}`).set(bearer(memberSession));
+      expect(delRes.status).toBe(204);
+    });
+  });
+
+  describe('secret rotation and exposure safeguards (POST /api-keys/:id/rotate, FL-67)', () => {
+    it('replaces the secret immediately and invalidates the previous one', async () => {
+      const original = await issueKey(memberSession.accessToken, [Permission.All]);
+      const preCheck = await request(app).get('/users/me').set('x-api-key', original.secret);
+      expect(preCheck.status).toBe(200);
+
+      const rotated = await request(app).post(`/api-keys/${original.id}/rotate`).set(bearer(memberSession));
+      expect(rotated.status).toBe(201);
+      expect(rotated.body).toMatchObject({ id: original.id, secret: expect.any(String) });
+      expect(rotated.body.secret).not.toBe(original.secret);
+
+      const staleCheck = await request(app).get('/users/me').set('x-api-key', original.secret);
+      expect(staleCheck.status).toBe(401);
+      expect(staleCheck.body).toEqual(errorDto.unauthorized('Invalid API key'));
+
+      const activeCheck = await request(app).get('/users/me').set('x-api-key', rotated.body.secret);
+      expect(activeCheck.status).toBe(200);
+      expect(activeCheck.body).toMatchObject({ id: memberSession.userId });
+    });
+
+    it('blocks rotating another user key without leaking or invalidating its secret', async () => {
+      const adminKey = await issueKey(adminSession.accessToken, [Permission.All]);
+      const res = await request(app).post(`/api-keys/${adminKey.id}/rotate`).set(bearer(memberSession));
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(errorDto.badRequest('API Key not found'));
+      expect(JSON.stringify(res.body)).not.toContain(adminKey.secret);
+
+      const stillActive = await request(app).get('/users/me').set('x-api-key', adminKey.secret);
+      expect(stillActive.status).toBe(200);
+    });
+
+    it('blocks rotation by keys lacking target permissions or the rotate scope', async () => {
+      const fullKey = await issueKey(memberSession.accessToken, [Permission.All]);
+      const rotateOnly = await issueKey(memberSession.accessToken, [Permission.ApiKeyRotate]);
+
+      const underScoped = await request(app).post(`/api-keys/${fullKey.id}/rotate`).set('x-api-key', rotateOnly.secret);
+      expect(underScoped.status).toBe(400);
+      expect(underScoped.body).toEqual(
+        errorDto.badRequest('Cannot rotate an API Key with permissions you do not have'),
       );
-      expect(status).toEqual(200);
-    });
-  });
 
-  describe('GET /api-keys/:id', () => {
-    it('should get api key details', async () => {
-      const { id } = await create(user.accessToken, [Permission.All]);
-      const { status, body } = await request(app)
-        .get(`/api-keys/${id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'api key',
-        permissions: [Permission.All],
-        designPermissions: [],
-        mediaPermissions: [],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        lastUsedAt: null,
-        // FL-655: a key made by hand was not added by signing in from Save to Frameleaf
-        signedInFrom: null,
-      });
-    });
-  });
+      const stillActive = await request(app).get('/users/me').set('x-api-key', fullKey.secret);
+      expect(stillActive.status).toBe(200);
 
-  describe('PUT /api-keys/:id', () => {
-    it('should update api key details', async () => {
-      const { id } = await create(user.accessToken, [Permission.All]);
-      const { status, body } = await request(app)
-        .put(`/api-keys/${id}`)
-        .send({
-          name: 'new name',
-          permissions: [Permission.ActivityCreate, Permission.ActivityRead, Permission.ActivityUpdate],
-        })
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(200);
-      expect(body).toEqual({
-        id: expect.any(String),
-        name: 'new name',
-        permissions: [Permission.ActivityCreate, Permission.ActivityRead, Permission.ActivityUpdate],
-        designPermissions: [],
-        mediaPermissions: [],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        lastUsedAt: null,
-        // FL-655: a key made by hand was not added by signing in from Save to Frameleaf
-        signedInFrom: null,
-      });
-    });
-  });
-
-  describe('POST /api-keys/:id/rotate', () => {
-    // FL-67: rotating a key reveals a new secret and the previous secret stops working at once
-    it('should invalidate the old secret and accept the new one', async () => {
-      const { id, secret: oldSecret } = await create(user.accessToken, [Permission.All]);
-      const before = await request(app).get('/users/me').set('x-api-key', oldSecret);
-      expect(before.status).toBe(200);
-
-      const { status, body } = await request(app)
-        .post(`/api-keys/${id}/rotate`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(201);
-      expect(body).toMatchObject({ id, secret: expect.any(String) });
-      expect(body.secret).not.toBe(oldSecret);
-
-      const oldResponse = await request(app).get('/users/me').set('x-api-key', oldSecret);
-      expect(oldResponse.status).toBe(401);
-      expect(oldResponse.body).toEqual(errorDto.unauthorized('Invalid API key'));
-
-      const newResponse = await request(app).get('/users/me').set('x-api-key', body.secret);
-      expect(newResponse.status).toBe(200);
-      expect(newResponse.body).toMatchObject({ id: user.userId });
-    });
-    // FL-67: a key is rotated only by its owner, and never by a key holding fewer permissions
-    it("should refuse to rotate another account's key", async () => {
-      const { id, secret } = await create(admin.accessToken, [Permission.All]);
-      const { status, body } = await request(app)
-        .post(`/api-keys/${id}/rotate`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('API Key not found'));
-      expect(JSON.stringify(body)).not.toContain(secret);
-
-      const stillWorks = await request(app).get('/users/me').set('x-api-key', secret);
-      expect(stillWorks.status).toBe(200);
+      const targetRead = await issueKey(memberSession.accessToken, [Permission.ApiKeyRead]);
+      const callerRead = await issueKey(memberSession.accessToken, [Permission.ApiKeyRead]);
+      const noRotate = await request(app).post(`/api-keys/${targetRead.id}/rotate`).set('x-api-key', callerRead.secret);
+      expect(noRotate.status).toBe(403);
     });
 
-    it('should refuse a rotation by a key with fewer permissions', async () => {
-      const { id, secret } = await create(user.accessToken, [Permission.All]);
-      const { secret: narrow } = await create(user.accessToken, [Permission.ApiKeyRotate]);
-      const { status, body } = await request(app).post(`/api-keys/${id}/rotate`).set('x-api-key', narrow);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.badRequest('Cannot rotate an API Key with permissions you do not have'));
+    it('omits secrets from list and detail responses after creation', async () => {
+      const created = await issueKey(memberSession.accessToken, [Permission.All]);
+      const responses = await Promise.all([
+        request(app).get('/api-keys').set(bearer(memberSession)),
+        request(app).get(`/api-keys/${created.id}`).set(bearer(memberSession)),
+      ]);
 
-      const stillWorks = await request(app).get('/users/me').set('x-api-key', secret);
-      expect(stillWorks.status).toBe(200);
-    });
-
-    it('should refuse a rotation by a key without the rotate permission', async () => {
-      const { id } = await create(user.accessToken, [Permission.ApiKeyRead]);
-      const { secret: readOnly } = await create(user.accessToken, [Permission.ApiKeyRead]);
-      const { status } = await request(app).post(`/api-keys/${id}/rotate`).set('x-api-key', readOnly);
-      expect(status).toBe(403);
-    });
-
-    // FL-67: after creation or rotation the secret is never returned again
-    it('should never return a secret when listing or reading keys', async () => {
-      const { id, secret } = await create(user.accessToken, [Permission.All]);
-      const list = await request(app).get('/api-keys').set('Authorization', `Bearer ${user.accessToken}`);
-      const one = await request(app).get(`/api-keys/${id}`).set('Authorization', `Bearer ${user.accessToken}`);
-      for (const { status, body } of [list, one]) {
-        expect(status).toBe(200);
-        expect(JSON.stringify(body)).not.toContain(secret);
-        expect(JSON.stringify(body)).not.toContain('"secret"');
+      for (const res of responses) {
+        expect(res.status).toBe(200);
+        const raw = JSON.stringify(res.body);
+        expect(raw).not.toContain(created.secret);
+        expect(raw).not.toContain('"secret"');
       }
     });
   });
 
-  describe('DELETE /api-keys/:id', () => {
-    it('should delete an api key', async () => {
-      const { id } = await create(user.accessToken, [Permission.All]);
-      const { status } = await request(app)
-        .delete(`/api-keys/${id}`)
-        .set('Authorization', `Bearer ${user.accessToken}`);
-      expect(status).toBe(204);
-    });
-  });
-
-  describe('authentication', () => {
-    it('should work as a header', async () => {
-      const { secret } = await create(user.accessToken, [Permission.All]);
-      const { status, body } = await request(app).get('/api-keys').set('x-api-key', secret);
-      expect(body).toHaveLength(1);
-      expect(status).toBe(200);
-    });
-
-    it('should work as a query param', async () => {
-      const { secret } = await create(user.accessToken, [Permission.All]);
-      const { status, body } = await request(app).get(`/api-keys?apiKey=${secret}`);
-      expect(body).toHaveLength(1);
-      expect(status).toBe(200);
+  describe('API key authentication transport', () => {
+    it.each([
+      { label: 'x-api-key header', send: (secret: string) => request(app).get('/api-keys').set('x-api-key', secret) },
+      { label: 'apiKey query parameter', send: (secret: string) => request(app).get(`/api-keys?apiKey=${secret}`) },
+    ])('authenticates via $label', async ({ send }) => {
+      const { secret } = await issueKey(memberSession.accessToken, [Permission.All]);
+      const res = await send(secret);
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
     });
   });
 });

@@ -42,7 +42,7 @@ beforeEach(async () => {
     db,
   );
   const [{ name }] = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows;
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   url.pathname = '/' + name;
   connection = connectImportDatabase(url.href, false);
 });

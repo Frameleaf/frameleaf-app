@@ -1,105 +1,100 @@
 import { MAP_SINGLES_LIMIT } from 'src/repositories/map.repository.js';
-import { MAP_COMPLETE_LIMIT, MAP_WORLD_MAX_ZOOM, MapService } from 'src/services/map.service.js';
-import { AlbumFactory } from 'test/factories/album.factory.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { userStub } from 'test/fixtures/user.stub.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import { MAP_COMPLETE_LIMIT, MAP_WORLD_MAX_ZOOM, MapService as Subject } from 'src/services/map.service.js';
+import { AlbumFactory as Albums } from 'test/factories/album.factory.js';
+import { AssetFactory as Assets } from 'test/factories/asset.factory.js';
+import { AuthFactory as Auth } from 'test/factories/auth.factory.js';
+import { userStub as Users } from 'test/fixtures/user.stub.js';
+import { newTestService } from 'test/utils.js';
 
-describe(MapService.name, () => {
-  let sut: MapService;
-  let mocks: ServiceMocks;
+type MapEnv = ReturnType<typeof newTestService<Subject>>;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(MapService));
-    mocks.partner.getAll.mockResolvedValue([]);
-  });
+const buildGeoMarker = () => {
+  const geoAsset = Assets.from()
+    .exif({ latitude: 42, longitude: 69, city: 'city', state: 'state', country: 'country' })
+    .build();
+  return {
+    id: geoAsset.id,
+    lat: geoAsset.exifInfo.latitude!,
+    lon: geoAsset.exifInfo.longitude!,
+    city: geoAsset.exifInfo.city,
+    state: geoAsset.exifInfo.state,
+    country: geoAsset.exifInfo.country,
+    originalFileName: geoAsset.originalFileName,
+    type: geoAsset.type,
+    fileCreatedAt: geoAsset.fileCreatedAt.toISOString(),
+    localDateTime: geoAsset.localDateTime.toISOString(),
+  };
+};
 
-  describe('getMapMarkers', () => {
-    it('should get geo information of assets', async () => {
-      const auth = AuthFactory.create();
-      const asset = AssetFactory.from()
-        .exif({ latitude: 42, longitude: 69, city: 'city', state: 'state', country: 'country' })
-        .build();
-      const marker = {
-        id: asset.id,
-        lat: asset.exifInfo.latitude!,
-        lon: asset.exifInfo.longitude!,
-        city: asset.exifInfo.city,
-        state: asset.exifInfo.state,
-        country: asset.exifInfo.country,
-        originalFileName: asset.originalFileName,
-        type: asset.type,
-        fileCreatedAt: asset.fileCreatedAt.toISOString(),
-        localDateTime: asset.localDateTime.toISOString(),
-      };
-      mocks.partner.getAll.mockResolvedValue([]);
-      mocks.map.getMapMarkers.mockResolvedValue([marker]);
+describe('MapService', () => {
+  let env: MapEnv;
 
-      const markers = await sut.getMapMarkers(auth, {});
+  const initHarness = () => {
+    env = newTestService(Subject);
+    env.mocks.partner.getAll.mockResolvedValue([]);
+  };
+  beforeEach(initHarness);
 
-      expect(markers).toHaveLength(1);
-      expect(markers[0]).toEqual(marker);
+  describe('map marker retrieval', () => {
+    it('returns marker coordinates and place metadata for located assets', async () => {
+      const viewer = Auth.create();
+      const expectedMarker = buildGeoMarker();
+      env.mocks.map.getMapMarkers.mockResolvedValue([expectedMarker]);
+      const result = await env.sut.getMapMarkers(viewer, {});
+      expect(result).toEqual([expectedMarker]);
     });
 
-    it('should exclude NSFW assets when privacy hiding is active', async () => {
-      const auth = { ...AuthFactory.create(), hideNsfwAssets: true };
-      mocks.partner.getAll.mockResolvedValue([]);
-      mocks.map.getMapMarkers.mockResolvedValue([]);
-
-      await sut.getMapMarkers(auth, {});
-
-      expect(mocks.map.getMapMarkers).toHaveBeenCalledWith(auth.user.id, [auth.user.id], [], { excludeNsfw: true });
+    it('filters out NSFW items when privacy hiding is enabled', async () => {
+      const viewer = { ...Auth.create(), hideNsfwAssets: true };
+      env.mocks.map.getMapMarkers.mockResolvedValue([]);
+      await env.sut.getMapMarkers(viewer, {});
+      expect(env.mocks.map.getMapMarkers).toHaveBeenCalledWith(viewer.user.id, [viewer.user.id], [], {
+        excludeNsfw: true,
+      });
     });
 
-    it('should include assets from shared albums', async () => {
-      const auth = AuthFactory.create(userStub.user1);
-      const asset = AssetFactory.from()
-        .exif({ latitude: 42, longitude: 69, city: 'city', state: 'state', country: 'country' })
-        .build();
-      const marker = {
-        id: asset.id,
-        lat: asset.exifInfo.latitude!,
-        lon: asset.exifInfo.longitude!,
-        city: asset.exifInfo.city,
-        state: asset.exifInfo.state,
-        country: asset.exifInfo.country,
-        originalFileName: asset.originalFileName,
-        type: asset.type,
-        fileCreatedAt: asset.fileCreatedAt.toISOString(),
-        localDateTime: asset.localDateTime.toISOString(),
-      };
-      mocks.partner.getAll.mockResolvedValue([]);
-      mocks.map.getMapMarkers.mockResolvedValue([marker]);
-      const album1 = AlbumFactory.create();
-      const album2 = AlbumFactory.from().albumUser({ userId: userStub.user1.id }).build();
-      mocks.album.getAllIds.mockResolvedValue([album1.id, album2.id]);
+    it('loads shared album IDs when shared albums are requested', async () => {
+      const viewer = Auth.create(Users.user1);
+      const expectedMarker = buildGeoMarker();
+      const sharedAlbumA = Albums.create();
+      const sharedAlbumB = Albums.from().albumUser({ userId: Users.user1.id }).build();
+      env.mocks.map.getMapMarkers.mockResolvedValue([expectedMarker]);
+      env.mocks.album.getAllIds.mockResolvedValue([sharedAlbumA.id, sharedAlbumB.id]);
+      const result = await env.sut.getMapMarkers(viewer, { withSharedAlbums: true });
+      expect(result).toEqual([expectedMarker]);
+      expect(env.mocks.album.getAllIds).toHaveBeenCalledWith(viewer.user.id);
+    });
 
-      const markers = await sut.getMapMarkers(auth, { withSharedAlbums: true });
-
-      expect(markers).toHaveLength(1);
-      expect(markers[0]).toEqual(marker);
-      expect(mocks.album.getAllIds).toHaveBeenCalledWith(auth.user.id);
+    it('forwards bounding box and pagination parameters (FL-1214)', async () => {
+      const viewer = Auth.create();
+      env.mocks.map.getMapMarkers.mockResolvedValue([]);
+      await env.sut.getMapMarkers(viewer, { west: 1, south: 2, east: 3, north: 4, skip: 120, take: 120 });
+      expect(env.mocks.map.getMapMarkers).toHaveBeenCalledWith(
+        viewer.user.id,
+        [viewer.user.id],
+        [],
+        expect.objectContaining({ area: { west: 1, south: 2, east: 3, north: 4 }, skip: 120, take: 120 }),
+      );
     });
   });
 
-  describe('getMapClusters (FL-1214)', () => {
-    const bounds = { west: -10, south: -5, east: 10, north: 5 };
+  describe('map clustering (FL-1214)', () => {
+    const sampleBounds = { west: -10, south: -5, east: 10, north: 5 };
 
-    it('sends a small library whole, grouped no finer than the world limit, and marks it complete', async () => {
-      const auth = AuthFactory.create();
-      mocks.map.getMapClusters.mockResolvedValue({ total: 3, bounds, clusters: [], markers: [] });
-
-      await expect(sut.getMapClusters(auth, { zoom: 12 })).resolves.toEqual({
+    it('marks small whole-world queries complete and caps zoom at world limit', async () => {
+      const viewer = Auth.create();
+      env.mocks.map.getMapClusters.mockResolvedValue({ total: 3, bounds: sampleBounds, clusters: [], markers: [] });
+      const response = await env.sut.getMapClusters(viewer, { zoom: 12 });
+      expect(response).toEqual({
         complete: true,
         total: 3,
-        bounds,
+        bounds: sampleBounds,
         clusters: [],
         markers: [],
       });
-      expect(mocks.map.getMapClusters).toHaveBeenCalledWith(
-        auth.user.id,
-        [auth.user.id],
+      expect(env.mocks.map.getMapClusters).toHaveBeenCalledWith(
+        viewer.user.id,
+        [viewer.user.id],
         [],
         MAP_WORLD_MAX_ZOOM,
         MAP_COMPLETE_LIMIT,
@@ -107,37 +102,41 @@ describe(MapService.name, () => {
       );
     });
 
-    it('is not complete when the library is too large to send whole', async () => {
-      const auth = AuthFactory.create();
-      mocks.map.getMapClusters.mockResolvedValue({ total: MAP_COMPLETE_LIMIT + 1, bounds, clusters: [], markers: [] });
-
-      await expect(sut.getMapClusters(auth, { zoom: 2 })).resolves.toMatchObject({ complete: false });
+    it('marks response incomplete when total exceeds the full-library threshold', async () => {
+      const viewer = Auth.create();
+      env.mocks.map.getMapClusters.mockResolvedValue({
+        total: MAP_COMPLETE_LIMIT + 1,
+        bounds: sampleBounds,
+        clusters: [],
+        markers: [],
+      });
+      await expect(env.sut.getMapClusters(viewer, { zoom: 2 })).resolves.toMatchObject({ complete: false });
     });
 
-    it('groups an area at its own zoom level, and is never complete', async () => {
-      const auth = AuthFactory.create();
-      mocks.map.getMapClusters.mockResolvedValue({ total: 2, bounds, clusters: [], markers: [] });
-
-      const area = { west: 170, south: -5, east: -170, north: 5 };
-      await expect(sut.getMapClusters(auth, { zoom: 12, ...area })).resolves.toMatchObject({ complete: false });
-      expect(mocks.map.getMapClusters).toHaveBeenCalledWith(
-        auth.user.id,
-        [auth.user.id],
+    it('clusters bounded viewport queries at requested zoom and never marks them complete', async () => {
+      const viewer = Auth.create();
+      const viewport = { west: 170, south: -5, east: -170, north: 5 };
+      env.mocks.map.getMapClusters.mockResolvedValue({ total: 2, bounds: sampleBounds, clusters: [], markers: [] });
+      await expect(env.sut.getMapClusters(viewer, { zoom: 12, ...viewport })).resolves.toMatchObject({
+        complete: false,
+      });
+      expect(env.mocks.map.getMapClusters).toHaveBeenCalledWith(
+        viewer.user.id,
+        [viewer.user.id],
         [],
         12,
         MAP_SINGLES_LIMIT,
-        expect.objectContaining({ area }),
+        expect.objectContaining({ area: viewport }),
       );
     });
 
-    it('treats an area missing an edge as the whole world', async () => {
-      const auth = AuthFactory.create();
-      mocks.map.getMapClusters.mockResolvedValue({ total: 0, bounds: null, clusters: [], markers: [] });
-
-      await sut.getMapClusters(auth, { zoom: 1, west: 1, south: 1, east: 2 });
-      expect(mocks.map.getMapClusters).toHaveBeenCalledWith(
-        auth.user.id,
-        [auth.user.id],
+    it('falls back to whole-world query when any viewport edge is missing', async () => {
+      const viewer = Auth.create();
+      env.mocks.map.getMapClusters.mockResolvedValue({ total: 0, bounds: null, clusters: [], markers: [] });
+      await env.sut.getMapClusters(viewer, { zoom: 1, west: 1, south: 1, east: 2 });
+      expect(env.mocks.map.getMapClusters).toHaveBeenCalledWith(
+        viewer.user.id,
+        [viewer.user.id],
         [],
         1,
         MAP_COMPLETE_LIMIT,
@@ -146,49 +145,27 @@ describe(MapService.name, () => {
     });
   });
 
-  describe('getMapMarkers paging (FL-1214)', () => {
-    it('passes the area and page to the repository', async () => {
-      const auth = AuthFactory.create();
-      mocks.map.getMapMarkers.mockResolvedValue([]);
-
-      await sut.getMapMarkers(auth, { west: 1, south: 2, east: 3, north: 4, skip: 120, take: 120 });
-      expect(mocks.map.getMapMarkers).toHaveBeenCalledWith(
-        auth.user.id,
-        [auth.user.id],
-        [],
-        expect.objectContaining({ area: { west: 1, south: 2, east: 3, north: 4 }, skip: 120, take: 120 }),
-      );
-    });
-  });
-
-  describe('getMapStatistics (FL-51)', () => {
-    it("counts no partner items: partners' items are the viewer's own copies (FL-326)", async () => {
-      const auth = AuthFactory.create();
-      mocks.map.getMapStatistics.mockResolvedValue({ archived: 2, partner: 0, unlocated: 4 });
-
-      await expect(sut.getMapStatistics(auth, { isFavorite: true })).resolves.toEqual({
-        archived: 2,
-        partner: 0,
-        unlocated: 4,
-      });
-      expect(mocks.map.getMapStatistics).toHaveBeenCalledWith(
-        auth.user.id,
+  describe('map statistics (FL-51)', () => {
+    it('omits partner lookups because shared items are owned copies (FL-326)', async () => {
+      const viewer = Auth.create();
+      const stats = { archived: 2, partner: 0, unlocated: 4 };
+      env.mocks.map.getMapStatistics.mockResolvedValue(stats);
+      await expect(env.sut.getMapStatistics(viewer, { isFavorite: true })).resolves.toEqual(stats);
+      expect(env.mocks.map.getMapStatistics).toHaveBeenCalledWith(
+        viewer.user.id,
         [],
         expect.objectContaining({ isFavorite: true }),
       );
-      expect(mocks.partner.getAll).not.toHaveBeenCalled();
+      expect(env.mocks.partner.getAll).not.toHaveBeenCalled();
     });
   });
 
-  describe('reverseGeocode', () => {
-    it('should reverse geocode a location', async () => {
-      mocks.map.reverseGeocode.mockResolvedValue({ city: 'foo', state: 'bar', country: 'baz' });
-
-      await expect(sut.reverseGeocode({ lat: 42, lon: 69 })).resolves.toEqual([
-        { city: 'foo', state: 'bar', country: 'baz' },
-      ]);
-
-      expect(mocks.map.reverseGeocode).toHaveBeenCalledWith({ latitude: 42, longitude: 69 });
+  describe('reverse geocoding', () => {
+    it('wraps the resolved location record in an array', async () => {
+      const place = { city: 'foo', state: 'bar', country: 'baz' };
+      env.mocks.map.reverseGeocode.mockResolvedValue(place);
+      await expect(env.sut.reverseGeocode({ lat: 42, lon: 69 })).resolves.toEqual([place]);
+      expect(env.mocks.map.reverseGeocode).toHaveBeenCalledWith({ latitude: 42, longitude: 69 });
     });
   });
 });

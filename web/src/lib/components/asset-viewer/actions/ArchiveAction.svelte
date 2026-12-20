@@ -1,6 +1,5 @@
 <script lang="ts">
   import { shortcut } from '$lib/actions/shortcut';
-  import type { OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
   import { AssetAction } from '$lib/constants';
   import { toggleArchive } from '$lib/utils/asset-utils';
@@ -9,39 +8,48 @@
   import type { AssetResponseDto } from '@frameleaf/sdk';
   import { mdiArchiveArrowDownOutline, mdiArchiveArrowUpOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
+  import type { OnAction, PreAction } from './action';
 
-  interface Props {
+  type ArchiveActionProps = {
     asset: AssetResponseDto;
     onAction: OnAction;
     preAction: PreAction;
-  }
+  };
 
-  let { asset, onAction, preAction }: Props = $props();
+  const { asset, onAction, preAction }: ArchiveActionProps = $props();
 
-  const onArchive = async () => {
-    const target = asset;
-    if (!target.isArchived) {
+  const archived = $derived(asset.isArchived);
+  const icon = $derived(archived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline);
+  const label = $derived(archived ? $t('unarchive') : $t('to_archive'));
+
+  async function runArchiveToggle() {
+    const selectedAsset = asset;
+    const notify = onAction;
+
+    if (!selectedAsset.isArchived) {
       try {
-        await preAction({ type: AssetAction.ARCHIVE, asset: toTimelineAsset(target) });
+        await preAction({ type: AssetAction.ARCHIVE, asset: toTimelineAsset(selectedAsset) });
       } catch (error) {
-        handleError(error, $t('errors.unable_to_add_remove_archive', { values: { archived: target.isArchived } }));
+        handleError(
+          error,
+          $t('errors.unable_to_add_remove_archive', { values: { archived: selectedAsset.isArchived } }),
+        );
         return;
       }
     }
-    const updatedAsset = await toggleArchive(target);
-    if (updatedAsset) {
-      onAction({
-        type: updatedAsset.isArchived ? AssetAction.ARCHIVE : AssetAction.UNARCHIVE,
-        asset: toTimelineAsset(updatedAsset),
-      });
+
+    const updated = await toggleArchive(selectedAsset);
+    if (!updated) {
+      return;
     }
-  };
+
+    notify({
+      type: updated.isArchived ? AssetAction.ARCHIVE : AssetAction.UNARCHIVE,
+      asset: toTimelineAsset(updated),
+    });
+  }
 </script>
 
-<svelte:document use:shortcut={{ shortcut: { key: 'a', shift: true }, onShortcut: onArchive }} />
+<svelte:document use:shortcut={{ shortcut: { key: 'a', shift: true }, onShortcut: runArchiveToggle }} />
 
-<MenuOption
-  icon={asset.isArchived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline}
-  text={asset.isArchived ? $t('unarchive') : $t('to_archive')}
-  onClick={onArchive}
-/>
+<MenuOption {icon} text={label} onClick={runArchiveToggle} />

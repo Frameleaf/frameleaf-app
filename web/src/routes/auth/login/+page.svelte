@@ -1,5 +1,45 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import AuthPasswordField from '$lib/components/frameleaf/AuthPasswordField.svelte';
+  import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
+  import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import PasskeySignIn from '$lib/components/frameleaf/PasskeySignIn.svelte';
+  import TwoStepCodeStep from '$lib/components/frameleaf/TwoStepCodeStep.svelte';
+  import WelcomeMessage from '$lib/components/frameleaf/WelcomeMessage.svelte';
+  import {
+    clearOAuthContinue,
+    clearRememberMePreference,
+    getOAuthContinue,
+    rememberMePreference,
+    restoreOAuthRequest,
+    setOAuthContinue,
+    setRememberMePreference,
+  } from '$lib/frameleaf/auth-session-preference';
+  import {
+    bounceReturn,
+    bounceUrl,
+    handBack,
+    REMEMBER_PARAM,
+    startFrameleaf,
+    takeFrameleafCallbackRequest,
+    takeHandoffCode,
+    VERIFIED_PARAM,
+  } from '$lib/frameleaf/frameleaf-sign-in';
+  import { passkeysInThisBrowser } from '$lib/frameleaf/passkeys';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
+  import { Route } from '$lib/route';
+  import { oauth } from '$lib/utils';
   import { appPath } from '$lib/utils/base-path';
+  import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
+  import {
+    finishFrameleafSignIn,
+    getAuthStatus,
+    login,
+    redeemFrameleafHandoff,
+    type LoginResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -10,476 +50,427 @@
     mdiServerOutline,
     mdiShieldAccountOutline,
   } from '@mdi/js';
-  import { goto } from '$app/navigation';
-  import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
-  import AuthPasswordField from '$lib/components/frameleaf/AuthPasswordField.svelte';
-  import Logo from '$lib/components/frameleaf/Logo.svelte';
-  import PasskeySignIn from '$lib/components/frameleaf/PasskeySignIn.svelte';
-  import TwoStepCodeStep from '$lib/components/frameleaf/TwoStepCodeStep.svelte';
-  import WelcomeMessage from '$lib/components/frameleaf/WelcomeMessage.svelte';
-  import {
-    clearRememberMePreference,
-    clearOAuthContinue,
-    getOAuthContinue,
-    rememberMePreference,
-    restoreOAuthRequest,
-    setOAuthContinue,
-    setRememberMePreference,
-  } from '$lib/frameleaf/auth-session-preference';
-  import {
-    REMEMBER_PARAM,
-    VERIFIED_PARAM,
-    bounceReturn,
-    bounceUrl,
-    handBack,
-    startFrameleaf,
-    takeFrameleafCallbackRequest,
-    takeHandoffCode,
-  } from '$lib/frameleaf/frameleaf-sign-in';
-  import { passkeysInThisBrowser } from '$lib/frameleaf/passkeys';
-  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { eventManager } from '$lib/managers/event-manager.svelte';
-  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
-  import { Route } from '$lib/route';
-  import { oauth } from '$lib/utils';
-  import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
-  import {
-    finishFrameleafSignIn,
-    getAuthStatus,
-    login,
-    redeemFrameleafHandoff,
-    type LoginResponseDto,
-  } from '@frameleaf/sdk';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { takeAuthNotice } from '../auth-notice';
   import type { PageData } from './$types';
 
-  let { data }: { data: PageData } = $props();
-  let errorMessage = $state('');
-  /** Which field the message is about, so only that one is marked: an empty password must not turn the email red. */
-  let errorField = $state<'email' | 'password' | 'both' | null>(null);
-  let email = $state('');
-  let password = $state('');
-  let oauthError = $state('');
-  let loading = $state(false);
-  let oauthLoading = $state(true);
-  let forgot = $state(false);
-  let rememberMe = $state(true);
-  /** A rejected sign-in nudges the card once (auth.css; no movement under Reduce Motion). */
-  let rejected = $state(false);
-  let alive = true;
-  const isCurrent = () => alive;
-  onDestroy(() => {
-    alive = false;
-  });
-  /**
-   * FL-831: the password was right and the account uses two-step sign-in: the code step shows with the
-   * token that proves the password, kept in memory only.
-   */
-  let twoStep = $state<{ token: string; email: string } | null>(null);
-  /** Set when a forced password change just ended the session (change-password page). */
-  let passwordChanged = $state(false);
+  type InvalidTarget = 'email' | 'password' | 'both' | null;
 
-  const serverConfig = $derived(serverConfigManager.value);
-  /** FL-655: signing in from Save to Frameleaf, in the browser's sign-in window; Allow comes next. */
-  const forExtension = $derived(
+  interface LoginPageProps {
+    data: PageData;
+  }
+
+  let { data }: LoginPageProps = $props();
+
+  let credential = $state('');
+  let secret = $state('');
+  let formError = $state('');
+  let invalidTarget = $state<InvalidTarget>(null);
+  let providerError = $state('');
+  let isSubmitting = $state(false);
+  let isCheckingOAuth = $state(true);
+  let showForgotHelp = $state(false);
+  let keepSignedIn = $state(true);
+  let shakeCard = $state(false);
+  let twoFactorChallenge = $state<{ token: string; email: string } | null>(null);
+  let showPasswordChangedBanner = $state(false);
+
+  let isFrameleafPending = $state(false);
+  let frameleafAuthError = $state('');
+  let preferRemote = $state(false);
+
+  let passkeyVisible = $state(false);
+  let passkeyAvailable = $state(false);
+  let passkeyPending = $state(false);
+
+  let mounted = true;
+  const isActive = () => mounted;
+  onDestroy(() => {
+    mounted = false;
+  });
+
+  const browserSupportsPasskeys = passkeysInThisBrowser().ok;
+
+  const config = $derived(serverConfigManager.value);
+  const publicSettings = $derived(data.publicConfig);
+  const frameleafAuth = $derived(publicSettings.frameleaf);
+  const isRelayMode = $derived(frameleafAuth.signInRequired);
+  const frameleafButtonLabel = $derived(publicSettings.frameleafCloud.signIn.buttonText);
+  const offerFrameleafLocally = $derived(
+    frameleafAuth.signInAvailable && publicSettings.frameleafCloud.signIn.showOnLocalLogin,
+  );
+  const isExtensionFlow = $derived(
     appPath(new URL(String(data.continueUrl), data.serverUrl).pathname) === '/auth/allow-extension',
   );
-  const publicConfig = $derived(data.publicConfig);
-
-  // FL-158: Sign in with Frameleaf. Through remote access it is the only way in; at home it is offered
-  // when the administrator turned "Show Sign in with Frameleaf at home" on.
-  const frameleaf = $derived(publicConfig.frameleaf);
-  const relayOnly = $derived(frameleaf.signInRequired);
-  const frameleafButtonText = $derived(publicConfig.frameleafCloud.signIn.buttonText);
-  const showFrameleafAtHome = $derived(
-    frameleaf.signInAvailable && publicConfig.frameleafCloud.signIn.showOnLocalLogin,
-  );
-  let frameleafLoading = $state(false);
-  let frameleafError = $state('');
-  let stayRemote = $state(false);
-  // FL-859: Sign in with a passkey, at home and through remote access (owner, 2026-11-07)
-  let passkeyShown = $state(false);
-  /** A passkey can be used here; false when only the note saying it cannot is shown. */
-  let passkeyOffered = $state(false);
-  let passkeyBusy = $state(false);
-  const passkeysHere = passkeysInThisBrowser().ok;
-  /** The secure address the http note links to: the external domain, else the Frameleaf address. */
-  const secureUrl = $derived(serverConfigManager.value.externalDomain || frameleaf.signInOrigin);
-  const localHost = $derived.by(() => {
+  const secureOrigin = $derived(serverConfigManager.value.externalDomain || frameleafAuth.signInOrigin);
+  const lanHostLabel = $derived.by(() => {
+    if (!frameleafAuth.localUrl) {
+      return '';
+    }
     try {
-      return frameleaf.localUrl ? new URL(frameleaf.localUrl).host : '';
+      return new URL(frameleafAuth.localUrl).host;
     } catch {
       return '';
     }
   });
+  const relayHostLabel = $derived(frameleafAuth.relayHost ?? new URL(data.serverUrl).host);
+  const hasAnyExternalMethod = $derived(publicSettings.oauth.enabled || offerFrameleafLocally);
+  const hasNoSignInMethods = $derived(!publicSettings.passwordLogin.enabled && !hasAnyExternalMethod);
 
-  const onSuccess = async (user: LoginResponseDto, continueTo?: string) => {
-    if (!alive) {
+  const resolveContinueUrl = () => (oauth.isCallback(location) ? getOAuthContinue(data.continueUrl) : data.continueUrl);
+
+  const buildSetupContinue = () => {
+    const safePath = Route.setupContinue(resolveContinueUrl(), location.href);
+    return safePath === Route.photos() ? undefined : safePath;
+  };
+
+  const completeNavigation = async (user: LoginResponseDto, overrideTarget?: string) => {
+    if (!mounted) {
       return;
     }
-    await goto(continueTo ?? (oauth.isCallback(location) ? getOAuthContinue(data.continueUrl) : data.continueUrl), {
-      invalidateAll: true,
-    });
-    // FL-80: the continue address is cleared once a navigation lands outside the login page (the root
-    // layout). The sign-in's auth change reloads this page's data, and that reload can supersede the
-    // navigation above and redirect from here instead: it reads the address again and must find it.
-    // Cleared here or when this page unmounts, it sent the callback to the library instead.
+    const target = overrideTarget ?? resolveContinueUrl();
+    await goto(target, { invalidateAll: true });
     clearRememberMePreference({ keepContinue: true });
     eventManager.emit('AuthLogin', user);
   };
 
-  const onFirstLogin = () => goto(Route.changePassword({ continue: setupContinue() }));
-  /**
-   * FL-146 (FL-30): the page the person asked for, carried through the one-time setup so they land on
-   * it afterwards; nothing when that is the Library anyway.
-   */
-  const setupContinue = () => {
-    const requested = oauth.isCallback(location) ? getOAuthContinue(data.continueUrl) : data.continueUrl;
-    const path = Route.setupContinue(requested, location.href);
-    return path === Route.photos() ? undefined : path;
-  };
-  const onOnboarding = () => goto(Route.onboarding({ continue: setupContinue() }));
+  const navigateToOnboarding = () => goto(Route.onboarding({ continue: buildSetupContinue() }));
+  const navigateToPasswordChange = () => goto(Route.changePassword({ continue: buildSetupContinue() }));
 
-  const finishUser = async (user: LoginResponseDto) => {
-    if (!alive) {
+  const finalizeSignIn = async (user: LoginResponseDto) => {
+    if (!mounted) {
       return;
     }
     if (user.isAdmin) {
       const status = await getAuthStatus().catch(() => undefined);
-      if (!alive) {
+      if (!mounted) {
         return;
       }
-      // The setup page can retry an unavailable status without losing the authenticated session.
       if (!status || status.localPasswordRequired) {
-        await goto(Route.changePassword({ local: '1', continue: setupContinue() }), { invalidateAll: true });
+        await goto(Route.changePassword({ local: '1', continue: buildSetupContinue() }), { invalidateAll: true });
         return;
       }
     }
     if (!user.isOnboarded) {
-      await onOnboarding();
+      await navigateToOnboarding();
       return;
     }
-    await onSuccess(user);
+    await completeNavigation(user);
+  };
+
+  const completePasswordSignIn = async (user: LoginResponseDto, overrideTarget?: string) => {
+    if (!mounted) {
+      return;
+    }
+    if (user.isAdmin && !config.isOnboarded) {
+      await navigateToOnboarding();
+      return;
+    }
+    if (!user.isAdmin && user.shouldChangePassword) {
+      await navigateToPasswordChange();
+      return;
+    }
+    if (!user.isOnboarded) {
+      await navigateToOnboarding();
+      return;
+    }
+    await completeNavigation(user, overrideTarget);
+  };
+
+  const beginFrameleafFlow = async (bounce?: { returnTo: string; nonce: string }, verified?: boolean) => {
+    isFrameleafPending = true;
+    frameleafAuthError = '';
+
+    if (!setRememberMePreference(keepSignedIn) || !setOAuthContinue(data.continueUrl)) {
+      frameleafAuthError = $t('frameleaf_auth_error_storage_sign_in');
+      isFrameleafPending = false;
+      return;
+    }
+
+    try {
+      await startFrameleaf('sign-in', location, bounce, isActive, verified);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      clearOAuthContinue();
+      isFrameleafPending = false;
+      frameleafAuthError = getServerErrorMessage(error) || $t('frameleaf_auth_frameleaf_failed');
+    }
+  };
+
+  const launchFrameleafAuth = async (preferPasskey: boolean) => {
+    const origin = frameleafAuth.signInOrigin;
+    if (origin && new URL(origin).origin !== location.origin) {
+      isFrameleafPending = true;
+      location.assign(bounceUrl(origin, location, keepSignedIn, preferPasskey || undefined));
+      return;
+    }
+    await beginFrameleafFlow(undefined, preferPasskey || undefined);
   };
 
   onMount(async () => {
-    const notice = takeAuthNotice();
-    if (notice?.kind === 'password-changed') {
-      passwordChanged = true;
-      email = notice.email;
+    const pendingNotice = takeAuthNotice();
+    if (pendingNotice?.kind === 'password-changed') {
+      showPasswordChangedBanner = true;
+      credential = pendingNotice.email;
     }
-    const frameleafRequest = oauth.isCallback(location) ? takeFrameleafCallbackRequest(location.href) : null;
-    const frameleafCallback = frameleafRequest?.purpose ?? null;
-    if (oauth.isCallback(location)) {
-      // FL-80: a callback that lands in another tab takes the choices its sign-in started with
+
+    const isCallbackPage = oauth.isCallback(location);
+    const frameleafCallbackRequest = isCallbackPage ? takeFrameleafCallbackRequest(location.href) : null;
+    if (isCallbackPage) {
       restoreOAuthRequest(location.href);
     }
-    rememberMe = rememberMePreference();
+    keepSignedIn = rememberMePreference();
 
-    // FL-167: back on the home address with a code from the public address's sign-in
-    const handoff = takeHandoffCode(location);
-    if (handoff) {
+    const handoffCode = takeHandoffCode(location);
+    if (handoffCode) {
       try {
-        await finishUser(await redeemFrameleafHandoff({ frameleafHandoffRedeemDto: { code: handoff, rememberMe } }));
-        return;
+        const user = await redeemFrameleafHandoff({
+          frameleafHandoffRedeemDto: { code: handoffCode, rememberMe: keepSignedIn },
+        });
+        await finalizeSignIn(user);
       } catch (error) {
-        if (!alive) {
+        if (!mounted) {
           return;
         }
-        frameleafError = getServerErrorMessage(error) || $t('frameleaf_auth_frameleaf_failed');
-        oauthLoading = false;
-        return;
+        frameleafAuthError = getServerErrorMessage(error) || $t('frameleaf_auth_frameleaf_failed');
+        isCheckingOAuth = false;
       }
-    }
-
-    // FL-167: sent here from a home address to sign in with Frameleaf, then to go back there
-    const bounce = bounceReturn(location);
-    if (bounce && frameleaf.signInAvailable && !oauth.isCallback(location)) {
-      rememberMe = new URLSearchParams(location.search).get(REMEMBER_PARAM) !== '0';
-      await startFrameleafFrom(bounce, new URLSearchParams(location.search).get(VERIFIED_PARAM) === '1');
-      oauthLoading = false;
       return;
     }
 
-    if (frameleafCallback === 'sign-in') {
+    const bounceInfo = bounceReturn(location);
+    if (bounceInfo && frameleafAuth.signInAvailable && !isCallbackPage) {
+      const searchParams = new URLSearchParams(location.search);
+      keepSignedIn = searchParams.get(REMEMBER_PARAM) !== '0';
+      await beginFrameleafFlow(bounceInfo, searchParams.get(VERIFIED_PARAM) === '1');
+      isCheckingOAuth = false;
+      return;
+    }
+
+    if (frameleafCallbackRequest?.purpose === 'sign-in') {
       try {
-        const user = await finishFrameleafSignIn({ oAuthCallbackDto: { url: location.href, rememberMe } });
-        if (!alive) {
+        const user = await finishFrameleafSignIn({
+          oAuthCallbackDto: { url: location.href, rememberMe: keepSignedIn },
+        });
+        if (!mounted) {
           return;
         }
-        if (frameleafRequest?.bounce) {
+        if (frameleafCallbackRequest.bounce) {
           try {
-            await handBack(frameleafRequest.bounce, isCurrent);
+            await handBack(frameleafCallbackRequest.bounce, isActive);
             return;
           } catch {
-            // the home address is not published any more: stay signed in here
+            // Fall through and stay signed in on this origin when home handback is rejected.
           }
         }
-        await finishUser(user);
-        return;
+        await finalizeSignIn(user);
       } catch (error) {
-        if (!alive) {
+        if (!mounted) {
           return;
         }
         clearOAuthContinue();
-        frameleafError = getServerErrorMessage(error) || $t('frameleaf_auth_frameleaf_failed');
-        oauthLoading = false;
-        return;
+        frameleafAuthError = getServerErrorMessage(error) || $t('frameleaf_auth_frameleaf_failed');
+        isCheckingOAuth = false;
       }
-    }
-    // the administrator's own provider is not offered through remote access
-    if (!publicConfig.oauth.enabled || relayOnly) {
-      oauthLoading = false;
       return;
     }
 
-    if (oauth.isCallback(location)) {
+    if (!publicSettings.oauth.enabled || isRelayMode) {
+      isCheckingOAuth = false;
+      return;
+    }
+
+    if (isCallbackPage) {
       try {
-        const user = await oauth.login(location, rememberMe);
-        if (!alive) {
+        const user = await oauth.login(location, keepSignedIn);
+        if (!mounted) {
           return;
         }
-        // Upstream behaviour: an OAuth user is never sent to the forced password change.
         if (!user.isOnboarded) {
-          await onOnboarding();
+          await navigateToOnboarding();
           return;
         }
-        await onSuccess(user);
-        return;
+        await completeNavigation(user);
       } catch (error) {
-        if (!alive) {
+        if (!mounted) {
           return;
         }
         console.error('Error [login-form] [oauth.callback]', error);
         clearOAuthContinue();
-        oauthError = getServerErrorMessage(error) || $t('errors.unable_to_complete_oauth_login');
-        oauthLoading = false;
-        return;
+        providerError = getServerErrorMessage(error) || $t('errors.unable_to_complete_oauth_login');
+        isCheckingOAuth = false;
       }
+      return;
     }
 
     try {
-      if (
-        (publicConfig.oauth.autoLaunch && !oauth.isAutoLaunchDisabled(location)) ||
-        oauth.isAutoLaunchEnabled(location)
-      ) {
-        const continueUrl = data.continueUrl;
-        if (!setRememberMePreference(rememberMe) || !setOAuthContinue(continueUrl)) {
-          oauthError = $t('frameleaf_auth_error_storage_sign_in');
-          oauthLoading = false;
+      const shouldAutoLaunch =
+        (publicSettings.oauth.autoLaunch && !oauth.isAutoLaunchDisabled(location)) ||
+        oauth.isAutoLaunchEnabled(location);
+      if (shouldAutoLaunch) {
+        const targetContinue = data.continueUrl;
+        if (!setRememberMePreference(keepSignedIn) || !setOAuthContinue(targetContinue)) {
+          providerError = $t('frameleaf_auth_error_storage_sign_in');
+          isCheckingOAuth = false;
           return;
         }
-        await goto(Route.login({ continue: String(continueUrl), autoLaunch: 0 }), { replaceState: true });
-        if (alive) {
-          await oauth.authorize(location, isCurrent);
+        await goto(Route.login({ continue: String(targetContinue), autoLaunch: 0 }), { replaceState: true });
+        if (mounted) {
+          await oauth.authorize(location, isActive);
         }
         return;
       }
     } catch (error) {
-      if (!alive) {
+      if (!mounted) {
         return;
       }
       handleError(error, $t('errors.unable_to_connect'));
     }
-    oauthLoading = false;
+
+    isCheckingOAuth = false;
   });
 
-  const handleLogin = async () => {
-    if (!alive || loading) {
+  const submitPasswordLogin = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!mounted || isSubmitting) {
       return;
     }
-    // The server validates the address or username (FL-790: a value without @ signs in by username).
-    const address = email.trim();
-    if (!address) {
-      errorMessage = $t('frameleaf_auth_error_email_or_username_required');
-      errorField = 'email';
+
+    const trimmedCredential = credential.trim();
+    if (!trimmedCredential) {
+      formError = $t('frameleaf_auth_error_email_or_username_required');
+      invalidTarget = 'email';
       return;
     }
-    if (!password) {
-      errorMessage = $t('frameleaf_auth_error_password_required');
-      errorField = 'password';
+    if (!secret) {
+      formError = $t('frameleaf_auth_error_password_required');
+      invalidTarget = 'password';
       return;
     }
-    if (!setRememberMePreference(rememberMe)) {
-      errorMessage = $t('frameleaf_auth_error_storage_session_choice');
-      errorField = null;
+    if (!setRememberMePreference(keepSignedIn)) {
+      formError = $t('frameleaf_auth_error_storage_session_choice');
+      invalidTarget = null;
       return;
     }
+
+    formError = '';
+    invalidTarget = null;
+    showPasswordChangedBanner = false;
+    isSubmitting = true;
+
     try {
-      errorMessage = '';
-      errorField = null;
-      passwordChanged = false;
-      loading = true;
       const user = await login({
         loginCredentialDto: {
-          email: address,
-          password,
-          rememberMe,
+          email: trimmedCredential,
+          password: secret,
+          rememberMe: keepSignedIn,
           twoFactor: true,
-          // FL-2100: this page can ask for the new password an administrator required
           capabilities: ['password_change'],
         },
       });
-      if (!alive) {
+      if (!mounted) {
         return;
       }
       if (user.twoFactorRequired && user.twoFactorToken) {
-        twoStep = { token: user.twoFactorToken, email: address };
-        password = '';
+        twoFactorChallenge = { token: user.twoFactorToken, email: trimmedCredential };
+        secret = '';
         return;
       }
-      await afterPassword(user);
+      await completePasswordSignIn(user);
     } catch (error) {
-      if (!alive) {
+      if (!mounted) {
         return;
       }
-      errorMessage = getServerErrorMessage(error) || $t('errors.incorrect_email_or_password');
-      errorField = 'both';
-      password = '';
-      rejected = true;
+      formError = getServerErrorMessage(error) || $t('errors.incorrect_email_or_password');
+      invalidTarget = 'both';
+      secret = '';
+      shakeCard = true;
     } finally {
-      if (alive) {
-        loading = false;
+      if (mounted) {
+        isSubmitting = false;
       }
     }
   };
 
-  /** Signed in with the password (and, when it is on, the two-step code). */
-  const afterPassword = async (user: LoginResponseDto, continueTo?: string) => {
-    if (!alive) {
-      return;
-    }
-    if (user.isAdmin && !serverConfig.isOnboarded) {
-      await onOnboarding();
-      return;
-    }
-    if (!user.isAdmin && user.shouldChangePassword) {
-      await onFirstLogin();
-      return;
-    }
-    if (!user.isOnboarded) {
-      await onOnboarding();
-      return;
-    }
-    await onSuccess(user, continueTo);
+  const exitTwoStep = () => {
+    twoFactorChallenge = null;
+    secret = '';
+    formError = '';
+    invalidTarget = null;
   };
 
-  /** FL-831: back from the code step to the password, keeping the email. */
-  const leaveTwoStep = () => {
-    twoStep = null;
-    password = '';
-    errorMessage = '';
-    errorField = null;
-  };
+  const startOAuthProvider = async () => {
+    isCheckingOAuth = true;
+    providerError = '';
 
-  const handleOAuthLogin = async () => {
-    oauthLoading = true;
-    oauthError = '';
-    if (!setRememberMePreference(rememberMe) || !setOAuthContinue(data.continueUrl)) {
-      oauthError = $t('frameleaf_auth_error_storage_sign_in');
-      oauthLoading = false;
+    if (!setRememberMePreference(keepSignedIn) || !setOAuthContinue(data.continueUrl)) {
+      providerError = $t('frameleaf_auth_error_storage_sign_in');
+      isCheckingOAuth = false;
       return;
     }
-    const success = await oauth.authorize(location, isCurrent);
-    if (!alive) {
+
+    const authorized = await oauth.authorize(location, isActive);
+    if (!mounted) {
       return;
     }
-    if (!success) {
+    if (!authorized) {
       clearOAuthContinue();
-      oauthLoading = false;
-      oauthError = $t('errors.unable_to_login_with_oauth');
+      isCheckingOAuth = false;
+      providerError = $t('errors.unable_to_login_with_oauth');
     }
   };
 
-  const startFrameleafFrom = async (bounce?: { returnTo: string; nonce: string }, verified?: boolean) => {
-    frameleafLoading = true;
-    frameleafError = '';
-    if (!setRememberMePreference(rememberMe) || !setOAuthContinue(data.continueUrl)) {
-      frameleafError = $t('frameleaf_auth_error_storage_sign_in');
-      frameleafLoading = false;
-      return;
+  const switchToLocalNetwork = () => {
+    if (frameleafAuth.localUrl) {
+      location.assign(new URL(Route.login(), frameleafAuth.localUrl).href);
     }
-    try {
-      await startFrameleaf('sign-in', location, bounce, isCurrent, verified);
-    } catch (error) {
-      if (!alive) {
-        return;
-      }
-      clearOAuthContinue();
-      frameleafLoading = false;
-      frameleafError = getServerErrorMessage(error) || $t('frameleaf_auth_frameleaf_failed');
-    }
-  };
-
-  // FL-167: a home address is not a registered sign-in address: sign in on the public one, then come back
-  const handleFrameleafLogin = async () => {
-    const signInOrigin = frameleaf.signInOrigin;
-    if (signInOrigin && new URL(signInOrigin).origin !== location.origin) {
-      frameleafLoading = true;
-      location.assign(bounceUrl(signInOrigin, location, rememberMe));
-      return;
-    }
-    await startFrameleafFrom();
-  };
-
-  // a local passkey can't exist at this address (an IP, http or a home name): use the one Frameleaf holds
-  const handleFrameleafPasskey = async () => {
-    const signInOrigin = frameleaf.signInOrigin;
-    if (signInOrigin && new URL(signInOrigin).origin !== location.origin) {
-      frameleafLoading = true;
-      location.assign(bounceUrl(signInOrigin, location, rememberMe, true));
-      return;
-    }
-    await startFrameleafFrom(undefined, true);
-  };
-
-  const continueAtHome = () => {
-    if (frameleaf.localUrl) {
-      location.assign(new URL(Route.login(), frameleaf.localUrl).href);
-    }
-  };
-
-  const onsubmit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    await handleLogin();
   };
 </script>
 
-{#snippet frameleafButton(autofocus: boolean)}
-  {#if frameleafError}<p class="auth-error" role="alert">
-      <Icon icon={mdiAlertCircleOutline} size="16" /><span>{frameleafError}</span>
-    </p>{/if}
-  <!-- svelte-ignore a11y_autofocus (the only sign-in action through remote access) -->
+{#snippet frameleafAction(focusOnMount: boolean)}
+  {#if frameleafAuthError}
+    <p class="auth-error" role="alert">
+      <Icon icon={mdiAlertCircleOutline} size="16" />
+      <span>{frameleafAuthError}</span>
+    </p>
+  {/if}
+  <!-- svelte-ignore a11y_autofocus (primary action in remote-access sign-in) -->
   <button
     type="button"
     class="button auth-frameleaf"
-    {autofocus}
-    disabled={loading || frameleafLoading}
-    onclick={handleFrameleafLogin}
-    ><Logo variant="icon" size="tiny" decorative />{frameleafLoading
-      ? $t('frameleaf_auth_opening_frameleaf')
-      : frameleafButtonText}</button
+    autofocus={focusOnMount}
+    disabled={isSubmitting || isFrameleafPending}
+    onclick={() => void launchFrameleafAuth(false)}
   >
-  {#if !passkeysHere && frameleaf.signInAvailable}
-    <button type="button" class="auth-link" disabled={loading || frameleafLoading} onclick={handleFrameleafPasskey}
-      >{$t('frameleaf_auth_use_frameleaf_passkey')}</button
+    <Logo variant="icon" size="tiny" decorative />
+    {isFrameleafPending ? $t('frameleaf_auth_opening_frameleaf') : frameleafButtonLabel}
+  </button>
+  {#if !browserSupportsPasskeys && frameleafAuth.signInAvailable}
+    <button
+      type="button"
+      class="auth-link"
+      disabled={isSubmitting || isFrameleafPending}
+      onclick={() => void launchFrameleafAuth(true)}
     >
+      {$t('frameleaf_auth_use_frameleaf_passkey')}
+    </button>
   {/if}
 {/snippet}
 
-{#if twoStep}
+{#if twoFactorChallenge}
   <AuthShell hero="summit">
-    {#key twoStep.token}
+    {#key twoFactorChallenge.token}
       <TwoStepCodeStep
-        email={twoStep.email}
-        twoFactorToken={twoStep.token}
-        onBack={leaveTwoStep}
-        onSignedIn={(user, makeCodes) =>
-          void afterPassword(
+        email={twoFactorChallenge.email}
+        twoFactorToken={twoFactorChallenge.token}
+        onBack={exitTwoStep}
+        onSignedIn={(user, generateNewCodes) =>
+          void completePasswordSignIn(
             user,
-            makeCodes ? commandCenterUrl('privacy', 'two-step', { show: 'new-codes' }) : undefined,
+            generateNewCodes ? commandCenterUrl('privacy', 'two-step', { show: 'new-codes' }) : undefined,
           )}
       />
     {/key}
@@ -491,22 +482,22 @@
       <p>{$t('frameleaf_auth_welcome_body')}</p>
     </div>
 
-    {#if publicConfig.server.loginPageMessage.trim()}
-      <!-- FL-426: plain text, or web formatting cleaned of scripts and remote content. -->
+    {#if publicSettings.server.loginPageMessage.trim()}
       <div class="auth-info">
         <WelcomeMessage
-          message={publicConfig.server.loginPageMessage}
-          format={publicConfig.server.loginPageMessageFormat ?? 'plain'}
+          message={publicSettings.server.loginPageMessage}
+          format={publicSettings.server.loginPageMessageFormat ?? 'plain'}
         />
       </div>
     {/if}
 
-    {#if oauthLoading}
+    {#if isCheckingOAuth}
       <p class="auth-info" role="status">
-        <Icon icon={mdiInformationOutline} size="16" /><span>{$t('frameleaf_auth_oauth_connecting')}</span>
+        <Icon icon={mdiInformationOutline} size="16" />
+        <span>{$t('frameleaf_auth_oauth_connecting')}</span>
       </p>
-    {:else if relayOnly}
-      {#if frameleaf.sameNetwork && localHost && !stayRemote}
+    {:else if isRelayMode}
+      {#if frameleafAuth.sameNetwork && lanHostLabel && !preferRemote}
         <div class="auth-lan" role="status">
           <Icon icon={mdiLanConnect} size="18" />
           <div>
@@ -514,66 +505,78 @@
             <span>{$t('frameleaf_auth_same_network_body')}</span>
           </div>
           <div class="auth-lan-actions">
-            <button type="button" class="button primary" onclick={continueAtHome}
-              >{$t('frameleaf_auth_continue_on', { values: { host: localHost } })}</button
-            >
-            <button type="button" class="auth-link" onclick={() => (stayRemote = true)}
-              >{$t('frameleaf_auth_stay_remote')}</button
-            >
+            <button type="button" class="button primary" onclick={switchToLocalNetwork}>
+              {$t('frameleaf_auth_continue_on', { values: { host: lanHostLabel } })}
+            </button>
+            <button type="button" class="auth-link" onclick={() => (preferRemote = true)}>
+              {$t('frameleaf_auth_stay_remote')}
+            </button>
           </div>
         </div>
       {/if}
+
       <div class="auth-card auth-form">
         <p class="auth-info">
-          <Icon icon={mdiInformationOutline} size="16" /><span
-            >{passkeyShown ? $t('frameleaf_passkey_relay_note') : $t('frameleaf_auth_relay_note')}</span
-          >
+          <Icon icon={mdiInformationOutline} size="16" />
+          <span>{passkeyVisible ? $t('frameleaf_passkey_relay_note') : $t('frameleaf_auth_relay_note')}</span>
         </p>
-        {#if publicConfig.passwordLogin.enabled}
+
+        {#if publicSettings.passwordLogin.enabled}
           <PasskeySignIn
-            {rememberMe}
-            disabled={frameleafLoading}
-            onSignedIn={finishUser}
-            onBusy={(busy) => (passkeyBusy = busy)}
-            onShown={(shown) => (passkeyShown = shown)}
+            rememberMe={keepSignedIn}
+            disabled={isFrameleafPending}
+            onSignedIn={finalizeSignIn}
+            onBusy={(busy) => (passkeyPending = busy)}
+            onShown={(shown) => (passkeyVisible = shown)}
           />
         {/if}
-        {#if frameleaf.signInAvailable}
-          {@render frameleafButton(true)}
-          <label class="auth-check"
-            ><input type="checkbox" bind:checked={rememberMe} />{$t('frameleaf_auth_keep_signed_in')}</label
-          >
+
+        {#if frameleafAuth.signInAvailable}
+          {@render frameleafAction(true)}
+          <label class="auth-check">
+            <input type="checkbox" bind:checked={keepSignedIn} />
+            {$t('frameleaf_auth_keep_signed_in')}
+          </label>
         {:else}
           <p class="auth-error" role="alert">
-            <Icon icon={mdiAlertCircleOutline} size="16" /><span>{$t('frameleaf_auth_frameleaf_unavailable')}</span>
+            <Icon icon={mdiAlertCircleOutline} size="16" />
+            <span>{$t('frameleaf_auth_frameleaf_unavailable')}</span>
           </p>
         {/if}
       </div>
     {:else}
       <form
         class="auth-card auth-form"
-        class:auth-shake={rejected}
-        onanimationend={() => (rejected = false)}
-        {onsubmit}
+        class:auth-shake={shakeCard}
+        onanimationend={() => (shakeCard = false)}
+        onsubmit={submitPasswordLogin}
         novalidate
       >
-        {#if forExtension}
+        {#if isExtensionFlow}
           <p class="auth-info" role="note">
-            <Icon icon={mdiInformationOutline} size="16" /><span>{$t('frameleaf_auth_extension_note')}</span>
+            <Icon icon={mdiInformationOutline} size="16" />
+            <span>{$t('frameleaf_auth_extension_note')}</span>
           </p>
         {/if}
-        {#if publicConfig.passwordLogin.enabled}
-          {#if passwordChanged}
+
+        {#if publicSettings.passwordLogin.enabled}
+          {#if showPasswordChangedBanner}
             <p class="auth-info auth-success" role="status">
-              <Icon icon={mdiCheckCircleOutline} size="16" /><span>{$t('frameleaf_auth_password_changed')}</span>
+              <Icon icon={mdiCheckCircleOutline} size="16" />
+              <span>{$t('frameleaf_auth_password_changed')}</span>
             </p>
           {/if}
-          {#if errorMessage}<p class="auth-error" role="alert">
-              <Icon icon={mdiAlertCircleOutline} size="16" /><span>{errorMessage}</span>
-            </p>{/if}
+
+          {#if formError}
+            <p class="auth-error" role="alert">
+              <Icon icon={mdiAlertCircleOutline} size="16" />
+              <span>{formError}</span>
+            </p>
+          {/if}
+
           <div class="auth-field">
             <label for="auth-email">{$t('frameleaf_auth_email_or_username')}</label>
-            <!-- svelte-ignore a11y_autofocus (first sign-in field) -->
+            <!-- svelte-ignore a11y_autofocus (initial sign-in identifier field) -->
             <input
               id="auth-email"
               name="email"
@@ -581,108 +584,133 @@
               autocapitalize="none"
               autocorrect="off"
               spellcheck="false"
-              autocomplete={passkeysHere ? 'username webauthn' : 'username'}
+              autocomplete={browserSupportsPasskeys ? 'username webauthn' : 'username'}
               autofocus
-              bind:value={email}
-              aria-invalid={(!!errorMessage && (errorField === 'email' || errorField === 'both')) || undefined}
+              bind:value={credential}
+              aria-invalid={(Boolean(formError) && (invalidTarget === 'email' || invalidTarget === 'both')) ||
+                undefined}
               placeholder={$t('frameleaf_auth_email_or_username_placeholder')}
             />
           </div>
+
           <AuthPasswordField
             id="auth-password"
             label={$t('frameleaf_auth_password')}
             autocomplete="current-password"
-            bind:value={password}
-            invalid={!!errorMessage && (errorField === 'password' || errorField === 'both')}
+            bind:value={secret}
+            invalid={Boolean(formError) && (invalidTarget === 'password' || invalidTarget === 'both')}
           />
+
           <div class="auth-row">
-            <label class="auth-check"
-              ><input type="checkbox" bind:checked={rememberMe} />{$t('frameleaf_auth_keep_signed_in')}</label
+            <label class="auth-check">
+              <input type="checkbox" bind:checked={keepSignedIn} />
+              {$t('frameleaf_auth_keep_signed_in')}
+            </label>
+            <button
+              type="button"
+              class="auth-link"
+              aria-expanded={showForgotHelp}
+              onclick={() => (showForgotHelp = !showForgotHelp)}
             >
-            <button type="button" class="auth-link" aria-expanded={forgot} onclick={() => (forgot = !forgot)}
-              >{$t('frameleaf_auth_forgot_password')}</button
-            >
+              {$t('frameleaf_auth_forgot_password')}
+            </button>
           </div>
-          {#if forgot}
+
+          {#if showForgotHelp}
             <p class="auth-info">
-              <Icon icon={mdiInformationOutline} size="16" /><span>{$t('frameleaf_auth_forgot_password_help')}</span>
+              <Icon icon={mdiInformationOutline} size="16" />
+              <span>{$t('frameleaf_auth_forgot_password_help')}</span>
             </p>
           {/if}
-          <button type="submit" class="button primary auth-submit" disabled={loading || passkeyBusy}
-            >{loading ? $t('frameleaf_auth_signing_in') : $t('frameleaf_auth_sign_in')}</button
-          >
-          <!-- "Or" only before another way to sign in, never before the note that passkeys need a secure address. -->
-          {#if passkeyOffered && !publicConfig.oauth.enabled && !showFrameleafAtHome}
+
+          <button type="submit" class="button primary auth-submit" disabled={isSubmitting || passkeyPending}>
+            {isSubmitting ? $t('frameleaf_auth_signing_in') : $t('frameleaf_auth_sign_in')}
+          </button>
+
+          {#if passkeyAvailable && !hasAnyExternalMethod}
             <div class="auth-divider" aria-hidden="true">{$t('frameleaf_auth_or')}</div>
           {/if}
         {/if}
 
-        {#if publicConfig.passwordLogin.enabled && (publicConfig.oauth.enabled || showFrameleafAtHome)}
+        {#if publicSettings.passwordLogin.enabled && hasAnyExternalMethod}
           <div class="auth-divider" aria-hidden="true">{$t('frameleaf_auth_or')}</div>
         {/if}
-        {#if publicConfig.passwordLogin.enabled}
+
+        {#if publicSettings.passwordLogin.enabled}
           <PasskeySignIn
-            {rememberMe}
+            rememberMe={keepSignedIn}
             autofill
-            {secureUrl}
-            disabled={loading}
-            onSignedIn={finishUser}
-            onBusy={(busy) => (passkeyBusy = busy)}
+            secureUrl={secureOrigin}
+            disabled={isSubmitting}
+            onSignedIn={finalizeSignIn}
+            onBusy={(busy) => (passkeyPending = busy)}
             onShown={(shown, offered) => {
-              passkeyShown = shown;
-              passkeyOffered = offered;
+              passkeyVisible = shown;
+              passkeyAvailable = offered;
             }}
           />
         {/if}
-        {#if publicConfig.oauth.enabled || showFrameleafAtHome}
-          {#if !publicConfig.passwordLogin.enabled}
-            <label class="auth-check"
-              ><input type="checkbox" bind:checked={rememberMe} />{$t('frameleaf_auth_keep_signed_in')}</label
-            >
+
+        {#if hasAnyExternalMethod}
+          {#if !publicSettings.passwordLogin.enabled}
+            <label class="auth-check">
+              <input type="checkbox" bind:checked={keepSignedIn} />
+              {$t('frameleaf_auth_keep_signed_in')}
+            </label>
           {/if}
-          {#if showFrameleafAtHome}
-            {@render frameleafButton(false)}
+
+          {#if offerFrameleafLocally}
+            {@render frameleafAction(false)}
           {/if}
-          {#if publicConfig.oauth.enabled}
-            {#if oauthError}<p class="auth-error" role="alert">
-                <Icon icon={mdiAlertCircleOutline} size="16" /><span>{oauthError}</span>
-              </p>{/if}
+
+          {#if publicSettings.oauth.enabled}
+            {#if providerError}
+              <p class="auth-error" role="alert">
+                <Icon icon={mdiAlertCircleOutline} size="16" />
+                <span>{providerError}</span>
+              </p>
+            {/if}
             <button
               type="button"
               class="button auth-oauth"
-              disabled={loading || oauthLoading}
-              onclick={handleOAuthLogin}
-              ><Icon icon={mdiShieldAccountOutline} size="20" />{publicConfig.oauth.buttonText}</button
+              disabled={isSubmitting || isCheckingOAuth}
+              onclick={startOAuthProvider}
             >
+              <Icon icon={mdiShieldAccountOutline} size="20" />
+              {publicSettings.oauth.buttonText}
+            </button>
           {/if}
-          {#if showFrameleafAtHome}
+
+          {#if offerFrameleafLocally}
             <p class="auth-note auth-frameleaf-note">{$t('frameleaf_auth_frameleaf_optional')}</p>
           {/if}
         {/if}
-        {#if !publicConfig.passwordLogin.enabled && !publicConfig.oauth.enabled && !showFrameleafAtHome}
+
+        {#if hasNoSignInMethods}
           <p class="auth-error" role="alert">
-            <Icon icon={mdiAlertCircleOutline} size="16" /><span>{$t('login_has_been_disabled')}</span>
+            <Icon icon={mdiAlertCircleOutline} size="16" />
+            <span>{$t('login_has_been_disabled')}</span>
           </p>
         {/if}
       </form>
     {/if}
 
-    {#if relayOnly}
+    {#if isRelayMode}
       <div class="auth-server">
-        <Icon icon={mdiEarth} size="16" /><span>{$t('frameleaf_auth_remote_access')}</span><code
-          >{frameleaf.relayHost ?? new URL(data.serverUrl).host}</code
-        >
+        <Icon icon={mdiEarth} size="16" />
+        <span>{$t('frameleaf_auth_remote_access')}</span>
+        <code>{relayHostLabel}</code>
       </div>
     {:else}
       <div class="auth-server">
-        <Icon icon={mdiServerOutline} size="16" /><span>{$t('frameleaf_auth_server')}</span><code>{data.serverUrl}</code
-        >
+        <Icon icon={mdiServerOutline} size="16" />
+        <span>{$t('frameleaf_auth_server')}</span>
+        <code>{data.serverUrl}</code>
       </div>
     {/if}
 
-    <!-- FL-876: only while an administrator lets people ask (Settings › Users › Account requests). -->
-    {#if serverConfig.accountRequests && !forExtension}
-      <p class="auth-row auth-request">
+    {#if config.accountRequests && !isExtensionFlow}
+      <p class="auth-row account-request-prompt">
         <span class="auth-note">{$t('frameleaf_account_request_new_here')}</span>
         <a class="auth-link" href={Route.requestAccount()}>{$t('frameleaf_account_request_link')}</a>
       </p>
@@ -691,7 +719,7 @@
 {/if}
 
 <style>
-  p.auth-request {
+  .account-request-prompt {
     justify-content: flex-start;
     margin: 0;
   }

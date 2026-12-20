@@ -151,7 +151,7 @@ it('indexes owner/project discovery and never cascades away pending handles', as
 
 it('reads the real migrated catalog without warnings or desired-schema drift', async () => {
   const name = (await sql<{ name: string }>`SELECT current_database() AS name`.execute(db)).rows[0].name;
-  const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   endpoint.pathname = `/${name}`;
   const catalog = await schemaFromDatabase({
     connection: { connectionType: 'url', url: endpoint.href },

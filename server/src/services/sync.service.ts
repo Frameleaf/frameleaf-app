@@ -14,7 +14,6 @@ import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.ta
 import { BaseService } from 'src/services/base.service.js';
 import { PinnedCollectionService } from 'src/services/pinned-collection.service.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
-
 import { withoutServerOnlyPreferences, withoutStoredLockedRuleIds } from 'src/utils/preferences.js';
 import { ClientDisconnectedError, waitForDrain } from 'src/utils/response.js';
 import {
@@ -27,67 +26,61 @@ import {
   withPartnerOrigin,
 } from 'src/utils/sync.js';
 
-const parseAssetBootstrapAck = (ack: string, type = SyncEntityType.AssetBootstrapV1) => {
-  const parts = ack.split('|');
-  const invalid = () => {
-    throw new BadRequestException('Invalid asset bootstrap cursor');
-  };
-  if (parts.length !== 3 || parts[0] !== type || !z.uuid().safeParse(parts[1]).success) return invalid();
-  if (parts[2] === COMPLETE_ID) return {};
-  const encoded = parts[2]!;
-  if (encoded.length > 256 || !/^[A-Za-z0-9_-]+$/.test(encoded)) return invalid();
-  try {
-    const text = Buffer.from(encoded, 'base64url').toString('utf8');
-    if (Buffer.from(text).toString('base64url') !== encoded) return invalid();
-    const value: unknown = JSON.parse(text);
-    const result = z.tuple([z.string(), z.uuid()]).safeParse(value);
-    if (!result.success) return invalid();
-    const [timestamp, id] = result.data;
-    if (
-      timestamp !== '-infinity' &&
-      (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(timestamp) ||
-        Number(timestamp.slice(0, 4)) === 0 ||
-        !DateTime.fromISO(timestamp, { zone: 'utc' }).isValid)
-    )
-      return invalid();
-    return { cursor: { timestamp, id } };
-  } catch {
-    return invalid();
-  }
-};
-
-const validateAlbumProgressAck = (type: SyncEntityType, ack: string) => {
-  if (type !== SyncEntityType.AlbumV3 && type !== SyncEntityType.AlbumDeleteV2) return;
-  const parts = ack.split('|');
-  const length = type === SyncEntityType.AlbumV3 ? 3 : 2;
-  if (parts.length !== length || parts[0] !== type || parts.slice(1).some((id) => !z.uuid().safeParse(id).success)) {
-    throw new BadRequestException('Invalid album sync acknowledgement');
-  }
-};
+// ============================================================================
+// Constants & Checkpoint Validation Helpers
+// ============================================================================
 
 type CheckpointMap = Partial<Record<SyncEntityType, SyncAck>>;
+
+type TagSyncKind =
+  | 'memory'
+  | 'memoryAsset'
+  | 'tag'
+  | 'assetTag'
+  | 'pet'
+  | 'petObservation'
+  | 'albumSourceLink'
+  | 'space'
+  | 'spaceMember'
+  | 'duplicate'
+  | 'pin'
+  | 'trash'
+  | 'spaceAlbum'
+  | 'spacePerson'
+  | 'albumAsset'
+  | 'partnerAsset';
+
 /**
- * FL-447: the private checkpoint under which a session keeps the fingerprint of the album items withheld
- * from it (`SyncRepository.albumToAsset.getWithheldFingerprint`), as `<type>|<nowId>|<md5>`. It is not a
- * sync type: devices never see it (`getAcks`) and cannot write it (`setAcks` accepts sync types only).
+ * FL-447: private session checkpoint storing the withheld album-item fingerprint as `<type>|<nowId>|<md5>`.
+ * Filtered out of `getAcks` and rejected by `setAcks`.
  */
 const WITHHELD_ALBUM_ASSETS = 'FrameleafWithheldAlbumAssetsV1' as SyncEntityType;
+
 /**
  * Private session checkpoint recording whether the session was PIN-elevated ('1') or locked ('0')
- * when it last synced albums, so elevation changes replay already-acknowledged albums with Locked
- * covers (sending the Locked cover ID on unlock and null on relock/expiry).
+ * during its last album sync so elevation transitions replay albums with Locked covers.
  */
 const ALBUM_LOCKED_COVER_ELEVATION = 'FrameleafAlbumLockedCoverElevationV1' as SyncEntityType;
-const ALBUM_SYNC_REQUESTS = new Set([SyncRequestType.AlbumsV1, SyncRequestType.AlbumsV2, SyncRequestType.AlbumsV3]);
-/** md5 of the empty set: nothing withheld. */
+
+const PRIVATE_CHECKPOINT_TYPES = new Set<SyncEntityType>([WITHHELD_ALBUM_ASSETS, ALBUM_LOCKED_COVER_ELEVATION]);
+
+const ALBUM_SYNC_REQUESTS = new Set<SyncRequestType>([
+  SyncRequestType.AlbumsV1,
+  SyncRequestType.AlbumsV2,
+  SyncRequestType.AlbumsV3,
+]);
+
+/** MD5 digest of the empty string (no withheld items). */
 const NOTHING_WITHHELD = 'd41d8cd98f00b204e9800998ecf8427e';
-/** The cursor streams that carry other members' album items; AlbumAssetAccessV1 reconciles per item. */
-const LEGACY_ALBUM_ASSET_REQUESTS = new Set([
+
+/** Legacy cursor streams that carry other members' album items; AlbumAssetAccessV1 reconciles per item. */
+const LEGACY_ALBUM_ASSET_REQUESTS = new Set<SyncRequestType>([
   SyncRequestType.AlbumToAssetsV1,
   SyncRequestType.AlbumAssetsV2,
   SyncRequestType.AlbumAssetExifsV1,
 ]);
-const LEGACY_ALBUM_ASSET_CHECKPOINTS = [
+
+const LEGACY_ALBUM_ASSET_CHECKPOINTS: readonly SyncEntityType[] = [
   SyncEntityType.AlbumToAssetV1,
   SyncEntityType.AlbumToAssetBackfillV1,
   SyncEntityType.AlbumAssetCreateV2,
@@ -97,10 +90,23 @@ const LEGACY_ALBUM_ASSET_CHECKPOINTS = [
   SyncEntityType.AlbumAssetExifUpdateV1,
   SyncEntityType.AlbumAssetExifBackfillV1,
 ];
+
+const EXCLUDED_USER_METADATA_KEYS = new Set<UserMetadataKey>([
+  UserMetadataKey.PinnedCollections,
+  UserMetadataKey.PhotographyWorkspace,
+]);
+
+const VALID_SYNC_ENTITY_TYPES = new Set<string>(Object.values(SyncEntityType));
+
 const COMPLETE_ID = 'complete';
 const MAX_DAYS = 30;
 const MAX_DURATION = Duration.fromObject({ days: MAX_DAYS });
 const TAG_SYNC_PREPARE_BATCH_SIZE = 500;
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const BOOTSTRAP_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const UUID_SCHEMA = z.uuid();
+const BOOTSTRAP_CURSOR_TUPLE_SCHEMA = z.tuple([z.string(), UUID_SCHEMA]);
+
 const TAG_SYNC_ENTITY_TYPES = new Set<SyncEntityType>([
   ...MEMORY_SYNC_TYPES,
   SyncEntityType.AlbumAssetAccessV1,
@@ -133,11 +139,84 @@ const TAG_SYNC_ENTITY_TYPES = new Set<SyncEntityType>([
   SyncEntityType.AssetTagDeleteV1,
 ]);
 
+const throwSessionRequired = (): never => {
+  throw new ForbiddenException('Sync endpoints cannot be used with API keys');
+};
+
+const requireSessionId = (auth: AuthDto): string => auth.session?.id ?? throwSessionRequired();
+
+const throwDeprecatedRequest = (deprecated: string, replacement: string): never => {
+  throw new BadRequestException(
+    `SyncRequestType.${deprecated} is deprecated, use SyncRequestType.${replacement} instead`,
+  );
+};
+
+const encodeBootstrapCursor = (timestamp: string, id: string): string =>
+  Buffer.from(JSON.stringify([timestamp, id])).toString('base64url');
+
+const parseAssetBootstrapAck = (ack: string, type = SyncEntityType.AssetBootstrapV1) => {
+  const parts = ack.split('|');
+  const invalid = (): never => {
+    throw new BadRequestException('Invalid asset bootstrap cursor');
+  };
+  if (parts.length !== 3 || parts[0] !== type || !UUID_SCHEMA.safeParse(parts[1]).success) {
+    return invalid();
+  }
+  if (parts[2] === COMPLETE_ID) {
+    return {};
+  }
+  const encoded = parts[2]!;
+  if (encoded.length > 256 || !BASE64URL_PATTERN.test(encoded)) {
+    return invalid();
+  }
+  try {
+    const text = Buffer.from(encoded, 'base64url').toString('utf8');
+    if (Buffer.from(text).toString('base64url') !== encoded) {
+      return invalid();
+    }
+    const parsed = BOOTSTRAP_CURSOR_TUPLE_SCHEMA.safeParse(JSON.parse(text));
+    if (!parsed.success) {
+      return invalid();
+    }
+    const [timestamp, id] = parsed.data;
+    if (
+      timestamp !== '-infinity' &&
+      (!BOOTSTRAP_TIMESTAMP_PATTERN.test(timestamp) ||
+        Number(timestamp.slice(0, 4)) === 0 ||
+        !DateTime.fromISO(timestamp, { zone: 'utc' }).isValid)
+    ) {
+      return invalid();
+    }
+    return { cursor: { timestamp, id } };
+  } catch {
+    return invalid();
+  }
+};
+
+const validateAlbumProgressAck = (type: SyncEntityType, ack: string) => {
+  if (type !== SyncEntityType.AlbumV3 && type !== SyncEntityType.AlbumDeleteV2) {
+    return;
+  }
+  const parts = ack.split('|');
+  const expectedLength = type === SyncEntityType.AlbumV3 ? 3 : 2;
+  if (
+    parts.length !== expectedLength ||
+    parts[0] !== type ||
+    parts.slice(1).some((id) => !UUID_SCHEMA.safeParse(id).success)
+  ) {
+    throw new BadRequestException('Invalid album sync acknowledgement');
+  }
+};
+
 const isEntityBackfillComplete = (createId: string, checkpoint: SyncAck | undefined): boolean =>
   createId === checkpoint?.updateId && checkpoint.extraId === COMPLETE_ID;
 
 const getStartId = (createId: string, checkpoint: SyncAck | undefined): string | undefined =>
   createId === checkpoint?.updateId ? checkpoint?.extraId : undefined;
+
+// ============================================================================
+// Wire Transport & Stream Ordering
+// ============================================================================
 
 export const send = async <T extends keyof SyncItem, D extends SyncItem[T]>(
   response: Writable,
@@ -147,7 +226,7 @@ export const send = async <T extends keyof SyncItem, D extends SyncItem[T]>(
     throw new ClientDisconnectedError();
   }
 
-  // indicates back pressure, so we wait for 'drain' event
+  // Respect downstream backpressure by awaiting the drain event when write buffers fill.
   if (!response.write(serialize(item))) {
     await waitForDrain(response);
   }
@@ -157,10 +236,45 @@ const sendEntityBackfillCompleteAck = async (response: Writable, ackType: SyncEn
   await send(response, { type: SyncEntityType.SyncAckV1, data: {}, ackType, ids: [id, COMPLETE_ID] });
 };
 
+const sendResetAndEnd = async (response: Writable) => {
+  await send(response, { type: SyncEntityType.SyncResetV1, ids: ['reset'], data: {} });
+  response.end();
+};
+
+const streamDeletes = async <T extends keyof SyncItem, Row extends { id: string }>(
+  response: Writable,
+  type: T,
+  rows: AsyncIterable<Row>,
+  mapData?: (row: Row) => SyncItem[T],
+) => {
+  for await (const row of rows) {
+    const { id, ...rest } = row;
+    await send(response, {
+      type,
+      ids: [id],
+      data: (mapData ? mapData(row) : rest) as SyncItem[T],
+    });
+  }
+};
+
+const streamUpserts = async <T extends keyof SyncItem, Row extends { updateId: string }>(
+  response: Writable,
+  type: T,
+  rows: AsyncIterable<Row>,
+  mapData?: (row: Omit<Row, 'updateId'>) => SyncItem[T],
+) => {
+  for await (const { updateId, ...rest } of rows) {
+    await send(response, {
+      type,
+      ids: [updateId],
+      data: (mapData ? mapData(rest) : rest) as SyncItem[T],
+    });
+  }
+};
+
 export const SYNC_TYPES_ORDER = [
-  // The account's own photos first: a first sync shows the library as soon as these arrive. The streams that are
-  // reconciled in full before their first line (pins, duplicates, spaces, pets) took minutes on a large library and
-  // held the photos back; they follow the photos, albums and details.
+  // Stream the account's own assets first so initial sync renders the library immediately.
+  // Full-reconciliation streams (pins, duplicates, spaces, pets) follow photos, albums, and details.
   SyncRequestType.AuthUsersV1,
   SyncRequestType.AuthUsersV2,
   SyncRequestType.UsersV1,
@@ -169,7 +283,7 @@ export const SYNC_TYPES_ORDER = [
   SyncRequestType.AssetsV2,
   SyncRequestType.AssetsV3,
   SyncRequestType.StacksV1,
-  // Revocations stay ahead of the album and partner items they take away.
+  // Revocations stay ahead of the album and partner items they withdraw.
   SyncRequestType.AlbumAssetAccessV1,
   SyncRequestType.PartnerAssetAccessV1,
   SyncRequestType.PartnerAssetsV1,
@@ -205,17 +319,15 @@ export const SYNC_TYPES_ORDER = [
   SyncRequestType.PinnedCollectionsV1,
   SyncRequestType.AssetMetadataV1,
   SyncRequestType.AssetEditsV1,
-  // Trash states and tags are sent one transaction per item (about 300 a second), and a library can carry a large
-  // trash or a million tags: last, so the photos and their details arrive first. Asset lines carry deletedAt, so a
-  // trashed photo never shows in the meantime.
+  // High-volume per-item streams run last so core media and details land first.
   SyncRequestType.AssetTrashStatesV1,
   SyncRequestType.TagsV1,
   SyncRequestType.AssetTagsV1,
 ];
 
-const throwSessionRequired = () => {
-  throw new ForbiddenException('Sync endpoints cannot be used with API keys');
-};
+// ============================================================================
+// Sync Service
+// ============================================================================
 
 @Injectable()
 export class SyncService extends BaseService {
@@ -223,23 +335,17 @@ export class SyncService extends BaseService {
   private pins!: PinnedCollectionService;
 
   async getAcks(auth: AuthDto) {
-    const sessionId = auth.session?.id;
-    if (!sessionId) {
-      return throwSessionRequired();
-    }
-
+    const sessionId = requireSessionId(auth);
     const checkpoints = await this.syncCheckpointRepository.getAll(sessionId);
-    return checkpoints.filter(({ type }) => type !== WITHHELD_ALBUM_ASSETS && type !== ALBUM_LOCKED_COVER_ELEVATION);
+    return checkpoints.filter(({ type }) => !PRIVATE_CHECKPOINT_TYPES.has(type));
   }
 
   async setAcks(auth: AuthDto, dto: SyncAckSetDto) {
-    const sessionId = auth.session?.id;
-    if (!sessionId) {
-      return throwSessionRequired();
-    }
+    const sessionId = requireSessionId(auth);
 
     const checkpoints: Record<string, Insertable<SessionSyncCheckpointTable>> = {};
     const tagAckEntries: Array<{ raw: string; parsed: SyncAck }> = [];
+
     for (const ack of dto.acks) {
       const parsed = fromAck(ack);
       const { type } = parsed;
@@ -248,22 +354,18 @@ export class SyncService extends BaseService {
         await this.sessionRepository.resetSyncProgress(sessionId);
         return;
       }
-      // TODO proper ack validation via class validator
-      if (!Object.values(SyncEntityType).includes(type)) {
+      if (!VALID_SYNC_ENTITY_TYPES.has(type)) {
         throw new BadRequestException(`Invalid ack type: ${type}`);
       }
-
       if (type === SyncEntityType.AssetBootstrapV1 || type === SyncEntityType.AlbumBootstrapV1) {
         parseAssetBootstrapAck(ack, type);
       }
-
       validateAlbumProgressAck(type, ack);
 
       if (TAG_SYNC_ENTITY_TYPES.has(type)) {
         tagAckEntries.push({ raw: ack, parsed });
         continue;
       }
-      // TODO pick the latest ack for each type, instead of using the last one
       checkpoints[type] = { sessionId, type, ack };
     }
 
@@ -284,17 +386,14 @@ export class SyncService extends BaseService {
       }
     }
 
-    if (Object.keys(checkpoints).length > 0) {
-      await this.syncCheckpointRepository.upsertAll(Object.values(checkpoints));
+    const pendingUpserts = Object.values(checkpoints);
+    if (pendingUpserts.length > 0) {
+      await this.syncCheckpointRepository.upsertAll(pendingUpserts);
     }
   }
 
   async deleteAcks(auth: AuthDto, dto: SyncAckDeleteDto) {
-    const sessionId = auth.session?.id;
-    if (!sessionId) {
-      return throwSessionRequired();
-    }
-
+    const sessionId = requireSessionId(auth);
     await this.syncRepository.tag.reset(sessionId, dto.types);
     await this.syncCheckpointRepository.deleteAll(sessionId, dto.types);
   }
@@ -307,7 +406,6 @@ export class SyncService extends BaseService {
         this.logger.debug('Client closed the connection');
         return;
       }
-
       throw error;
     }
   }
@@ -323,34 +421,32 @@ export class SyncService extends BaseService {
       await this.sessionRepository.resetSyncProgress(session.id);
     }
 
-    const isPendingSyncReset = await this.sessionRepository.isPendingSyncReset(session.id);
-    if (isPendingSyncReset) {
-      await send(response, { type: SyncEntityType.SyncResetV1, ids: ['reset'], data: {} });
-      response.end();
+    if (await this.sessionRepository.isPendingSyncReset(session.id)) {
+      await sendResetAndEnd(response);
       return;
     }
 
     const checkpoints = await this.syncCheckpointRepository.getAll(session.id);
+    const checkpointMap: CheckpointMap = {};
     for (const { type, ack } of checkpoints) {
       validateAlbumProgressAck(type, ack);
-      if (type === SyncEntityType.AssetBootstrapV1 || type === SyncEntityType.AlbumBootstrapV1)
+      if (type === SyncEntityType.AssetBootstrapV1 || type === SyncEntityType.AlbumBootstrapV1) {
         parseAssetBootstrapAck(ack, type);
+      }
+      checkpointMap[type] = fromAck(ack);
     }
-    const checkpointMap: CheckpointMap = Object.fromEntries(checkpoints.map(({ type, ack }) => [type, fromAck(ack)]));
 
-    // Legacy memory cursors have no session visibility history. Reset the mirror once so previously
-    // leaked/hidden memories are purged and every currently authorized row is backfilled.
+    // Legacy memory cursors lack session visibility history; trigger a one-time reset to backfill safely.
     const hasLegacyMemoryCursor = MEMORY_SYNC_TYPES.some(
       (type) => checkpointMap[type] && checkpointMap[type].extraId !== MEMORY_SYNC_ACK_VERSION,
     );
     if (hasLegacyMemoryCursor || this.needsFullSync(checkpointMap)) {
-      await send(response, { type: SyncEntityType.SyncResetV1, ids: ['reset'], data: {} });
-      response.end();
+      await sendResetAndEnd(response);
       return;
     }
 
     const { nowId } = await this.syncCheckpointRepository.getNow();
-    // FL-446: album streams never carry another member's item that matches its owner's Locked rules
+    // FL-446: album streams exclude other members' items matching their owner's Locked rules.
     const options: SyncQueryOptions = {
       nowId,
       userId: auth.user.id,
@@ -358,9 +454,10 @@ export class SyncService extends BaseService {
       ...getOthersRulesQueryOptions(auth),
     };
 
-    if (await this.hasWithheldAlbumAssetsChanged(auth.user.id, session.id, dto.types, checkpointMap, nowId)) {
-      await send(response, { type: SyncEntityType.SyncResetV1, ids: ['reset'], data: {} });
-      response.end();
+    const requestedTypes = new Set(dto.types);
+
+    if (await this.hasWithheldAlbumAssetsChanged(auth.user.id, session.id, requestedTypes, checkpointMap, nowId)) {
+      await sendResetAndEnd(response);
       return;
     }
 
@@ -371,8 +468,7 @@ export class SyncService extends BaseService {
 
     const handlers: Record<SyncRequestType, () => Promise<void>> = {
       [SyncRequestType.AlbumAssetAccessV1]: () => this.syncTags(auth, response, 'albumAsset'),
-      // FL-326 (spec §4.8): partners receive their own copies through their own asset streams; the
-      // partner asset streams stay for older clients and send nothing
+      // FL-326: partners receive their own copies via own asset streams; legacy partner streams emit nothing.
       [SyncRequestType.PartnerAssetAccessV1]: () => Promise.resolve(),
       [SyncRequestType.PinnedCollectionEventsV1]: () => this.syncTags(auth, response, 'pin'),
       [SyncRequestType.AssetTrashStatesV1]: () => this.syncTags(auth, response, 'trash'),
@@ -386,11 +482,12 @@ export class SyncService extends BaseService {
       [SyncRequestType.PetObservationsV1]: () => this.syncTags(auth, response, 'petObservation'),
       [SyncRequestType.TagsV1]: () => this.syncTags(auth, response, 'tag'),
       [SyncRequestType.AssetTagsV1]: () => this.syncTags(auth, response, 'assetTag'),
-      // deprecated handlers
-      [SyncRequestType.AssetsV1]: () => this.syncAssetsV1(),
-      [SyncRequestType.AssetFacesV1]: () => this.syncAssetFacesV1(),
-      [SyncRequestType.PartnerAssetsV1]: () => this.syncPartnerAssetsV1(),
-      [SyncRequestType.AlbumAssetsV1]: () => this.syncAlbumAssetsV1(),
+
+      // Deprecated endpoints
+      [SyncRequestType.AssetsV1]: () => throwDeprecatedRequest('AssetsV1', 'AssetsV2'),
+      [SyncRequestType.AssetFacesV1]: () => throwDeprecatedRequest('AssetFacesV1', 'AssetFacesV2'),
+      [SyncRequestType.PartnerAssetsV1]: () => throwDeprecatedRequest('PartnerAssetsV1', 'PartnerAssetsV2'),
+      [SyncRequestType.AlbumAssetsV1]: () => throwDeprecatedRequest('AlbumAssetsV1', 'AlbumAssetsV2'),
 
       [SyncRequestType.AuthUsersV1]: () => this.syncAuthUsersV1(options, response, checkpointMap),
       [SyncRequestType.AuthUsersV2]: () => this.syncAuthUsersV2(options, response, checkpointMap),
@@ -419,8 +516,7 @@ export class SyncService extends BaseService {
       [SyncRequestType.AssetFacesV2]: () => this.syncAssetFacesV2(options, response, checkpointMap),
       [SyncRequestType.AssetFacesV3]: () => this.syncAssetFacesV3(options, response, checkpointMap),
       [SyncRequestType.UserMetadataV1]: () => this.syncUserMetadataV1(options, response, checkpointMap, auth),
-      // FL-232: each request replaces the entire mirror snapshot, even after an ack. Access can
-      // change without the stored pin revision changing; old hydration must never remain cached.
+      // FL-232: replace the full snapshot every request because target access can change independently.
       [SyncRequestType.PinnedCollectionsV1]: async () => {
         const snapshot = await this.pins.get(auth);
         await send(response, {
@@ -430,19 +526,18 @@ export class SyncService extends BaseService {
         });
       },
       [SyncRequestType.AssetOcrV1]: () => this.syncAssetOcrV1(options, response, checkpointMap, auth),
-    } as const;
+    };
 
     for (const type of SYNC_TYPES_ORDER) {
-      if (!dto.types.includes(type)) {
+      if (!requestedTypes.has(type)) {
         continue;
       }
-
-      const handler = handlers[type as keyof typeof handlers];
-      await handler();
+      await handlers[type]();
     }
 
+    const syncedAlbums = dto.types.some((type) => ALBUM_SYNC_REQUESTS.has(type));
     if (
-      dto.types.some((type) => ALBUM_SYNC_REQUESTS.has(type)) &&
+      syncedAlbums &&
       (albumLockedElevation === '1' || previousElevation === '1') &&
       previousElevation !== albumLockedElevation
     ) {
@@ -456,7 +551,6 @@ export class SyncService extends BaseService {
     }
 
     await send(response, { type: SyncEntityType.SyncCompleteV1, ids: [nowId], data: {} });
-
     response.end();
   }
 
@@ -465,53 +559,57 @@ export class SyncService extends BaseService {
     const pruneThreshold = MAX_DAYS + 1;
     await this.syncRepository.tag.cleanupAuditTables(pruneThreshold);
 
-    await this.syncRepository.album.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.albumUser.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.albumToAsset.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.asset.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.assetFace.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.assetMetadata.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.assetEdit.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.memory.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.memoryToAsset.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.partner.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.person.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.personGroup.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.stack.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.user.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.userMetadata.cleanupAuditTable(pruneThreshold);
-    await this.syncRepository.assetOcr.cleanupAuditTable(pruneThreshold);
+    const auditRepositories = [
+      this.syncRepository.album,
+      this.syncRepository.albumUser,
+      this.syncRepository.albumToAsset,
+      this.syncRepository.asset,
+      this.syncRepository.assetFace,
+      this.syncRepository.assetMetadata,
+      this.syncRepository.assetEdit,
+      this.syncRepository.memory,
+      this.syncRepository.memoryToAsset,
+      this.syncRepository.partner,
+      this.syncRepository.person,
+      this.syncRepository.personGroup,
+      this.syncRepository.stack,
+      this.syncRepository.user,
+      this.syncRepository.userMetadata,
+      this.syncRepository.assetOcr,
+    ];
+    for (const repo of auditRepositories) {
+      await repo.cleanupAuditTable(pruneThreshold);
+    }
   }
 
   /**
-   * FL-447 (owner decision, October 17, 2026: Locked items and items hidden by their owner's Locked
-   * rules reach partners only). The cursor album streams (AlbumToAssetsV1, AlbumAssetsV2,
-   * AlbumAssetExifsV1) leave out another member's item that is locked or matches its owner's Locked
-   * rules, but a cursor cannot take back an item a device already received before that, nor send one
-   * again once it is unlocked or stops matching. So the session keeps a fingerprint of the album items
-   * withheld from it; when the set of items it could already have changed — the owner locked or
-   * unlocked an item, made or lifted a rule, or tagged, named or confirmed something into or out of one,
-   * or a Studio export's source did — the device is reset and syncs again as things stand, as the
-   * owner's own devices are when their rules change (FL-218). A device that synced before this check
-   * existed and has something withheld from it is reset once. AlbumAssetAccessV1 reconciles per item and
-   * needs none of this; partners receive locked copies through their own streams.
+   * FL-447: tracks a fingerprint of album items withheld from legacy cursor streams so lock or
+   * Locked-rule changes reset stale devices cleanly. AlbumAssetAccessV1 reconciles per item and
+   * bypasses this check.
    */
   private async hasWithheldAlbumAssetsChanged(
     userId: string,
     sessionId: string,
-    types: SyncRequestType[],
+    types: Iterable<SyncRequestType>,
     checkpointMap: CheckpointMap,
     nowId: string,
   ) {
-    if (types.every((type) => !LEGACY_ALBUM_ASSET_REQUESTS.has(type))) {
+    let usesLegacyAlbumStream = false;
+    for (const type of types) {
+      if (LEGACY_ALBUM_ASSET_REQUESTS.has(type)) {
+        usesLegacyAlbumStream = true;
+        break;
+      }
+    }
+    if (!usesLegacyAlbumStream) {
       return false;
     }
 
     const withheld = this.syncRepository.albumToAsset;
     const stored = checkpointMap[WITHHELD_ALBUM_ASSETS];
     const current = await withheld.getWithheldFingerprint(userId);
+
     if (stored?.updateId && stored.extraId) {
-      // the items that existed then, judged now; the same set as then needs no second look
       if (
         current !== stored.extraId &&
         (await withheld.getWithheldFingerprint(userId, stored.updateId)) !== stored.extraId
@@ -522,7 +620,6 @@ export class SyncService extends BaseService {
       return true;
     }
 
-    // moved forward on every request, so items added since are judged from now on
     await this.syncCheckpointRepository.upsertAll([
       {
         sessionId,
@@ -538,84 +635,90 @@ export class SyncService extends BaseService {
     if (!completeAck) {
       return false;
     }
-
     const milliseconds = Number.parseInt(completeAck.updateId.replaceAll('-', '').slice(0, 12), 16);
-
     return DateTime.fromMillis(milliseconds) < DateTime.now().minus(MAX_DURATION);
   }
 
+  // --------------------------------------------------------------------------
+  // Users & Partners Streams
+  // --------------------------------------------------------------------------
+
   private async syncAuthUsersV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const upsertType = SyncEntityType.AuthUserV1;
-    const upserts = this.syncRepository.authUser.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, profileImagePath, ...data } of upserts) {
-      await send(response, {
-        type: upsertType,
-        ids: [updateId],
-        data: { ...data, oauthId: data.oauthId ?? '', hasProfileImage: !!profileImagePath },
-      });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.authUser.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+      ({ profileImagePath, ...data }) => ({
+        ...data,
+        oauthId: data.oauthId ?? '',
+        hasProfileImage: !!profileImagePath,
+      }),
+    );
   }
 
   private async syncAuthUsersV2(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const upsertType = SyncEntityType.AuthUserV2;
-    const upserts = this.syncRepository.authUser.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, profileImagePath, ...data } of upserts) {
-      await send(response, {
-        type: upsertType,
-        ids: [updateId],
-        data: { ...data, hasProfileImage: !!profileImagePath },
-      });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.authUser.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+      ({ profileImagePath, ...data }) => ({ ...data, hasProfileImage: !!profileImagePath }),
+    );
   }
 
   private async syncUsersV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.UserDeleteV1;
-    const deletes = this.syncRepository.user.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.user.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.UserV1;
-    const upserts = this.syncRepository.user.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, profileImagePath, ...data } of upserts) {
-      await send(response, {
-        type: upsertType,
-        ids: [updateId],
-        data: { ...data, hasProfileImage: !!profileImagePath },
-      });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.user.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+      ({ profileImagePath, ...data }) => ({ ...data, hasProfileImage: !!profileImagePath }),
+    );
   }
 
   private async syncPartnersV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.PartnerDeleteV1;
-    const deletes = this.syncRepository.partner.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.partner.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.PartnerV1;
-    const upserts = this.syncRepository.partner.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.partner.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
 
-  private syncAssetsV1(): Promise<void> {
-    throw new BadRequestException('SyncRequestType.AssetsV1 is deprecated, use SyncRequestType.AssetsV2 instead');
-  }
+  // --------------------------------------------------------------------------
+  // Own Assets, EXIF, Edits, Metadata & OCR Streams
+  // --------------------------------------------------------------------------
 
   private async syncAssetsV2(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.AssetDeleteV1;
-    const deletes = this.syncRepository.asset.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.asset.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.AssetV2;
-    const upserts = this.syncRepository.asset.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data: mapOwnSyncAsset(data) });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.asset.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+      (data) => mapOwnSyncAsset(data),
+    );
   }
 
   private async syncAssetsV3(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
@@ -623,66 +726,109 @@ export class SyncService extends BaseService {
     const checkpoint = checkpointMap[bootstrapType];
     const parsed = checkpoint && parseAssetBootstrapAck(toAck(checkpoint));
     const watermark = checkpoint?.updateId ?? options.nowId;
+
     if (checkpoint?.extraId !== COMPLETE_ID) {
       const assets = this.syncRepository.asset.getBootstrap({ ...options, nowId: watermark }, parsed?.cursor);
       for await (const { bootstrapTimestamp, ...data } of assets) {
-        const cursor = Buffer.from(JSON.stringify([bootstrapTimestamp, data.id])).toString('base64url');
         await send(response, {
           type: SyncEntityType.AssetV3,
           ackType: bootstrapType,
-          ids: [watermark, cursor],
+          ids: [watermark, encodeBootstrapCursor(bootstrapTimestamp, data.id)],
           data: mapOwnSyncAsset(data),
         });
       }
       await sendEntityBackfillCompleteAck(response, bootstrapType, watermark);
     }
 
-    // The bootstrap floor is a fallback, never a separately emitted delta ack.
-    const floor = { type: bootstrapType, updateId: watermark };
+    // Bootstrap watermark serves as a fallback floor and is never emitted as a separate delta ack.
+    const floor: SyncAck = { type: bootstrapType, updateId: watermark };
     const deleteType = SyncEntityType.AssetDeleteV2;
-    for await (const { id, ...data } of this.syncRepository.asset.getDeletes({
-      ...options,
-      ack: checkpointMap[deleteType] ?? floor,
-    })) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
-    const upsertType = SyncEntityType.AssetV3;
-    for await (const { updateId, ...data } of this.syncRepository.asset.getUpserts({
-      ...options,
-      ack: checkpointMap[upsertType] ?? floor,
-    })) {
-      await send(response, { type: upsertType, ids: [updateId], data: mapOwnSyncAsset(data) });
-    }
-  }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.asset.getDeletes({ ...options, ack: checkpointMap[deleteType] ?? floor }),
+    );
 
-  private syncPartnerAssetsV1(): Promise<void> {
-    throw new BadRequestException(
-      'SyncRequestType.PartnerAssetsV1 is deprecated, use SyncRequestType.PartnerAssetsV2 instead',
+    const upsertType = SyncEntityType.AssetV3;
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.asset.getUpserts({ ...options, ack: checkpointMap[upsertType] ?? floor }),
+      (data) => mapOwnSyncAsset(data),
     );
   }
 
   private async syncAssetExifsV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const upsertType = SyncEntityType.AssetExifV1;
-    const upserts = this.syncRepository.assetExif.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetExif.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
 
   private async syncAssetEditsV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.AssetEditDeleteV1;
-    const deletes = this.syncRepository.assetEdit.getDeletes({ ...options, ack: checkpointMap[deleteType] });
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.assetEdit.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
     const upsertType = SyncEntityType.AssetEditV1;
-    const upserts = this.syncRepository.assetEdit.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetEdit.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
+
+  private async syncAssetMetadataV1(
+    options: SyncQueryOptions,
+    response: Writable,
+    checkpointMap: CheckpointMap,
+    auth: AuthDto,
+  ) {
+    const deleteType = SyncEntityType.AssetMetadataDeleteV1;
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.assetMetadata.getDeletes({ ...options, ack: checkpointMap[deleteType] }, auth.user.id),
+    );
+
+    const upsertType = SyncEntityType.AssetMetadataV1;
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetMetadata.getUpserts({ ...options, ack: checkpointMap[upsertType] }, auth.user.id),
+    );
+  }
+
+  private async syncAssetOcrV1(
+    options: SyncQueryOptions,
+    response: Writable,
+    checkpointMap: CheckpointMap,
+    auth: AuthDto,
+  ) {
+    const deleteType = SyncEntityType.AssetOcrDeleteV1;
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.assetOcr.getDeletes({ ...options, ack: checkpointMap[deleteType] }, auth.user.id),
+      (row) => row,
+    );
+
+    const upsertType = SyncEntityType.AssetOcrV1;
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetOcr.getUpserts({ ...options, ack: checkpointMap[upsertType] }, auth.user.id),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Album & Backfill Streams
+  // --------------------------------------------------------------------------
 
   private async syncAlbumsV1(
     options: SyncQueryOptions,
@@ -691,10 +837,11 @@ export class SyncService extends BaseService {
     replayLockedCoverAlbums = false,
   ) {
     const deleteType = SyncEntityType.AlbumDeleteV1;
-    const deletes = this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] }, true);
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] }, true),
+    );
 
     const upsertType = SyncEntityType.AlbumV1;
     const existingAck = checkpointMap[upsertType];
@@ -718,18 +865,18 @@ export class SyncService extends BaseService {
         });
       }
     }
-    const upserts = this.syncRepository.album.getUpserts({ ...options, ack: existingAck }, true);
-    for await (const { updateId, ownerId, ...data } of upserts) {
-      if (!ownerId) {
-        throw new Error('Album owner not found');
-      }
-      await send(response, {
-        type: upsertType,
-        ids: [updateId],
-        // TODO: return null instead of '' in v4
-        data: { ...data, description: data.description ?? '', ownerId },
-      });
-    }
+
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.album.getUpserts({ ...options, ack: existingAck }, true),
+      ({ ownerId, ...data }) => {
+        if (!ownerId) {
+          throw new Error('Album owner not found');
+        }
+        return { ...data, description: data.description ?? '', ownerId };
+      },
+    );
   }
 
   private async syncAlbumsV2(
@@ -739,10 +886,11 @@ export class SyncService extends BaseService {
     replayLockedCoverAlbums = false,
   ) {
     const deleteType = SyncEntityType.AlbumDeleteV1;
-    const deletes = this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] }, true);
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] }, true),
+    );
 
     const upsertType = SyncEntityType.AlbumV2;
     const existingAck = checkpointMap[upsertType];
@@ -763,15 +911,13 @@ export class SyncService extends BaseService {
         });
       }
     }
-    const upserts = this.syncRepository.album.getUpserts({ ...options, ack: existingAck });
-    for await (const { updateId, ownerId: _ownerId, ...data } of upserts) {
-      // TODO: return null instead of '' in v4
-      await send(response, {
-        type: upsertType,
-        ids: [updateId],
-        data: { ...data, description: data.description ?? '' },
-      });
-    }
+
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.album.getUpserts({ ...options, ack: existingAck }),
+      ({ ownerId: _ownerId, ...data }) => ({ ...data, description: data.description ?? '' }),
+    );
   }
 
   private async syncAlbumsV3(
@@ -785,30 +931,31 @@ export class SyncService extends BaseService {
     const watermark = checkpoint?.updateId ?? options.nowId;
     const parsed = checkpoint && parseAssetBootstrapAck(toAck(checkpoint), bootstrapType);
     const bootstrappedBefore = checkpoint?.extraId === COMPLETE_ID;
+
     if (!bootstrappedBefore) {
       for await (const {
         bootstrapTimestamp,
         updateId: _eventId,
         ...data
       } of this.syncRepository.album.getTreeBootstrap({ ...options, nowId: watermark }, parsed?.cursor)) {
-        const cursor = Buffer.from(JSON.stringify([bootstrapTimestamp, data.id])).toString('base64url');
         await send(response, {
           type: SyncEntityType.AlbumV3,
           ackType: bootstrapType,
-          ids: [watermark, cursor],
+          ids: [watermark, encodeBootstrapCursor(bootstrapTimestamp, data.id)],
           data: withPartnerOrigin({ ...data, description: data.description ?? '' }),
         });
       }
       await sendEntityBackfillCompleteAck(response, bootstrapType, watermark);
     }
-    const floor = { type: bootstrapType, updateId: watermark };
+
+    const floor: SyncAck = { type: bootstrapType, updateId: watermark };
     const deleteType = SyncEntityType.AlbumDeleteV2;
-    for await (const { id, ...data } of this.syncRepository.album.getDeletes({
-      ...options,
-      ack: checkpointMap[deleteType] ?? floor,
-    })) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.album.getDeletes({ ...options, ack: checkpointMap[deleteType] ?? floor }),
+    );
+
     const upsertType = SyncEntityType.AlbumV3;
     const replayAck: SyncAck = checkpointMap[upsertType] ?? floor;
     if (
@@ -827,6 +974,7 @@ export class SyncService extends BaseService {
         });
       }
     }
+
     for await (const { updateId, ...data } of this.syncRepository.album.getTreeUpserts({
       ...options,
       ack: replayAck,
@@ -873,40 +1021,33 @@ export class SyncService extends BaseService {
     sessionId: string,
   ) {
     const deleteType = SyncEntityType.AlbumUserDeleteV1;
-    const deletes = this.syncRepository.albumUser.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.albumUser.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const backfillType = SyncEntityType.AlbumUserBackfillV1;
-    const backfillCheckpoint = checkpointMap[backfillType];
     const upsertType = SyncEntityType.AlbumUserV1;
-    const upsertCheckpoint = checkpointMap[upsertType];
     for await (const { albumId, createId, startId, endId } of this.albumBackfills(options, response, {
       type: backfillType,
       sessionId,
-      checkpoint: backfillCheckpoint,
-      end: upsertCheckpoint,
+      checkpoint: checkpointMap[backfillType],
+      end: checkpointMap[upsertType],
     })) {
       const backfill = this.syncRepository.albumUser.getBackfill(
         { ...options, afterUpdateId: startId, beforeUpdateId: endId },
         albumId,
       );
-
       for await (const { updateId, ...data } of backfill) {
         await send(response, { type: backfillType, ids: [createId, updateId], data });
       }
     }
 
-    const upserts = this.syncRepository.albumUser.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
-  }
-
-  private syncAlbumAssetsV1(): Promise<void> {
-    throw new BadRequestException(
-      'SyncRequestType.AlbumAssetsV1 is deprecated, use SyncRequestType.AlbumAssetsV2 instead',
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.albumUser.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
     );
   }
 
@@ -917,15 +1058,14 @@ export class SyncService extends BaseService {
     sessionId: string,
   ) {
     const backfillType = SyncEntityType.AlbumAssetBackfillV2;
-    const backfillCheckpoint = checkpointMap[backfillType];
     const updateType = SyncEntityType.AlbumAssetUpdateV2;
     const createType = SyncEntityType.AlbumAssetCreateV2;
-    const updateCheckpoint = checkpointMap[updateType];
     const createCheckpoint = checkpointMap[createType];
+
     for await (const { albumId, createId, startId, endId } of this.albumBackfills(options, response, {
       type: backfillType,
       sessionId,
-      checkpoint: backfillCheckpoint,
+      checkpoint: checkpointMap[backfillType],
       end: createCheckpoint,
     })) {
       const backfill = this.syncRepository.albumAsset.getBackfill(
@@ -933,7 +1073,6 @@ export class SyncService extends BaseService {
         albumId,
         options.userId,
       );
-
       for await (const { updateId, ...data } of backfill) {
         await send(response, {
           type: backfillType,
@@ -944,13 +1083,12 @@ export class SyncService extends BaseService {
     }
 
     if (createCheckpoint) {
-      const updates = this.syncRepository.albumAsset.getUpdates(
-        { ...options, ack: updateCheckpoint },
-        createCheckpoint,
+      await streamUpserts(
+        response,
+        updateType,
+        this.syncRepository.albumAsset.getUpdates({ ...options, ack: checkpointMap[updateType] }, createCheckpoint),
+        (data) => mapAlbumSyncAsset(data, options.userId),
       );
-      for await (const { updateId, ...data } of updates) {
-        await send(response, { type: updateType, ids: [updateId], data: mapAlbumSyncAsset(data, options.userId) });
-      }
     }
 
     const creates = this.syncRepository.albumAsset.getCreates({ ...options, ack: createCheckpoint });
@@ -976,15 +1114,14 @@ export class SyncService extends BaseService {
     sessionId: string,
   ) {
     const backfillType = SyncEntityType.AlbumAssetExifBackfillV1;
-    const backfillCheckpoint = checkpointMap[backfillType];
     const updateType = SyncEntityType.AlbumAssetExifUpdateV1;
     const createType = SyncEntityType.AlbumAssetExifCreateV1;
-    const upsertCheckpoint = checkpointMap[updateType];
     const createCheckpoint = checkpointMap[createType];
+
     for await (const { albumId, createId, startId, endId } of this.albumBackfills(options, response, {
       type: backfillType,
       sessionId,
-      checkpoint: backfillCheckpoint,
+      checkpoint: checkpointMap[backfillType],
       end: createCheckpoint,
     })) {
       const backfill = this.syncRepository.albumAssetExif.getBackfill(
@@ -992,20 +1129,17 @@ export class SyncService extends BaseService {
         albumId,
         options.userId,
       );
-
       for await (const { updateId, ...data } of backfill) {
         await send(response, { type: backfillType, ids: [createId, updateId], data });
       }
     }
 
     if (createCheckpoint) {
-      const updates = this.syncRepository.albumAssetExif.getUpdates(
-        { ...options, ack: upsertCheckpoint },
-        createCheckpoint,
+      await streamUpserts(
+        response,
+        updateType,
+        this.syncRepository.albumAssetExif.getUpdates({ ...options, ack: checkpointMap[updateType] }, createCheckpoint),
       );
-      for await (const { updateId, ...data } of updates) {
-        await send(response, { type: updateType, ids: [updateId], data });
-      }
     }
 
     const creates = this.syncRepository.albumAssetExif.getCreates({ ...options, ack: createCheckpoint });
@@ -1031,80 +1165,70 @@ export class SyncService extends BaseService {
     sessionId: string,
   ) {
     const deleteType = SyncEntityType.AlbumToAssetDeleteV1;
-    const deletes = this.syncRepository.albumToAsset.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.albumToAsset.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const backfillType = SyncEntityType.AlbumToAssetBackfillV1;
-    const backfillCheckpoint = checkpointMap[backfillType];
     const upsertType = SyncEntityType.AlbumToAssetV1;
-    const upsertCheckpoint = checkpointMap[upsertType];
     for await (const { albumId, createId, startId, endId } of this.albumBackfills(options, response, {
       type: backfillType,
       sessionId,
-      checkpoint: backfillCheckpoint,
-      end: upsertCheckpoint,
+      checkpoint: checkpointMap[backfillType],
+      end: checkpointMap[upsertType],
     })) {
       const backfill = this.syncRepository.albumToAsset.getBackfill(
         { ...options, afterUpdateId: startId, beforeUpdateId: endId },
         albumId,
         options.userId,
       );
-
       for await (const { updateId, ...data } of backfill) {
         await send(response, { type: backfillType, ids: [createId, updateId], data });
       }
     }
 
-    const upserts = this.syncRepository.albumToAsset.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.albumToAsset.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
+
+  // --------------------------------------------------------------------------
+  // Stacks, Reconciled Tag Streams, People, Faces & User Metadata
+  // --------------------------------------------------------------------------
 
   private async syncStackV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.StackDeleteV1;
-    const deletes = this.syncRepository.stack.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.stack.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.StackV1;
-    const upserts = this.syncRepository.stack.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.stack.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
 
-  private async syncTags(
-    auth: AuthDto,
-    response: Writable,
-    kind:
-      | 'memory'
-      | 'memoryAsset'
-      | 'tag'
-      | 'assetTag'
-      | 'pet'
-      | 'petObservation'
-      | 'albumSourceLink'
-      | 'space'
-      | 'spaceMember'
-      | 'duplicate'
-      | 'pin'
-      | 'trash'
-      | 'spaceAlbum'
-      | 'spacePerson'
-      | 'albumAsset'
-      | 'partnerAsset',
-  ) {
+  private async syncTags(auth: AuthDto, response: Writable, kind: TagSyncKind) {
     const readPins = kind === 'pin' ? () => this.pins.get(auth) : undefined;
     const pending = await (readPins
       ? this.syncRepository.tag.reconcile(auth, kind, readPins)
       : this.syncRepository.tag.reconcile(auth, kind));
+
     const useBatch = typeof this.syncRepository.tag.prepareBatch === 'function';
+    const isMemoryKind = kind === 'memory' || kind === 'memoryAsset';
+
     for (let offset = 0; offset < pending.length; offset += TAG_SYNC_PREPARE_BATCH_SIZE) {
-      if (response.destroyed || response.writableEnded) throw new ClientDisconnectedError();
+      if (response.destroyed || response.writableEnded) {
+        throw new ClientDisconnectedError();
+      }
       const slice = pending.slice(offset, offset + TAG_SYNC_PREPARE_BATCH_SIZE);
       const items = useBatch
         ? await (readPins
@@ -1128,11 +1252,14 @@ export class SyncService extends BaseService {
               ),
             )
           ).filter((item): item is NonNullable<typeof item> => item !== undefined);
+
       for (const item of items) {
-        if (response.destroyed || response.writableEnded) throw new ClientDisconnectedError();
+        if (response.destroyed || response.writableEnded) {
+          throw new ClientDisconnectedError();
+        }
         await send(response, {
           type: item.type,
-          ids: kind === 'memory' || kind === 'memoryAsset' ? [item.eventId, MEMORY_SYNC_ACK_VERSION] : [item.eventId],
+          ids: isMemoryKind ? [item.eventId, MEMORY_SYNC_ACK_VERSION] : [item.eventId],
           data: item.data as never,
         });
       }
@@ -1141,56 +1268,56 @@ export class SyncService extends BaseService {
 
   private async syncPeopleV1(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.PersonDeleteV1;
-    const deletes = this.syncRepository.person.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.person.getDeletes({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.PersonV1;
-    const upserts = this.syncRepository.person.getUpserts({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
-  }
-
-  private syncAssetFacesV1(): Promise<void> {
-    throw new BadRequestException(
-      'SyncRequestType.AssetFacesV1 is deprecated, use SyncRequestType.AssetFacesV2 instead',
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.person.getUpserts({ ...options, ack: checkpointMap[upsertType] }),
     );
   }
 
-  // TODO(v5) drop when AssetFacesV2 is removed
+  // Retained until AssetFacesV2 clients are retired.
   private async syncAssetFacesV2(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.AssetFaceDeleteV1;
-    const deletes = this.syncRepository.assetFace.getDeletesV2({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.assetFace.getDeletesV2({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.AssetFaceV2;
-    const upserts = this.syncRepository.assetFace.getUpsertsV2({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetFace.getUpsertsV2({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
 
   private async syncAssetFacesV3(options: SyncQueryOptions, response: Writable, checkpointMap: CheckpointMap) {
     const deleteType = SyncEntityType.AssetFaceDeleteV1;
-    const deletes = this.syncRepository.assetFace.getDeletesV3({ ...options, ack: checkpointMap[deleteType] });
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
+    await streamDeletes(
+      response,
+      deleteType,
+      this.syncRepository.assetFace.getDeletesV3({ ...options, ack: checkpointMap[deleteType] }),
+    );
 
     const upsertType = SyncEntityType.AssetFaceV3;
-    const upserts = this.syncRepository.assetFace.getUpsertsV3({ ...options, ack: checkpointMap[upsertType] });
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetFace.getUpsertsV3({ ...options, ack: checkpointMap[upsertType] }),
+    );
   }
 
   /**
-   * FL-67: the account's Locked people, pets and tags are left out of its preferences unless the
-   * syncing session is unlocked, as `GET /users/me/preferences` does.
+   * FL-67: Locked people, pets, and tags are omitted from synced preferences unless the syncing
+   * session is unlocked, matching `GET /users/me/preferences`.
    */
   private async syncUserMetadataV1(
     options: SyncQueryOptions,
@@ -1199,24 +1326,26 @@ export class SyncService extends BaseService {
     auth: AuthDto,
   ) {
     const deleteType = SyncEntityType.UserMetadataDeleteV1;
-    const deletes = this.syncRepository.userMetadata.getDeletes({ ...options, ack: checkpointMap[deleteType] });
-
-    for await (const { id, ...data } of deletes) {
-      if (data.key === UserMetadataKey.PinnedCollections || data.key === UserMetadataKey.PhotographyWorkspace) {
+    for await (const { id, ...data } of this.syncRepository.userMetadata.getDeletes({
+      ...options,
+      ack: checkpointMap[deleteType],
+    })) {
+      if (EXCLUDED_USER_METADATA_KEYS.has(data.key)) {
         continue;
       }
       await send(response, { type: deleteType, ids: [id], data });
     }
 
     const upsertType = SyncEntityType.UserMetadataV1;
-    const upserts = this.syncRepository.userMetadata.getUpserts({ ...options, ack: checkpointMap[upsertType] });
     const revealLockedRules = !!auth.session?.hasElevatedPermission;
-
-    for await (const { updateId, ...data } of upserts) {
-      if (data.key === UserMetadataKey.PinnedCollections || data.key === UserMetadataKey.PhotographyWorkspace) {
+    for await (const { updateId, ...data } of this.syncRepository.userMetadata.getUpserts({
+      ...options,
+      ack: checkpointMap[upsertType],
+    })) {
+      if (EXCLUDED_USER_METADATA_KEYS.has(data.key)) {
         continue;
       }
-      // FL-1745: "Pause all" on the Downloads page is not a setting; no app reads it from here
+      // FL-1745: strip server-only preference keys (e.g., download pause state) before streaming.
       const preferences =
         data.key === UserMetadataKey.Preferences ? withoutServerOnlyPreferences(data.value) : data.value;
       const visible =
@@ -1227,71 +1356,20 @@ export class SyncService extends BaseService {
     }
   }
 
-  private async syncAssetMetadataV1(
-    options: SyncQueryOptions,
-    response: Writable,
-    checkpointMap: CheckpointMap,
-    auth: AuthDto,
-  ) {
-    const deleteType = SyncEntityType.AssetMetadataDeleteV1;
-    const deletes = this.syncRepository.assetMetadata.getDeletes(
-      { ...options, ack: checkpointMap[deleteType] },
-      auth.user.id,
-    );
-
-    for await (const { id, ...data } of deletes) {
-      await send(response, { type: deleteType, ids: [id], data });
-    }
-
-    const upsertType = SyncEntityType.AssetMetadataV1;
-    const upserts = this.syncRepository.assetMetadata.getUpserts(
-      { ...options, ack: checkpointMap[upsertType] },
-      auth.user.id,
-    );
-
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
-  }
-
-  private async syncAssetOcrV1(
-    options: SyncQueryOptions,
-    response: Writable,
-    checkpointMap: CheckpointMap,
-    auth: AuthDto,
-  ) {
-    const deleteType = SyncEntityType.AssetOcrDeleteV1;
-    const deletes = this.syncRepository.assetOcr.getDeletes(
-      { ...options, ack: checkpointMap[deleteType] },
-      auth.user.id,
-    );
-
-    for await (const row of deletes) {
-      await send(response, { type: deleteType, ids: [row.id], data: row });
-    }
-
-    const upsertType = SyncEntityType.AssetOcrV1;
-    const upserts = this.syncRepository.assetOcr.getUpserts(
-      { ...options, ack: checkpointMap[upsertType] },
-      auth.user.id,
-    );
-
-    for await (const { updateId, ...data } of upserts) {
-      await send(response, { type: upsertType, ids: [updateId], data });
-    }
-  }
-
-  private async upsertBackfillCheckpoint(item: { type: SyncEntityType; sessionId: string; createId: string }) {
-    const { type, sessionId, createId } = item;
+  private async upsertBackfillCheckpoint({
+    type,
+    sessionId,
+    createId,
+  }: {
+    type: SyncEntityType;
+    sessionId: string;
+    createId: string;
+  }) {
     await this.syncCheckpointRepository.upsertAll([
       {
         type,
         sessionId,
-        ack: toAck({
-          type,
-          updateId: createId,
-          extraId: COMPLETE_ID,
-        }),
+        ack: toAck({ type, updateId: createId, extraId: COMPLETE_ID }),
       },
     ]);
   }

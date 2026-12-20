@@ -1,34 +1,49 @@
 import { Command, CommandRunner, InquirerService, Question, QuestionSet } from 'nest-commander';
 import { CliService } from 'src/services/cli.service.js';
 
-const prompt = (inquirer: InquirerService) => {
-  return function ask(): Promise<string> {
-    return inquirer.ask<{ email: string }>('prompt-email', {}).then(({ email }: { email: string }) => email);
-  };
-};
+const EMAIL_QUESTION_SET = 'prompt-email';
+
+abstract class AdminRoleCommand extends CommandRunner {
+  constructor(
+    protected readonly cli: CliService,
+    private readonly inquirer: InquirerService,
+  ) {
+    super();
+  }
+
+  protected abstract applyRoleChange(email: string): Promise<void>;
+  protected abstract successMessage(email: string): [string, string];
+  protected abstract failureMessage(): string;
+
+  async run(): Promise<void> {
+    try {
+      const { email } = await this.inquirer.ask<{ email: string }>('prompt-email', {});
+      await this.applyRoleChange(email);
+      const [prefix, address] = this.successMessage(email);
+      console.debug(prefix, address);
+    } catch (error) {
+      console.error(error);
+      console.error(this.failureMessage());
+      process.exitCode = 1;
+    }
+  }
+}
 
 @Command({
   name: 'grant-admin',
   description: 'Grant admin privileges to a user (by email)',
 })
-export class GrantAdminCommand extends CommandRunner {
-  constructor(
-    private service: CliService,
-    private inquirer: InquirerService,
-  ) {
-    super();
+export class GrantAdminCommand extends AdminRoleCommand {
+  protected applyRoleChange(email: string): Promise<void> {
+    return this.cli.grantAdminAccess(email);
   }
 
-  async run(): Promise<void> {
-    try {
-      const email = await prompt(this.inquirer)();
-      await this.service.grantAdminAccess(email);
-      console.debug('Admin access has been granted to', email);
-    } catch (error) {
-      console.error(error);
-      console.error('Unable to grant admin access to user');
-      process.exitCode = 1;
-    }
+  protected successMessage(email: string): [string, string] {
+    return ['Admin access has been granted to', email];
+  }
+
+  protected failureMessage(): string {
+    return 'Unable to grant admin access to user';
   }
 }
 
@@ -36,34 +51,27 @@ export class GrantAdminCommand extends CommandRunner {
   name: 'revoke-admin',
   description: 'Revoke admin privileges from a user (by email)',
 })
-export class RevokeAdminCommand extends CommandRunner {
-  constructor(
-    private service: CliService,
-    private inquirer: InquirerService,
-  ) {
-    super();
+export class RevokeAdminCommand extends AdminRoleCommand {
+  protected applyRoleChange(email: string): Promise<void> {
+    return this.cli.revokeAdminAccess(email);
   }
 
-  async run(): Promise<void> {
-    try {
-      const email = await prompt(this.inquirer)();
-      await this.service.revokeAdminAccess(email);
-      console.debug('Admin access has been revoked from', email);
-    } catch (error) {
-      console.error(error);
-      console.error('Unable to revoke admin access from user');
-      process.exitCode = 1;
-    }
+  protected successMessage(email: string): [string, string] {
+    return ['Admin access has been revoked from', email];
+  }
+
+  protected failureMessage(): string {
+    return 'Unable to revoke admin access from user';
   }
 }
 
-@QuestionSet({ name: 'prompt-email' })
+@QuestionSet({ name: EMAIL_QUESTION_SET })
 export class PromptEmailQuestion {
   @Question({
     message: 'Please enter the user email: ',
     name: 'email',
   })
-  parseEmail(value: string) {
-    return value;
+  parseEmail(input: string): string {
+    return input;
   }
 }

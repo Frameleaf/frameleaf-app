@@ -10,14 +10,24 @@ import { ControllerContext, automock, controllerSetup, mockBaseService } from 't
 
 describe(AssetController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(AssetService);
-  const imageEnrichmentService = mockBaseService(ImageEnrichmentService);
+  const assetService = mockBaseService(AssetService);
+  const enrichmentService = mockBaseService(ImageEnrichmentService);
   const mediaHealthService = automock(MediaHealthService, { args: [{ setContext: () => {} }], strict: false });
+
+  const client = () => request(ctx.getHttpServer());
+
+  const expectAuthPermission = (permission: Permission) => {
+    expect(ctx.authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ permission, sharedLinkRoute: false }),
+      }),
+    );
+  };
 
   beforeAll(async () => {
     ctx = await controllerSetup(AssetController, [
-      { provide: AssetService, useValue: service },
-      { provide: ImageEnrichmentService, useValue: imageEnrichmentService },
+      { provide: AssetService, useValue: assetService },
+      { provide: ImageEnrichmentService, useValue: enrichmentService },
       { provide: MediaHealthService, useValue: mediaHealthService },
     ]);
     return () => ctx.close();
@@ -25,146 +35,142 @@ describe(AssetController.name, () => {
 
   beforeEach(() => {
     ctx.reset();
-    service.resetAllMocks();
-    imageEnrichmentService.resetAllMocks();
+    assetService.resetAllMocks();
+    enrichmentService.resetAllMocks();
     mediaHealthService.resetAllMocks();
   });
 
-  describe('GET /assets/lost-originals (FL-1337)', () => {
-    it('should be an authenticated route that pages the caller’s lost originals', async () => {
-      await request(ctx.getHttpServer()).get('/assets/lost-originals');
+  describe('lost originals endpoints', () => {
+    it('authenticates and forwards default pagination on GET /assets/lost-originals', async () => {
+      await client().get('/assets/lost-originals');
+
       expect(ctx.authenticate).toHaveBeenCalled();
       expect(mediaHealthService.listLostOriginals).toHaveBeenCalledWith(undefined, { take: 500, skip: 0 });
     });
 
-    it('should reject a page size out of range', async () => {
-      const { status } = await request(ctx.getHttpServer()).get('/assets/lost-originals').query({ take: '1001' });
-      expect(status).toBe(400);
+    it('rejects out-of-range take parameter on GET /assets/lost-originals', async () => {
+      const res = await client().get('/assets/lost-originals').query({ take: '1001' });
+
+      expect(res.status).toBe(400);
       expect(mediaHealthService.listLostOriginals).not.toHaveBeenCalled();
     });
-  });
 
-  describe('POST /assets/lost-originals/checked (FL-1337)', () => {
-    it('should pass on what a phone does not have', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('forwards device check payload on POST /assets/lost-originals/checked', async () => {
+      const res = await client()
         .post('/assets/lost-originals/checked')
         .send({ deviceId: 'device-1', notHere: ['AAAA'] });
-      expect(status).toBe(204);
+
+      expect(res.status).toBe(204);
       expect(mediaHealthService.recordPhoneChecked).toHaveBeenCalledWith(undefined, {
         deviceId: 'device-1',
         notHere: ['AAAA'],
       });
     });
 
-    it('should require the device that looked', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .post('/assets/lost-originals/checked')
-        .send({ notHere: [] });
-      expect(status).toBe(400);
+    it('rejects POST /assets/lost-originals/checked without deviceId', async () => {
+      const res = await client().post('/assets/lost-originals/checked').send({ notHere: [] });
+
+      expect(res.status).toBe(400);
       expect(mediaHealthService.recordPhoneChecked).not.toHaveBeenCalled();
     });
   });
 
-  describe('PUT /assets', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets`)
-        .send({ ids: ['123'] });
+  describe('bulk update and delete endpoints', () => {
+    it('rejects non-UUID entries in PUT /assets', async () => {
+      const res = await client()
+        .put('/assets')
+        .send({ ids: ['bad-id'] });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
     });
 
-    it('should require duplicateId to be a string', async () => {
-      const id = factory.uuid();
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets`)
-        .send({ ids: [id], duplicateId: true });
+    it('rejects non-string duplicateId in PUT /assets', async () => {
+      const res = await client()
+        .put('/assets')
+        .send({ ids: [factory.uuid()], duplicateId: true });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           { path: ['duplicateId'], message: 'Invalid input: expected string, received boolean' },
         ]),
       );
     });
 
-    it('should accept a null duplicateId', async () => {
-      const id = factory.uuid();
-      await request(ctx.getHttpServer())
-        .put(`/assets`)
-        .send({ ids: [id], duplicateId: null });
+    it('forwards null duplicateId in PUT /assets', async () => {
+      const assetId = factory.uuid();
 
-      expect(service.updateAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ duplicateId: null }));
-    });
-  });
+      await client()
+        .put('/assets')
+        .send({ ids: [assetId], duplicateId: null });
 
-  describe('DELETE /assets', () => {
-    it('should require a valid uuid', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .delete(`/assets`)
-        .send({ ids: ['123'] });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
+      expect(assetService.updateAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ duplicateId: null }));
     });
 
-    it('answers 200 with what stayed in Boards for a trash asked from Photos (FL-1986)', async () => {
-      const id = factory.uuid();
-      service.deleteAll.mockResolvedValue({ keptInBoards: [id] });
-      const { status, body } = await request(ctx.getHttpServer())
+    it('rejects non-UUID entries in DELETE /assets', async () => {
+      const res = await client()
         .delete('/assets')
-        .send({ ids: [id], libraryScope: 'personal' });
-      expect(status).toBe(200);
-      expect(body).toEqual({ keptInBoards: [id] });
+        .send({ ids: ['bad-id'] });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['ids', 0], message: 'Invalid UUID' }]));
     });
 
-    it('answers 204 with no content for every other delete', async () => {
-      service.deleteAll.mockResolvedValue();
-      const { status, body } = await request(ctx.getHttpServer())
+    it('returns 200 with keptInBoards when personal delete retains board items', async () => {
+      const assetId = factory.uuid();
+      assetService.deleteAll.mockResolvedValue({ keptInBoards: [assetId] });
+
+      const res = await client()
+        .delete('/assets')
+        .send({ ids: [assetId], libraryScope: 'personal' });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ keptInBoards: [assetId] });
+    });
+
+    it('returns 204 with empty body for standard DELETE /assets calls', async () => {
+      assetService.deleteAll.mockResolvedValue();
+
+      const res = await client()
         .delete('/assets')
         .send({ ids: [factory.uuid()] });
-      expect(status).toBe(204);
-      expect(body).toEqual({});
+
+      expect(res.status).toBe(204);
+      expect(res.body).toEqual({});
     });
   });
 
   describe('GET /assets/:id', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/assets/123`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    it('rejects a non-UUID id', async () => {
+      const res = await client().get('/assets/bad-id');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
   });
 
-  describe('GET /assets/:id/image-enrichment', () => {
-    it('should be an authenticated route', async () => {
-      await request(ctx.getHttpServer()).get(`/assets/${factory.uuid()}/image-enrichment`);
+  describe('image enrichment endpoints', () => {
+    it('enforces AssetUpdate authentication on GET /assets/:id/image-enrichment', async () => {
+      await client().get(`/assets/${factory.uuid()}/image-enrichment`);
+
       expect(ctx.authenticate).toHaveBeenCalled();
+      expectAuthPermission(Permission.AssetUpdate);
     });
 
-    it('should require asset update permission', async () => {
-      await request(ctx.getHttpServer()).get(`/assets/${factory.uuid()}/image-enrichment`);
+    it('rejects non-UUID id on GET /assets/:id/image-enrichment', async () => {
+      const res = await client().get('/assets/bad-id/image-enrichment');
 
-      expect(ctx.authenticate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          metadata: expect.objectContaining({ permission: Permission.AssetUpdate, sharedLinkRoute: false }),
-        }),
-      );
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/assets/123/image-enrichment`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-
-    it('should return image enrichment metadata', async () => {
-      const id = factory.uuid();
-      imageEnrichmentService.getAssetEnrichment.mockResolvedValue({
-        assetId: id,
+    it('returns enrichment details from GET /assets/:id/image-enrichment', async () => {
+      const assetId = factory.uuid();
+      const enrichmentPayload = {
+        assetId,
         description: {
-          status: 'success',
+          status: 'success' as const,
           modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
           updatedAt: '2026-05-05T00:00:00.000Z',
           description: 'A person standing near a lake.',
@@ -178,7 +184,7 @@ describe(AssetController.name, () => {
           appliedTags: true,
         },
         nsfwDetection: {
-          status: 'success',
+          status: 'success' as const,
           modelName: 'onnx-community/nsfw_image_detection-ONNX',
           updatedAt: '2026-05-05T00:00:00.000Z',
           isNsfw: false,
@@ -187,69 +193,30 @@ describe(AssetController.name, () => {
           labels: { normal: 0.98 },
           appliedTags: false,
         },
-      });
+      };
+      enrichmentService.getAssetEnrichment.mockResolvedValue(enrichmentPayload);
 
-      const { status, body } = await request(ctx.getHttpServer()).get(`/assets/${id}/image-enrichment`);
+      const res = await client().get(`/assets/${assetId}/image-enrichment`);
 
-      expect(status).toBe(200);
-      expect(imageEnrichmentService.getAssetEnrichment).toHaveBeenCalledWith(undefined, id);
-      expect(body).toEqual({
-        assetId: id,
-        description: {
-          status: 'success',
-          modelName: 'Qwen/Qwen2.5-VL-3B-Instruct',
-          updatedAt: '2026-05-05T00:00:00.000Z',
-          description: 'A person standing near a lake.',
-          people: [{ count: 1, apparent_age_group: 'adult', activity: 'standing', confidence: 'high' }],
-          environment: 'lake',
-          objects: ['water'],
-          visibleText: [],
-          context: 'outdoor photo',
-          tags: ['lake', 'person'],
-          appliedDescription: true,
-          appliedTags: true,
-        },
-        nsfwDetection: {
-          status: 'success',
-          modelName: 'onnx-community/nsfw_image_detection-ONNX',
-          updatedAt: '2026-05-05T00:00:00.000Z',
-          isNsfw: false,
-          effectiveIsNsfw: false,
-          score: 0.02,
-          labels: { normal: 0.98 },
-          appliedTags: false,
-        },
-      });
-    });
-  });
-
-  describe('PUT /assets/:id/image-enrichment', () => {
-    it('should be an authenticated route', async () => {
-      await request(ctx.getHttpServer())
-        .put(`/assets/${factory.uuid()}/image-enrichment`)
-        .send({ action: 'rerun-image-description' });
-      expect(ctx.authenticate).toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(enrichmentService.getAssetEnrichment).toHaveBeenCalledWith(undefined, assetId);
+      expect(res.body).toEqual(enrichmentPayload);
     });
 
-    it('should require asset update permission', async () => {
-      await request(ctx.getHttpServer())
+    it('enforces AssetUpdate authentication on PUT /assets/:id/image-enrichment', async () => {
+      await client()
         .put(`/assets/${factory.uuid()}/image-enrichment`)
         .send({ action: AssetImageEnrichmentAction.RerunImageDescription });
 
-      expect(ctx.authenticate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          metadata: expect.objectContaining({ permission: Permission.AssetUpdate, sharedLinkRoute: false }),
-        }),
-      );
+      expect(ctx.authenticate).toHaveBeenCalled();
+      expectAuthPermission(Permission.AssetUpdate);
     });
 
-    it('should require a valid action', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets/${factory.uuid()}/image-enrichment`)
-        .send({ action: 'invalid' });
+    it('rejects an unsupported enrichment action', async () => {
+      const res = await client().put(`/assets/${factory.uuid()}/image-enrichment`).send({ action: 'invalid' });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           {
             path: ['action'],
@@ -260,33 +227,29 @@ describe(AssetController.name, () => {
       );
     });
 
-    it.each(Object.values(AssetImageEnrichmentAction))('should accept the %s action', async (action) => {
-      const id = factory.uuid();
-      imageEnrichmentService.updateAssetEnrichment.mockResolvedValue({
-        assetId: id,
-        description: { status: 'missing', appliedDescription: false, appliedTags: false },
-        nsfwDetection: { status: 'missing', effectiveIsNsfw: false, appliedTags: false },
-      });
+    it.each(Object.values(AssetImageEnrichmentAction))('forwards supported action %s', async (action) => {
+      const assetId = factory.uuid();
+      const responsePayload = {
+        assetId,
+        description: { status: 'missing' as const, appliedDescription: false, appliedTags: false },
+        nsfwDetection: { status: 'missing' as const, effectiveIsNsfw: false, appliedTags: false },
+      };
+      enrichmentService.updateAssetEnrichment.mockResolvedValue(responsePayload);
 
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets/${id}/image-enrichment`)
-        .send({ action });
+      const res = await client().put(`/assets/${assetId}/image-enrichment`).send({ action });
 
-      expect(status).toBe(200);
-      expect(imageEnrichmentService.updateAssetEnrichment).toHaveBeenCalledWith(undefined, id, { action });
-      expect(body).toEqual({
-        assetId: id,
-        description: { status: 'missing', appliedDescription: false, appliedTags: false },
-        nsfwDetection: { status: 'missing', effectiveIsNsfw: false, appliedTags: false },
-      });
+      expect(res.status).toBe(200);
+      expect(enrichmentService.updateAssetEnrichment).toHaveBeenCalledWith(undefined, assetId, { action });
+      expect(res.body).toEqual(responsePayload);
     });
   });
 
   describe('PUT /assets/copy', () => {
-    it('should require target and source id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put('/assets/copy').send({});
-      expect(status).toBe(400);
-      expect(body).toEqual(
+    it('requires both sourceId and targetId', async () => {
+      const res = await client().put('/assets/copy').send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           { path: ['sourceId'], message: 'Invalid input: expected string, received undefined' },
           { path: ['targetId'], message: 'Invalid input: expected string, received undefined' },
@@ -294,298 +257,275 @@ describe(AssetController.name, () => {
       );
     });
 
-    it('should work', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .put('/assets/copy')
-        .send({ sourceId: factory.uuid(), targetId: factory.uuid() });
-      expect(status).toBe(204);
+    it('returns 204 when valid sourceId and targetId are provided', async () => {
+      const res = await client().put('/assets/copy').send({ sourceId: factory.uuid(), targetId: factory.uuid() });
+
+      expect(res.status).toBe(204);
     });
   });
 
-  describe('PUT /assets/metadata', () => {
-    it('should require a valid assetId', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put('/assets/metadata')
-        .send({ items: [{ assetId: '123', key: 'test', value: {} }] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['items', 0, 'assetId'], message: 'Invalid UUID' }]),
-      );
+  describe('bulk metadata endpoints', () => {
+    it.each([
+      {
+        label: 'invalid assetId',
+        payload: { items: [{ assetId: 'bad-id', key: 'test', value: {} }] },
+        expected: [{ path: ['items', 0, 'assetId'], message: 'Invalid UUID' }],
+      },
+      {
+        label: 'missing key',
+        payload: { items: [{ assetId: factory.uuid(), value: {} }] },
+        expected: [{ path: ['items', 0, 'key'], message: 'Invalid input: expected string, received undefined' }],
+      },
+    ])('rejects PUT /assets/metadata with $label', async ({ payload, expected }) => {
+      const res = await client().put('/assets/metadata').send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
     });
 
-    it('should require a key', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put('/assets/metadata')
-        .send({ items: [{ assetId: factory.uuid(), value: {} }] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['items', 0, 'key'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
-    });
-
-    it('should work', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('accepts valid PUT /assets/metadata payload', async () => {
+      const res = await client()
         .put('/assets/metadata')
         .send({ items: [{ assetId: factory.uuid(), key: AssetMetadataKey.MobileApp, value: { iCloudId: '123' } }] });
-      expect(status).toBe(200);
-    });
-  });
 
-  describe('DELETE /assets/metadata', () => {
-    it('should require a valid assetId', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .delete('/assets/metadata')
-        .send({ items: [{ assetId: '123', key: 'test' }] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['items', 0, 'assetId'], message: 'Invalid UUID' }]),
-      );
+      expect(res.status).toBe(200);
     });
 
-    it('should require a key', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .delete('/assets/metadata')
-        .send({ items: [{ assetId: factory.uuid() }] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['items', 0, 'key'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
+    it.each([
+      {
+        label: 'invalid assetId',
+        payload: { items: [{ assetId: 'bad-id', key: 'test' }] },
+        expected: [{ path: ['items', 0, 'assetId'], message: 'Invalid UUID' }],
+      },
+      {
+        label: 'missing key',
+        payload: { items: [{ assetId: factory.uuid() }] },
+        expected: [{ path: ['items', 0, 'key'], message: 'Invalid input: expected string, received undefined' }],
+      },
+    ])('rejects DELETE /assets/metadata with $label', async ({ payload, expected }) => {
+      const res = await client().delete('/assets/metadata').send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
     });
 
-    it('should work', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('accepts valid DELETE /assets/metadata payload', async () => {
+      const res = await client()
         .delete('/assets/metadata')
         .send({ items: [{ assetId: factory.uuid(), key: AssetMetadataKey.MobileApp }] });
-      expect(status).toBe(204);
+
+      expect(res.status).toBe(204);
     });
   });
 
   describe('PUT /assets/:id', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/assets/123`).send({ description: 'Photo' });
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-      expect(service.update).not.toHaveBeenCalled();
+    it('rejects a non-UUID path id without invoking update', async () => {
+      const res = await client().put('/assets/bad-id').send({ description: 'Photo' });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(assetService.update).not.toHaveBeenCalled();
     });
 
-    it('should reject invalid gps coordinates', async () => {
-      for (const [test, errors] of [
-        [
-          { latitude: 12 },
-          [{ path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' }],
+    it.each([
+      {
+        label: 'latitude without longitude',
+        payload: { latitude: 12 },
+        errors: [
+          { path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' },
         ],
-        [
-          { longitude: 12 },
-          [{ path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' }],
+      },
+      {
+        label: 'longitude without latitude',
+        payload: { longitude: 12 },
+        errors: [
+          { path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' },
         ],
-        [
-          { latitude: 12, longitude: 'abc' },
-          [{ path: ['longitude'], message: 'Invalid input: expected number, received string' }],
+      },
+      {
+        label: 'string longitude',
+        payload: { latitude: 12, longitude: 'abc' },
+        errors: [{ path: ['longitude'], message: 'Invalid input: expected number, received string' }],
+      },
+      {
+        label: 'string latitude',
+        payload: { latitude: 'abc', longitude: 12 },
+        errors: [{ path: ['latitude'], message: 'Invalid input: expected number, received string' }],
+      },
+      {
+        label: 'null latitude paired with numeric longitude',
+        payload: { latitude: null, longitude: 12 },
+        errors: [
+          { path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' },
         ],
-        [
-          { latitude: 'abc', longitude: 12 },
-          [{ path: ['latitude'], message: 'Invalid input: expected number, received string' }],
+      },
+      {
+        label: 'numeric latitude paired with null longitude',
+        payload: { latitude: 12, longitude: null },
+        errors: [
+          { path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' },
         ],
-        [
-          { latitude: null, longitude: 12 },
-          [{ path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' }],
-        ],
-        [
-          { latitude: 12, longitude: null },
-          [{ path: [], message: 'Latitude and longitude must be provided together, both as numbers or both as null' }],
-        ],
-        [{ latitude: 91, longitude: 12 }, [{ path: ['latitude'], message: 'Too big: expected number to be <=90' }]],
-        [{ latitude: -91, longitude: 12 }, [{ path: ['latitude'], message: 'Too small: expected number to be >=-90' }]],
-        [
-          { latitude: 12, longitude: -181 },
-          [{ path: ['longitude'], message: 'Too small: expected number to be >=-180' }],
-        ],
-        [{ latitude: 12, longitude: 181 }, [{ path: ['longitude'], message: 'Too big: expected number to be <=180' }]],
-      ] as const) {
-        const { status, body } = await request(ctx.getHttpServer()).put(`/assets/${factory.uuid()}`).send(test);
-        expect(status).toBe(400);
-        expect(body).toEqual(factory.responses.validationError(errors));
-      }
+      },
+      {
+        label: 'latitude above 90',
+        payload: { latitude: 91, longitude: 12 },
+        errors: [{ path: ['latitude'], message: 'Too big: expected number to be <=90' }],
+      },
+      {
+        label: 'latitude below -90',
+        payload: { latitude: -91, longitude: 12 },
+        errors: [{ path: ['latitude'], message: 'Too small: expected number to be >=-90' }],
+      },
+      {
+        label: 'longitude below -180',
+        payload: { latitude: 12, longitude: -181 },
+        errors: [{ path: ['longitude'], message: 'Too small: expected number to be >=-180' }],
+      },
+      {
+        label: 'longitude above 180',
+        payload: { latitude: 12, longitude: 181 },
+        errors: [{ path: ['longitude'], message: 'Too big: expected number to be <=180' }],
+      },
+    ])('rejects invalid coordinates ($label)', async ({ payload, errors }) => {
+      const res = await client().put(`/assets/${factory.uuid()}`).send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(errors));
     });
 
-    it('accepts null coordinates to remove the location (FL-51)', async () => {
-      const id = factory.uuid();
-      await request(ctx.getHttpServer()).put(`/assets/${id}`).send({ latitude: null, longitude: null });
-      expect(service.update).toHaveBeenCalledWith(undefined, id, { latitude: null, longitude: null });
-    });
-
-    it('should reject invalid rating', async () => {
-      for (const [test, errors] of [
-        [{ rating: 7 }, [{ path: ['rating'], message: 'Too big: expected number to be <=5' }]],
-        [{ rating: 3.5 }, [{ path: ['rating'], message: 'Invalid input: expected int, received number' }]],
-        [{ rating: -2 }, [{ path: ['rating'], message: 'Too small: expected number to be >=-1' }]],
-        [
-          { rating: 0 },
-          [
-            {
-              path: ['rating'],
-              message: 'Rating must be -1 (rejected), 1–5 (starred), or null (unrated); 0 is not valid',
-            },
-          ],
-        ],
-      ] as const) {
-        const { status, body } = await request(ctx.getHttpServer()).put(`/assets/${factory.uuid()}`).send(test);
-        expect(status).toBe(400);
-        expect(body).toEqual(factory.responses.validationError(errors));
-      }
-    });
-
-    it('should leave correct ratings as-is', async () => {
+    it('forwards null latitude and longitude to clear location', async () => {
       const assetId = factory.uuid();
-      for (const test of [{ rating: 1 }, { rating: 5 }]) {
-        const { status } = await request(ctx.getHttpServer()).put(`/assets/${assetId}`).send(test);
-        expect(service.update).toHaveBeenCalledWith(undefined, assetId, test);
-        expect(status).toBe(200);
-      }
+
+      await client().put(`/assets/${assetId}`).send({ latitude: null, longitude: null });
+
+      expect(assetService.update).toHaveBeenCalledWith(undefined, assetId, { latitude: null, longitude: null });
+    });
+
+    it.each([
+      {
+        label: 'above 5',
+        payload: { rating: 7 },
+        errors: [{ path: ['rating'], message: 'Too big: expected number to be <=5' }],
+      },
+      {
+        label: 'fractional value',
+        payload: { rating: 3.5 },
+        errors: [{ path: ['rating'], message: 'Invalid input: expected int, received number' }],
+      },
+      {
+        label: 'below -1',
+        payload: { rating: -2 },
+        errors: [{ path: ['rating'], message: 'Too small: expected number to be >=-1' }],
+      },
+      {
+        label: 'zero rating',
+        payload: { rating: 0 },
+        errors: [
+          {
+            path: ['rating'],
+            message: 'Rating must be -1 (rejected), 1–5 (starred), or null (unrated); 0 is not valid',
+          },
+        ],
+      },
+    ])('rejects invalid rating ($label)', async ({ payload, errors }) => {
+      const res = await client().put(`/assets/${factory.uuid()}`).send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(errors));
+    });
+
+    it.each([{ rating: 1 }, { rating: 5 }])('forwards valid rating payload %j', async (payload) => {
+      const assetId = factory.uuid();
+
+      const res = await client().put(`/assets/${assetId}`).send(payload);
+
+      expect(res.status).toBe(200);
+      expect(assetService.update).toHaveBeenCalledWith(undefined, assetId, payload);
     });
   });
 
-  describe('PUT /assets/:id/metadata', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/assets/123/metadata`).send({ items: [] });
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+  describe('asset metadata routes', () => {
+    it('rejects non-UUID id on PUT /assets/:id/metadata', async () => {
+      const res = await client().put('/assets/bad-id/metadata').send({ items: [] });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should require items to be an array', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).put(`/assets/${factory.uuid()}/metadata`).send({});
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['items'], message: 'Invalid input: expected array, received undefined' },
-        ]),
-      );
+    it.each([
+      {
+        label: 'missing items array',
+        payload: {},
+        expected: [{ path: ['items'], message: 'Invalid input: expected array, received undefined' }],
+      },
+      {
+        label: 'missing key inside item',
+        payload: { items: [{ value: { some: 'value' } }] },
+        expected: [{ path: ['items', 0, 'key'], message: 'Invalid input: expected string, received undefined' }],
+      },
+      {
+        label: 'null value inside item',
+        payload: { items: [{ key: 'mobile-app', value: null }] },
+        expected: [{ path: ['items', 0, 'value'], message: 'Invalid input: expected record, received null' }],
+      },
+    ])('rejects PUT /assets/:id/metadata with $label', async ({ payload, expected }) => {
+      const res = await client().put(`/assets/${factory.uuid()}/metadata`).send(payload);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
     });
 
-    it('should require each item to have a valid key', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets/${factory.uuid()}/metadata`)
-        .send({ items: [{ value: { some: 'value' } }] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['items', 0, 'key'], message: 'Invalid input: expected string, received undefined' },
-        ]),
-      );
+    it.each([
+      { label: 'with iCloudId', value: { iCloudId: '123' } },
+      { label: 'without iCloudId', value: {} },
+    ])('upserts mobile-app metadata $label', async ({ value }) => {
+      const assetId = factory.uuid();
+      const body = { items: [{ key: AssetMetadataKey.MobileApp, value }] };
+
+      const res = await client().put(`/assets/${assetId}/metadata`).send(body);
+
+      expect(res.status).toBe(200);
+      expect(assetService.upsertMetadata).toHaveBeenCalledWith(undefined, assetId, body);
     });
 
-    it('should require each item to have a value', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets/${factory.uuid()}/metadata`)
-        .send({ items: [{ key: 'mobile-app', value: null }] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([
-          { path: ['items', 0, 'value'], message: 'Invalid input: expected record, received null' },
-        ]),
-      );
-    });
+    it.each(['get', 'delete'] as const)('rejects non-UUID id on %s /assets/:id/metadata/:key', async (method) => {
+      const res = await client()[method]('/assets/bad-id/metadata/mobile-app');
 
-    describe(AssetMetadataKey.MobileApp, () => {
-      it('should accept valid data and pass to service correctly', async () => {
-        const assetId = factory.uuid();
-        const { status } = await request(ctx.getHttpServer())
-          .put(`/assets/${assetId}/metadata`)
-          .send({ items: [{ key: 'mobile-app', value: { iCloudId: '123' } }] });
-        expect(service.upsertMetadata).toHaveBeenCalledWith(undefined, assetId, {
-          items: [{ key: 'mobile-app', value: { iCloudId: '123' } }],
-        });
-        expect(status).toBe(200);
-      });
-
-      it('should work without iCloudId', async () => {
-        const assetId = factory.uuid();
-        const { status } = await request(ctx.getHttpServer())
-          .put(`/assets/${assetId}/metadata`)
-          .send({ items: [{ key: 'mobile-app', value: {} }] });
-        expect(service.upsertMetadata).toHaveBeenCalledWith(undefined, assetId, {
-          items: [{ key: 'mobile-app', value: {} }],
-        });
-        expect(status).toBe(200);
-      });
-    });
-  });
-
-  describe('GET /assets/:id/metadata/:key', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get(`/assets/123/metadata/mobile-app`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
   });
 
   describe('PUT /assets/:id/edits', () => {
-    it('should accept valid edits and pass to service correctly', async () => {
-      const edits = [
-        {
-          action: 'crop',
-          parameters: {
-            x: 0,
-            y: 0,
-            width: 100,
-            height: 100,
-          },
-        },
-      ];
+    const validCropEdit = { action: 'crop', parameters: { x: 0, y: 0, width: 100, height: 100 } };
 
+    it('forwards valid edits to editAsset', async () => {
       const assetId = factory.uuid();
-      const { status } = await request(ctx.getHttpServer()).put(`/assets/${assetId}/edits`).send({
-        edits,
-      });
 
-      expect(service.editAsset).toHaveBeenCalledWith(undefined, assetId, { edits });
-      expect(status).toBe(200);
+      const res = await client()
+        .put(`/assets/${assetId}/edits`)
+        .send({ edits: [validCropEdit] });
+
+      expect(res.status).toBe(200);
+      expect(assetService.editAsset).toHaveBeenCalledWith(undefined, assetId, { edits: [validCropEdit] });
     });
 
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets/123/edits`)
-        .send({
-          edits: [
-            {
-              action: 'crop',
-              parameters: {
-                x: 0,
-                y: 0,
-                width: 100,
-                height: 100,
-              },
-            },
-          ],
-        });
+    it('rejects non-UUID id on PUT /assets/:id/edits', async () => {
+      const res = await client()
+        .put('/assets/bad-id/edits')
+        .send({ edits: [validCropEdit] });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should check the action and parameters discriminator', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
+    it('enforces action/parameters union validation on edits', async () => {
+      const res = await client()
         .put(`/assets/${factory.uuid()}/edits`)
-        .send({
-          edits: [
-            {
-              action: 'rotate',
-              parameters: {
-                x: 0,
-                y: 0,
-                width: 100,
-                height: 100,
-              },
-            },
-          ],
-        });
+        .send({ edits: [{ action: 'rotate', parameters: { x: 0, y: 0, width: 100, height: 100 } }] });
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           {
             path: ['edits', 0, 'parameters', 'angle'],
@@ -595,12 +535,11 @@ describe(AssetController.name, () => {
       );
     });
 
-    it('should require at least one edit', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .put(`/assets/${factory.uuid()}/edits`)
-        .send({ edits: [] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
+    it('rejects an empty edits array', async () => {
+      const res = await client().put(`/assets/${factory.uuid()}/edits`).send({ edits: [] });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         factory.responses.validationError([
           { path: ['edits'], message: 'Too small: expected array to have >=1 items' },
         ]),
@@ -608,81 +547,73 @@ describe(AssetController.name, () => {
     });
   });
 
-  describe('DELETE /assets/:id/metadata/:key', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).delete(`/assets/123/metadata/mobile-app`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
-
   describe('POST /assets/:id/views', () => {
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post(`/assets/123/views`);
-      expect(status).toBe(400);
-      expect(body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    it('rejects non-UUID id', async () => {
+      const res = await client().post('/assets/bad-id/views');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
     });
 
-    it('should record the view', async () => {
-      const id = factory.uuid();
-      const { status } = await request(ctx.getHttpServer()).post(`/assets/${id}/views`);
-      expect(status).toBe(204);
-      expect(service.recordView).toHaveBeenCalledWith(undefined, id);
+    it('records an asset view and returns 204', async () => {
+      const assetId = factory.uuid();
+
+      const res = await client().post(`/assets/${assetId}/views`);
+
+      expect(res.status).toBe(204);
+      expect(assetService.recordView).toHaveBeenCalledWith(undefined, assetId);
     });
   });
 
-  describe('video edit versions (FL-39)', () => {
-    const expectPermission = (permission: Permission) =>
-      expect(ctx.authenticate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          metadata: expect.objectContaining({ permission, sharedLinkRoute: false }),
-        }),
-      );
+  describe('video edit version endpoints', () => {
+    it('lists edit versions with AssetEditGet permission', async () => {
+      const assetId = factory.uuid();
+      assetService.getVideoEditVersions.mockResolvedValue([]);
 
-    it('lists history with edit read permission', async () => {
-      const id = factory.uuid();
-      service.getVideoEditVersions.mockResolvedValue([]);
-      const { status } = await request(ctx.getHttpServer()).get(`/assets/${id}/edit-versions`);
-      expect(status).toBe(200);
-      expectPermission(Permission.AssetEditGet);
-      expect(service.getVideoEditVersions).toHaveBeenCalledWith(undefined, id);
+      const res = await client().get(`/assets/${assetId}/edit-versions`);
+
+      expect(res.status).toBe(200);
+      expectAuthPermission(Permission.AssetEditGet);
+      expect(assetService.getVideoEditVersions).toHaveBeenCalledWith(undefined, assetId);
     });
 
-    it('queues a master export with edit create permission and a master profile only', async () => {
-      const id = factory.uuid();
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/assets/${id}/edit-versions/export`)
-        .send({ profile: 'master' });
-      expect(status).toBe(201);
-      expectPermission(Permission.AssetEditCreate);
-      expect(service.exportVideoEditVersion).toHaveBeenCalledWith(undefined, id);
+    it('queues master export with AssetEditCreate permission and rejects non-master profiles', async () => {
+      const assetId = factory.uuid();
 
-      service.exportVideoEditVersion.mockClear();
-      const invalid = await request(ctx.getHttpServer())
-        .post(`/assets/${id}/edit-versions/export`)
-        .send({ profile: 'proxy' });
-      expect(invalid.status).toBe(400);
-      expect(service.exportVideoEditVersion).not.toHaveBeenCalled();
+      const okRes = await client().post(`/assets/${assetId}/edit-versions/export`).send({ profile: 'master' });
+      expect(okRes.status).toBe(201);
+      expectAuthPermission(Permission.AssetEditCreate);
+      expect(assetService.exportVideoEditVersion).toHaveBeenCalledWith(undefined, assetId);
+
+      assetService.exportVideoEditVersion.mockClear();
+      const badRes = await client().post(`/assets/${assetId}/edit-versions/export`).send({ profile: 'proxy' });
+      expect(badRes.status).toBe(400);
+      expect(assetService.exportVideoEditVersion).not.toHaveBeenCalled();
     });
 
-    it('restores a version with edit create permission', async () => {
-      const [id, versionId] = [factory.uuid(), factory.uuid()];
-      const { status } = await request(ctx.getHttpServer()).post(`/assets/${id}/edit-versions/${versionId}/restore`);
-      expect(status).toBe(204);
-      expectPermission(Permission.AssetEditCreate);
-      expect(service.restoreVideoEditVersion).toHaveBeenCalledWith(undefined, id, versionId);
+    it('restores a version with AssetEditCreate permission', async () => {
+      const assetId = factory.uuid();
+      const versionId = factory.uuid();
+
+      const res = await client().post(`/assets/${assetId}/edit-versions/${versionId}/restore`);
+
+      expect(res.status).toBe(204);
+      expectAuthPermission(Permission.AssetEditCreate);
+      expect(assetService.restoreVideoEditVersion).toHaveBeenCalledWith(undefined, assetId, versionId);
     });
 
-    it('prunes a version with edit delete permission and validates both ids', async () => {
-      const [id, versionId] = [factory.uuid(), factory.uuid()];
-      const { status } = await request(ctx.getHttpServer()).delete(`/assets/${id}/edit-versions/${versionId}`);
-      expect(status).toBe(204);
-      expectPermission(Permission.AssetEditDelete);
-      expect(service.pruneVideoEditVersion).toHaveBeenCalledWith(undefined, id, versionId);
+    it('prunes a version with AssetEditDelete permission and validates versionId UUID', async () => {
+      const assetId = factory.uuid();
+      const versionId = factory.uuid();
 
-      const invalid = await request(ctx.getHttpServer()).delete(`/assets/${id}/edit-versions/123`);
-      expect(invalid.status).toBe(400);
-      expect(invalid.body).toEqual(
+      const okRes = await client().delete(`/assets/${assetId}/edit-versions/${versionId}`);
+      expect(okRes.status).toBe(204);
+      expectAuthPermission(Permission.AssetEditDelete);
+      expect(assetService.pruneVideoEditVersion).toHaveBeenCalledWith(undefined, assetId, versionId);
+
+      const badRes = await client().delete(`/assets/${assetId}/edit-versions/bad-id`);
+      expect(badRes.status).toBe(400);
+      expect(badRes.body).toEqual(
         factory.responses.validationError([{ path: ['versionId'], message: 'Invalid UUID' }]),
       );
     });

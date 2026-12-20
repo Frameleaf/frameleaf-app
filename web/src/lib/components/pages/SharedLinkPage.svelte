@@ -21,115 +21,121 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiLockOutline } from '@mdi/js';
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  type Props = {
-    data: {
-      meta: {
-        title: string;
-        description?: string;
-        imageUrl?: string;
-      };
-
-      sharedLink?: SharedLinkResponseDto;
-      key?: string;
-      slug?: string;
-      asset?: AssetResponseDto;
-      passwordRequired?: boolean;
+  interface PageData {
+    meta: {
+      title: string;
+      description?: string;
+      imageUrl?: string;
     };
-  };
+    sharedLink?: SharedLinkResponseDto;
+    key?: string;
+    slug?: string;
+    asset?: AssetResponseDto;
+    passwordRequired?: boolean;
+  }
+
+  interface Props {
+    data: PageData;
+  }
 
   const { data }: Props = $props();
 
-  // Initialize server rendering too; the effect below follows later route data.
-  const initialData = untrack(() => data);
-  let sharedLink = $state(initialData.sharedLink);
-  /** A sub-album open on an album link (`?album=`) names the tab. */
-  const subAlbumName = $derived(
-    sharedLink?.subAlbums?.find((sub) => sub.id === page.url.searchParams.get('album'))?.albumName,
-  );
-  let passwordRequired = $state(initialData.passwordRequired ?? false);
-  const key = $derived(data.key);
-  const slug = $derived(data.slug);
-  let title = $state(initialData.meta.title);
-  let description = $state(initialData.meta.description);
-  let isOwned = $derived(authManager.authenticated && authManager.user.id === sharedLink?.userId);
-  let password = $state('');
-  let showPassword = $state(false);
-  /** The prototype's inline wrong-password message (`PublicViewer.jsx`), shown instead of a toast. */
-  let passwordError = $state('');
+  const seed = untrack(() => data);
+  let activeLink = $state<SharedLinkResponseDto | undefined>(seed.sharedLink);
+  let requiresPassword = $state(seed.passwordRequired ?? false);
+  let pageTitle = $state(seed.meta.title);
+  let pageDescription = $state(seed.meta.description);
+  let passwordInput = $state('');
+  let revealPassword = $state(false);
+  let authError = $state('');
 
-  let alive = true;
-  let routeGeneration = 0;
-  let loginRequest = 0;
-  let previousKey: string | undefined;
-  let previousSlug: string | undefined;
+  const shareKey = $derived(data.key);
+  const shareSlug = $derived(data.slug);
+  const viewerKey = $derived(shareKey ?? shareSlug ?? activeLink?.id);
+  const viewerOwnsLink = $derived(authManager.authenticated && authManager.user.id === activeLink?.userId);
+  const activeSubAlbumTitle = $derived(
+    activeLink?.subAlbums?.find((album) => album.id === page.url.searchParams.get('album'))?.albumName,
+  );
+  const documentTitle = $derived(activeSubAlbumTitle ? `${activeSubAlbumTitle} - Frameleaf` : pageTitle);
+
+  let mounted = true;
+  let routeVersion = 0;
+  let submitSequence = 0;
+  let trackedKey: string | undefined;
+  let trackedSlug: string | undefined;
+
   $effect.pre(() => {
-    const initial = data;
-    loginRequest++;
-    if (initial.key !== previousKey || initial.slug !== previousSlug) {
-      routeGeneration++;
-      previousKey = initial.key;
-      previousSlug = initial.slug;
+    const next = data;
+    submitSequence += 1;
+    if (next.key !== trackedKey || next.slug !== trackedSlug) {
+      routeVersion += 1;
+      trackedKey = next.key;
+      trackedSlug = next.slug;
     }
-    sharedLink = initial.sharedLink;
-    passwordRequired = initial.passwordRequired ?? false;
-    title = initial.meta.title;
-    description = initial.meta.description;
-    password = '';
-    passwordError = '';
-    showPassword = false;
-    if (initial.passwordRequired) {
+    activeLink = next.sharedLink;
+    requiresPassword = next.passwordRequired ?? false;
+    pageTitle = next.meta.title;
+    pageDescription = next.meta.description;
+    passwordInput = '';
+    authError = '';
+    revealPassword = false;
+    if (next.passwordRequired) {
       untrack(() => assetViewerManager.showAssetViewer(false));
     }
   });
-  const captureRoute = () => {
-    const owner = routeGeneration;
-    const isCurrentSession = authManager.captureSession();
-    return () => alive && owner === routeGeneration && isCurrentSession();
+
+  const captureRouteGuard = () => {
+    const expectedVersion = routeVersion;
+    const isSessionValid = authManager.captureSession();
+    return () => mounted && expectedVersion === routeVersion && isSessionValid();
   };
 
-  const handlePasswordSubmit = async () => {
-    const request = ++loginRequest;
-    const isCurrentRoute = captureRoute();
-    const isCurrent = () => request === loginRequest && isCurrentRoute();
-    const login = { key, slug, sharedLinkLoginDto: { password } };
-    // Cleared first so a repeated wrong password is announced again.
-    passwordError = '';
+  const submitPassword = async () => {
+    const attempt = ++submitSequence;
+    const isRouteCurrent = captureRouteGuard();
+    const isAttemptCurrent = () => attempt === submitSequence && isRouteCurrent();
+    const payload = { key: shareKey, slug: shareSlug, sharedLinkLoginDto: { password: passwordInput } };
+
+    // Reset error before waiting so screen readers re-announce consecutive invalid attempts.
+    authError = '';
     await tick();
-    if (!isCurrent()) {
+    if (!isAttemptCurrent()) {
       return;
     }
+
     try {
-      const result = await sharedLinkLogin(login);
-      if (!isCurrent()) {
+      const unlocked = await sharedLinkLogin(payload);
+      if (!isAttemptCurrent()) {
         return;
       }
-      sharedLink = result;
-      setSharedLink(sharedLink);
-      passwordRequired = false;
-      title = (sharedLink.album?.albumName ?? sharedLink.albumName ?? $t('public_share')) + ' - Frameleaf';
-      description =
-        sharedLink.description ||
-        $t('shared_photos_and_videos_count', { values: { assetCount: sharedLink.assets.length } });
+
+      activeLink = unlocked;
+      setSharedLink(unlocked);
+      requiresPassword = false;
+      pageTitle = `${unlocked.album?.albumName ?? unlocked.albumName ?? $t('public_share')} - Frameleaf`;
+      pageDescription =
+        unlocked.description ||
+        $t('shared_photos_and_videos_count', { values: { assetCount: unlocked.assets.length } });
+
       await tick();
-      if (!isCurrent()) {
+      if (!isAttemptCurrent()) {
         return;
       }
+
       await navigate(
         { targetRoute: 'current', assetId: null, assetGridRouteSearchParams: assetViewerManager.gridScrollTarget },
         { forceNavigate: true, replaceState: true, invalidateAll: true },
       );
     } catch (error) {
-      if (!isCurrent()) {
+      if (!isAttemptCurrent()) {
         return;
       }
       if (isHttpError(error) && error.status === 401) {
-        // Only the service's own answer is a wrong password; any other 401 means the link itself
-        // expired or was revoked meanwhile, so reload into the unavailable state.
         if (error.data?.message === 'Invalid password') {
-          passwordError = $t('frameleaf_public_password_wrong');
+          authError = $t('frameleaf_public_password_wrong');
         } else {
           await invalidateAll();
         }
@@ -139,74 +145,74 @@
     }
   };
 
-  const onsubmit = async (event: Event) => {
+  const handleFormSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
-    await handlePasswordSubmit();
+    await submitPassword();
   };
 
-  // FL-56: an action refused because the link was revoked or expired while this page was open
-  // reloads the route; the fresh link lookup fails and the unavailable state replaces the content.
-  // A reload that finds the link still valid means the 401 had another cause: it is shown as usual.
-  const onUnauthorized = async (showError: () => void) => {
-    const isCurrent = captureRoute();
+  const handleUnauthorizedResponse = async (fallbackShowError: () => void) => {
+    const stillCurrent = captureRouteGuard();
     setSharedLink(undefined);
     try {
       await invalidateAll();
-      if (isCurrent() && !page.error && page.data.sharedLink) {
-        showError();
+      if (stillCurrent() && !page.error && page.data.sharedLink) {
+        fallbackShowError();
       }
     } catch {
-      if (isCurrent()) {
-        showError();
+      if (stillCurrent()) {
+        fallbackShowError();
       }
     }
   };
 
-  onMount(() => {
-    setUnauthorizedHandler((showError) => void onUnauthorized(showError));
-  });
-
-  onDestroy(() => {
-    alive = false;
-    setUnauthorizedHandler(undefined);
-    setSharedLink(undefined);
+  $effect(() => {
+    setUnauthorizedHandler((showError) => void handleUnauthorizedResponse(showError));
+    return () => {
+      mounted = false;
+      setUnauthorizedHandler(undefined);
+      setSharedLink(undefined);
+    };
   });
 </script>
 
 <svelte:head>
-  <title>{subAlbumName ? `${subAlbumName} - Frameleaf` : title}</title>
-  <meta name="description" content={description} />
+  <title>{documentTitle}</title>
+  <meta name="description" content={pageDescription} />
 </svelte:head>
-{#if passwordRequired}
-  <!-- FL-56: the prototype draws the password prompt inside the public frame, with no private navigation. -->
+
+{#if requiresPassword}
   <PublicShellFrame hero>
-    <form class="pv-password-card" novalidate {onsubmit}>
+    <form class="pv-password-card" novalidate onsubmit={handleFormSubmit}>
       <Icon icon={mdiLockOutline} size="40" aria-hidden={true} />
       <h1>{$t('frameleaf_public_password_title')}</h1>
       <p>{$t('frameleaf_public_password_body')}</p>
       <div class="pv-password-field">
         <input
-          type={showPassword ? 'text' : 'password'}
+          type={revealPassword ? 'text' : 'password'}
           autocomplete="off"
           placeholder={$t('password')}
           aria-label={$t('password')}
-          aria-invalid={!!passwordError}
-          aria-describedby={passwordError ? 'pv-password-error' : undefined}
-          bind:value={password}
-          oninput={() => (passwordError = '')}
+          aria-invalid={Boolean(authError)}
+          aria-describedby={authError ? 'pv-password-error' : undefined}
+          bind:value={passwordInput}
+          oninput={() => {
+            authError = '';
+          }}
         />
         <IconButton
-          label={showPassword ? $t('hide_password') : $t('show_password')}
-          pressed={showPassword}
-          onclick={() => (showPassword = !showPassword)}
+          label={revealPassword ? $t('hide_password') : $t('show_password')}
+          pressed={revealPassword}
+          onclick={() => {
+            revealPassword = !revealPassword;
+          }}
         >
-          <Icon icon={showPassword ? mdiEyeOffOutline : mdiEyeOutline} size="1.25em" aria-hidden={true} />
+          <Icon icon={revealPassword ? mdiEyeOffOutline : mdiEyeOutline} size="1.25em" aria-hidden={true} />
         </IconButton>
       </div>
-      {#if passwordError}
+      {#if authError}
         <p id="pv-password-error" class="pv-password-error" role="alert">
           <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
-          {passwordError}
+          {authError}
         </p>
       {/if}
       <Button type="submit" variant="primary">{$t('continue')}</Button>
@@ -214,17 +220,17 @@
   </PublicShellFrame>
 {/if}
 
-{#key key ?? slug ?? sharedLink?.id}
-  {#if !passwordRequired && sharedLink?.uploadOnly}
-    <!-- FL-887: an upload-only link shows its upload page and nothing of the album -->
-    <UploadLinkVisitor {sharedLink} {key} {slug} />
-  {:else if !passwordRequired && sharedLink?.type === SharedLinkType.Album}
-    <AlbumViewer {sharedLink} />
-  {/if}
-  {#if !passwordRequired && sharedLink?.type === SharedLinkType.Individual}
-    <div class="immich-scrollbar">
-      <IndividualSharedViewer {sharedLink} {isOwned} />
-    </div>
+{#key viewerKey}
+  {#if !requiresPassword && activeLink}
+    {#if activeLink.uploadOnly}
+      <UploadLinkVisitor sharedLink={activeLink} key={shareKey} slug={shareSlug} />
+    {:else if activeLink.type === SharedLinkType.Album}
+      <AlbumViewer sharedLink={activeLink} />
+    {:else if activeLink.type === SharedLinkType.Individual}
+      <div class="fl-scrollbar">
+        <IndividualSharedViewer bind:sharedLink={activeLink} isOwned={viewerOwnsLink} />
+      </div>
+    {/if}
   {/if}
 {/key}
 
@@ -249,7 +255,6 @@
     color: var(--fl-muted);
     font-size: 0.875rem;
   }
-  /* The template's `.slf-error` (sharing.css). */
   .pv-password-error {
     display: flex;
     align-items: flex-start;
@@ -266,7 +271,6 @@
     flex-shrink: 0;
     margin-top: 1px; /* fl-tokens-allow: hairline under the 2px step */
   }
-  /* Above `.pv-password-card p`, which mutes the body text. */
   .pv-password-card .pv-password-error {
     color: var(--fl-danger);
   }

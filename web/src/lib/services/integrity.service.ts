@@ -12,151 +12,119 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
-/**
- * Acting on a finding is destructive: an untracked file is deleted from disk, and an item whose file
- * is missing or no longer matches its checksum is moved to the trash (`IntegrityService`), so every
- * such button, title and confirmation names what is removed.
- *
- * FL-366 adds the harmless way to empty a list: `handleClearIntegrityReports` (a whole check) and
- * `handleDismissIntegrityReport` (one finding) only forget findings. No file or photo is touched,
- * and anything still wrong is listed again at the next check, so they ask nothing first.
- */
-const untracked = (reportType: IntegrityReport) => reportType === IntegrityReport.UntrackedFile;
+const INTEGRITY_REPORT_CONFIG = {
+  [IntegrityReport.UntrackedFile]: {
+    bulkJob: ManualJobName.IntegrityUntrackedFilesDeleteAll,
+    bulkActionKey: 'admin.frameleaf_maintenance_report_act_untracked',
+    bulkActionLabelKey: 'admin.frameleaf_maintenance_report_act_untracked_label',
+    bulkTitleKey: 'admin.frameleaf_maintenance_report_act_untracked_title',
+    bulkPromptKey: 'admin.frameleaf_maintenance_report_delete_untracked',
+    findingActionKey: 'admin.frameleaf_maintenance_finding_act_untracked',
+    findingTitleKey: 'admin.frameleaf_maintenance_finding_act_untracked_title',
+    findingPromptKey: 'admin.frameleaf_maintenance_finding_delete_untracked',
+  },
+  [IntegrityReport.MissingFile]: {
+    bulkJob: ManualJobName.IntegrityMissingFilesDeleteAll,
+    bulkActionKey: 'admin.frameleaf_maintenance_report_act_trash',
+    bulkActionLabelKey: 'admin.frameleaf_maintenance_report_act_trash_label',
+    bulkTitleKey: 'admin.frameleaf_maintenance_report_act_trash_title',
+    bulkPromptKey: 'admin.frameleaf_maintenance_report_act_missing',
+    findingActionKey: 'admin.frameleaf_maintenance_finding_act_trash',
+    findingTitleKey: 'admin.frameleaf_maintenance_finding_act_trash_title',
+    findingPromptKey: 'admin.frameleaf_maintenance_finding_delete_trash',
+  },
+  [IntegrityReport.ChecksumMismatch]: {
+    bulkJob: ManualJobName.IntegrityChecksumMismatchDeleteAll,
+    bulkActionKey: 'admin.frameleaf_maintenance_report_act_trash',
+    bulkActionLabelKey: 'admin.frameleaf_maintenance_report_act_trash_label',
+    bulkTitleKey: 'admin.frameleaf_maintenance_report_act_trash_title',
+    bulkPromptKey: 'admin.frameleaf_maintenance_report_act_checksum',
+    findingActionKey: 'admin.frameleaf_maintenance_finding_act_trash',
+    findingTitleKey: 'admin.frameleaf_maintenance_finding_act_trash_title',
+    findingPromptKey: 'admin.frameleaf_maintenance_finding_delete_trash',
+  },
+} as const satisfies Record<
+  IntegrityReport,
+  {
+    bulkJob: ManualJobName;
+    bulkActionKey: string;
+    bulkActionLabelKey: string;
+    bulkTitleKey: string;
+    bulkPromptKey: string;
+    findingActionKey: string;
+    findingTitleKey: string;
+    findingPromptKey: string;
+  }
+>;
 
-/** The label of the action on every finding of a check. */
-export const integrityActionKey = (reportType: IntegrityReport) =>
-  untracked(reportType)
-    ? ('admin.frameleaf_maintenance_report_act_untracked' as const)
-    : ('admin.frameleaf_maintenance_report_act_trash' as const);
+/** Translation key for the destructive bulk action label of an integrity check. */
+export const integrityActionKey = (reportType: IntegrityReport) => INTEGRITY_REPORT_CONFIG[reportType].bulkActionKey;
 
-/** The same action's accessible name beside a check's title. */
+/** Translation key for the accessible label of the destructive bulk action. */
 export const integrityActionLabelKey = (reportType: IntegrityReport) =>
-  untracked(reportType)
-    ? ('admin.frameleaf_maintenance_report_act_untracked_label' as const)
-    : ('admin.frameleaf_maintenance_report_act_trash_label' as const);
+  INTEGRITY_REPORT_CONFIG[reportType].bulkActionLabelKey;
 
-/** The label of the action on one finding. */
+/** Translation key for the destructive action label of a single finding. */
 export const integrityFindingActionKey = (reportType: IntegrityReport) =>
-  untracked(reportType)
-    ? ('admin.frameleaf_maintenance_finding_act_untracked' as const)
-    : ('admin.frameleaf_maintenance_finding_act_trash' as const);
+  INTEGRITY_REPORT_CONFIG[reportType].findingActionKey;
 
-const consequenceKey = (reportType: IntegrityReport) => {
-  if (untracked(reportType)) {
-    return 'admin.frameleaf_maintenance_report_delete_untracked' as const;
-  }
-  return reportType === IntegrityReport.MissingFile
-    ? ('admin.frameleaf_maintenance_report_act_missing' as const)
-    : ('admin.frameleaf_maintenance_report_act_checksum' as const);
-};
-
-/** `count` is how many findings the check has; leave it out when only part of the list is loaded. */
-export const handleRemoveAllIntegrityReportItems = async (reportType: IntegrityReport, count = 0) => {
+/** Queue a destructive bulk cleanup job for all findings of an integrity check after confirmation. */
+export const handleRemoveAllIntegrityReportItems = async (reportType: IntegrityReport, count = 0): Promise<void> => {
   const $t = await getFormatter();
-  const confirm = await confirmFrameleaf({
-    title: $t(
-      untracked(reportType)
-        ? 'admin.frameleaf_maintenance_report_act_untracked_title'
-        : 'admin.frameleaf_maintenance_report_act_trash_title',
-      { values: { count } },
-    ),
-    prompt: $t(consequenceKey(reportType)),
-    confirmText: $t(integrityActionKey(reportType)),
+  const config = INTEGRITY_REPORT_CONFIG[reportType];
+
+  const confirmed = await confirmFrameleaf({
+    title: $t(config.bulkTitleKey, { values: { count } }),
+    prompt: $t(config.bulkPromptKey),
+    confirmText: $t(config.bulkActionKey),
     danger: true,
   });
 
-  if (!confirm) {
+  if (!confirmed) {
     return;
   }
 
-  let name: ManualJobName;
-  switch (reportType) {
-    case IntegrityReport.UntrackedFile: {
-      name = ManualJobName.IntegrityUntrackedFilesDeleteAll;
-      break;
-    }
-    case IntegrityReport.MissingFile: {
-      name = ManualJobName.IntegrityMissingFilesDeleteAll;
-      break;
-    }
-    case IntegrityReport.ChecksumMismatch: {
-      name = ManualJobName.IntegrityChecksumMismatchDeleteAll;
-      break;
-    }
-  }
-
+  eventManager.emit('IntegrityReportDeleteStatus', { type: reportType, isDeleting: true });
   try {
-    eventManager.emit('IntegrityReportDeleteStatus', {
-      type: reportType,
-      isDeleting: true,
-    });
-
-    await createJob({ jobCreateDto: { name } });
+    await createJob({ jobCreateDto: { name: config.bulkJob } });
     toastManager.success($t('admin.job_created'));
-
-    eventManager.emit('IntegrityReportDeleted', {
-      type: reportType,
-    });
+    eventManager.emit('IntegrityReportDeleted', { type: reportType });
   } catch (error) {
     handleError(error, $t('failed_to_delete_file'));
-
-    eventManager.emit('IntegrityReportDeleteStatus', {
-      type: reportType,
-      isDeleting: false,
-    });
+    eventManager.emit('IntegrityReportDeleteStatus', { type: reportType, isDeleting: false });
   }
 };
 
-export const handleRemoveIntegrityReportItem = async (reportId: string, reportType: IntegrityReport) => {
+/** Delete or trash a single integrity finding after confirmation. */
+export const handleRemoveIntegrityReportItem = async (reportId: string, reportType: IntegrityReport): Promise<void> => {
   const $t = await getFormatter();
-  const confirm = await confirmFrameleaf({
-    title: $t(
-      untracked(reportType)
-        ? 'admin.frameleaf_maintenance_finding_act_untracked_title'
-        : 'admin.frameleaf_maintenance_finding_act_trash_title',
-    ),
-    prompt: $t(
-      untracked(reportType)
-        ? 'admin.frameleaf_maintenance_finding_delete_untracked'
-        : 'admin.frameleaf_maintenance_finding_delete_trash',
-    ),
-    confirmText: $t(integrityFindingActionKey(reportType)),
+  const config = INTEGRITY_REPORT_CONFIG[reportType];
+
+  const confirmed = await confirmFrameleaf({
+    title: $t(config.findingTitleKey),
+    prompt: $t(config.findingPromptKey),
+    confirmText: $t(config.findingActionKey),
     danger: true,
   });
 
-  if (!confirm) {
+  if (!confirmed) {
     return;
   }
 
+  eventManager.emit('IntegrityReportDeleteStatus', { id: reportId, isDeleting: true });
   try {
-    eventManager.emit('IntegrityReportDeleteStatus', {
-      id: reportId,
-      isDeleting: true,
-    });
-
-    await deleteIntegrityReport({
-      id: reportId,
-    });
-
-    eventManager.emit('IntegrityReportDeleted', {
-      id: reportId,
-    });
+    await deleteIntegrityReport({ id: reportId });
+    eventManager.emit('IntegrityReportDeleted', { id: reportId });
   } catch (error) {
     handleError(error, $t('failed_to_delete_file'));
-
-    eventManager.emit('IntegrityReportDeleteStatus', {
-      id: reportId,
-      isDeleting: false,
-    });
+    eventManager.emit('IntegrityReportDeleteStatus', { id: reportId, isDeleting: false });
   }
 };
 
-/**
- * "Clear this list" (FL-366): forgets every finding of one check. Nothing is deleted or moved, so it
- * asks nothing first; the toast says so. Resolves to how many findings were forgotten.
- */
-export const handleClearIntegrityReports = async (reportType: IntegrityReport) => {
+/** Clear all stored findings for a check without modifying any media or disk files. */
+export const handleClearIntegrityReports = async (reportType: IntegrityReport): Promise<number | undefined> => {
   const $t = await getFormatter();
+
   try {
     const { cleared } = await clearIntegrityReports({ $type: reportType });
     eventManager.emit('IntegrityReportDeleted', { type: reportType });
@@ -167,9 +135,10 @@ export const handleClearIntegrityReports = async (reportType: IntegrityReport) =
   }
 };
 
-/** "Remove from list" (FL-366): forgets one finding. The file and the photo stay as they are. */
-export const handleDismissIntegrityReport = async (reportId: string) => {
+/** Dismiss a single integrity finding without modifying its underlying file or asset. */
+export const handleDismissIntegrityReport = async (reportId: string): Promise<boolean | undefined> => {
   const $t = await getFormatter();
+
   try {
     await dismissIntegrityReport({ id: reportId });
     eventManager.emit('IntegrityReportDeleted', { id: reportId });

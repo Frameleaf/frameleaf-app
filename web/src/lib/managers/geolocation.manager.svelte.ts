@@ -2,19 +2,23 @@ import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser
 import type { LatLng } from '$lib/types';
 
 class GeolocationManager {
-  #lastPoint = $state<{ point: LatLng; generation: number }>();
+  #recorded = $state<{ point: LatLng; generation: number }>();
 
-  get lastPoint() {
-    if (this.#lastPoint?.generation === getPrivateBrowserStateGeneration()) {
-      return this.#lastPoint.point;
+  get lastPoint(): LatLng | undefined {
+    const entry = this.#recorded;
+    if (!entry || entry.generation !== getPrivateBrowserStateGeneration()) {
+      return undefined;
     }
-    return undefined;
+
+    return entry.point;
   }
 
-  onSelected(point: LatLng, generation: number) {
-    if (generation === getPrivateBrowserStateGeneration()) {
-      this.#lastPoint = { point, generation };
+  onSelected(point: LatLng, generation: number): void {
+    if (generation !== getPrivateBrowserStateGeneration()) {
+      return;
     }
+
+    this.#recorded = { point, generation };
   }
 }
 

@@ -4,41 +4,45 @@ import { SALT_ROUNDS } from 'src/constants.js';
 import { UserAdminDeleteDto, mapUserAdmin } from 'src/dtos/user.dto.js';
 import { AdminAuditAction, AlbumUserRole, AssetVisibility, JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
-import { UserAdminService } from 'src/services/user-admin.service.js';
+import { UserAdminService as UserAdminSvc } from 'src/services/user-admin.service.js';
 import { UserMetadataItem } from 'src/types.js';
 import { getPreferences, getPreferencesRevision } from 'src/utils/preferences.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
 import { SessionFactory } from 'test/factories/session.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
-import { userStub } from 'test/fixtures/user.stub.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import * as authFixtureMod from 'test/fixtures/auth.stub.js';
+import * as userFixtureMod from 'test/fixtures/user.stub.js';
 import { newUuidV7 } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(UserAdminService.name, () => {
-  let sut: UserAdminService;
-  let mocks: ServiceMocks;
+const { AuthFactory } = authFactoryMod;
+const { UserFactory } = userFactoryMod;
+const { authStub } = authFixtureMod;
+const { userStub } = userFixtureMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(UserAdminService));
+describe('UserAdminService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: UserAdminSvc, mocks: ServiceMocks;
+  let service: UserAdminSvc, deps: ServiceMocks;
 
-    mocks.user.get.mockImplementation((userId) =>
-      Promise.resolve([userStub.admin, userStub.user1].find((user) => user.id === userId) ?? undefined),
-    );
+  const initHarness = () => {
+    const harness = newTestService(UserAdminSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
 
-    // the session repository mock is strict: PIN changes lock sessions, deletion signs them out and
-    // an administrator can revoke one (FL-76)
-    mocks.session.lockAll.mockResolvedValue();
-    mocks.session.invalidateAll.mockResolvedValue([]);
-    mocks.session.delete.mockResolvedValue();
-    mocks.passkey.countByUser.mockResolvedValue(0);
-    mocks.passkey.deleteAll.mockResolvedValue({ count: 0, sessionIds: [] });
-    // FL-814: a child's guardians are read with the account
-    mocks.user.getGuardianIds.mockResolvedValue([]);
-    mocks.user.getGuardianIdsByChild.mockResolvedValue(new Map());
-    mocks.user.setGuardians.mockResolvedValue({ added: [], removed: [] });
-  });
+    const accounts = [userStub.admin, userStub.user1];
+    deps.user.get.mockImplementation((targetId) => Promise.resolve(accounts.find(({ id }) => id === targetId)));
+    deps.session.lockAll.mockResolvedValue();
+    deps.session.invalidateAll.mockResolvedValue([]);
+    deps.session.delete.mockResolvedValue();
+    deps.passkey.countByUser.mockResolvedValue(0);
+    deps.passkey.deleteAll.mockResolvedValue({ count: 0, sessionIds: [] });
+    deps.user.getGuardianIds.mockResolvedValue([]);
+    deps.user.getGuardianIdsByChild.mockResolvedValue(new Map());
+    deps.user.setGuardians.mockResolvedValue({ added: [], removed: [] });
+  };
 
+  beforeEach(initHarness);
   it('admin user response includes lockedEncryption', async () => {
     mocks.lockedEncryption.get.mockResolvedValueOnce({ userId: userStub.user1.id, mode: 'pin', status: 'on' } as never);
     await expect(sut.get(authStub.admin, userStub.user1.id)).resolves.toMatchObject({ lockedEncryption: true });
@@ -56,47 +60,52 @@ describe(UserAdminService.name, () => {
     expect(mocks.lockedEncryption.getUserIds).toHaveBeenCalledTimes(1);
   });
 
-  describe('create', () => {
-    it('should not create a user if there is no local admin account', async () => {
-      mocks.user.getAdmin.mockResolvedValueOnce(void 0);
+  describe('account creation', suiteBlock_2);
+  function suiteBlock_2() {
+    it('rejects creating a user before a local administrator exists', specCase_3);
+    async function specCase_3() {
+      deps.user.getAdmin.mockResolvedValueOnce(undefined);
+      const attempt = service.create(authStub.admin, {
+        email: 'john_smith@email.com',
+        name: 'John Smith',
+        password: 'password',
+      });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+    }
 
-      await expect(
-        sut.create(authStub.admin, {
-          email: 'john_smith@email.com',
-          name: 'John Smith',
-          password: 'password',
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
+    it('creates a standard user account with hashed credentials and defaults', specCase_4);
+    async function specCase_4() {
+      const targetUser = userStub.user1;
+      deps.user.getAdmin.mockResolvedValue(userStub.admin);
+      deps.user.create.mockResolvedValue(targetUser);
 
-    it('should create user', async () => {
-      mocks.user.getAdmin.mockResolvedValue(userStub.admin);
-      mocks.user.create.mockResolvedValue(userStub.user1);
-
-      await expect(
-        sut.create(authStub.admin, {
-          email: userStub.user1.email,
-          name: userStub.user1.name,
-          password: 'password',
-          storageLabel: 'label',
-        }),
-      ).resolves.toEqual(mapUserAdmin(userStub.user1));
-
-      expect(mocks.user.getAdmin).toBeCalled();
-      expect(mocks.user.create).toBeCalledWith({
-        email: userStub.user1.email,
-        name: userStub.user1.name,
-        storageLabel: 'label',
-        password: expect.anything(),
-        clusterGroupId: expect.any(String),
-        quotaSizeInBytes: null,
-        username: null,
+      const storageTag = 'user-storage-label';
+      const created = await service.create(authStub.admin, {
+        email: targetUser.email,
+        name: targetUser.name,
+        password: 'password',
+        storageLabel: storageTag,
+      });
+      expect(created).toEqual(mapUserAdmin(targetUser));
+      expect(deps.user.getAdmin).toHaveBeenCalled();
+      const anyStr = expect.any(String);
+      const anyVal = expect.anything();
+      const expectedUser = {
         accountKind: 'standard',
         accessEndsAt: null,
-      });
-    });
+        clusterGroupId: anyStr,
+        email: targetUser.email,
+        name: targetUser.name,
+        password: anyVal,
+        quotaSizeInBytes: null,
+        storageLabel: storageTag,
+        username: null,
+      };
+      expect(deps.user.create).toHaveBeenCalledWith(expectedUser);
+    }
 
-    describe('with a username and no email (FL-790)', () => {
+    describe('with a username and no email (FL-790)', suiteBlock_5);
+    function suiteBlock_5() {
       beforeEach(() => {
         mocks.user.getAdmin.mockResolvedValue(userStub.admin);
         mocks.user.getByUsername.mockResolvedValue(void 0);
@@ -146,12 +155,13 @@ describe(UserAdminService.name, () => {
         expect(mocks.user.create).not.toHaveBeenCalled();
       });
 
-      it('refuses a username with an @', async () => {
+      it('refuses a username with an @', specCase_6);
+      async function specCase_6() {
         await expect(sut.create(authStub.admin, { username: 'a@b', name: 'A', password: 'password1' })).rejects.toThrow(
           'A username cannot contain @',
         );
-      });
-    });
+      }
+    }
 
     it('starts an account added without a space of its own with "Space for new people" (FL-516)', async () => {
       mocks.user.getAdmin.mockResolvedValue(userStub.admin);
@@ -388,8 +398,7 @@ describe(UserAdminService.name, () => {
       expect(mocks.user.getByStorageLabel).toHaveBeenCalledWith('label', true);
       expect(mocks.user.create).not.toHaveBeenCalled();
     });
-  });
-
+  }
   describe('child and guest accounts (FL-814)', () => {
     const guardianA = { ...userStub.admin, id: 'guardian-a', name: 'Parent A' };
     const guardianB = { ...userStub.admin, id: 'guardian-b', name: 'Parent B', isAdmin: false };
@@ -570,7 +579,8 @@ describe(UserAdminService.name, () => {
     });
   });
 
-  describe('update', () => {
+  describe('account updates', suiteBlock_7);
+  function suiteBlock_7() {
     describe('username and email (FL-790)', () => {
       it('refuses a username another account has', async () => {
         mocks.user.getByUsername.mockResolvedValue({ ...userStub.admin, username: 'grandma' });
@@ -663,44 +673,34 @@ describe(UserAdminService.name, () => {
       expect(mocks.user.syncUsage).toHaveBeenCalledExactlyOnceWith(userStub.user1.id);
     });
 
-    it('should update the user', async () => {
-      const update = {
-        shouldChangePassword: true,
-        email: 'immich@test.com',
-        storageLabel: 'storage_label',
-      };
-      mocks.user.getByEmail.mockResolvedValue(void 0);
-      mocks.user.getByStorageLabel.mockResolvedValue(void 0);
-      mocks.user.update.mockResolvedValue(userStub.user1);
-
-      await sut.update(authStub.user1, userStub.user1.id, update);
-
-      expect(mocks.user.getByEmail).toHaveBeenCalledWith(update.email, { withDeleted: true });
-      expect(mocks.user.getByStorageLabel).toHaveBeenCalledWith(update.storageLabel, true);
-      expect(mocks.session.lockAll).not.toHaveBeenCalled();
-      expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
-    });
-
-    it('should not set an empty string for storage label', async () => {
-      mocks.user.update.mockResolvedValue(userStub.user1);
-      await sut.update(authStub.admin, userStub.user1.id, { storageLabel: '' });
-      expect(mocks.user.update).toHaveBeenCalledWith(userStub.user1.id, {
-        storageLabel: null,
-        updatedAt: expect.any(Date),
-      });
-    });
-
-    it('should not change an email to one already in use', async () => {
-      const dto = { id: userStub.user1.id, email: 'updated@test.com' };
-
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.user.getByEmail.mockResolvedValue(userStub.admin);
-
-      await expect(sut.update(authStub.admin, userStub.user1.id, dto)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.user.update).not.toHaveBeenCalled();
-    });
-
+    it('validates email and storage label uniqueness without locking sessions on regular updates', specCase_8);
+    async function specCase_8() {
+      const patch = { shouldChangePassword: true, email: 'frameleaf@test.com', storageLabel: 'storage_label' };
+      deps.user.getByEmail.mockResolvedValue(undefined);
+      deps.user.getByStorageLabel.mockResolvedValue(undefined);
+      deps.user.update.mockResolvedValue(userStub.user1);
+      await service.update(authStub.user1, userStub.user1.id, patch);
+      expect(deps.user.getByEmail).toHaveBeenCalledWith(patch.email, { withDeleted: true });
+      expect(deps.user.getByStorageLabel).toHaveBeenCalledWith(patch.storageLabel, true);
+      expect(deps.session.lockAll).not.toHaveBeenCalled();
+      expect(deps.websocket.clientSend).not.toHaveBeenCalled();
+    }
+    it('normalizes an empty storageLabel string to null', specCase_9);
+    async function specCase_9() {
+      deps.user.update.mockResolvedValue(userStub.user1);
+      await service.update(authStub.admin, userStub.user1.id, { storageLabel: '' });
+      const expectedPatch = { storageLabel: null, updatedAt: expect.any(Date) };
+      expect(deps.user.update).toHaveBeenCalledWith(userStub.user1.id, expectedPatch);
+    }
+    it('rejects changing an email to an address owned by another account', specCase_10);
+    async function specCase_10() {
+      deps.user.get.mockResolvedValue(userStub.user1);
+      deps.user.getByEmail.mockResolvedValue(userStub.admin);
+      const patch = { id: userStub.user1.id, email: 'updated@test.com' };
+      const attempt = service.update(authStub.admin, userStub.user1.id, patch);
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.user.update).not.toHaveBeenCalled();
+    }
     it('should not change an email to one a soft-deleted account holds (FL-76)', async () => {
       mocks.user.get.mockResolvedValue(userStub.user1);
       mocks.user.getByEmail.mockResolvedValue({ ...userStub.admin, deletedAt: new Date() });
@@ -713,17 +713,16 @@ describe(UserAdminService.name, () => {
       expect(mocks.user.update).not.toHaveBeenCalled();
     });
 
-    it('should not let the admin change the storage label to one already in use', async () => {
-      const dto = { id: userStub.user1.id, storageLabel: 'admin' };
-
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.user.getByStorageLabel.mockResolvedValue(userStub.admin);
-
-      await expect(sut.update(authStub.admin, userStub.user1.id, dto)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.user.update).not.toHaveBeenCalled();
-    });
-
+    it('rejects assigning a storageLabel already claimed by another user', specCase_11);
+    async function specCase_11() {
+      deps.user.get.mockResolvedValue(userStub.user1);
+      deps.user.getByStorageLabel.mockResolvedValue(userStub.admin);
+      const attempt = service.update(authStub.admin, userStub.user1.id, {
+        storageLabel: 'admin',
+      });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.user.update).not.toHaveBeenCalled();
+    }
     it('should not let an admin change their own admin status', async () => {
       mocks.user.get.mockResolvedValue(userStub.admin);
 
@@ -770,58 +769,55 @@ describe(UserAdminService.name, () => {
       expect(mocks.session.lockAll).not.toHaveBeenCalled();
     });
 
-    it('update user information should throw error if user not found', async () => {
-      mocks.user.get.mockResolvedValueOnce(void 0);
-
-      await expect(
-        sut.update(authStub.admin, userStub.user1.id, { shouldChangePassword: true }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-  });
-
-  describe('delete', () => {
-    it('should throw error if user could not be found', async () => {
-      mocks.user.get.mockResolvedValue(void 0);
-
-      await expect(sut.delete(authStub.admin, 'not-found', {})).rejects.toThrowError(BadRequestException);
-      expect(mocks.user.delete).not.toHaveBeenCalled();
-    });
-
-    it('cannot delete admin user', async () => {
-      await expect(sut.delete(authStub.admin, userStub.admin.id, {})).rejects.toBeInstanceOf(ForbiddenException);
-    });
-
-    it('should not allow deleting own account', async () => {
-      const user = UserFactory.create({ isAdmin: false });
-      const auth = AuthFactory.create(user);
-      mocks.user.get.mockResolvedValue(user);
-      await expect(sut.delete(auth, user.id, {})).rejects.toBeInstanceOf(ForbiddenException);
-
-      expect(mocks.user.delete).not.toHaveBeenCalled();
-    });
-
-    it('deletes an account that had been the master-user deduplication account (universal storage)', async () => {
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.user.update.mockResolvedValue(userStub.user1);
-      mocks.systemMetadata.get.mockResolvedValue({
+    it('rejects updating a non-existent user', specCase_12);
+    async function specCase_12() {
+      deps.user.get.mockResolvedValueOnce(undefined);
+      const attempt = service.update(authStub.admin, userStub.user1.id, { shouldChangePassword: true });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+    }
+  }
+  describe('account deletion', suiteBlock_13);
+  function suiteBlock_13() {
+    it('throws BadRequestException when the target user does not exist', specCase_14);
+    async function specCase_14() {
+      deps.user.get.mockResolvedValue(undefined);
+      await expect(service.delete(authStub.admin, 'not-found', {})).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.user.delete).not.toHaveBeenCalled();
+    }
+    it('forbids deleting an administrator account', specCase_15);
+    async function specCase_15() {
+      await expect(service.delete(authStub.admin, userStub.admin.id, {})).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    it('forbids deleting the caller own account', specCase_16);
+    async function specCase_16() {
+      const self = UserFactory.create({ isAdmin: false });
+      const caller = AuthFactory.create(self);
+      deps.user.get.mockResolvedValue(self);
+      await expect(service.delete(caller, self.id, {})).rejects.toBeInstanceOf(ForbiddenException);
+      expect(deps.user.delete).not.toHaveBeenCalled();
+    }
+    it('deletes an account that had been the master-user deduplication account (universal storage)', specCase_1);
+    async function specCase_1() {
+      deps.user.get.mockResolvedValue(userStub.user1);
+      deps.user.update.mockResolvedValue(userStub.user1);
+      deps.systemMetadata.get.mockResolvedValue({
         physicalDeduplication: { enabled: true, masterUserId: userStub.user1.id },
       });
 
-      await expect(sut.delete(authStub.admin, userStub.user1.id, { force: true })).resolves.toBeDefined();
-      expect(mocks.user.update).toHaveBeenCalled();
-    });
+      await expect(service.delete(authStub.admin, userStub.user1.id, { force: true })).resolves.toBeDefined();
+      expect(deps.user.update).toHaveBeenCalled();
+    }
 
-    it('should delete user', async () => {
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.user.update.mockResolvedValue(userStub.user1);
-
-      await expect(sut.delete(authStub.admin, userStub.user1.id, {})).resolves.toEqual(mapUserAdmin(userStub.user1));
-      expect(mocks.user.update).toHaveBeenCalledWith(userStub.user1.id, {
-        status: UserStatus.Deleted,
-        deletedAt: expect.any(Date),
-      });
-    });
-
+    it('soft-deletes a standard user by setting status Deleted and deletedAt', specCase_17);
+    async function specCase_17() {
+      const targetUser = userStub.user1;
+      deps.user.get.mockResolvedValue(targetUser);
+      deps.user.update.mockResolvedValue(targetUser);
+      const deleted = await service.delete(authStub.admin, targetUser.id, {});
+      expect(deleted).toEqual(mapUserAdmin(targetUser));
+      const softDeletePatch = { deletedAt: expect.any(Date), status: UserStatus.Deleted };
+      expect(deps.user.update).toHaveBeenCalledWith(targetUser.id, softDeletePatch);
+    }
     it.each([false, true])(
       'deletes when the typed email matches the account, ignoring case and spaces (force %s, FL-146 CC-32)',
       async (force) => {
@@ -873,46 +869,48 @@ describe(UserAdminService.name, () => {
       expect(mocks.session.invalidateAll).not.toHaveBeenCalled();
     });
 
-    it('should force delete user', async () => {
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.user.update.mockResolvedValue(userStub.user1);
+    it('marks status Removing and queues immediate deletion when force is true', specCase_18);
+    async function specCase_18() {
+      const targetUser = userStub.user1;
+      deps.user.get.mockResolvedValue(targetUser);
+      deps.user.update.mockResolvedValue(targetUser);
 
-      await expect(sut.delete(authStub.admin, userStub.user1.id, { force: true })).resolves.toEqual(
-        mapUserAdmin(userStub.user1),
-      );
+      const deleted = await service.delete(authStub.admin, targetUser.id, { force: true });
+      expect(deleted).toEqual(mapUserAdmin(targetUser));
+      const immediatePatch = { deletedAt: expect.any(Date), status: UserStatus.Removing };
+      expect(deps.user.update).toHaveBeenCalledWith(targetUser.id, immediatePatch);
+      const deleteJob = { data: { id: targetUser.id, force: true }, name: JobName.UserDelete };
+      expect(deps.job.queue).toHaveBeenCalledWith(deleteJob);
+    }
+  }
 
-      expect(mocks.user.update).toHaveBeenCalledWith(userStub.user1.id, {
-        status: UserStatus.Removing,
-        deletedAt: expect.any(Date),
-      });
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.UserDelete,
-        data: { id: userStub.user1.id, force: true },
-      });
-    });
-  });
+  describe('account restoration', suiteBlock_19);
+  function suiteBlock_19() {
+    it('throws BadRequestException when restoring an unknown user', specCase_20);
+    async function specCase_20() {
+      deps.user.get.mockResolvedValue(undefined);
 
-  describe('restore', () => {
-    it('should throw error if user could not be found', async () => {
-      mocks.user.get.mockResolvedValue(void 0);
-      await expect(sut.restore(authStub.admin, userStub.admin.id)).rejects.toThrowError(BadRequestException);
-      expect(mocks.user.update).not.toHaveBeenCalled();
-    });
+      await expect(service.restore(authStub.admin, userStub.admin.id)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.user.update).not.toHaveBeenCalled();
+    }
 
-    it('should restore an user', async () => {
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.album.restoreAll.mockResolvedValue([{ albumId: 'album', userId: 'member', role: AlbumUserRole.Viewer }]);
-      mocks.user.restore.mockResolvedValue(userStub.user1);
-      await expect(sut.restore(authStub.admin, userStub.user1.id)).resolves.toEqual(mapUserAdmin(userStub.user1));
-      expect(mocks.user.restore).toHaveBeenCalledWith(userStub.user1.id);
-      // somebody who sees the account's albums through a space gets them back on their open page (FL-2070)
-      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', 'member', {
+    it('restores a deleted user and announces restored shared album memberships (FL-2070)', specCase_21);
+    async function specCase_21() {
+      const targetUser = userStub.user1;
+      deps.user.get.mockResolvedValue(targetUser);
+      deps.album.restoreAll.mockResolvedValue([{ albumId: 'album', userId: 'member', role: AlbumUserRole.Viewer }]);
+      deps.user.restore.mockResolvedValue(targetUser);
+
+      const restored = await service.restore(authStub.admin, targetUser.id);
+      expect(restored).toEqual(mapUserAdmin(targetUser));
+      expect(deps.user.restore).toHaveBeenCalledWith(targetUser.id);
+      expect(deps.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', 'member', {
         albumId: 'album',
         userId: 'member',
         role: AlbumUserRole.Viewer,
       });
-    });
-  });
+    }
+  }
 
   describe('updatePreferences (FL-77 admin casting permission)', () => {
     const storedPreferences = (value: Record<string, unknown>) =>
@@ -1532,4 +1530,4 @@ describe(UserAdminService.name, () => {
       await expect(sut.getPinCodeState(authStub.admin, 'user-1')).resolves.toMatchObject({ passkeys: 3 });
     });
   });
-});
+}

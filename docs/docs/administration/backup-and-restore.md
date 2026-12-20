@@ -1,78 +1,78 @@
-# Backup and restore
+# Backup and Restore
 
-Frameleaf keeps media files on your storage and their identity, ownership, albums, access controls, settings and job state in one PostgreSQL 19 database. A recoverable installation needs both the database and the matching media files. Back up deployment configuration and connector encryption keys as well: restoring encrypted sessions without their original key cannot recover them.
+Frameleaf separates binary media storage on disk from structured state—asset ownership, albums, permissions, settings, and job queues—kept in a single PostgreSQL 19 database. Complete disaster recovery requires synchronized copies of both the database and the media tree, plus your deployment configuration and connector encryption keys (encrypted sessions cannot be decrypted without their original key material).
 
-Keep identity keys and recovery material on [private backup storage](./private-backup-storage.md). That guide covers server-only mounts, NAS ACL verification and migration that preserves existing keys.
+Store identity keys and recovery files on [private backup storage](./private-backup-storage.md), which details server-only mounts, NAS ACL verification, and key-preserving migrations.
 
-## What to preserve
+## What to Preserve {#what-to-preserve}
 
-- The complete Frameleaf database, including `public.frameleaf_migrations`, import journals, configuration and feature tables.
-- Original and external-library media, with a consistent recovery point for database references. Preserve paths and access permissions.
-- Generated media if you want to avoid regenerating thumbnails or transcodes after recovery.
-- Deployment configuration and file-backed secrets, especially encryption keys. Keep secret material out of support bundles.
+- **Full PostgreSQL 19 database:** Including `public.frameleaf_migrations`, import journals, application settings, and feature state.
+- **Original and external-library media:** Captured at a recovery point consistent with the database, keeping relative paths and permissions intact.
+- **Derived media (optional):** Thumbnails and transcoded videos can be omitted to save space and regenerated later, or included for faster recovery.
+- **Deployment files and secrets:** Compose files, `.env`, and file-backed encryption keys. Never include secret material in diagnostic bundles.
 
-Database backups do not contain your media. A filesystem copy taken while uploads, moves or deletions continue can disagree with the database snapshot. Stop writers or use a storage snapshot procedure that gives you a consistent recovery point. Keep a second copy outside the server being backed up.
+PostgreSQL dumps never embed your photo or video files. Copying files while uploads, moves, or deletions are active can produce a backup that disagrees with the database dump. Pause write activity or take coordinated filesystem snapshots, and store at least one redundant copy off the server.
 
-For cloud backups, also keep your backup key and recovery kit somewhere safe, apart from the server. Without them an encrypted cloud backup cannot be restored.
+When using Cloud Backup, store your backup key and recovery kit separately from the server host—encrypted cloud archives cannot be unlocked without them.
 
-Cloud Backup encrypts every file, the manifest that names your files, and the database dump on your server before upload, for Frameleaf-managed storage and your own bucket alike. Object names are keyed hashes, so they reveal neither file names nor content hashes. The storage provider can still see how many objects there are, their sizes and when they were written. To restore on a new server, the recovery file also needs the signed list of your backups. After backing up, use **Update recovery file** on the Cloud Backup page and choose your saved file: you get it back with your latest backups added (no keys come from the server). Your own bucket must have versioning turned on; add a lifecycle rule that removes noncurrent versions after a few days so pruned backups stop using space.
+Cloud Backup encrypts every object, file manifest, and database dump locally before upload, whether targeting Frameleaf-managed storage or a custom S3 bucket. Keyed-hash object keys conceal original filenames and content hashes, though the storage provider can still observe object counts, sizes, and write timestamps. Restoring onto a fresh server requires the signed backup list inside your recovery file: after new backups complete, click **Update recovery file** on the Cloud Backup page and pick your saved file to append recent backup metadata without exporting server keys. Custom buckets must enable object versioning alongside a lifecycle policy expiring noncurrent versions after a few days so pruned backups release storage.
 
-If you store a recovery copy of the key with Frameleaf (escrow) and later rotate the backup key, the Cloud Backup page shows **Recovery copy is out of date**. Store it again with your passphrase so it can open the newest backups.
+If you escrow a recovery copy of your key with Frameleaf and subsequently rotate the backup key, Cloud Backup displays **Recovery copy is out of date**. Re-upload the escrowed copy with your passphrase so it covers newer snapshots.
 
-## Backup secrets and diagnostic logs
+## Diagnostic Logs and Backup Secrets {#backup-secrets-and-diagnostic-logs}
 
-Request diagnostics mask passphrases, recovery codes, keys, keyrings and wrapping secrets, including nested fields and separator/case variants. Cloud backup setup, bucket checks, key and escrow routes, Buddy recovery key routes, and credential replacement routes exclude their entire request body, including failed requests. Method, path, status, duration and client address remain available at debug level. Unexpected route errors record a fixed failure category rather than the request, error text or stack. **Download diagnostics** excludes credential values and recovery material from settings; it does not collect request logs or recovery kits.
+Frameleaf redacts passphrases, recovery codes, keys, keyrings, and wrapping secrets across request diagnostics, including nested fields and casing/separator variants. Routes handling cloud backup configuration, bucket validation, keys and escrow, Buddy recovery keys, and credential replacement omit request bodies entirely (even on errors), retaining only method, path, status, duration, and client IP at debug level. Unexpected failures record a coarse error category instead of raw request content or stack traces. **Download diagnostics** strips credentials and recovery secrets and never bundles request logs or recovery kits.
 
-For installations that previously enabled verbose request logging, assess historical records before sharing diagnostics:
+If verbose logging was previously enabled on an older release, review historical logs before sharing diagnostics:
 
-1. Establish the installed version, logging levels and time window when backup setup, escrow, key import or verification was used. Verbose logs may contain request bodies; debug logs may contain query parameters. Check locally retained logs, rotated copies, log collectors and support attachments under restricted access. Do not paste secret values into shell arguments, online searches or support tickets.
-2. Review the relevant route names and field names, including `passphrase`, `recoveryCode`, `keys`, `keyring` and generic credential `value` fields. Record times, routes and affected credential types without copying their contents. Logging being enabled alone does not establish that a secret was exposed.
-3. If exposure is confirmed, restrict access to every affected log copy and stop verbose logging while investigating. Preserve restricted incident evidence according to your retention process; share only a reviewed, sanitized extract. Updating Frameleaf protects future request diagnostics and does not sanitize historical logs or attachments.
-4. Replace affected access credentials and rewrap affected escrow packages using your incident recovery procedure. A changed passphrase does not revoke an older escrow copy. An exposed backup key can still decrypt older backups encrypted with that key; rotating a current key alone does not protect those copies. Verify recovery with protected historical keys before retiring any key, log or backup. Keep an independent recovery kit available throughout this work.
+1. Identify the Frameleaf version, active log level, and dates when backup setup, escrow, key import, or verification occurred. Verbose logs may include request payloads and debug logs may include query parameters; inspect local, rotated, and shipped logs privately without pasting secrets into shell commands or tickets.
+2. Audit matching route paths and field names (`passphrase`, `recoveryCode`, `keys`, `keyring`, credential `value` fields), recording only metadata and timestamps rather than raw secret strings.
+3. Where exposure is confirmed, lock down all affected log copies, disable verbose logging, and share only sanitized extracts. Upgrading Frameleaf protects future logs but does not scrub historical files.
+4. Rotate exposed credentials and rewrap escrow bundles according to your recovery plan. Changing a passphrase does not invalidate earlier escrow copies, and rotating a current backup key does not re-encrypt older snapshots written under the old key. Verify restores using protected historical keys before retiring older keys or backups, keeping an offline recovery kit handy throughout.
 
-## Database backups
+## Database Backups {#database-backups}
 
-Frameleaf's database backup runtime uses PostgreSQL 19 `pg_dump` to write plain SQL compressed with gzip. Backup filenames begin with `frameleaf-db-backup`. Set when they run under **Settings → Backup → Schedule**, find saved database backups under **Settings → Backup → On this server**, and keep the matching files from your backup storage with your media recovery point.
+Scheduled database backups run PostgreSQL 19 `pg_dump` into gzip-compressed plain SQL archives prefixed with `frameleaf-db-backup`. Configure schedules in **Settings → Backup → Schedule**, inspect local snapshots under **Settings → Backup → On this server**, and pair those SQL archives with matching media backups.
 
-For an operator-managed backup, use a PostgreSQL 19 client, the configured database user and the database named in `DB_URL` or `DB_DATABASE_NAME`. With the release Compose service names and defaults:
+For manual or scripted dumps, invoke a PostgreSQL 19 client against the user and database specified in `DB_URL` or `DB_DATABASE_NAME`. Using the standard Compose service name and default database settings:
 
 ```bash
 set -o pipefail
 docker compose exec -T database pg_dump --clean --if-exists --no-owner --no-acl --username=postgres --dbname=frameleaf | gzip > frameleaf-db-backup.sql.gz
 ```
 
-Use shell pipeline failure handling in automated jobs so a failed `pg_dump` cannot leave a misleading successful archive. Do not put passwords in command arguments. Confirm the archive is readable, contains the canonical Frameleaf migration ledger and restores into a disposable destination; an archive's existence alone does not establish recoverability.
+Always enable `pipefail` in automation so an upstream `pg_dump` failure never produces a silently truncated archive. Avoid passing passwords via CLI flags. Verify every backup by checking readability, confirming `public.frameleaf_migrations` is present, and rehearsing restores on a disposable instance.
 
-## Restore
+## Restore {#restore}
 
-Stop API, job and upload writers before restoring. Preserve the current database and media recovery point before replacing anything. Frameleaf validates a full backup and refuses a backup without `public.frameleaf_migrations` before destructive restore. Recovery uses `psql` with the PostgreSQL 19 client to load the plain SQL, rather than `pg_restore` or a dump of unrelated databases.
+Halt all API, background job, and upload writers before beginning a restore, and preserve the current database and media state as a fallback. Frameleaf inspects full backups and rejects any archive without `public.frameleaf_migrations` before destructive restore. Restores replay plain SQL via PostgreSQL 19 `psql`—never `pg_restore` or dumps from unrelated databases.
 
-Restore the matching media files, configuration and keys, then restore the database using Frameleaf's recovery interface or your documented PostgreSQL recovery procedure. Use a fresh, isolated database for an operator-managed recovery rehearsal. Do not load a Frameleaf dump into an unrelated database, or drop a live schema as a diagnostic step.
+Restore your matching media files, configuration, and encryption keys, then load the SQL snapshot through Frameleaf's recovery interface or your PostgreSQL recovery runbook. Always test operator-managed restores against a fresh, isolated database rather than overwriting a live schema.
 
-Frameleaf's database backups retain each item's landmark matches but omit the bundled place and boundary rows. On the next microservices worker start, the server imports those rows from the place pack shipped in its image. Maintenance recovery and Buddy's full-server recovery restart the workers through the maintenance flow. After a Cloud bare-metal command or a manual SQL restore, start the server before checking places. Until that worker starts, landmark names, pins, search and album suggestions can be empty. The worker logs `Restoring bundled landmark places` and the imported count and duration; if it reports that landmarks were not imported, check that the matching server image contains its geodata pack and restart after correcting the error.
+Database dumps preserve per-asset landmark matches while excluding the bundled static place and boundary tables. On the next start of the microservices worker, Frameleaf automatically repopulates those tables from the geodata pack inside the server image. Maintenance recovery and Buddy full-server recovery trigger this restart automatically; after a Cloud bare-metal or manual SQL restore, start the server before validating place names, map pins, search, or album suggestions. Look for `Restoring bundled landmark places` with imported counts in the worker log; if import fails, verify the image contains its geodata pack and restart.
 
-For a rehearsal, use a separate recovery host with the matching release's Compose file and a new `.env`. Set `DB_DATA_LOCATION` to a fresh, empty directory and use separate media paths; do not mount the live installation's database or media directories. Copy the backup archive there, start only the database service, and wait for its healthcheck to report healthy before loading the archive. The following commands use the release defaults; substitute your configured database user and database name if they differ:
+To rehearse recovery safely, provision a separate host using the matching release's Compose manifest and a clean `.env` pointing `DB_DATA_LOCATION` to an empty directory and using isolated media folders. Start only the database container, wait for its healthcheck to pass, and stream the dump into `psql` (substituting your own credentials if customized):
 
 ```bash
 set -o pipefail
 docker compose up -d database
-# Wait for the database healthcheck to report healthy before continuing.
+# Wait until the database container reports healthy before restoring.
 gzip -dc frameleaf-db-backup.sql.gz | docker compose exec -T database psql --username=postgres --dbname=frameleaf --set=ON_ERROR_STOP=on --single-transaction
 ```
 
-This tests archive restoration into an isolated database. Keep API, job and upload writers stopped in the rehearsal. Use Frameleaf's recovery interface for an operational restore so backup validation and the transient-state reset below run before writers resume.
+This procedure validates archive integrity on an isolated instance while writers remain offline. Use Frameleaf's recovery interface for an operational restore so pre-flight archive verification and transient-state cleanup execute automatically before writers resume.
 
-During Frameleaf recovery, transient rate counters, upload leases, Socket.IO attachments and worker membership are cleared. Active jobs and pending/waiting jobs whose remote effects cannot be retried safely become `needs_attention`; only jobs on the audited safe retry list remain pending. This avoids automatically repeating a remote effect after restoring an older recovery point. Review these jobs before manually retrying them. Media and permissions remain database-backed and are not reconstructed from transient worker state.
+During operational recovery, Frameleaf clears transient rate-limit counters, upload leases, Socket.IO attachments, and worker registry entries. In-flight or queued jobs with non-idempotent remote side effects transition to `needs_attention`, leaving only audited safe-retry jobs pending. Review flagged jobs before manually resubmitting them. Media ownership and permissions stay intact in PostgreSQL.
 
-Start the matching Frameleaf release, check database health and migrations, sign in as representative users, and verify original media bytes, albums, locked/hidden access and sharing behavior. An imported destination remains inactive until its importer verification succeeds; restoring a partial journal does not activate it.
+Once restored, start the matching Frameleaf release, confirm database health and migration state, sign in with test accounts, and spot-check original media bytes, albums, locked/hidden visibility, and shares. Partial offline-import journals remain inactive until importer verification succeeds.
 
-## Managed cloud transfers
+## Managed Cloud Transfers {#managed-cloud-transfers}
 
-Managed backups request temporary storage sessions for upload, restore or cleanup. Verification and cleanup previews use restore access. Sessions renew during long operations; credentials stay in memory, while the operation records multipart receipts and verified download offsets so the same operation can resume after a worker restart. Keep the server's backup state and temporary transfer files until it finishes.
+Managed cloud backups obtain short-lived storage sessions for upload, restore, and cleanup (with verification and cleanup previews using read-only restore scope). Long transfers renew sessions automatically in memory while checkpointing multipart ETags and verified byte offsets so interrupted transfers resume cleanly across worker restarts. Retain local backup state and temporary staging files until the operation finishes.
 
-When Cloud temporarily cannot renew a session, the operation waits and retains its progress. A refused or revoked operation stops. Read-only storage cannot gain upload or cleanup permission through renewal; retained restores still require Cloud to authorize restore access. Previously issued sessions can remain valid until provider expiry, bounded to 15 minutes; an already accepted request may finish afterward. Native provider qualification is required before enabling these sessions in a managed rollout.
+If Cloud temporarily fails to renew a session, the transfer pauses and preserves progress; revoked or denied operations halt immediately. Read-only restore tokens cannot escalate to upload or cleanup scopes, and retained restores still require Cloud authorization. Issued sessions expire within at most 15 minutes, though requests already accepted before expiry may finish. Managed rollouts require native provider qualification prior to activation.
 
-User-provided S3 credentials and independent offline recovery continue to use their existing configuration and recovery keys.
+Self-managed S3 credentials and offline recovery workflows continue using their configured credentials and recovery keys.
 
 ## Immich sources
 

@@ -1,3 +1,4 @@
+import { DesktopPlatform } from '@frameleaf/sdk';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -7,7 +8,7 @@ import en from '../../../../../../i18n/en.json';
 const office = {
   id: 'office',
   name: 'Office PC',
-  platform: 'windows' as const,
+  platform: DesktopPlatform.Windows,
   ready: true,
   lastSeenAt: null,
   ownerName: 'Taylor',

@@ -1,33 +1,27 @@
 import { BeforeUpdateTrigger, Column, ColumnOptions, TriggerFunction } from '@frameleaf/sql-tools';
 import { SetMetadata, applyDecorators } from '@nestjs/common';
 import { ApiOperation, ApiOperationOptions, ApiTags } from '@nestjs/swagger';
-import { chunk, flatten } from 'lodash-es';
 import { ApiCustomExtension, ApiTag, FrameleafWorker, JobName, MetadataKey, QueueName } from 'src/enum.js';
 import { EmitEvent } from 'src/repositories/event.repository.js';
-import { immich_uuid_v7, timeline_change_log, updated_at } from 'src/schema/functions.js';
+import { timeline_change_log, updated_at } from 'src/schema/functions.js';
 
-const GeneratedUuidV7Column = (options: Omit<ColumnOptions, 'type' | 'default' | 'nullable'> = {}) =>
-  Column({ ...options, type: 'uuid', nullable: false, default: () => `${immich_uuid_v7.name}()` });
+type UuidColumnOptions = Omit<ColumnOptions, 'type' | 'default' | 'nullable'>;
 
-export const UpdateIdColumn = (options: Omit<ColumnOptions, 'type' | 'default' | 'nullable'> = {}) =>
-  GeneratedUuidV7Column(options);
+/** PostgreSQL 19 native UUIDv7 column default helper. */
+const nativeUuidV7Column = (options: UuidColumnOptions = {}) =>
+  Column({ ...options, type: 'uuid', nullable: false, default: () => 'uuidv7()' });
 
-export const CreateIdColumn = (options: Omit<ColumnOptions, 'type' | 'default' | 'nullable'> = {}) =>
-  GeneratedUuidV7Column(options);
+export const UpdateIdColumn = (options: UuidColumnOptions = {}) => nativeUuidV7Column(options);
 
-export const PrimaryGeneratedUuidV7Column = () => GeneratedUuidV7Column({ primary: true });
+export const CreateIdColumn = (options: UuidColumnOptions = {}) => nativeUuidV7Column(options);
 
-export const UpdatedAtTrigger = (name: string) =>
-  BeforeUpdateTrigger({
-    name,
-    scope: 'row',
-    function: updated_at,
-  });
+export const PrimaryGeneratedUuidV7Column = () => nativeUuidV7Column({ primary: true });
+
+export const UpdatedAtTrigger = (name: string) => BeforeUpdateTrigger({ name, scope: 'row', function: updated_at });
 
 /**
- * FL-1817: a table a timeline reads. Every statement that writes it notes its transaction in `timeline_change`, so
- * a timeline summary held in memory is never reused after such a write. A timeline whose query reads a table
- * without this trigger is never reused (the check reads its query plan), so a missing table costs speed only.
+ * FL-1817: attaches a statement-level audit trigger to timeline-read tables so cached summaries
+ * invalidate whenever a committing transaction mutates an underlying table.
  */
 export const TimelineChangeTrigger = (name: string) =>
   TriggerFunction({
@@ -38,108 +32,114 @@ export const TimelineChangeTrigger = (name: string) =>
     function: timeline_change_log,
   });
 
-// PostgreSQL uses a 16-bit integer to indicate the number of bound parameters. This means that the
-// maximum number of parameters is 65535. Any query that tries to bind more than that (e.g. searching
-// by a list of IDs) requires splitting the query into multiple chunks.
-// We are rounding down this limit, as queries commonly include other filters and parameters.
+/**
+ * PostgreSQL wire protocol encodes bind parameter count as a 16-bit integer (max 65,535).
+ * Leaving headroom for auxiliary filter predicates keeps batched queries safely below the cap.
+ */
 export const DATABASE_PARAMETER_CHUNK_SIZE = 65_500;
 
-/**
- * Chunks an array or set into smaller collections of the same type and specified size.
- *
- * @param collection The collection to chunk.
- * @param size The size of each chunk.
- */
-function chunks<T>(collection: Array<T>, size: number): Array<Array<T>>;
-function chunks<T>(collection: Set<T>, size: number): Array<Set<T>>;
-function chunks<T>(collection: Array<T> | Set<T>, size: number): Array<Array<T>> | Array<Set<T>> {
-  if (!(collection instanceof Set)) {
-    return chunk(collection, size);
+function splitArray<T>(items: readonly T[], size: number): T[][] {
+  const batches: T[][] = [];
+  for (let offset = 0; offset < items.length; offset += size) {
+    batches.push(items.slice(offset, offset + size));
   }
-  const groups: Set<T>[] = [];
-  let current: Set<T> | undefined;
-  for (const value of collection) {
-    if (!current || current.size === size) {
-      current = new Set<T>();
-      groups.push(current);
-    }
-    current.add(value);
-  }
-  return groups;
+  return batches;
 }
 
-/**
- * Wraps a method that takes a collection of parameters and calls it in parallel with chunks of the collection,
- * to overcome the maximum number of parameters allowed by the database driver.
- *
- * @param options.paramIndex The index of the function parameter to chunk. Defaults to 0.
- * @param options.mergeFn Optional merger for results in chunk order.
- */
-export function Chunked(
-  options: { paramIndex?: number; chunkSize?: number; mergeFn?: (results: any) => any } = {},
-): MethodDecorator {
-  return (target: any, propertyKey: string | symbol, descriptor: PropertyDescriptor) => {
-    const originalMethod = descriptor.value;
-    const parameterIndex = options.paramIndex ?? 0;
-    const chunkSize = options.chunkSize || DATABASE_PARAMETER_CHUNK_SIZE;
-    const mergeFn = options.mergeFn;
-    descriptor.value = function (...arguments_: any[]) {
-      const argument = arguments_[parameterIndex];
+function splitSet<T>(items: Set<T>, size: number): Set<T>[] {
+  const batches: Set<T>[] = [];
+  let batch: Set<T> | undefined;
+  for (const item of items) {
+    if (!batch || batch.size >= size) {
+      batch = new Set<T>();
+      batches.push(batch);
+    }
+    batch.add(item);
+  }
+  return batches;
+}
 
-      // Early return if argument length is less than or equal to the chunk size.
-      if (
-        (Array.isArray(argument) && argument.length <= chunkSize) ||
-        (argument instanceof Set && argument.size <= chunkSize)
-      ) {
+function splitCollection<T>(collection: T[] | Set<T>, size: number): Array<T[] | Set<T>> {
+  return collection instanceof Set ? splitSet(collection, size) : splitArray(collection, size);
+}
+
+export type ChunkedOptions = {
+  paramIndex?: number;
+  chunkSize?: number;
+  mergeFn?: (results: any) => any;
+};
+
+/**
+ * Splits a large array or Set argument into bounded slices, dispatches each slice concurrently,
+ * and merges settled results in input order. Small inputs bypass wrapping synchronously.
+ */
+export function Chunked(options: ChunkedOptions = {}): MethodDecorator {
+  const paramIndex = options.paramIndex ?? 0;
+  const maxChunk = options.chunkSize || DATABASE_PARAMETER_CHUNK_SIZE;
+  const { mergeFn } = options;
+
+  return (_target: object, _propertyKey: string | symbol, descriptor: PropertyDescriptor) => {
+    const wrapped = descriptor.value as (...args: unknown[]) => unknown;
+    descriptor.value = function (...args: unknown[]) {
+      const targetArg = args[paramIndex];
+      const withinLimit =
+        (Array.isArray(targetArg) && targetArg.length <= maxChunk) ||
+        (targetArg instanceof Set && targetArg.size <= maxChunk);
+
+      if (withinLimit) {
         // eslint-disable-next-line unicorn/no-this-outside-of-class
-        return originalMethod.apply(this, arguments_);
+        return Reflect.apply(wrapped, this, args);
       }
 
-      const prefix = arguments_.slice(0, parameterIndex);
-      const suffix = arguments_.slice(parameterIndex + 1);
-      const results: unknown[] = [];
+      const leading = args.slice(0, paramIndex);
+      const trailing = args.slice(paramIndex + 1);
+      const pending: unknown[] = [];
+
       try {
-        for (const chunk of chunks(argument, chunkSize)) {
+        for (const slice of splitCollection(targetArg as unknown[] | Set<unknown>, maxChunk)) {
           // eslint-disable-next-line unicorn/no-this-outside-of-class
-          results.push(Reflect.apply(originalMethod, this, [...prefix, chunk, ...suffix]));
+          pending.push(Reflect.apply(wrapped, this, [...leading, slice, ...trailing]));
         }
       } catch (error) {
-        // A synchronous throw must not orphan promises returned by earlier chunks.
-        void Promise.allSettled(results);
+        // Observe already-started chunk promises so rejections are never left unhandled.
+        void Promise.allSettled(pending);
         throw error;
       }
-      return Promise.all(results).then((values) => (mergeFn ? mergeFn(values) : values));
+
+      return Promise.all(pending).then((settled) => (mergeFn ? mergeFn(settled) : settled));
     };
   };
 }
 
 export function ChunkedArray(options?: { paramIndex?: number; chunkSize?: number }): MethodDecorator {
-  return Chunked({ ...options, mergeFn: flatten });
+  return Chunked({
+    ...options,
+    mergeFn: (chunks: unknown[][]) => chunks.flat(),
+  });
 }
 
 export function ChunkedSet(options?: { paramIndex?: number; chunkSize?: number }): MethodDecorator {
   return Chunked({
     ...options,
-    mergeFn: (sets: Set<any>[]) => {
-      // Repeated native unions copy the growing result for every chunk; merge once instead.
-      const result = new Set(sets[0]);
-      for (let index = 1; index < sets.length; index++) {
-        for (const value of sets[index]) {
-          result.add(value);
+    mergeFn: (sets: Set<unknown>[]) => {
+      const merged = new Set<unknown>();
+      for (const subset of sets) {
+        for (const entry of subset) {
+          merged.add(entry);
         }
       }
-      return result;
+      return merged;
     },
   });
 }
 
-const UUID = '00000000-0000-4000-a000-000000000000';
-const UUID_1 = '00000000-0000-4000-a000-000000000001';
+const NIL_UUID = '00000000-0000-4000-a000-000000000000';
+const ALT_UUID = '00000000-0000-4000-a000-000000000001';
 
 export const DummyValue = {
-  UUID,
-  UUID_1,
-  UUID_SET: new Set([UUID]),
+  UUID: NIL_UUID,
+  UUID_1: ALT_UUID,
+  UUID_SET: new Set([NIL_UUID]),
   PAGINATION: { take: 10, skip: 0 },
   EMAIL: 'user@example.com',
   STRING: 'abcdefghi',
@@ -159,44 +159,35 @@ export interface GenerateSqlQueries {
   stream?: boolean;
 }
 
-/** Decorator to enable versioning/tracking of generated Sql */
-export const GenerateSql = (...options: GenerateSqlQueries[]) => SetMetadata(GENERATE_SQL_KEY, options);
+/** Marks repository methods whose compiled SQL is tracked by the query snapshot generator. */
+export const GenerateSql = (...queries: GenerateSqlQueries[]) => SetMetadata(GENERATE_SQL_KEY, queries);
 
 export type EventConfig = {
   name: EmitEvent;
-  /** handle socket.io server events as well */
+  /** Also subscribe to Socket.IO server lifecycle events. */
   server?: boolean;
-  /** lower value has higher priority, defaults to 0 */
+  /** Lower values run earlier (default 0). */
   priority?: number;
-  /** register events for these workers, defaults to all workers */
+  /** Restrict handler registration to specific worker processes (default all). */
   workers?: FrameleafWorker[];
 };
+
 export const OnEvent = (config: EventConfig) => SetMetadata(MetadataKey.EventConfig, config);
 
 export type JobConfig = {
   name: JobName;
   queue: QueueName;
 };
+
 export const OnJob = (config: JobConfig) => SetMetadata(MetadataKey.JobConfig, config);
 
-type EndpointOptions = ApiOperationOptions & { history?: HistoryBuilder };
-export const Endpoint = ({ history, ...options }: EndpointOptions) => {
-  const decorators: MethodDecorator[] = [];
-  const extensions = history?.getExtensions() ?? {};
-
-  if (!extensions[ApiCustomExtension.History]) {
-    console.log(`Missing history for endpoint: ${options.summary}`);
-  }
-
-  if (history?.isDeprecated()) {
-    options.deprecated = true;
-    decorators.push(ApiTags(ApiTag.Deprecated));
-  }
-
-  decorators.push(ApiOperation({ ...options, ...extensions }));
-
-  return applyDecorators(...decorators);
-};
+enum ApiState {
+  Stable = 'Stable',
+  Alpha = 'Alpha',
+  Beta = 'Beta',
+  Internal = 'Internal',
+  Deprecated = 'Deprecated',
+}
 
 type HistoryEntry = {
   version: string;
@@ -206,96 +197,105 @@ type HistoryEntry = {
 };
 
 type DeprecatedOptions = {
-  /** replacement operationId */
+  /** Replacement operationId when deprecating an endpoint. */
   replacementId?: string;
 };
 
-type CustomExtensions = {
+type ApiHistoryExtensions = {
   [ApiCustomExtension.State]?: ApiState;
   [ApiCustomExtension.History]?: HistoryEntry[];
 };
 
-enum ApiState {
-  Stable = 'Stable',
-  Alpha = 'Alpha',
-  Beta = 'Beta',
-  Internal = 'Internal',
-  Deprecated = 'Deprecated',
-}
 export class HistoryBuilder {
-  private hasDeprecated = false;
-  private items: HistoryEntry[] = [];
+  private deprecatedFlag = false;
+  private readonly entries: HistoryEntry[] = [];
 
   static v3() {
     return new HistoryBuilder().added('v3.0.0');
   }
 
   added(version: string, description?: string) {
-    return this.push({ version, state: 'Added', description });
+    return this.record({ version, state: 'Added', description });
   }
 
   updated(version: string, description: string) {
-    return this.push({ version, state: 'Updated', description });
+    return this.record({ version, state: 'Updated', description });
   }
 
   alpha(version: string) {
-    return this.push({ version, state: ApiState.Alpha });
+    return this.record({ version, state: ApiState.Alpha });
   }
 
   beta(version: string) {
-    return this.push({ version, state: ApiState.Beta });
+    return this.record({ version, state: ApiState.Beta });
   }
 
   internal(version: string) {
-    return this.push({ version, state: ApiState.Internal });
+    return this.record({ version, state: ApiState.Internal });
   }
 
   stable(version: string) {
-    return this.push({ version, state: ApiState.Stable });
+    return this.record({ version, state: ApiState.Stable });
   }
 
   deprecated(version: string, options?: DeprecatedOptions) {
-    const { replacementId } = options || {};
-    this.hasDeprecated = true;
-    return this.push({ version, state: ApiState.Deprecated, replacementId });
+    this.deprecatedFlag = true;
+    return this.record({ version, state: ApiState.Deprecated, replacementId: options?.replacementId });
   }
 
   isDeprecated(): boolean {
-    return this.hasDeprecated;
+    return this.deprecatedFlag;
   }
 
-  getExtensions() {
-    const extensions: CustomExtensions = {};
-
-    if (this.items.length > 0) {
-      extensions[ApiCustomExtension.History] = this.items;
+  getExtensions(): ApiHistoryExtensions {
+    const extensions: ApiHistoryExtensions = {};
+    if (this.entries.length > 0) {
+      extensions[ApiCustomExtension.History] = this.entries;
     }
-
-    const item = this.items.findLast(
-      (entry): entry is HistoryEntry & { state: ApiState } => entry.state !== 'Added' && entry.state !== 'Updated',
-    );
-    if (item) {
-      extensions[ApiCustomExtension.State] = item.state;
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      const state = this.entries[index].state;
+      if (state !== 'Added' && state !== 'Updated') {
+        extensions[ApiCustomExtension.State] = state;
+        break;
+      }
     }
-
     return extensions;
   }
 
-  private push(item: HistoryEntry) {
-    if (!item.version.startsWith('v')) {
-      throw new Error(`Version string must start with 'v': received '${JSON.stringify(item)}'`);
+  private record(entry: HistoryEntry) {
+    if (!entry.version.startsWith('v')) {
+      throw new Error(`Version string must start with 'v': received '${JSON.stringify(entry)}'`);
     }
-    this.items.push(item);
+    this.entries.push(entry);
     return this;
   }
 }
+
+type EndpointOptions = ApiOperationOptions & { history?: HistoryBuilder };
+
+export const Endpoint = ({ history, ...operation }: EndpointOptions) => {
+  const applied: MethodDecorator[] = [];
+  const extensions = history?.getExtensions() ?? {};
+
+  if (!extensions[ApiCustomExtension.History]) {
+    console.log(`Missing history for endpoint: ${operation.summary}`);
+  }
+
+  if (history?.isDeprecated()) {
+    operation.deprecated = true;
+    applied.push(ApiTags(ApiTag.Deprecated));
+  }
+
+  applied.push(ApiOperation({ ...operation, ...extensions }));
+  return applyDecorators(...applied);
+};
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
 export const extraModels: Function[] = [];
 
 export const ExtraModel = (): ClassDecorator => {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
-  return (object: Function) => {
-    extraModels.push(object);
+  return (model: Function) => {
+    extraModels.push(model);
   };
 };

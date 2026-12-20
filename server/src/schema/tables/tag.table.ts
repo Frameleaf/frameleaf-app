@@ -1,50 +1,51 @@
-import {
-  AfterDeleteTrigger,
-  Column,
-  CreateDateColumn,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  Unique,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { tag_delete_audit } from 'src/schema/functions.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
+import * as fn from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@AfterDeleteTrigger({ scope: 'statement', function: tag_delete_audit, referencingOldTableAs: 'old' })
-@Table('tag')
-@UpdatedAtTrigger('tag_updatedAt')
-@Unique({ columns: ['userId', 'value'] })
-@TimelineChangeTrigger('tag_timeline_change')
-export class TagTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  scope: 'statement',
+  function: fn.tag_delete_audit,
+  referencingOldTableAs: 'old',
+};
 
-  @ForeignKeyColumn(() => UserTable, {
-    onUpdate: 'CASCADE',
+const USER_VALUE_UNIQUE: sql.UniqueOptions = {
+  columns: ['userId', 'value'],
+};
+
+/** Frameleaf 1.4.0 hierarchical user-defined tag catalog. */
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@sql.Table({ name: 'tag' })
+@schema.UpdatedAtTrigger('tag_updatedAt')
+@sql.Unique(USER_VALUE_UNIQUE)
+@schema.TimelineChangeTrigger('tag_timeline_change')
+export class TagTable {
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
+
+  /** Covered by (`userId`, `value`) unique constraint; separate FK index suppressed. */
+  @sql.ForeignKeyColumn(() => UserTable, {
     onDelete: 'CASCADE',
-    // [userId, value] makes this redundant
+    onUpdate: 'CASCADE',
     index: false,
   })
   userId!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   value!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ type: 'character varying', nullable: true, default: null })
+  @sql.Column({ type: 'character varying', nullable: true })
   color!: string | null;
 
-  @ForeignKeyColumn(() => TagTable, { nullable: true, onDelete: 'CASCADE' })
+  @sql.ForeignKeyColumn(() => TagTable, { nullable: true, onDelete: 'CASCADE' })
   parentId!: string | null;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

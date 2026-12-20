@@ -1,6 +1,6 @@
 <script lang="ts">
-  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { shortcut } from '$lib/actions/shortcut';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import PublicViewerShell from '$lib/components/frameleaf/PublicViewerShell.svelte';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
@@ -23,10 +23,6 @@
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  /**
-   * A public link to hand-picked items (FL-56, prototype `PublicViewer.jsx`): the items in the
-   * Frameleaf grid inside the public shell, with the same Select mode and download as an album link.
-   */
   interface Props {
     sharedLink: SharedLinkResponseDto;
     isOwned: boolean;
@@ -34,105 +30,98 @@
 
   let { sharedLink = $bindable(), isOwned }: Props = $props();
 
-  let assets = $derived(sharedLink.assets);
-  const timelineAssets = $derived(assets.map((asset) => toTimelineAsset(asset)));
-  let selectMode = $state(false);
+  const items = $derived(sharedLink.assets);
+  const gridItems = $derived(items.map((item) => toTimelineAsset(item)));
+  let manualSelectMode = $state(false);
 
   const selectedCount = $derived(librarySession.selection.length);
-  // A tile picked by its own checkbox is a selection too, so the header follows it.
-  const selecting = $derived(selectMode || selectedCount > 0);
-
-  /**
-   * A shared link is read-only for the people it is shared with, so they get the header's download
-   * and no selection bar. Its owner may additionally prune the link, which is why the owner keeps
-   * the library's selection bar and why the link id only reaches the bulk context when they own it.
-   */
+  const isSelecting = $derived(manualSelectMode || selectedCount > 0);
   const bulkContext = $derived({ readOnly: true, sharedLinkId: isOwned ? sharedLink.id : null });
+  const archiveFileName = $derived(namedArchiveName(sharedLink.description, $t('frameleaf_archive_name_shared')));
+  const viewerTitle = $derived(sharedLink.description || $t('frameleaf_public_default_title'));
 
-  /** FL-45: an individual link has no album to name the download after; its description often is
-   * descriptive, and the generic "Shared" label stands in when it is not. */
-  const sharedDownloadFileName = $derived(
-    namedArchiveName(sharedLink.description, $t('frameleaf_archive_name_shared')),
-  );
+  let mounted = true;
+  let linkGeneration = 0;
+  let activeLinkId: string | undefined;
 
-  let alive = true;
-  let generation = 0;
-  let previousLinkId: string | undefined;
   $effect.pre(() => {
-    if (sharedLink.id === previousLinkId) {
+    if (sharedLink.id === activeLinkId) {
       return;
     }
-    previousLinkId = sharedLink.id;
-    generation++;
-    selectMode = false;
+    activeLinkId = sharedLink.id;
+    linkGeneration += 1;
+    manualSelectMode = false;
   });
-  const captureView = () => {
-    const owner = generation;
-    const params = { ...authManager.params };
-    const isCurrentSession = authManager.captureSession();
+
+  const captureViewGuard = () => {
+    const expectedGeneration = linkGeneration;
+    const expectedParams = { ...authManager.params };
+    const isSessionValid = authManager.captureSession();
     return () =>
-      alive &&
-      owner === generation &&
-      isCurrentSession() &&
-      params.key === authManager.params.key &&
-      params.slug === authManager.params.slug;
+      mounted &&
+      expectedGeneration === linkGeneration &&
+      isSessionValid() &&
+      expectedParams.key === authManager.params.key &&
+      expectedParams.slug === authManager.params.slug;
   };
 
-  const stopDropUploads = getDropUploadContext()?.register((files) => {
-    if (sharedLink.allowUpload) {
-      handlePromiseError(handleUploadAssets(files));
-    }
-  });
-  const stopRetries = eventManager.on({ UploadRetry: (upload) => handlePromiseError(showUploaded(upload)) });
-  onDestroy(() => {
-    alive = false;
-    stopRetries();
-    stopDropUploads?.();
-  });
-
-  // A cancelled download is the user's choice, not an error to log.
-  const download = (assetIds: string[]) =>
-    handlePromiseError(downloadArchive(sharedDownloadFileName, { assetIds }).catch(ignoreCancelledDownload));
-
-  /**
-   * FL-56 (`PublicViewer.jsx` handleFiles): the server adds each upload through a link to that link,
-   * so the link is read again to show the new items, and the count is announced.
-   */
-  const handleUploadAssets = (files: File[] = []) =>
-    showUploaded(files.length === 0 ? openFileUploadDialog() : fileUploadHandler({ files }));
-  const showUploaded = async (upload: Promise<(string | undefined)[]>) => {
-    const params = { ...authManager.params };
-    const isCurrent = captureView();
+  const syncUploadedAssets = async (uploadPromise: Promise<(string | undefined)[]>) => {
+    const queryParams = { ...authManager.params };
+    const stillActive = captureViewGuard();
     try {
-      const uploaded = await upload;
-      const count = uploaded.filter(Boolean).length;
-      if (count === 0 || !isCurrent()) {
+      const ids = await uploadPromise;
+      const addedCount = ids.filter(Boolean).length;
+      if (addedCount === 0 || !stillActive()) {
         return;
       }
-      const updated = await getMySharedLink(params);
-      if (!isCurrent()) {
+      const refreshed = await getMySharedLink(queryParams);
+      if (!stillActive()) {
         return;
       }
-      // Kept for the route too: opening a photo loads the page again from this copy (FL-2120).
-      setSharedLink(updated);
-      sharedLink = updated;
-      toastManager.success($t('frameleaf_public_added', { values: { count } }));
+      setSharedLink(refreshed);
+      sharedLink = refreshed;
+      toastManager.success($t('frameleaf_public_added', { values: { count: addedCount } }));
     } catch (error) {
-      if (isCurrent()) {
+      if (stillActive()) {
         handleError(error, $t('errors.unable_to_add_assets_to_shared_link'));
       }
     }
   };
 
-  const setSelecting = (next: boolean) => {
-    selectMode = next;
+  const uploadAssets = (files: File[] = []) =>
+    syncUploadedAssets(files.length === 0 ? openFileUploadDialog() : fileUploadHandler({ files }));
+
+  const dropContext = getDropUploadContext();
+  const unregisterDrop = dropContext?.register((files) => {
+    if (sharedLink.allowUpload) {
+      handlePromiseError(uploadAssets(files));
+    }
+  });
+  const unsubscribeRetry = eventManager.on({
+    UploadRetry: (upload) => handlePromiseError(syncUploadedAssets(upload)),
+  });
+
+  onDestroy(() => {
+    mounted = false;
+    unsubscribeRetry();
+    unregisterDrop?.();
+  });
+
+  const downloadAssets = (assetIds: string[]) =>
+    handlePromiseError(downloadArchive(archiveFileName, { assetIds }).catch(ignoreCancelledDownload));
+
+  const updateSelecting = (enabled: boolean) => {
+    manualSelectMode = enabled;
     librarySession.clearSelection();
   };
 
-  /** The link's own asset list is what the grid reads, so a prune drops the ids from it. */
-  const handleRemoved = (ids: string[]) => {
-    const removed = new Set(ids);
-    sharedLink = { ...sharedLink, assets: sharedLink.assets.filter((asset) => !removed.has(asset.id)) };
+  const pruneAssets = (removedIds: string[]) => {
+    const excluded = new Set(removedIds);
+    sharedLink = { ...sharedLink, assets: sharedLink.assets.filter((item) => !excluded.has(item.id)) };
+  };
+
+  const selectAllItems = () => {
+    librarySession.selectAll(items.map((item) => item.id));
   };
 </script>
 
@@ -140,8 +129,8 @@
   use:shortcut={{
     shortcut: { key: 'Escape' },
     onShortcut: () => {
-      if (!assetViewerManager.isViewing && selecting) {
-        setSelecting(false);
+      if (!assetViewerManager.isViewing && isSelecting) {
+        updateSelecting(false);
       }
     },
   }}
@@ -149,29 +138,29 @@
 
 <PublicViewerShell
   {sharedLink}
-  title={sharedLink.description || $t('frameleaf_public_default_title')}
-  count={assets.length}
-  {selecting}
+  title={viewerTitle}
+  count={items.length}
+  selecting={isSelecting}
   {selectedCount}
-  onSelectingChange={setSelecting}
-  onUpload={() => handlePromiseError(handleUploadAssets())}
-  onDownloadAll={() => download(assets.map((asset) => asset.id))}
-  onDownloadSelected={() => download([...librarySession.selection])}
+  onSelectingChange={updateSelecting}
+  onUpload={() => handlePromiseError(uploadAssets())}
+  onDownloadAll={() => downloadAssets(items.map((item) => item.id))}
+  onDownloadSelected={() => downloadAssets([...librarySession.selection])}
   onSendCopy={() => void sendCopiesWithFeedback([...librarySession.selection])}
   onAddToLibrary={() => void addToLibraryWithFeedback([...librarySession.selection], linkSource(sharedLink))}
-  onSelectAll={() => librarySession.selectAll(assets.map((asset) => asset.id))}
+  onSelectAll={selectAllItems}
   onClear={() => librarySession.clearSelection()}
   noSelectBar={isOwned}
 >
   <div class="pt-4">
     <ResultsView
-      assets={timelineAssets}
+      assets={gridItems}
       {bulkContext}
-      downloadFileName={sharedDownloadFileName}
-      selectionMode={selecting}
+      downloadFileName={archiveFileName}
+      selectionMode={isSelecting}
       noSelectionBar={!isOwned}
-      onSelectAll={() => librarySession.selectAll(assets.map((asset) => asset.id))}
-      onRemoved={handleRemoved}
+      onSelectAll={selectAllItems}
+      onRemoved={pruneAssets}
       onOpen={(asset) => void navigateToAsset(asset)}
     >
       {#snippet empty()}
@@ -184,4 +173,4 @@
   </div>
 </PublicViewerShell>
 
-<ResultsAssetViewer {assets} onRemove={(id) => handleRemoved([id])} emptyRoute={Route.photos()} />
+<ResultsAssetViewer assets={items} onRemove={(id) => pruneAssets([id])} emptyRoute={Route.photos()} />

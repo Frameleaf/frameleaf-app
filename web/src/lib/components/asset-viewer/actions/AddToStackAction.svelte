@@ -9,39 +9,45 @@
   import { t } from 'svelte-i18n';
   import type { OnAction } from './action';
 
-  interface Props {
-    /** The menu's wording; the viewer's More menu passes the template's label (FL-35, V-11). */
+  type AddToStackActionProps = {
+    /** Menu label override passed by the viewer's More menu (FL-35, V-11). */
     text?: string;
     asset: AssetResponseDto;
     stack: StackResponseDto | null;
     onAction: OnAction;
-  }
+  };
 
-  let { asset, stack, onAction, text }: Props = $props();
+  const { asset, stack, onAction, text }: AddToStackActionProps = $props();
 
-  const handleAddToStack = async () => {
-    const photo = asset;
-    const primaryAssetId = stack?.primaryAssetId ?? asset.id;
-    const handleAction = onAction;
-    const isCurrentSession = authManager.captureSession();
+  const optionLabel = $derived(text ?? $t('add_upload_to_stack'));
+
+  async function addPhotosToStack() {
+    const selectedAsset = asset;
+    const primaryId = stack?.primaryAssetId ?? selectedAsset.id;
+    const emitAction = onAction;
+    const isSameSession = authManager.captureSession();
+
     try {
-      // chosen in the library, or uploaded from there (FL-2126)
+      // Pick from library or upload directly into the stack (FL-2126).
       const { default: StackPhotoPicker } = await import('$lib/components/frameleaf/StackPhotoPicker.svelte');
-      const newAssetIds = (await modalManager.show(StackPhotoPicker, { asset: photo })) ?? [];
-      if (newAssetIds.length === 0 || !isCurrentSession()) {
+      const pickedIds = (await modalManager.show(StackPhotoPicker, { asset: selectedAsset })) ?? [];
+      if (pickedIds.length === 0 || !isSameSession()) {
         return;
       }
-      // The first ID remains primary and includes all members of its existing stack.
-      const newStack = await createStack({ stackCreateDto: { assetIds: [primaryAssetId, ...newAssetIds] } });
-      if (isCurrentSession()) {
-        handleAction({ type: AssetAction.STACK, stack: newStack });
+
+      // Leading ID remains primary and retains existing stack members.
+      const createdStack = await createStack({
+        stackCreateDto: { assetIds: [primaryId, ...pickedIds] },
+      });
+      if (isSameSession()) {
+        emitAction({ type: AssetAction.STACK, stack: createdStack });
       }
     } catch (error) {
-      if (isCurrentSession()) {
+      if (isSameSession()) {
         handleError(error, $t('errors.failed_to_stack_assets'));
       }
     }
-  };
+  }
 </script>
 
-<MenuOption icon={mdiImageMultipleOutline} onClick={handleAddToStack} text={text ?? $t('add_upload_to_stack')} />
+<MenuOption icon={mdiImageMultipleOutline} text={optionLabel} onClick={addPhotosToStack} />

@@ -1,37 +1,50 @@
-import { render as renderComponent, toPlainText } from '@react-email/render';
+import { render as renderEmailComponent, toPlainText } from '@react-email/render';
 import { createTransport } from 'nodemailer';
-import english from 'src/emails/translations/en.json' with { type: 'json' };
-import translations from 'src/emails/translations/locales.json' with { type: 'json' };
-import { EmailRenderRequest, EmailRepository, EmailTemplate } from 'src/repositories/email.repository.js';
-import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { automock } from 'test/utils.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EmailRenderRequest } from 'src/repositories/email.repository.js';
+import enStrings from 'src/emails/translations/en.json' with { type: 'json' };
+import localeStrings from 'src/emails/translations/locales.json' with { type: 'json' };
+import { EmailRepository as MailRepo, EmailTemplate as MailTemplate } from 'src/repositories/email.repository.js';
+import { LoggingRepository as LoggerRepo } from 'src/repositories/logging.repository.js';
+import { automock as buildAutoMock } from 'test/utils.js';
 
-vi.mock('@react-email/render', async (original) => {
-  const renderer = await original<typeof import('@react-email/render')>();
-  return { ...renderer, render: vi.fn(renderer.render) };
+vi.mock('@react-email/render', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@react-email/render')>();
+  return { ...actual, render: vi.fn(actual.render) };
 });
 
-vi.mock('nodemailer', async (original) => {
-  const mailer = await original<typeof import('nodemailer')>();
-  return { ...mailer, createTransport: vi.fn(mailer.createTransport) };
+vi.mock('nodemailer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('nodemailer')>();
+  return { ...actual, createTransport: vi.fn(actual.createTransport) };
 });
 
-describe(EmailRepository.name, () => {
-  let sut: EmailRepository;
+describe('EmailRepository', () => {
+  let repo: MailRepo;
 
-  beforeEach(() => {
-    vi.mocked(renderComponent).mockClear();
-    // eslint-disable-next-line no-sparse-arrays
-    sut = new EmailRepository(automock(LoggingRepository, { args: [, { getEnv: () => ({}) }], strict: false }));
-  });
+  const initRepo = () => {
+    vi.mocked(renderEmailComponent).mockClear();
+    const loggerArgs: unknown[] = [undefined, { getEnv: () => ({}) }];
+    repo = new MailRepo(buildAutoMock(LoggerRepo, { args: loggerArgs as never, strict: false }));
+  };
 
-  describe('sendEmail', () => {
-    it.each(['replies@example.com', undefined])('preserves reply-to %s in SMTP MIME', async (replyTo) => {
-      const transport = createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
-      const close = vi.spyOn(transport, 'close');
-      const send = vi.spyOn(transport, 'sendMail');
-      vi.mocked(createTransport).mockReturnValueOnce(transport);
-      await sut.sendEmail({
+  beforeEach(initRepo);
+
+  type OptionalCustomTemplate<T> = T extends { customTemplate: string }
+    ? Omit<T, 'customTemplate'> & { customTemplate?: string }
+    : T;
+  type EmailRenderInput = OptionalCustomTemplate<EmailRenderRequest>;
+
+  const renderTemplate = (req: EmailRenderInput) =>
+    repo.renderEmail({ customTemplate: '', ...req } as EmailRenderRequest);
+
+  describe('SMTP delivery and MIME headers', () => {
+    it.each(['replies@example.com', undefined])('handles Reply-To header (%s) in generated MIME', async (replyTo) => {
+      const mockTransport = createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+      const closeSpy = vi.spyOn(mockTransport, 'close');
+      const sendSpy = vi.spyOn(mockTransport, 'sendMail');
+      vi.mocked(createTransport).mockReturnValueOnce(mockTransport);
+
+      await repo.sendEmail({
         from: 'sender@example.com',
         to: 'recipient@example.com',
         replyTo,
@@ -40,116 +53,121 @@ describe(EmailRepository.name, () => {
         text: 'Fixture',
         smtp: { host: 'unused.example.com' },
       });
-      const mime = (await send.mock.results[0].value).message.toString();
+
+      const rawMime = (await sendSpy.mock.results[0].value).message.toString();
       if (replyTo) {
-        expect(mime).toContain(`Reply-To: ${replyTo}\r\n`);
+        expect(rawMime).toContain(`Reply-To: ${replyTo}\r\n`);
       } else {
-        expect(mime).not.toContain('Reply-To:');
+        expect(rawMime).not.toContain('Reply-To:');
       }
-      expect(close).toHaveBeenCalledOnce();
+      expect(closeSpy).toHaveBeenCalledOnce();
     });
-  });
 
-  it('preserves campaign unsubscribe headers in the provider MIME message', async () => {
-    const { mime } = await sut.buildMessage({
-      from: 'studio@example.test',
-      to: 'client@example.test',
-      subject: 'Prints',
-      html: '<p>Prints</p>',
-      text: 'Prints',
-      headers: {
-        'List-Unsubscribe': '<https://photos.example.test/api/photography/unsubscribe/token>',
-        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-      },
-    });
-    expect(mime.toString()).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
-    expect(mime.toString()).toContain('List-Unsubscribe:');
-  });
-  describe('renderEmail', () => {
-    it('renders the component once and derives matching plain text from the same HTML', async () => {
-      const result = await sut.renderEmail({
-        template: EmailTemplate.TEST_EMAIL,
-        data: { displayName: 'Ada' },
-        customTemplate: '',
+    it('includes campaign List-Unsubscribe headers in built MIME messages', async () => {
+      const { mime } = await repo.buildMessage({
+        from: 'studio@example.test',
+        to: 'client@example.test',
+        subject: 'Prints',
+        html: '<p>Prints</p>',
+        text: 'Prints',
+        headers: {
+          'List-Unsubscribe': '<https://photos.example.test/api/photography/unsubscribe/token>',
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
       });
-      expect(renderComponent).toHaveBeenCalledOnce();
-      expect(result.text).toBe(toPlainText(result.html));
+      const serialized = mime.toString();
+      expect(serialized).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
+      expect(serialized).toContain('List-Unsubscribe:');
+    });
+  });
+
+  describe('template rendering', () => {
+    it('invokes React Email render once and derives matching plain text from the HTML', async () => {
+      const rendered = await renderTemplate({ template: MailTemplate.TEST_EMAIL, data: { displayName: 'Ada' } });
+      expect(renderEmailComponent).toHaveBeenCalledOnce();
+      expect(rendered.text).toBe(toPlainText(rendered.html));
     });
 
-    it('does not double-encode custom previews', async () => {
-      for (const request of [
+    it('avoids double-encoding entities in custom template previews', async () => {
+      const cases: EmailRenderRequest[] = [
         {
-          template: EmailTemplate.WELCOME,
+          template: MailTemplate.WELCOME,
           data: { displayName: 'Ada & Bob', username: 'user' },
           customTemplate: '<strong>{displayName}</strong>',
         },
         {
-          template: EmailTemplate.ALBUM_INVITE,
+          template: MailTemplate.ALBUM_INVITE,
           data: { albumName: 'Ada & Bob', albumId: 'album', senderName: 'Ada', recipientName: 'Jane' },
           customTemplate: '<strong>{albumName}</strong>',
         },
         {
-          template: EmailTemplate.ALBUM_UPDATE,
+          template: MailTemplate.ALBUM_UPDATE,
           data: { albumName: 'Ada & Bob', albumId: 'album', recipientName: 'Jane' },
           customTemplate: '<strong>{albumName}</strong>',
         },
-      ] as EmailRenderRequest[]) {
-        const { html, text } = await sut.renderEmail(request);
+      ];
+
+      for (const req of cases) {
+        const { html, text } = await repo.renderEmail(req);
         expect(html).not.toContain('&amp;amp;');
         expect(html).not.toContain('&lt;strong&gt;');
         expect(text).toContain('Ada & Bob');
       }
     });
 
-    it('keeps custom markup while treating variables as text in all three template consumers', async () => {
-      const value = '<img src="https://attacker.example/pixel"> & "';
-      for (const request of [
+    it('preserves custom HTML tags while escaping untrusted variable substitutions', async () => {
+      const untrusted = '<img src="https://attacker.example/pixel"> & "';
+      const cases: EmailRenderRequest[] = [
         {
-          template: EmailTemplate.WELCOME,
-          data: { displayName: value, username: 'user' },
+          template: MailTemplate.WELCOME,
+          data: { displayName: untrusted, username: 'user' },
           customTemplate: '<strong>{displayName}</strong>',
         },
         {
-          template: EmailTemplate.ALBUM_INVITE,
-          data: { albumName: value, albumId: 'album', senderName: value, recipientName: 'Jane' },
+          template: MailTemplate.ALBUM_INVITE,
+          data: { albumName: untrusted, albumId: 'album', senderName: untrusted, recipientName: 'Jane' },
           customTemplate: '<strong>{senderName}: {albumName}</strong>',
         },
         {
-          template: EmailTemplate.ALBUM_UPDATE,
-          data: { albumName: value, albumId: 'album', recipientName: 'Jane' },
+          template: MailTemplate.ALBUM_UPDATE,
+          data: { albumName: untrusted, albumId: 'album', recipientName: 'Jane' },
           customTemplate: '<strong>{albumName}</strong>',
         },
-      ] as EmailRenderRequest[]) {
-        const { html, text } = await sut.renderEmail(request);
+      ];
+
+      for (const req of cases) {
+        const { html, text } = await repo.renderEmail(req);
         expect(html).toContain('<strong>');
         expect(html).not.toContain('src="https://attacker.example/pixel"');
-        expect(text).toContain(value);
+        expect(text).toContain(untrusted);
       }
     });
 
-    it('renders a new-device notice with a trusted account link and a link-free fallback', async () => {
-      const data = {
+    it('renders new-device sign-in notices both with an account link and without a baseUrl', async () => {
+      const baseData = {
         kind: 'new-device' as const,
         device: 'Safari on iOS',
         place: 'Home network',
         time: '2026-11-09T21:30:00.000Z',
       };
-      const linked = await sut.renderEmail({
-        template: EmailTemplate.NEW_SIGN_IN,
-        data: { ...data, baseUrl: 'https://photos.example.com' },
+
+      const withLink = await repo.renderEmail({
+        template: MailTemplate.NEW_SIGN_IN,
+        data: { ...baseData, baseUrl: 'https://photos.example.com' },
       });
-      expect(linked.text).toContain('Safari on iOS');
-      expect(linked.text).toContain('Home network');
-      expect(linked.html).toContain(
+      expect(withLink.text).toContain('Safari on iOS');
+      expect(withLink.text).toContain('Home network');
+      expect(withLink.html).toContain(
         'https://photos.example.com/user-settings?area=privacy&amp;section=authorized-devices',
       );
-      const unlinked = await sut.renderEmail({ template: EmailTemplate.NEW_SIGN_IN, data });
-      expect(unlinked.text).toContain('change your password');
-      expect(unlinked.html).not.toContain('href=');
+
+      const withoutLink = await repo.renderEmail({ template: MailTemplate.NEW_SIGN_IN, data: baseData });
+      expect(withoutLink.text).toContain('change your password');
+      expect(withoutLink.html).not.toContain('href=');
     });
 
-    it('renders the restore drill report, passed and failed (FL-900)', async () => {
-      const data = {
+    it('renders passed and failed restore drill reports (FL-900)', async () => {
+      const drillData = {
         baseUrl: 'https://photos.example.com',
         result: 'passed' as const,
         source: 'Frameleaf Cloud',
@@ -162,91 +180,91 @@ describe(EmailRepository.name, () => {
         stoppedAt: null,
         link: '/user-settings?area=backups&section=restore&drill=abc',
       };
-      const passed = await sut.renderEmail({ template: EmailTemplate.RESTORE_REPORT, data });
-      expect(passed.text).toContain('Your backup works');
-      expect(passed.text).toContain('500 of 500 matched');
-      expect(passed.html).toContain(
+
+      const passedReport = await repo.renderEmail({ template: MailTemplate.RESTORE_REPORT, data: drillData });
+      expect(passedReport.text).toContain('Your backup works');
+      expect(passedReport.text).toContain('500 of 500 matched');
+      expect(passedReport.html).toContain(
         'https://photos.example.com/user-settings?area=backups&amp;section=restore&amp;drill=abc',
       );
-      expect(passed.text).not.toMatch(/immich|pg_restore|job/i);
-      const failed = await sut.renderEmail({
-        template: EmailTemplate.RESTORE_REPORT,
+      expect(passedReport.text).not.toMatch(/immich|pg_restore|job/i);
+
+      const failedReport = await repo.renderEmail({
+        template: MailTemplate.RESTORE_REPORT,
         data: {
-          ...data,
+          ...drillData,
           result: 'failed',
           matched: 0,
           failure: 'The recovery key on this server didn’t unlock the backup.',
           stoppedAt: 'Unlock it with your recovery key',
         },
       });
-      expect(failed.text).toContain('The recovery key on this server didn’t unlock the backup.');
-      expect(failed.text).toContain('Stopped at “Unlock it with your recovery key”');
-      expect(failed.text).toContain('Check the recovery key');
+      expect(failedReport.text).toContain('The recovery key on this server didn’t unlock the backup.');
+      expect(failedReport.text).toContain('Stopped at “Unlock it with your recovery key”');
+      expect(failedReport.text).toContain('Check the recovery key');
     });
 
-    it('should render the email correctly for TEST_EMAIL template', async () => {
-      const request: EmailRenderRequest = {
-        template: EmailTemplate.TEST_EMAIL,
-        data: { displayName: 'Alen Turing', baseUrl: 'http://localhost' },
-        customTemplate: '',
-      };
-
-      const result = await sut.renderEmail(request);
-
-      expect(result.html).toContain('<!DOCTYPE html PUBLIC');
-      expect(result.text).toContain('test email');
-      expect(result.html).toContain('font-size:16px');
-      expect(result.html).toContain('padding:48px');
-      expect(result.html).toContain('Overpass');
-      expect(result.html).toContain('Frameleaf');
-    });
-
-    it('should serve the Frameleaf header logo from the configured server origin', async () => {
-      const result = await sut.renderEmail({
-        template: EmailTemplate.TEST_EMAIL,
-        data: { displayName: 'Alen Turing', baseUrl: 'https://photos.example.com/' },
-        customTemplate: '',
+    it('renders the TEST_EMAIL template with Frameleaf styling and typography', async () => {
+      const rendered = await renderTemplate({
+        template: MailTemplate.TEST_EMAIL,
+        data: { displayName: 'Ada Lovelace', baseUrl: 'http://localhost' },
       });
 
-      expect(result.html).toContain('src="https://photos.example.com/frameleaf/frameleaf-logo-light.png"');
-      expect(result.html).toContain('alt="Frameleaf"');
-      expect(result.html).not.toContain('immich-logo');
-      expect(result.html).not.toContain('raw.githubusercontent.com');
+      expect(rendered.html).toContain('<!DOCTYPE html PUBLIC');
+      expect(rendered.text).toContain('test email');
+      expect(rendered.html).toContain('font-size:16px');
+      expect(rendered.html).toContain('padding:48px');
+      expect(rendered.html).toContain('Overpass');
+      expect(rendered.html).toContain('Frameleaf');
     });
 
-    it('should not use Immich as the product name or link app-store badges', async () => {
-      for (const request of [
-        { template: EmailTemplate.TEST_EMAIL, data: { displayName: 'Alen Turing', baseUrl: 'http://localhost' } },
-        {
-          template: EmailTemplate.WELCOME,
-          data: { displayName: 'Alen Turing', username: 'turing', baseUrl: 'http://localhost' },
-        },
-      ] as EmailRenderRequest[]) {
-        const { html, text } = await sut.renderEmail({ ...request, customTemplate: '' });
+    it('loads the Frameleaf header logo from the configured server baseUrl', async () => {
+      const rendered = await renderTemplate({
+        template: MailTemplate.TEST_EMAIL,
+        data: { displayName: 'Ada Lovelace', baseUrl: 'https://photos.example.com/' },
+      });
 
-        for (const output of [html, text]) {
-          expect(output).not.toMatch(/immich/i);
-          expect(output).not.toContain('play.google.com');
-          expect(output).not.toContain('apps.apple.com');
+      expect(rendered.html).toContain('src="https://photos.example.com/frameleaf/frameleaf-logo-light.png"');
+      expect(rendered.html).toContain('alt="Frameleaf"');
+      expect(rendered.html).not.toContain('immich-logo');
+      expect(rendered.html).not.toContain('raw.githubusercontent.com');
+    });
+
+    it('omits legacy product branding and third-party app-store badges from rendered emails', async () => {
+      const requests: EmailRenderInput[] = [
+        { template: MailTemplate.TEST_EMAIL, data: { displayName: 'Ada Lovelace', baseUrl: 'http://localhost' } },
+        {
+          template: MailTemplate.WELCOME,
+          data: { displayName: 'Ada Lovelace', username: 'lovelace', baseUrl: 'http://localhost' },
+        },
+      ];
+
+      for (const req of requests) {
+        const { html, text } = await renderTemplate(req);
+        for (const content of [html, text]) {
+          expect(content).not.toMatch(/immich/i);
+          expect(content).not.toContain('play.google.com');
+          expect(content).not.toContain('apps.apple.com');
         }
         expect(text).toContain('Frameleaf');
       }
     });
 
-    it('should send no link, and say to open Frameleaf, when the server has no public address (FL-190)', async () => {
-      const album = { albumName: 'Holiday', albumId: '123', recipientName: 'Jane' };
-      for (const [request, notice] of [
-        [{ template: EmailTemplate.TEST_EMAIL, data: { displayName: 'Alen Turing' } }, english.no_link_test],
+    it('omits links and instructs recipients to open Frameleaf when baseUrl is unset (FL-190)', async () => {
+      const albumData = { albumName: 'Holiday', albumId: '123', recipientName: 'Jane' };
+      const cases: Array<[EmailRenderInput, string]> = [
+        [{ template: MailTemplate.TEST_EMAIL, data: { displayName: 'Ada Lovelace' } }, enStrings.no_link_test],
         [
-          { template: EmailTemplate.WELCOME, data: { displayName: 'Alen Turing', username: 'turing' } },
-          english.no_link_sign_in,
+          { template: MailTemplate.WELCOME, data: { displayName: 'Ada Lovelace', username: 'lovelace' } },
+          enStrings.no_link_sign_in,
         ],
-        [{ template: EmailTemplate.ALBUM_INVITE, data: { ...album, senderName: 'John' } }, english.no_link_album],
-        [{ template: EmailTemplate.ALBUM_UPDATE, data: album }, english.no_link_album],
-      ] as [EmailRenderRequest, string][]) {
-        const { html, text } = await sut.renderEmail({ ...request, customTemplate: '' });
+        [{ template: MailTemplate.ALBUM_INVITE, data: { ...albumData, senderName: 'John' } }, enStrings.no_link_album],
+        [{ template: MailTemplate.ALBUM_UPDATE, data: albumData }, enStrings.no_link_album],
+      ];
 
-        expect(text).toContain(notice);
+      for (const [req, expectedNotice] of cases) {
+        const { html, text } = await renderTemplate(req);
+        expect(text).toContain(expectedNotice);
         expect(html).not.toContain('href=');
         expect(html).not.toContain('undefined');
         expect(html).not.toMatch(/immich/i);
@@ -255,20 +273,20 @@ describe(EmailRepository.name, () => {
       }
     });
 
-    it('should drop the {baseUrl} tag from a custom template when the server has no public address (FL-190)', async () => {
-      const { html, text } = await sut.renderEmail({
-        template: EmailTemplate.ALBUM_INVITE,
+    it('strips the {baseUrl} placeholder from custom templates when baseUrl is unset (FL-190)', async () => {
+      const { html, text } = await repo.renderEmail({
+        template: MailTemplate.ALBUM_INVITE,
         data: { albumName: 'Holiday', albumId: '123', recipientName: 'Jane', senderName: 'John' },
         customTemplate: '{senderName} shared {albumName}: {baseUrl}/albums/{albumId}',
       });
 
       expect(text).toContain('John shared Holiday: /albums/123');
       expect(html).not.toContain('{baseUrl}');
-      expect(text).toContain(english.no_link_album);
+      expect(text).toContain(enStrings.no_link_album);
     });
 
-    describe('the emails themselves (FL-426)', () => {
-      const invite = {
+    describe('branding and custom greeting options (FL-426)', () => {
+      const baseInvite = {
         albumName: 'Holiday',
         albumId: '123',
         recipientName: 'Jane',
@@ -276,143 +294,142 @@ describe(EmailRepository.name, () => {
         baseUrl: 'https://photos.example.com',
       };
 
-      it('leaves the Frameleaf name and logo off the top of every email when turned off', async () => {
-        for (const request of [
-          { template: EmailTemplate.TEST_EMAIL, data: { displayName: 'Jane', baseUrl: invite.baseUrl } },
-          { template: EmailTemplate.WELCOME, data: { displayName: 'Jane', username: 'jane', baseUrl: invite.baseUrl } },
-          { template: EmailTemplate.ALBUM_INVITE, data: invite },
-          { template: EmailTemplate.ALBUM_UPDATE, data: invite },
-          { template: EmailTemplate.ITEM_SHARE, data: { ...invite, count: 2, link: `${invite.baseUrl}/sharing` } },
-        ] as EmailRenderRequest[]) {
-          const shown = await sut.renderEmail({ ...request, customTemplate: '' } as EmailRenderRequest);
-          expect(shown.html).toContain('frameleaf-logo-light.png');
+      it('hides Frameleaf header branding across templates when showBranding is false', async () => {
+        const requests: EmailRenderInput[] = [
+          { template: MailTemplate.TEST_EMAIL, data: { displayName: 'Jane', baseUrl: baseInvite.baseUrl } },
+          {
+            template: MailTemplate.WELCOME,
+            data: { displayName: 'Jane', username: 'jane', baseUrl: baseInvite.baseUrl },
+          },
+          { template: MailTemplate.ALBUM_INVITE, data: baseInvite },
+          { template: MailTemplate.ALBUM_UPDATE, data: baseInvite },
+          {
+            template: MailTemplate.ITEM_SHARE,
+            data: { ...baseInvite, count: 2, link: `${baseInvite.baseUrl}/sharing` },
+          },
+        ];
 
-          const hidden = await sut.renderEmail({
-            ...request,
-            data: { ...request.data, showBranding: false },
-            customTemplate: '',
-          } as EmailRenderRequest);
-          expect(hidden.html).not.toContain('frameleaf-logo-light.png');
-          expect(hidden.html).not.toContain('alt="Frameleaf"');
+        for (const req of requests) {
+          const withBranding = await renderTemplate(req);
+          expect(withBranding.html).toContain('frameleaf-logo-light.png');
+
+          const withoutBranding = await renderTemplate({
+            ...req,
+            data: { ...req.data, showBranding: false },
+          } as EmailRenderInput);
+          expect(withoutBranding.html).not.toContain('frameleaf-logo-light.png');
+          expect(withoutBranding.html).not.toContain('alt="Frameleaf"');
         }
 
-        const noAddress = await sut.renderEmail({
-          template: EmailTemplate.TEST_EMAIL,
+        const unbrandedNoUrl = await renderTemplate({
+          template: MailTemplate.TEST_EMAIL,
           data: { displayName: 'Jane', showBranding: false },
-          customTemplate: '',
         });
-        expect(noAddress.html).not.toContain('text-2xl');
+        expect(unbrandedNoUrl.html).not.toContain('text-2xl');
       });
 
-      it('opens an invitation with its own first line, as plain text with the names filled in', async () => {
+      it('interpolates a custom firstLine as escaped plain text for invitations and item shares', async () => {
         const firstLine = 'Hi {recipientName}, <b>{senderName}</b> has  something\nfor you';
-        for (const request of [
-          { template: EmailTemplate.ALBUM_INVITE, data: { ...invite, firstLine } },
-          { template: EmailTemplate.ITEM_SHARE, data: { ...invite, count: 1, firstLine } },
-        ] as EmailRenderRequest[]) {
-          const { html, text } = await sut.renderEmail({ ...request, customTemplate: '' });
+        const requests: EmailRenderInput[] = [
+          { template: MailTemplate.ALBUM_INVITE, data: { ...baseInvite, firstLine } },
+          { template: MailTemplate.ITEM_SHARE, data: { ...baseInvite, count: 1, firstLine } },
+        ];
+
+        for (const req of requests) {
+          const { html, text } = await renderTemplate(req);
           expect(text).toContain('Hi Jane, <b>John</b> has something for you');
           expect(html).toContain('&lt;b&gt;John&lt;/b&gt;');
           expect(text).not.toContain('Hey Jane!');
         }
       });
 
-      it('keeps the standard greeting without a first line, and an own invitation wording as written', async () => {
-        const standard = await sut.renderEmail({
-          template: EmailTemplate.ALBUM_INVITE,
-          data: { ...invite, firstLine: ' \n ' },
-          customTemplate: '',
+      it('falls back to the standard greeting for blank firstLine and lets customTemplate take precedence', async () => {
+        const blankFirstLine = await renderTemplate({
+          template: MailTemplate.ALBUM_INVITE,
+          data: { ...baseInvite, firstLine: ' \n ' },
         });
-        expect(standard.text).toContain('Hey Jane!');
+        expect(blankFirstLine.text).toContain('Hey Jane!');
 
-        const own = await sut.renderEmail({
-          template: EmailTemplate.ALBUM_INVITE,
-          data: { ...invite, firstLine: 'Hi there' },
+        const customBody = await repo.renderEmail({
+          template: MailTemplate.ALBUM_INVITE,
+          data: { ...baseInvite, firstLine: 'Hi there' },
           customTemplate: 'Dear {recipientName}, see {albumName}',
         });
-        expect(own.text).toContain('Dear Jane, see Holiday');
-        expect(own.text).not.toContain('Hi there');
+        expect(customBody.text).toContain('Dear Jane, see Holiday');
+        expect(customBody.text).not.toContain('Hi there');
       });
     });
 
-    it('should render the email correctly for WELCOME template', async () => {
-      const request: EmailRenderRequest = {
-        template: EmailTemplate.WELCOME,
-        data: { displayName: 'Alen Turing', username: 'turing', baseUrl: 'http://localhost' },
-        customTemplate: '',
-      };
+    it('renders the WELCOME template', async () => {
+      const rendered = await renderTemplate({
+        template: MailTemplate.WELCOME,
+        data: { displayName: 'Ada Lovelace', username: 'lovelace', baseUrl: 'http://localhost' },
+      });
 
-      const result = await sut.renderEmail(request);
-
-      expect(result.html).toContain('<!DOCTYPE html PUBLIC');
-      expect(result.text).toContain('A new account has been created for you');
+      expect(rendered.html).toContain('<!DOCTYPE html PUBLIC');
+      expect(rendered.text).toContain('A new account has been created for you');
     });
 
-    it('should render the email correctly for ALBUM_INVITE template', async () => {
-      const request: EmailRenderRequest = {
-        template: EmailTemplate.ALBUM_INVITE,
-        data: {
-          albumName: 'Vacation',
-          albumId: '123',
-          senderName: 'John',
-          recipientName: 'Jane',
-          baseUrl: 'http://localhost',
-        },
-        customTemplate: '',
+    it('renders the ALBUM_INVITE template', async () => {
+      const invitePayload = {
+        albumName: 'Summer Trip',
+        albumId: 'album-99',
+        senderName: 'Sam',
+        recipientName: 'Alex',
+        baseUrl: 'http://localhost',
       };
+      const rendered = await renderTemplate({ template: MailTemplate.ALBUM_INVITE, data: invitePayload });
 
-      const result = await sut.renderEmail(request);
-
-      expect(result.html).toContain('<!DOCTYPE html PUBLIC');
-      expect(result.text).toContain('Vacation');
+      expect(rendered.html).toContain('<!DOCTYPE html PUBLIC');
+      expect(rendered.text).toContain('Summer Trip');
     });
 
-    it('should render the email correctly for ALBUM_UPDATE template', async () => {
-      const request: EmailRenderRequest = {
-        template: EmailTemplate.ALBUM_UPDATE,
-        data: { albumName: 'Holiday', albumId: '123', recipientName: 'Jane', baseUrl: 'http://localhost' },
-        customTemplate: '',
+    it('renders the ALBUM_UPDATE template', async () => {
+      const updatePayload = {
+        albumName: 'Winter Break',
+        albumId: 'album-42',
+        recipientName: 'Alex',
+        baseUrl: 'http://localhost',
       };
+      const rendered = await renderTemplate({ template: MailTemplate.ALBUM_UPDATE, data: updatePayload });
 
-      const result = await sut.renderEmail(request);
-
-      expect(result.html).toContain('<!DOCTYPE html PUBLIC');
-      expect(result.text).toContain('Holiday');
+      expect(rendered.html).toContain('<!DOCTYPE html PUBLIC');
+      expect(rendered.text).toContain('Winter Break');
     });
 
-    describe('in the recipient’s language (FL-1437)', () => {
-      const catalogues: Record<string, Record<string, string>> = translations;
-      const data = { baseUrl: undefined, displayName: 'Alice', showBranding: true };
+    describe('localized email catalogues (FL-1437)', () => {
+      const catalogues: Record<string, Record<string, string>> = localeStrings;
+      const basePayload = { baseUrl: undefined, displayName: 'Alice', showBranding: true };
 
-      it('writes the email in a shipped language, and in English for any other', async () => {
-        const french = await sut.renderEmail({
-          template: EmailTemplate.TEST_EMAIL,
-          data: { ...data, locale: 'fr' },
-          customTemplate: '',
+      it('renders emails in a supported locale and falls back to English otherwise', async () => {
+        const french = await renderTemplate({
+          template: MailTemplate.TEST_EMAIL,
+          data: { ...basePayload, locale: 'fr' },
         });
         expect(french.html).toContain('lang="fr"');
         expect(french.text).toContain(catalogues.fr.test_body);
-        expect(french.text).not.toContain(english.test_body);
+        expect(french.text).not.toContain(enStrings.test_body);
 
-        for (const locale of ['ja', 'fr-CA', 'not a locale', undefined]) {
-          const fallback = await sut.renderEmail({
-            template: EmailTemplate.TEST_EMAIL,
-            data: { ...data, locale },
-            customTemplate: '',
+        for (const unsupportedLocale of ['ja', 'fr-CA', 'not a locale', undefined]) {
+          const fallback = await renderTemplate({
+            template: MailTemplate.TEST_EMAIL,
+            data: { ...basePayload, locale: unsupportedLocale },
           });
           expect(fallback.html).toContain('lang="en"');
-          expect(fallback.text).toContain(english.test_body);
+          expect(fallback.text).toContain(enStrings.test_body);
         }
       });
 
       it.each(['fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'nb-NO'])(
-        '%s has every message, with the placeholders of the English',
+        'provides non-empty translations with matching placeholders for locale %s',
         (locale) => {
-          const placeholders = (text: string) => Array.from(text.matchAll(/\{(\w+)\}/g), ([, name]) => name).sort();
-          for (const [key, source] of Object.entries(english)) {
-            const translated = catalogues[locale]?.[key] ?? '';
-            expect(translated.trim(), `${locale}.${key}`).not.toBe('');
-            expect(placeholders(translated), `${locale}.${key}`).toEqual(placeholders(source));
+          const extractPlaceholders = (message: string) =>
+            Array.from(message.matchAll(/\{(\w+)\}/g), ([, name]) => name).sort();
+
+          for (const [key, sourceText] of Object.entries(enStrings)) {
+            const localizedText = catalogues[locale]?.[key] ?? '';
+            expect(localizedText.trim(), `${locale}.${key}`).not.toBe('');
+            expect(extractPlaceholders(localizedText), `${locale}.${key}`).toEqual(extractPlaceholders(sourceText));
           }
         },
       );

@@ -5,88 +5,93 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const REQUEST_TYPES = [SyncRequestType.MemoryToAssetsV1];
+const completeEvent = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
-};
+let sharedDb: Kysely<DB>;
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncEntityType.MemoryToAssetV1, () => {
-  it('should detect and sync a memory to asset relation', async () => {
-    const { auth, user, ctx } = await setup();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    const { memory } = await ctx.newMemory({ ownerId: user.id });
-    await ctx.newMemoryAsset({ memoryId: memory.id, assetId: asset.id });
+const createHarness = async (database: Kysely<DB> = sharedDb) => {
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
+  const memories = context.get(MemoryRepository);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.MemoryToAssetsV1]);
-    expect(response).toEqual([
+  const linkAssetToMemory = async (ownerId: string) => {
+    const { asset } = await context.newAsset({ ownerId });
+    const { memory } = await context.newMemory({ ownerId });
+    await context.newMemoryAsset({ memoryId: memory.id, assetId: asset.id });
+    return { asset, memory };
+  };
+
+  return { context, auth, user, session, memories, linkAssetToMemory };
+};
+
+describe('memory-to-asset relation synchronization (MemoryToAssetV1)', () => {
+  it('streams a newly created memory-asset association and advances checkpoint on ack', async () => {
+    const { context, auth, user, linkAssetToMemory } = await createHarness();
+    const { asset, memory } = await linkAssetToMemory(user.id);
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.MemoryToAssetV1,
         data: {
           memoryId: memory.id,
           assetId: asset.id,
         },
-        type: 'MemoryToAssetV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoryToAssetsV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should detect and sync a deleted memory to asset relation', async () => {
-    const { auth, user, ctx } = await setup();
-    const memoryRepo = ctx.get(MemoryRepository);
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    const { memory } = await ctx.newMemory({ ownerId: user.id });
-    await ctx.newMemoryAsset({ memoryId: memory.id, assetId: asset.id });
-    await ctx.syncStream(auth, [SyncRequestType.MemoryToAssetsV1]);
-    await memoryRepo.removeAssetIds(memory.id, [asset.id]);
+  it('streams a delete event after an asset is detached from a memory', async () => {
+    const { context, auth, user, memories, linkAssetToMemory } = await createHarness();
+    const { asset, memory } = await linkAssetToMemory(user.id);
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.MemoryToAssetsV1]);
-    expect(response).toEqual([
+    await context.syncStream(auth, REQUEST_TYPES);
+    await memories.removeAssetIds(memory.id, [asset.id]);
+
+    const events = await context.syncStream(auth, REQUEST_TYPES);
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.MemoryToAssetDeleteV1,
         data: {
           assetId: asset.id,
           memoryId: memory.id,
         },
-        type: 'MemoryToAssetDeleteV1',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoryToAssetsV1]);
+    await context.syncAckAll(auth, events);
+    await context.assertSyncIsComplete(auth, REQUEST_TYPES);
   });
 
-  it('should not sync a memory to asset relation or delete for an unrelated user', async () => {
-    const { auth, ctx } = await setup();
-    const memoryRepo = ctx.get(MemoryRepository);
-    const { auth: auth2, user: user2 } = await ctx.newSyncAuthUser();
-    const { asset } = await ctx.newAsset({ ownerId: user2.id });
-    const { memory } = await ctx.newMemory({ ownerId: user2.id });
-    await ctx.newMemoryAsset({ memoryId: memory.id, assetId: asset.id });
+  it('isolates memory-asset creations and removals from other accounts', async () => {
+    const { context, auth: observerAuth, memories, linkAssetToMemory } = await createHarness();
+    const { auth: ownerAuth, user: owner } = await context.newSyncAuthUser();
+    const { asset, memory } = await linkAssetToMemory(owner.id);
 
-    expect(await ctx.syncStream(auth2, [SyncRequestType.MemoryToAssetsV1])).toEqual([
+    expect(await context.syncStream(ownerAuth, REQUEST_TYPES)).toEqual([
       expect.objectContaining({ type: SyncEntityType.MemoryToAssetV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoryToAssetsV1]);
+    await context.assertSyncIsComplete(observerAuth, REQUEST_TYPES);
 
-    await memoryRepo.removeAssetIds(memory.id, [asset.id]);
+    await memories.removeAssetIds(memory.id, [asset.id]);
 
-    expect(await ctx.syncStream(auth2, [SyncRequestType.MemoryToAssetsV1])).toEqual([
+    expect(await context.syncStream(ownerAuth, REQUEST_TYPES)).toEqual([
       expect.objectContaining({ type: SyncEntityType.MemoryToAssetDeleteV1 }),
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeEvent(),
     ]);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.MemoryToAssetsV1]);
+    await context.assertSyncIsComplete(observerAuth, REQUEST_TYPES);
   });
 });

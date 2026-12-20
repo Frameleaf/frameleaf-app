@@ -2,7 +2,6 @@ import { BadRequestException, Body, Controller, Get, Post, Res } from '@nestjs/c
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { LoginDetails } from 'src/services/auth.service.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   MaintenanceAuthDto,
@@ -13,7 +12,7 @@ import {
 } from 'src/dtos/maintenance.dto.js';
 import { ApiTag, AuthCookie, MaintenanceAction, Permission } from 'src/enum.js';
 import { Auth, Authenticated, GetLoginDetails } from 'src/middleware/auth.guard.js';
-import { AuthService } from 'src/services/auth.service.js';
+import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
 import { MaintenanceService } from 'src/services/maintenance.service.js';
 import { respondWithCookie } from 'src/utils/response.js';
 
@@ -21,9 +20,13 @@ import { respondWithCookie } from 'src/utils/response.js';
 @Controller('admin/maintenance')
 export class MaintenanceController {
   constructor(
-    private service: MaintenanceService,
-    private authService: AuthService,
+    private readonly maintenanceService: MaintenanceService,
+    private readonly authService: AuthService,
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Status & Diagnostics
+  // ---------------------------------------------------------------------------
 
   @Get('status')
   @Endpoint({
@@ -33,7 +36,7 @@ export class MaintenanceController {
   })
   @Authenticated({ public: true })
   getMaintenanceStatus(): MaintenanceStatusResponseDto {
-    return this.service.getMaintenanceStatus();
+    return this.maintenanceService.getMaintenanceStatus();
   }
 
   @Get('detect-install')
@@ -44,8 +47,12 @@ export class MaintenanceController {
   })
   @Authenticated({ permission: Permission.Maintenance, admin: true })
   detectPriorInstall(): Promise<MaintenanceDetectInstallResponseDto> {
-    return this.service.detectPriorInstall();
+    return this.maintenanceService.detectPriorInstall();
   }
+
+  // ---------------------------------------------------------------------------
+  // Maintenance Session & Mode Control
+  // ---------------------------------------------------------------------------
 
   @Post('login')
   @Endpoint({
@@ -54,7 +61,7 @@ export class MaintenanceController {
     history: new HistoryBuilder().added('v2.3.0').alpha('v2.3.0'),
   })
   @Authenticated({ public: true })
-  maintenanceLogin(@Body() _dto: MaintenanceLoginDto): MaintenanceAuthDto {
+  maintenanceLogin(@Body() _body: MaintenanceLoginDto): MaintenanceAuthDto {
     throw new BadRequestException('Not in maintenance mode');
   }
 
@@ -67,20 +74,25 @@ export class MaintenanceController {
   @Authenticated({ permission: Permission.Maintenance, admin: true })
   async setMaintenanceMode(
     @Auth() auth: AuthDto,
-    @Body() dto: SetMaintenanceModeDto,
+    @Body() body: SetMaintenanceModeDto,
     @GetLoginDetails() loginDetails: LoginDetails,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    if (dto.action === MaintenanceAction.End) {
+    if (body.action === MaintenanceAction.End) {
       return;
     }
-    // maintenance can lead to restoring a backup, which replaces the whole database: confirmed recently before
-    // any maintenance authority is issued (Start and SelectDatabaseRestore included)
-    await this.authService.requireConfirmedRecently(auth, dto.confirmation, loginDetails);
 
-    // the confirmation is checked above and never stored with the maintenance action
-    const { confirmation: _confirmation, ...action } = dto;
-    const { jwt } = await this.service.startMaintenance(action as SetMaintenanceModeDto, auth.user.name);
+    // Require recent re-authentication before issuing maintenance credentials
+    // since maintenance actions can initiate full database restoration.
+    await this.authService.requireConfirmedRecently(auth, body.confirmation, loginDetails);
+
+    // Strip the ephemeral confirmation payload before forwarding the action.
+    const { confirmation: _confirmation, ...maintenancePayload } = body;
+    const { jwt } = await this.maintenanceService.startMaintenance(
+      maintenancePayload as SetMaintenanceModeDto,
+      auth.user.name,
+    );
+
     return respondWithCookie(res, undefined, {
       isSecure: loginDetails.isSecure,
       values: [{ key: AuthCookie.MaintenanceToken, value: jwt }],

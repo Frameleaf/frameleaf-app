@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { getAssetPlaybackUrl, getAssetUrl } from '$lib/utils';
   import type { AssetResponseDto } from '@frameleaf/sdk';
   import { LoadingSpinner } from '@frameleaf/ui';
   import { t } from 'svelte-i18n';
   import { motionFade } from '$lib/frameleaf/motion';
   import { isStitchedVideoProjection } from '$lib/frameleaf/viewer-media';
+  import { getAssetPlaybackUrl, getAssetUrl } from '$lib/utils';
 
   interface Props {
     asset: AssetResponseDto;
@@ -13,29 +13,34 @@
 
   const { asset, projectionType = asset.exifInfo?.projectionType }: Props = $props();
 
-  // FL-968: a raw 360° original (two fisheye circles, a GoPro cubemap) only looks right stitched, so
-  // the playback copy is the only resolution offered; zooming in must not swap to the raw file.
-  const originalPanorama = $derived(
-    isStitchedVideoProjection(projectionType) ? undefined : { source: getAssetUrl({ asset, forceOriginal: true })! },
-  );
+  const playbackPanorama = $derived({ source: getAssetPlaybackUrl({ id: asset.id }) });
 
-  const modules = Promise.all([
-    import('./PhotoSphereViewerAdapter.svelte').then((module) => module.default),
-    import('@photo-sphere-viewer/equirectangular-video-adapter').then((module) => module.EquirectangularVideoAdapter),
-    import('@photo-sphere-viewer/video-plugin').then((module) => module.VideoPlugin),
+  // Stitched 360 projections (dual fisheye, equirectangular cubemap) must stay on the stitched playback stream.
+  const originalPanorama = $derived.by(() => {
+    if (isStitchedVideoProjection(projectionType)) {
+      return undefined;
+    }
+    const source = getAssetUrl({ asset, forceOriginal: true });
+    return source ? { source } : undefined;
+  });
+
+  const viewerBundle = Promise.all([
+    import('./PhotoSphereViewerAdapter.svelte').then((mod) => mod.default),
+    import('@photo-sphere-viewer/equirectangular-video-adapter').then((mod) => mod.EquirectangularVideoAdapter),
+    import('@photo-sphere-viewer/video-plugin').then((mod) => mod.VideoPlugin),
     import('@photo-sphere-viewer/video-plugin/index.css'),
   ]);
 </script>
 
 <div transition:motionFade={{ duration: 150 }} class="flex h-full place-content-center place-items-center select-none">
-  {#await modules}
+  {#await viewerBundle}
     <LoadingSpinner />
-  {:then [PhotoSphereViewer, adapter, videoPlugin]}
+  {:then [PhotoSphereViewer, videoAdapter, videoPlugin]}
     <PhotoSphereViewer
-      panorama={{ source: getAssetPlaybackUrl({ id: asset.id }) }}
+      panorama={playbackPanorama}
       {originalPanorama}
+      adapter={videoAdapter}
       plugins={[videoPlugin]}
-      {adapter}
       navbar
     />
   {:catch}

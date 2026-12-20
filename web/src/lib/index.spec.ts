@@ -1,21 +1,55 @@
 import { DateTime } from 'luxon';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanClass, getHeatmapRange, isDefined } from '$lib';
 
+describe('isDefined', () => {
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+  ])('returns false when given %s', (_label, candidate) => {
+    expect(isDefined(candidate)).toBe(false);
+  });
+
+  it.each([0, 1, 2, true, false, {}, 'foo', 'bar', []])('returns true for defined value %j', (candidate) => {
+    expect(isDefined(candidate)).toBe(true);
+  });
+});
+
+describe('getHeatmapRange', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    '2024-01-01T00:05:00Z',
+    '2024-02-29T23:59:00Z',
+    '2024-03-10T09:30:00Z',
+    '2024-11-03T07:30:00Z',
+    '2025-01-05T00:00:00Z',
+  ])('retains UTC calendar boundaries at %s', (now) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(now));
+    const range = getHeatmapRange();
+    const from = DateTime.fromISO(range.$from, { zone: 'UTC' });
+    const to = DateTime.fromISO(range.to, { zone: 'UTC' });
+    expect(Object.keys(range)).toEqual(['$from', 'to']);
+    expect(to.toISODate()).toBe(now.slice(0, 10));
+    expect(from.weekday).toBe(7);
+    expect(to.diff(from, 'days').days).toBeGreaterThanOrEqual(356);
+    expect(to.diff(from, 'days').days).toBeLessThanOrEqual(362);
+  });
+});
+
 describe('cleanClass', () => {
-  it('should return a string of class names', () => {
-    expect(cleanClass('class1', 'class2', 'class3')).toBe('class1 class2 class3');
-  });
-
-  it('should filter out undefined, null, and false values', () => {
-    expect(cleanClass('class1', undefined, 'class2', null, 'class3', false)).toBe('class1 class2 class3');
-  });
-
-  it('should unnest arrays', () => {
-    expect(cleanClass('class1', ['class2', 'class3'])).toBe('class1 class2 class3');
-  });
-
-  it('should unnest doubly nested arrays', () => {
-    expect(cleanClass('class1', [['class2a', 'class2b'], 'class3'])).toBe('class1 class2a class2b class3');
+  it.each([
+    ['joins plain class names', ['class1', 'class2', 'class3'], 'class1 class2 class3'],
+    [
+      'drops undefined, null, and false',
+      ['class1', undefined, 'class2', null, 'class3', false],
+      'class1 class2 class3',
+    ],
+    ['flattens single-nested arrays', ['class1', ['class2', 'class3']], 'class1 class2 class3'],
+    ['flattens doubly-nested arrays', ['class1', [['class2a', 'class2b'], 'class3']], 'class1 class2a class2b class3'],
+  ])('%s', (_label, inputs, expected) => {
+    expect(cleanClass(...inputs)).toBe(expected);
   });
 
   it('keeps nested order and Tailwind conflict resolution without mutating input', () => {
@@ -80,44 +114,5 @@ describe('cleanClass', () => {
       },
     });
     expect(() => cleanClass(['font-bold', values])).toThrow(failure);
-  });
-});
-
-describe('isDefined', () => {
-  it('should return false for null', () => {
-    expect(isDefined(null)).toBe(false);
-  });
-
-  it('should return false for undefined', () => {
-    expect(isDefined(undefined)).toBe(false);
-  });
-
-  it('should return true for everything else', () => {
-    for (const value of [0, 1, 2, true, false, {}, 'foo', 'bar', []]) {
-      expect(isDefined(value)).toBe(true);
-    }
-  });
-});
-
-describe('getHeatmapRange', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it.each([
-    '2024-01-01T00:05:00Z',
-    '2024-02-29T23:59:00Z',
-    '2024-03-10T09:30:00Z',
-    '2024-11-03T07:30:00Z',
-    '2025-01-05T00:00:00Z',
-  ])('retains UTC calendar boundaries at %s', (now) => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(now));
-    const range = getHeatmapRange();
-    const from = DateTime.fromISO(range.$from, { zone: 'UTC' });
-    const to = DateTime.fromISO(range.to, { zone: 'UTC' });
-    expect(Object.keys(range)).toEqual(['$from', 'to']);
-    expect(to.toISODate()).toBe(now.slice(0, 10));
-    expect(from.weekday).toBe(7);
-    expect(to.diff(from, 'days').days).toBeGreaterThanOrEqual(356);
-    expect(to.diff(from, 'days').days).toBeLessThanOrEqual(362);
   });
 });

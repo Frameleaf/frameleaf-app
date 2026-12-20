@@ -1,70 +1,79 @@
-import { Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
+import type { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
+import type { UserTable } from 'src/schema/tables/user.table.js';
+import type { UserLike } from 'test/factories/types.js';
 import { UserStatus } from 'src/enum.js';
-import { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
-import { UserTable } from 'src/schema/tables/user.table.js';
-import { UserLike } from 'test/factories/types.js';
 import { newDate, newUuid, newUuidV7 } from 'test/small.factory.js';
 
+type UserRowWithEmail = Selectable<UserTable> & { email: string };
+type UserMetadataEntryInput = Partial<Selectable<UserMetadataTable>> &
+  Pick<Selectable<UserMetadataTable>, 'key' | 'value'>;
+
+function createUserRow(overrides: UserLike): UserRowWithEmail {
+  return {
+    id: newUuid(),
+    clusterGroupId: newUuid(),
+    email: 'test@example.com',
+    username: null,
+    name: 'Test User',
+    password: '',
+    pinCode: null,
+    oauthId: null,
+    isAdmin: false,
+    accountKind: 'standard',
+    status: UserStatus.Active,
+    shouldChangePassword: false,
+    uploadsPaused: false,
+    importClaimPending: false,
+    importOperationId: null,
+    passwordLinkHash: null,
+    passwordLinkExpiresAt: null,
+    accessEndsAt: null,
+    avatarColor: null,
+    profileImagePath: '',
+    profileImageAssetId: null,
+    profileChangedAt: newDate(),
+    storageLabel: null,
+    quotaSizeInBytes: null,
+    quotaUsageInBytes: 0,
+    createdAt: newDate(),
+    updatedAt: newDate(),
+    deletedAt: null,
+    updateId: newUuidV7(),
+    ...overrides,
+  };
+}
+
 export class UserFactory {
-  #metadata: Selectable<UserMetadataTable>[] = [];
+  readonly #row: UserRowWithEmail;
+  #metadataRows: Selectable<UserMetadataTable>[] = [];
 
-  /** FL-790: reads send an account without email as an empty string, so a built user always has one. */
-  private constructor(private value: Selectable<UserTable> & { email: string }) {}
-
-  static create(dto: UserLike = {}) {
-    return UserFactory.from(dto).build();
+  private constructor(row: UserRowWithEmail) {
+    this.#row = row;
   }
 
-  static from(dto: UserLike = {}) {
-    return new UserFactory({
-      id: newUuid(),
-      clusterGroupId: newUuid(),
-      email: 'test@example.com',
-      password: '',
-      pinCode: null,
-      createdAt: newDate(),
-      profileImagePath: '',
-      profileImageAssetId: null,
-      isAdmin: false,
-      shouldChangePassword: false,
-      avatarColor: null,
-      deletedAt: null,
-      oauthId: null,
-      updatedAt: newDate(),
-      storageLabel: null,
-      name: 'Test User',
-      quotaSizeInBytes: null,
-      quotaUsageInBytes: 0,
-      status: UserStatus.Active,
-      profileChangedAt: newDate(),
-      updateId: newUuidV7(),
-      uploadsPaused: false,
-      importClaimPending: false,
-      importOperationId: null,
-      passwordLinkHash: null,
-      passwordLinkExpiresAt: null,
-      username: null,
-      accountKind: 'standard',
-      accessEndsAt: null,
-      ...dto,
-    });
+  static from(overrides: UserLike = {}): UserFactory {
+    return new UserFactory(createUserRow(overrides));
   }
 
-  metadata(dto: Partial<Selectable<UserMetadataTable>> & Pick<Selectable<UserMetadataTable>, 'key' | 'value'>) {
-    this.#metadata.push({
+  static create(overrides: UserLike = {}) {
+    return UserFactory.from(overrides).build();
+  }
+
+  metadata(entry: UserMetadataEntryInput): this {
+    this.#metadataRows.push({
       updatedAt: newDate(),
       updateId: newUuid(),
-      ...dto,
-      userId: this.value.id,
+      ...entry,
+      userId: this.#row.id,
     });
-
     return this;
   }
 
   build() {
     return {
-      ...this.value,
-      metadata: this.#metadata,
+      ...this.#row,
+      metadata: this.#metadataRows,
     };
   }
 }

@@ -20,19 +20,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Faces)
 @Controller('faces')
 export class FaceController {
-  constructor(private service: PersonService) {}
+  constructor(private readonly personService: PersonService) {}
 
-  @Post()
-  @Authenticated({ permission: Permission.FaceCreate })
-  @Endpoint({
-    summary: 'Create a face',
-    description:
-      'Create a new face that has not been discovered by facial recognition. The content of the bounding box is considered a face.',
-    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
-  })
-  createFace(@Auth() auth: AuthDto, @Body() dto: AssetFaceCreateDto): Promise<AssetFaceResponseDto> {
-    return this.service.createFace(auth, dto);
-  }
+  // =========================================================================
+  // Face Listing & Source Revision Queries
+  // =========================================================================
 
   @Get('source')
   @Authenticated({ permission: Permission.FaceRead })
@@ -42,8 +34,8 @@ export class FaceController {
       'Retrieve the revision of the image faces are drawn on. Send it back as expectedSourceRevision when creating or moving a face; it changes when the image, its orientation or its edits change.',
     history: new HistoryBuilder().added('v3.2.1'),
   })
-  getFaceSource(@Auth() auth: AuthDto, @Query() dto: FaceDto): Promise<AssetFaceSourceResponseDto> {
-    return this.service.getFaceSource(auth, dto);
+  getFaceSource(@Auth() auth: AuthDto, @Query() query: FaceDto): Promise<AssetFaceSourceResponseDto> {
+    return this.personService.getFaceSource(auth, query);
   }
 
   @Get()
@@ -53,8 +45,24 @@ export class FaceController {
     description: 'Retrieve all faces belonging to an asset.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getFaces(@Auth() auth: AuthDto, @Query() dto: FaceSearchDto): Promise<AssetFaceResponseDto[]> {
-    return this.service.getFacesById(auth, dto);
+  getFaces(@Auth() auth: AuthDto, @Query() query: FaceSearchDto): Promise<AssetFaceResponseDto[]> {
+    return this.personService.getFacesById(auth, query);
+  }
+
+  // =========================================================================
+  // Face Creation, Assignment, Corrections & Removal
+  // =========================================================================
+
+  @Post()
+  @Authenticated({ permission: Permission.FaceCreate })
+  @Endpoint({
+    summary: 'Create a face',
+    description:
+      'Create a new face that has not been discovered by facial recognition. The content of the bounding box is considered a face.',
+    history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
+  })
+  createFace(@Auth() auth: AuthDto, @Body() payload: AssetFaceCreateDto): Promise<AssetFaceResponseDto> {
+    return this.personService.createFace(auth, payload);
   }
 
   @Put(':id')
@@ -66,10 +74,10 @@ export class FaceController {
   })
   reassignFacesById(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: FaceDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: FaceDto,
   ): Promise<PersonResponseDto> {
-    return this.service.reassignFacesById(auth, id, dto);
+    return this.personService.reassignFacesById(auth, params.id, payload);
   }
 
   @Patch(':id')
@@ -82,10 +90,10 @@ export class FaceController {
   })
   correctFace(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: AssetFaceCorrectionDto,
+    @Param() params: UUIDParamDto,
+    @Body() payload: AssetFaceCorrectionDto,
   ): Promise<AssetFaceResponseDto> {
-    return this.service.correctFace(auth, id, dto);
+    return this.personService.correctFace(auth, params.id, payload);
   }
 
   @Delete(':id')
@@ -96,7 +104,7 @@ export class FaceController {
     description: 'Delete a face identified by the id. Optionally can be force deleted.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteFace(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Body() dto: AssetFaceDeleteDto): Promise<void> {
-    return this.service.deleteFace(auth, id, dto);
+  deleteFace(@Auth() auth: AuthDto, @Param() params: UUIDParamDto, @Body() payload: AssetFaceDeleteDto): Promise<void> {
+    return this.personService.deleteFace(auth, params.id, payload);
   }
 }

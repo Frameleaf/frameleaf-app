@@ -1,677 +1,649 @@
 import { cloneDeep } from 'lodash-es';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { QueueExecution } from 'src/queue/types.js';
-import { SystemConfig } from 'src/dtos/config.dto.js';
 import { AssetFileType, AssetVisibility, FrameleafWorker, JobName, JobStatus, MlWorkload } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable } from 'src/queue/dependency.js';
 import { CustomClipModelRefusedError } from 'src/repositories/machine-learning.repository.js';
 import { SmartInfoService } from 'src/services/smart-info.service.js';
 import { CUSTOM_CLIP_MODELS_KEY } from 'src/types.js';
-import { getCLIPModelInfo } from 'src/utils/misc.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
+import * as miscUtilsMod from 'src/utils/misc.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
-import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
+import * as configStubMod from 'test/fixtures/system-config.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-describe(SmartInfoService.name, () => {
-  let sut: SmartInfoService;
-  let mocks: ServiceMocks;
+const { getCLIPModelInfo } = miscUtilsMod;
+const { AssetFactory } = assetFactoryMod;
+const { systemConfigStub } = configStubMod;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(SmartInfoService));
+const emptyOldConfig = {} as SystemConfig;
+const clipConfig = (modelName: string) =>
+  ({ machineLearning: { enabled: true, clip: { enabled: true, modelName } } }) as SystemConfig;
 
-    mocks.asset.getByIds.mockResolvedValue([AssetFactory.create()]);
-    mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
-  });
+const stubCloudRouteFallback = (deps: ServiceMocks) => {
+  deps.mlDestination.getById.mockImplementation((id) =>
+    Promise.resolve(
+      id === mlDestinationStub.local.id ? mlDestinationStub.local : mlDestinationStub.frameleafCloudConsented,
+    ),
+  );
+  deps.mlDestination.getRoute.mockResolvedValue({
+    workload: MlWorkload.Clip,
+    destinationId: mlDestinationStub.frameleafCloudConsented.id,
+    modelId: null,
+    updatedAt: new Date(),
+  } as never);
+  deps.mlDestination.getAll.mockResolvedValue([mlDestinationStub.frameleafCloudConsented, mlDestinationStub.local]);
+};
 
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
+describe('SmartInfoService', suiteBlock_1);
+function suiteBlock_1() {
+  let service: SmartInfoService;
+  let deps: ServiceMocks;
 
-  it('reconsiders landmark recognition after image embeddings are available', async () => {
-    const asset = { id: 'asset', ownerId: 'owner', visibility: AssetVisibility.Timeline };
-    mocks.assetJob.getForClipEncoding.mockResolvedValue(asset as never);
-    mocks.search.getEmbedding.mockResolvedValue({
-      assetId: asset.id,
-      embedding: '[1]',
-      producerModelKey: 'producer',
-    } as never);
-    await sut.handlePostprocessClip({ id: asset.id });
-    expect(mocks.job.queue).toHaveBeenCalledWith({
-      name: JobName.LandmarkInfer,
-      data: { id: asset.id, trigger: 'embedding' },
-    });
-  });
+  const initHarness = () => {
+    const harness = newTestService(SmartInfoService);
+    service = harness.sut;
+    deps = harness.mocks;
+    deps.asset.getByIds.mockResolvedValue([AssetFactory.create()]);
+    deps.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
+  };
 
-  it("hands a photo's embedding on to its partner copies once it has one", async () => {
-    const asset = { id: 'asset', ownerId: 'owner', visibility: AssetVisibility.Timeline };
-    mocks.assetJob.getForClipEncoding.mockResolvedValue(asset as never);
-    mocks.search.getEmbedding.mockResolvedValue({
-      assetId: asset.id,
-      embedding: '[1]',
-      producerModelKey: null,
-    } as never);
-    mocks.partnerOrigin.getLiveCopyIds.mockResolvedValue(['copy']);
-    await sut.handlePostprocessClip({ id: asset.id });
-    expect(mocks.partnerOrigin.getLiveCopyIds).toHaveBeenCalledWith(asset.id);
-    expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([{ name: JobName.SmartSearch, data: { id: 'copy' } }]);
-  });
+  beforeEach(initHarness);
 
-  it('refuses a stored producer change even when postprocessing vector bytes stay equal', async () => {
-    const asset = { id: 'asset', ownerId: 'owner', visibility: AssetVisibility.Timeline };
-    mocks.assetJob.getForClipEncoding.mockResolvedValue(asset as never);
-    const stored = { assetId: asset.id, embedding: '[1]', producerModelKey: 'producer-before' };
-    mocks.search.getEmbedding.mockResolvedValueOnce(stored as never).mockResolvedValue({
-      ...stored,
-      producerModelKey: 'producer-after',
-    } as never);
-    const context = {
-      claim: { id: 'job', token: 'token' },
-      signal: new AbortController().signal,
-      adoptions: [],
-      followups: [],
-      buffering: false,
-    } as unknown as QueueExecution;
-    await queueExecution.run(context, () => sut.handlePostprocessClip({ id: asset.id }));
-    await expect(context.adoptions[0]({} as never)).rejects.toThrow('CLIP embedding changed');
-  });
+  it('constructs the service instance', specCase_5);
+  function specCase_5() {
+    expect(service).toBeDefined();
+  }
+  describe('postprocessing image embeddings', suiteBlock_2);
+  function suiteBlock_2() {
+    const timelineAsset = { id: 'asset', ownerId: 'owner', visibility: AssetVisibility.Timeline };
+    it('queues landmark inference after an embedding is stored', specCase_3);
+    async function specCase_3() {
+      deps.assetJob.getForClipEncoding.mockResolvedValue(timelineAsset as never);
+      deps.search.getEmbedding.mockResolvedValue({
+        assetId: timelineAsset.id,
+        embedding: '[1]',
+        producerModelKey: 'producer',
+      } as never);
+      await service.handlePostprocessClip({ id: timelineAsset.id });
+      expect(deps.job.queue).toHaveBeenCalledWith({
+        name: JobName.LandmarkInfer,
+        data: { id: timelineAsset.id, trigger: 'embedding' },
+      });
+    }
+    it('propagates a computed embedding to live partner copies', specCase_2);
+    async function specCase_2() {
+      deps.assetJob.getForClipEncoding.mockResolvedValue(timelineAsset as never);
+      deps.search.getEmbedding.mockResolvedValue({
+        assetId: timelineAsset.id,
+        embedding: '[1]',
+        producerModelKey: null,
+      } as never);
+      deps.partnerOrigin.getLiveCopyIds.mockResolvedValue(['copy']);
+      await service.handlePostprocessClip({ id: timelineAsset.id });
+      expect(deps.partnerOrigin.getLiveCopyIds).toHaveBeenCalledWith(timelineAsset.id);
+      expect(deps.job.queueOutsideRun).toHaveBeenCalledWith([{ name: JobName.SmartSearch, data: { id: 'copy' } }]);
+    }
+    it('rejects adoption when the stored producer model key changed during postprocessing', specCase_4);
+    async function specCase_4() {
+      deps.assetJob.getForClipEncoding.mockResolvedValue(timelineAsset as never);
+      const initialRow = { assetId: timelineAsset.id, embedding: '[1]', producerModelKey: 'producer-before' };
+      deps.search.getEmbedding
+        .mockResolvedValueOnce(initialRow as never)
+        .mockResolvedValue({ ...initialRow, producerModelKey: 'producer-after' } as never);
 
-  describe('onConfigValidateEvent', () => {
-    it.each(['ViT-B-16__openai', 'immich-app/ViT-B-16__openai'])('allows a supported model %s', async (modelName) => {
-      await expect(
-        sut.onConfigValidate({
-          newConfig: { machineLearning: { clip: { modelName } } } as SystemConfig,
-          oldConfig: {} as SystemConfig,
-        }),
-      ).resolves.toBeUndefined();
-      expect(mocks.machineLearning.assertClipModel).toHaveBeenCalledWith(modelName);
-    });
-    it('fails for an unsupported model', async () => {
-      await expect(
-        sut.onConfigValidate({
-          newConfig: { machineLearning: { clip: { modelName: 'test-model' } } } as SystemConfig,
-          oldConfig: {} as SystemConfig,
-        }),
-      ).rejects.toThrow('Unknown CLIP model: test-model');
-    });
-    it('stops a save while the desktop vector index cannot be read', async () => {
-      mocks.machineLearning.assertClipModel.mockRejectedValue(new Error('desktop_clip_index_invalid'));
-      await expect(
-        sut.onConfigValidate({
-          newConfig: systemConfigStub.machineLearningEnabled as SystemConfig,
-          oldConfig: {} as SystemConfig,
-        }),
-      ).rejects.toThrow('desktop_clip_index_invalid');
-    });
-  });
+      const execution = {
+        claim: { id: 'job', token: 'token' },
+        signal: new AbortController().signal,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      } as unknown as QueueExecution;
 
-  it('never clears or resizes vectors while the desktop vector index cannot be read', async () => {
-    mocks.machineLearning.assertClipModel.mockRejectedValue(new Error('desktop_clip_index_invalid'));
-    await expect(
-      sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig }),
-    ).rejects.toThrow('desktop_clip_index_invalid');
-    expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-    expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-  });
+      await queueExecution.run(execution, () => service.handlePostprocessClip({ id: timelineAsset.id }));
 
-  it('empties the vectors when the desktop index is still admitted for a model the settings no longer ask for', async () => {
-    // a model change saved while this server was down: same vector size, nothing else to notice it by
-    mocks.database.getDimensionSize.mockResolvedValue(512);
-    mocks.machineLearning.clipIndexStale.mockResolvedValue(true);
-    await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
-    expect(mocks.machineLearning.clipIndexStale).toHaveBeenCalledWith(
-      systemConfigStub.machineLearningEnabled.machineLearning!.clip!.modelName,
+      await expect(execution.adoptions[0]({} as never)).rejects.toThrow('CLIP embedding changed');
+    }
+  }
+
+  describe('CLIP configuration validation', suiteBlock_5);
+  function suiteBlock_5() {
+    it.each(['ViT-B-16__openai', 'immich-app/ViT-B-16__openai'])(
+      'accepts built-in CLIP model %s',
+      async (modelName) => {
+        await expect(
+          service.onConfigValidate({
+            newConfig: { machineLearning: { clip: { modelName } } } as SystemConfig,
+            oldConfig: emptyOldConfig,
+          }),
+        ).resolves.toBeUndefined();
+        expect(deps.machineLearning.assertClipModel).toHaveBeenCalledWith(modelName);
+      },
     );
-    expect(mocks.database.deleteAllSearchEmbeddings).toHaveBeenCalledOnce();
-    expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-  });
 
-  describe('onConfigInit', () => {
-    it("keys the vectors this server's own AI stored without a producer key, in shares (FL-2056)", async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(512);
-      mocks.machineLearning.localClipStorageKey.mockResolvedValue(`clip:${'a'.repeat(64)}`);
-      mocks.search.keyLegacyEmbeddings.mockResolvedValueOnce(10_000).mockResolvedValueOnce(3).mockResolvedValue(0);
+    it('rejects an unrecognized CLIP model name', specCase_6);
+    async function specCase_6() {
+      const validateInput = {
+        newConfig: { machineLearning: { clip: { modelName: 'test-model' } } } as SystemConfig,
+        oldConfig: emptyOldConfig,
+      };
+      await expect(service.onConfigValidate(validateInput)).rejects.toThrow('Unknown CLIP model: test-model');
+    }
 
-      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+    it('blocks config saves when the desktop vector index cannot be read', specCase_7);
+    async function specCase_7() {
+      deps.machineLearning.assertClipModel.mockRejectedValue(new Error('desktop_clip_index_invalid'));
+      const validateInput = {
+        newConfig: systemConfigStub.machineLearningEnabled as SystemConfig,
+        oldConfig: emptyOldConfig,
+      };
+      await expect(service.onConfigValidate(validateInput)).rejects.toThrow('desktop_clip_index_invalid');
+    }
+  }
+  describe('CLIP configuration initialization', suiteBlock_8);
+  function suiteBlock_8() {
+    it('aborts startup without clearing vectors if desktop index validation fails', specCase_8);
+    async function specCase_8() {
+      deps.machineLearning.assertClipModel.mockRejectedValue(new Error('desktop_clip_index_invalid'));
+      await expect(
+        service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig }),
+      ).rejects.toThrow('desktop_clip_index_invalid');
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    }
 
-      expect(mocks.machineLearning.localClipStorageKey).toHaveBeenCalledWith(
+    it('clears search embeddings when the desktop index is stale for the configured model', specCase_12);
+    async function specCase_12() {
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      deps.machineLearning.clipIndexStale.mockResolvedValue(true);
+
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+
+      expect(deps.machineLearning.clipIndexStale).toHaveBeenCalledWith(
         systemConfigStub.machineLearningEnabled.machineLearning!.clip!.modelName,
       );
-      expect(mocks.search.keyLegacyEmbeddings).toHaveBeenCalledTimes(3);
-      expect(mocks.search.keyLegacyEmbeddings).toHaveBeenCalledWith(`clip:${'a'.repeat(64)}`, 10_000);
-    });
+      expect(deps.database.deleteAllSearchEmbeddings).toHaveBeenCalledOnce();
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+    }
 
-    it('leaves the vectors of a model the release does not pin unkeyed (FL-2056)', async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(512);
-      mocks.machineLearning.localClipStorageKey.mockResolvedValue(undefined);
+    it('backfills producer keys on legacy local embeddings in batches (FL-2056)', specCase_17);
+    async function specCase_17() {
+      const storageKey = `clip:${'a'.repeat(64)}`;
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      deps.machineLearning.localClipStorageKey.mockResolvedValue(storageKey);
+      deps.search.keyLegacyEmbeddings.mockResolvedValueOnce(10_000).mockResolvedValueOnce(3).mockResolvedValue(0);
 
-      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
-
-      expect(mocks.search.keyLegacyEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('should return if machine learning is disabled', async () => {
-      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningDisabled as SystemConfig });
-
-      expect(mocks.database.getDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('starts without smart search when a config file names a model that does not exist (FL-2087)', async () => {
-      const newConfig = cloneDeep(systemConfigStub.machineLearningEnabled) as SystemConfig;
-      newConfig.machineLearning.clip.modelName = 'ViT-B-99__typo';
-
-      await expect(sut.onConfigInit({ newConfig })).resolves.toBeUndefined();
-
-      expect(mocks.logger.error).toHaveBeenCalledWith(expect.stringContaining('Unknown CLIP model: ViT-B-99__typo'));
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('should return if model and DB dimension size are equal', async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(512);
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
-
-      expect(mocks.database.getDimensionSize).toHaveBeenCalledTimes(1);
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('should update DB dimension size if model and DB have different values', async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(768);
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
-
-      expect(mocks.database.getDimensionSize).toHaveBeenCalledTimes(1);
-      expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(512);
-    });
-  });
-
-  describe('onConfigUpdateEvent', () => {
-    it('should return if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
-
-      await sut.onConfigUpdate({
-        newConfig: systemConfigStub.machineLearningDisabled as SystemConfig,
-        oldConfig: systemConfigStub.machineLearningDisabled as SystemConfig,
-      });
-
-      expect(mocks.systemMetadata.get).not.toHaveBeenCalled();
-      expect(mocks.database.getDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('should return if model and DB dimension size are equal', async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(512);
-
-      await sut.onConfigUpdate({
-        newConfig: {
-          machineLearning: { clip: { modelName: 'ViT-B-16__openai', enabled: true }, enabled: true },
-        } as SystemConfig,
-        oldConfig: {
-          machineLearning: { clip: { modelName: 'ViT-B-16__openai', enabled: true }, enabled: true },
-        } as SystemConfig,
-      });
-
-      expect(mocks.database.getDimensionSize).toHaveBeenCalledTimes(1);
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('should update DB dimension size if model and DB have different values', async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(512);
-
-      await sut.onConfigUpdate({
-        newConfig: {
-          machineLearning: { clip: { modelName: 'ViT-L-14-quickgelu__dfn2b', enabled: true }, enabled: true },
-        } as SystemConfig,
-        oldConfig: {
-          machineLearning: { clip: { modelName: 'ViT-B-16__openai', enabled: true }, enabled: true },
-        } as SystemConfig,
-      });
-
-      expect(mocks.database.getDimensionSize).toHaveBeenCalledTimes(1);
-      expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(768);
-    });
-
-    it('should clear embeddings if old and new models are different', async () => {
-      mocks.database.getDimensionSize.mockResolvedValue(512);
-
-      await sut.onConfigUpdate({
-        newConfig: {
-          machineLearning: { clip: { modelName: 'ViT-B-32__openai', enabled: true }, enabled: true },
-        } as SystemConfig,
-        oldConfig: {
-          machineLearning: { clip: { modelName: 'ViT-B-16__openai', enabled: true }, enabled: true },
-        } as SystemConfig,
-      });
-
-      expect(mocks.database.deleteAllSearchEmbeddings).toHaveBeenCalled();
-      expect(mocks.database.getDimensionSize).toHaveBeenCalledTimes(1);
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('handleQueueEncodeClip', () => {
-    beforeEach(() => mocks.database.getDimensionSize.mockResolvedValue(768));
-    it('should do nothing if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
-
-      await expect(sut.handleQueueEncodeClip({})).resolves.toBe(JobStatus.Skipped);
-
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.assetJob.selectionForEncodeClip).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
-    });
-
-    it('should queue the assets without clip embeddings', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForEncodeClip.mockReturnValue({ selected: [asset] } as never);
-
-      await sut.handleQueueEncodeClip({ force: false });
-
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
-        JobName.SmartSearch,
-        mocks.assetJob.selectionForEncodeClip.mock.results[0].value,
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+      expect(deps.machineLearning.localClipStorageKey).toHaveBeenCalledWith(
+        systemConfigStub.machineLearningEnabled.machineLearning!.clip!.modelName,
       );
-      expect(mocks.assetJob.selectionForEncodeClip).toHaveBeenCalledWith(false);
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.search.keyLegacyEmbeddings).toHaveBeenCalledTimes(3);
+      expect(deps.search.keyLegacyEmbeddings).toHaveBeenCalledWith(storageKey, 10_000);
+    }
+
+    it('skips backfilling legacy embeddings when no pinned local storage key exists (FL-2056)', specCase_9);
+    async function specCase_9() {
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      deps.machineLearning.localClipStorageKey.mockResolvedValue(undefined);
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+      expect(deps.search.keyLegacyEmbeddings).not.toHaveBeenCalled();
+    }
+
+    it('does nothing during startup when machine learning is disabled', async () => {
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningDisabled as SystemConfig });
+
+      expect(deps.database.getDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
     });
 
-    it('should queue all the assets', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.selectionForEncodeClip.mockReturnValue({ selected: [asset] } as never);
+    it('logs an error and continues startup when config names an unknown model (FL-2087)', specCase_1);
+    async function specCase_1() {
+      const badConfig = cloneDeep(systemConfigStub.machineLearningEnabled) as SystemConfig;
+      badConfig.machineLearning.clip.modelName = 'ViT-B-99__typo';
+      await expect(service.onConfigInit({ newConfig: badConfig })).resolves.toBeUndefined();
+      expect(deps.logger.error).toHaveBeenCalledWith(expect.stringContaining('Unknown CLIP model: ViT-B-99__typo'));
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    }
+    it('leaves vector dimensions untouched when DB and model dimensions match', specCase_10);
+    async function specCase_10() {
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+      expect(deps.database.getDimensionSize).toHaveBeenCalledTimes(1);
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    }
+    it('resizes DB vector dimensions when model dimension differs', specCase_11);
+    async function specCase_11() {
+      deps.database.getDimensionSize.mockResolvedValue(768);
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+      expect(deps.database.getDimensionSize).toHaveBeenCalledTimes(1);
+      expect(deps.database.setDimensionSize).toHaveBeenCalledWith(512);
+    }
+  }
+  describe('CLIP configuration updates', suiteBlock_12);
+  function suiteBlock_12() {
+    it('skips dimension checks when machine learning is disabled', specCase_13);
+    async function specCase_13() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+      const disabledConfig = systemConfigStub.machineLearningDisabled as SystemConfig;
+      await service.onConfigUpdate({ newConfig: disabledConfig, oldConfig: disabledConfig });
+      expect(deps.systemMetadata.get).not.toHaveBeenCalled();
+      expect(deps.database.getDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    }
+    it('keeps existing embeddings when model and DB dimensions are unchanged', specCase_14);
+    async function specCase_14() {
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      const sameModel = { newConfig: clipConfig('ViT-B-16__openai'), oldConfig: clipConfig('ViT-B-16__openai') };
+      await service.onConfigUpdate(sameModel);
+      expect(deps.database.getDimensionSize).toHaveBeenCalledTimes(1);
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    }
+    it('updates DB vector dimension when switching to a higher-dimension model', specCase_15);
+    async function specCase_15() {
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      const biggerModel = {
+        newConfig: clipConfig('ViT-L-14-quickgelu__dfn2b'),
+        oldConfig: clipConfig('ViT-B-16__openai'),
+      };
+      await service.onConfigUpdate(biggerModel);
+      expect(deps.database.getDimensionSize).toHaveBeenCalledTimes(1);
+      expect(deps.database.setDimensionSize).toHaveBeenCalledWith(768);
+    }
+    it('clears embeddings when switching to a different model of the same dimension', specCase_16);
+    async function specCase_16() {
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      const sameDimSwap = { newConfig: clipConfig('ViT-B-32__openai'), oldConfig: clipConfig('ViT-B-16__openai') };
+      await service.onConfigUpdate(sameDimSwap);
+      expect(deps.database.deleteAllSearchEmbeddings).toHaveBeenCalled();
+      expect(deps.database.getDimensionSize).toHaveBeenCalledTimes(1);
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+    }
+  }
 
-      await sut.handleQueueEncodeClip({ force: true });
+  describe('queuing CLIP encoding jobs', suiteBlock_17);
+  function suiteBlock_17() {
+    beforeEach(setupHook_18);
+    function setupHook_18() {
+      deps.database.getDimensionSize.mockResolvedValue(768);
+    }
 
-      expect(mocks.job.queueSelection).toHaveBeenCalledWith(
-        JobName.SmartSearch,
-        mocks.assetJob.selectionForEncodeClip.mock.results[0].value,
-      );
-      expect(mocks.assetJob.selectionForEncodeClip).toHaveBeenCalledWith(true);
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    it('skips queuing when machine learning is disabled', specCase_19);
+    async function specCase_19() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+
+      await expect(service.handleQueueEncodeClip({})).resolves.toBe(JobStatus.Skipped);
+
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.assetJob.selectionForEncodeClip).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
+    }
+
+    it.each([
+      { label: 'queues only assets missing embeddings when force is false', force: false },
+      { label: 'queues all assets without wiping existing embeddings when force is true', force: true },
+    ])('$label', async ({ force }) => {
+      const sample = AssetFactory.create();
+      const selection = { selected: [sample] } as never;
+      deps.assetJob.selectionForEncodeClip.mockReturnValue(selection);
+
+      await service.handleQueueEncodeClip({ force });
+
+      expect(deps.assetJob.selectionForEncodeClip).toHaveBeenCalledWith(force);
+      expect(deps.job.queueSelection).toHaveBeenCalledWith(JobName.SmartSearch, selection);
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      if (force) {
+        expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+      }
     });
-  });
+  }
 
-  describe('handleEncodeClip', () => {
-    it('should do nothing if machine learning is disabled', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
+  describe('encoding CLIP embeddings for assets', suiteBlock_20);
+  function suiteBlock_20() {
+    it('skips encoding when machine learning is disabled', specCase_21);
+    async function specCase_21() {
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.machineLearningDisabled);
 
-      expect(await sut.handleEncodeClip({ id: '123' })).toEqual(JobStatus.Skipped);
+      await expect(service.handleEncodeClip({ id: 'asset-123' })).resolves.toEqual(JobStatus.Skipped);
 
-      expect(mocks.assetJob.getForClipEncoding).not.toHaveBeenCalled();
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
-    });
+      expect(deps.assetJob.getForClipEncoding).not.toHaveBeenCalled();
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+      expect(deps.search.upsert).not.toHaveBeenCalled();
+    }
 
-    it('should skip assets without a resize path', async () => {
-      const asset = AssetFactory.create();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
+    it('skips assets without a preview image file', specCase_22);
+    async function specCase_22() {
+      const item = AssetFactory.create();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
 
-      expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Skipped);
+      await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Skipped);
 
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
-    });
+      expect(deps.search.upsert).not.toHaveBeenCalled();
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+    }
 
-    it("takes a partner copy's embedding from its source instead of encoding the same picture again", async () => {
+    it('reuses the live source embedding for a partner copy instead of re-encoding', specCase_23);
+    async function specCase_23() {
       const copy = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(copy);
-      mocks.partnerOrigin.getLiveSourceId.mockResolvedValue('source');
+      deps.assetJob.getForClipEncoding.mockResolvedValue(copy);
+      deps.partnerOrigin.getLiveSourceId.mockResolvedValue('source');
+      deps.search.getEmbedding.mockResolvedValueOnce(undefined);
+      await expect(service.handleEncodeClip({ id: copy.id })).resolves.toEqual(JobStatus.Skipped);
+      expect(deps.search.upsert).not.toHaveBeenCalled();
 
-      // the source has none yet: it hands it over after its own postprocess
-      mocks.search.getEmbedding.mockResolvedValueOnce(undefined);
-      expect(await sut.handleEncodeClip({ id: copy.id })).toEqual(JobStatus.Skipped);
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
-
-      mocks.search.getEmbedding.mockResolvedValue({
+      deps.search.getEmbedding.mockResolvedValue({
         assetId: 'source',
         embedding: '[1]',
         producerModelKey: null,
       } as never);
-      expect(await sut.handleEncodeClip({ id: copy.id })).toEqual(JobStatus.Success);
-      expect(mocks.search.getEmbedding).toHaveBeenCalledWith('source');
-      expect(mocks.search.upsert).toHaveBeenCalledWith(copy.id, '[1]');
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: copy.id } });
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
+      await expect(service.handleEncodeClip({ id: copy.id })).resolves.toEqual(JobStatus.Success);
+      expect(deps.search.getEmbedding).toHaveBeenCalledWith('source');
+      expect(deps.search.upsert).toHaveBeenCalledWith(copy.id, '[1]');
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: copy.id } });
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+    }
+
+    it('encodes the preview, upserts the vector, and queues postprocessing', specCase_24);
+    async function specCase_24() {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      deps.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+
+      await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Success);
+
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedModel = expect.objectContaining({ modelName: 'ViT-B-16-SigLIP-384__webli' });
+      expect(deps.machineLearning.encodeImage).toHaveBeenCalledWith(expectedDest, item.files[0].path, expectedModel);
+      expect(deps.search.upsert).toHaveBeenCalledWith(item.id, '[0.01, 0.02, 0.03]');
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: item.id } });
+    }
+    it('skips individual encoding when the route targets Frameleaf Cloud batches (FL-455)', async () => {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+      deps.mlDestination.getById.mockResolvedValue(mlDestinationStub.frameleafCloudConsented);
+
+      await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Skipped);
+
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+      expect(deps.search.upsert).not.toHaveBeenCalled();
     });
 
-    it('should save the returned objects', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-
-      expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Success);
-
-      expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        asset.files[0].path,
-        expect.objectContaining({ modelName: 'ViT-B-16-SigLIP-384__webli' }),
-      );
-      expect(mocks.search.upsert).toHaveBeenCalledWith(asset.id, '[0.01, 0.02, 0.03]');
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: asset.id } });
-    });
-
-    it('leaves a photo routed to Frameleaf Cloud for a batch, encoding nothing here (FL-455)', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-      mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.frameleafCloudConsented);
-
-      expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Skipped);
-
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
-    });
-
-    it("keeps a person's own search model off Frameleaf Cloud, even when search is routed there", async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-      mocks.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
-      mocks.systemMetadata.get.mockResolvedValue({
+    it('routes custom search models to local ML even when CLIP is routed to Frameleaf Cloud', async () => {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+      deps.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
+      deps.systemMetadata.get.mockResolvedValue({
         machineLearning: { clip: { modelName: 'someone/my-search-model' } },
       });
-      mocks.mlDestination.getById.mockImplementation((id) =>
-        Promise.resolve(
-          id === mlDestinationStub.local.id ? mlDestinationStub.local : mlDestinationStub.frameleafCloudConsented,
-        ),
-      );
-      mocks.mlDestination.getRoute.mockResolvedValue({
-        workload: MlWorkload.Clip,
-        destinationId: mlDestinationStub.frameleafCloudConsented.id,
-        modelId: null,
-        updatedAt: new Date(),
-      } as never);
-      mocks.mlDestination.getAll.mockResolvedValue([
-        mlDestinationStub.frameleafCloudConsented,
-        mlDestinationStub.local,
-      ]);
+      stubCloudRouteFallback(deps);
 
-      expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Success);
+      await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
-      expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
+      expect(deps.machineLearning.encodeImage).toHaveBeenCalledWith(
         expect.objectContaining({ destinationId: mlDestinationStub.local.id }),
-        asset.files[0].path,
+        item.files[0].path,
         expect.objectContaining({ modelName: 'someone/my-search-model' }),
       );
     });
 
-    it("makes a refused Frameleaf Cloud result on this server's own machine learning (FL-455)", async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-      mocks.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
-      mocks.mlDestination.getById.mockImplementation((id) =>
-        Promise.resolve(
-          id === mlDestinationStub.local.id ? mlDestinationStub.local : mlDestinationStub.frameleafCloudConsented,
-        ),
-      );
-      mocks.mlDestination.getRoute.mockResolvedValue({
-        workload: MlWorkload.Clip,
-        destinationId: mlDestinationStub.frameleafCloudConsented.id,
-        modelId: null,
-        updatedAt: new Date(),
-      } as never);
-      mocks.mlDestination.getAll.mockResolvedValue([
-        mlDestinationStub.frameleafCloudConsented,
-        mlDestinationStub.local,
-      ]);
+    it('encodes locally when onThisServer is requested after a Frameleaf Cloud refusal (FL-455)', async () => {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+      deps.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
+      stubCloudRouteFallback(deps);
 
-      expect(await sut.handleEncodeClip({ id: asset.id, onThisServer: true })).toEqual(JobStatus.Success);
+      await expect(service.handleEncodeClip({ id: item.id, onThisServer: true })).resolves.toEqual(JobStatus.Success);
 
-      expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
+      expect(deps.machineLearning.encodeImage).toHaveBeenCalledWith(
         expect.objectContaining({ destinationId: mlDestinationStub.local.id }),
-        asset.files[0].path,
+        item.files[0].path,
         expect.anything(),
       );
-      expect(mocks.search.upsert).toHaveBeenCalledWith(asset.id, '[0.01, 0.02, 0.03]');
+      expect(deps.search.upsert).toHaveBeenCalledWith(item.id, '[0.01, 0.02, 0.03]');
     });
 
-    it('stores a Frameleaf Cloud embedding like its own, and refuses one for another preview (FL-455)', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-      const embedding = { embedding: '[0.5]', modelKey: `clip:${'a'.repeat(64)}` };
+    it('publishes a Frameleaf Cloud embedding only when previewPath matches (FL-455)', async () => {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+      const payload = { embedding: '[0.5]', modelKey: `clip:${'a'.repeat(64)}` };
 
       await expect(
-        sut.publishClipEmbedding(asset.id, embedding, {
+        service.publishClipEmbedding(item.id, payload, {
           modelName: 'ViT-B-16-SigLIP-384__webli',
           previewPath: 'other',
         }),
       ).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
+      expect(deps.search.upsert).not.toHaveBeenCalled();
 
       await expect(
-        sut.publishClipEmbedding(asset.id, embedding, {
+        service.publishClipEmbedding(item.id, payload, {
           modelName: 'ViT-B-16-SigLIP-384__webli',
-          previewPath: asset.files[0].path,
+          previewPath: item.files[0].path,
         }),
       ).resolves.toBe(JobStatus.Success);
-      expect(mocks.search.upsert).toHaveBeenCalledWith(asset.id, embedding);
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: asset.id } });
+      expect(deps.search.upsert).toHaveBeenCalledWith(item.id, payload);
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: item.id } });
     });
 
-    it('should skip invisible assets', async () => {
-      const asset = AssetFactory.from({ visibility: AssetVisibility.Hidden })
-        .file({ type: AssetFileType.Preview })
-        .build();
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-
-      expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Skipped);
-
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
-    });
-
-    it('waits for a missing preview only while one can still arrive, and never for a hidden asset', async () => {
+    it('skips hidden assets without calling machine learning', specCase_25);
+    async function specCase_25() {
+      const previewSpec = { type: AssetFileType.Preview };
+      const hidden = AssetFactory.from({ visibility: AssetVisibility.Hidden }).file(previewSpec).build();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(hidden);
+      await expect(service.handleEncodeClip({ id: hidden.id })).resolves.toEqual(JobStatus.Skipped);
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+      expect(deps.search.upsert).not.toHaveBeenCalled();
+    }
+    it('waits on missing previews only when a preview may still arrive, and skips hidden or damaged items', async () => {
       const execution = {
         claim: { id: 'job', token: 'token', data: {} },
         signal: new AbortController().signal,
       } as unknown as QueueExecution;
-      const encode = (id: string) => queueExecution.run(execution, () => sut.handleEncodeClip({ id }));
-      // A Live Photo's motion part is hidden and never gets a preview.
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(
-        AssetFactory.from({ visibility: AssetVisibility.Hidden }).build(),
-      );
-      await expect(encode('hidden')).resolves.toBe(JobStatus.Skipped);
+      const runEncode = (id: string) => queueExecution.run(execution, () => service.handleEncodeClip({ id }));
 
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(AssetFactory.from().build());
-      await expect(encode('pending')).rejects.toThrow(JobDependencyUnavailable);
-      // The run's thumbnail item for this damaged original has ended without a preview.
-      mocks.job.previewMayArrive.mockResolvedValue(false);
-      await expect(encode('damaged')).resolves.toBe(JobStatus.Skipped);
-      expect(mocks.job.previewMayArrive).toHaveBeenCalledWith('damaged');
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
+      const hiddenItem = AssetFactory.from({ visibility: AssetVisibility.Hidden }).build();
+      deps.assetJob.getForClipEncoding.mockResolvedValue(hiddenItem);
+      await expect(runEncode('hidden')).resolves.toBe(JobStatus.Skipped);
+
+      deps.assetJob.getForClipEncoding.mockResolvedValue(AssetFactory.from().build());
+      await expect(runEncode('pending')).rejects.toThrow(JobDependencyUnavailable);
+
+      deps.job.previewMayArrive.mockResolvedValue(false);
+      await expect(runEncode('damaged')).resolves.toBe(JobStatus.Skipped);
+      expect(deps.job.previewMayArrive).toHaveBeenCalledWith('damaged');
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
     });
 
-    it('should fail if asset could not be found', async () => {
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(void 0);
-      mocks.assetJob.isGone.mockResolvedValue(false);
-
-      expect(await sut.handleEncodeClip({ id: 'non-existent' })).toEqual(JobStatus.Failed);
-
-      expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
-      expect(mocks.search.upsert).not.toHaveBeenCalled();
-    });
-
-    it('should wait for database', async () => {
-      const asset = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
-      mocks.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
-      mocks.database.isBusy.mockReturnValue(true);
-      mocks.assetJob.getForClipEncoding.mockResolvedValue(asset);
-
-      expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Success);
-
-      expect(mocks.database.wait).toHaveBeenCalledWith(512);
-      expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
-        asset.files[0].path,
-        expect.objectContaining({ modelName: 'ViT-B-16-SigLIP-384__webli' }),
-      );
-      expect(mocks.search.upsert).toHaveBeenCalledWith(asset.id, '[0.01, 0.02, 0.03]');
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: asset.id } });
-    });
-  });
-
-  describe('a custom Hugging Face model', () => {
-    const modelName = 'someone/my-search-model';
-    const custom = (name = modelName) =>
-      ({ machineLearning: { enabled: true, clip: { enabled: true, modelName: name } } }) as SystemConfig;
-    const published = custom('ViT-B-32__openai');
+    it('fails when the asset cannot be found and has not been deleted', specCase_26);
+    async function specCase_26() {
+      deps.assetJob.getForClipEncoding.mockResolvedValue(undefined);
+      deps.assetJob.isGone.mockResolvedValue(false);
+      await expect(service.handleEncodeClip({ id: 'missing-id' })).resolves.toEqual(JobStatus.Failed);
+      expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+      expect(deps.search.upsert).not.toHaveBeenCalled();
+    }
+    it('waits for a busy database before saving embeddings', specCase_27);
+    async function specCase_27() {
+      const item = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+      deps.machineLearning.encodeImage.mockResolvedValue('[0.01, 0.02, 0.03]');
+      deps.database.isBusy.mockReturnValue(true);
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+      await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Success);
+      expect(deps.database.wait).toHaveBeenCalledWith(512);
+      const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
+      const expectedModel = expect.objectContaining({ modelName: 'ViT-B-16-SigLIP-384__webli' });
+      expect(deps.machineLearning.encodeImage).toHaveBeenCalledWith(expectedDest, item.files[0].path, expectedModel);
+      expect(deps.search.upsert).toHaveBeenCalledWith(item.id, '[0.01, 0.02, 0.03]');
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: item.id } });
+    }
+  }
+  describe('custom Hugging Face CLIP models', () => {
+    const customModel = 'someone/my-search-model';
+    const publishedConfig = clipConfig('ViT-B-32__openai');
 
     beforeEach(() => {
-      mocks.machineLearning.getCustomClipDimSize.mockResolvedValue(640);
+      deps.machineLearning.getCustomClipDimSize.mockResolvedValue(640);
     });
 
-    it('accepts a new name and remembers the size the worker learned', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ 'other/model': 256 });
+    it('validates a new custom model and caches its learned dimension size', async () => {
+      deps.systemMetadata.get.mockResolvedValue({ 'other/model': 256 });
 
-      await expect(sut.onConfigValidate({ newConfig: custom(), oldConfig: published })).resolves.toBeUndefined();
+      await expect(
+        service.onConfigValidate({ newConfig: clipConfig(customModel), oldConfig: publishedConfig }),
+      ).resolves.toBeUndefined();
 
-      expect(mocks.machineLearning.getCustomClipDimSize).toHaveBeenCalledWith(expect.anything(), modelName);
-      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(CUSTOM_CLIP_MODELS_KEY, {
+      expect(deps.machineLearning.getCustomClipDimSize).toHaveBeenCalledWith(expect.anything(), customModel);
+      expect(deps.systemMetadata.set).toHaveBeenCalledWith(CUSTOM_CLIP_MODELS_KEY, {
         'other/model': 256,
-        [modelName]: 640,
+        [customModel]: 640,
       });
     });
 
-    it('fails the save with the reason a refused repository gives', async () => {
+    it('surfaces the refusal message when the worker rejects a custom repository', async () => {
       const reason = "The Hugging Face model 'someone/my-search-model' can't be used for search: it's missing x.";
-      mocks.machineLearning.getCustomClipDimSize.mockRejectedValue(new CustomClipModelRefusedError(reason));
+      deps.machineLearning.getCustomClipDimSize.mockRejectedValue(new CustomClipModelRefusedError(reason));
 
-      await expect(sut.onConfigValidate({ newConfig: custom(), oldConfig: published })).rejects.toThrow(reason);
-
-      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
-    });
-
-    it('fails the save in plain words when the worker cannot be reached', async () => {
-      mocks.machineLearning.getCustomClipDimSize.mockRejectedValue(new Error('fetch failed'));
-
-      await expect(sut.onConfigValidate({ newConfig: custom(), oldConfig: published })).rejects.toThrow(
-        "Frameleaf couldn't check 'someone/my-search-model'",
-      );
-    });
-
-    it('does not ask the worker again when another setting is saved', async () => {
-      await expect(sut.onConfigValidate({ newConfig: custom(), oldConfig: custom() })).resolves.toBeUndefined();
-
-      expect(mocks.machineLearning.getCustomClipDimSize).not.toHaveBeenCalled();
-    });
-
-    it('does not treat a published model with an owner as custom, or a malformed name as a repository', async () => {
       await expect(
-        sut.onConfigValidate({ newConfig: custom('immich-app/ViT-B-32__openai'), oldConfig: published }),
+        service.onConfigValidate({ newConfig: clipConfig(customModel), oldConfig: publishedConfig }),
+      ).rejects.toThrow(reason);
+      expect(deps.systemMetadata.set).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a friendly error when the ML worker is unreachable during validation', async () => {
+      deps.machineLearning.getCustomClipDimSize.mockRejectedValue(new Error('fetch failed'));
+
+      await expect(
+        service.onConfigValidate({ newConfig: clipConfig(customModel), oldConfig: publishedConfig }),
+      ).rejects.toThrow("Frameleaf couldn't check 'someone/my-search-model'");
+    });
+
+    it('skips querying the worker when the custom model name did not change', async () => {
+      await expect(
+        service.onConfigValidate({ newConfig: clipConfig(customModel), oldConfig: clipConfig(customModel) }),
       ).resolves.toBeUndefined();
-      await expect(sut.onConfigValidate({ newConfig: custom('../etc/passwd'), oldConfig: published })).rejects.toThrow(
-        'Unknown CLIP model',
-      );
 
-      expect(mocks.machineLearning.getCustomClipDimSize).not.toHaveBeenCalled();
+      expect(deps.machineLearning.getCustomClipDimSize).not.toHaveBeenCalled();
     });
 
-    it('resizes the vector columns to the learned size and clears results on a change', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ [modelName]: 640 });
-      mocks.database.getDimensionSize.mockResolvedValue(512);
+    it('treats published namespaced models as built-in and rejects path traversal names', async () => {
+      await expect(
+        service.onConfigValidate({
+          newConfig: clipConfig('immich-app/ViT-B-32__openai'),
+          oldConfig: publishedConfig,
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        service.onConfigValidate({ newConfig: clipConfig('../etc/passwd'), oldConfig: publishedConfig }),
+      ).rejects.toThrow('Unknown CLIP model');
 
-      await sut.onConfigUpdate({ newConfig: custom(), oldConfig: published });
-
-      expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(640);
+      expect(deps.machineLearning.getCustomClipDimSize).not.toHaveBeenCalled();
     });
 
-    it('clears search results when the size is unchanged, like any other model', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({ [modelName]: 512 });
-      mocks.database.getDimensionSize.mockResolvedValue(512);
+    it('resizes vector columns to the cached custom dimension on model switch', async () => {
+      deps.systemMetadata.get.mockResolvedValue({ [customModel]: 640 });
+      deps.database.getDimensionSize.mockResolvedValue(512);
 
-      await sut.onConfigUpdate({ newConfig: custom(), oldConfig: published });
+      await service.onConfigUpdate({ newConfig: clipConfig(customModel), oldConfig: publishedConfig });
 
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).toHaveBeenCalled();
+      expect(deps.database.setDimensionSize).toHaveBeenCalledWith(640);
     });
 
-    it('learns the size again when a queue-all run finds none, once the worker is back', async () => {
-      let sizes: Record<string, number> = {};
-      mocks.systemMetadata.get.mockImplementation(
+    it('clears embeddings when switching to a custom model with the same dimension', async () => {
+      deps.systemMetadata.get.mockResolvedValue({ [customModel]: 512 });
+      deps.database.getDimensionSize.mockResolvedValue(512);
+
+      await service.onConfigUpdate({ newConfig: clipConfig(customModel), oldConfig: publishedConfig });
+
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).toHaveBeenCalled();
+    });
+
+    it('re-learns missing custom model dimension during a queue-all run once the worker responds', async () => {
+      let storedSizes: Record<string, number> = {};
+      deps.systemMetadata.get.mockImplementation(
         (key) =>
           Promise.resolve(
             key === CUSTOM_CLIP_MODELS_KEY
-              ? sizes
-              : { machineLearning: { enabled: true, clip: { enabled: true, modelName } } },
+              ? storedSizes
+              : { machineLearning: { enabled: true, clip: { enabled: true, modelName: customModel } } },
           ) as never,
       );
-      mocks.systemMetadata.set.mockImplementation((_key, value) => {
-        sizes = value as Record<string, number>;
+      deps.systemMetadata.set.mockImplementation((_key, value) => {
+        storedSizes = value as Record<string, number>;
         return Promise.resolve();
       });
-      mocks.database.getDimensionSize.mockResolvedValue(640);
-      mocks.assetJob.selectionForEncodeClip.mockReturnValue({} as never);
+      deps.database.getDimensionSize.mockResolvedValue(640);
+      deps.assetJob.selectionForEncodeClip.mockReturnValue({} as never);
 
-      await expect(sut.handleQueueEncodeClip({})).resolves.toBe(JobStatus.Success);
+      await expect(service.handleQueueEncodeClip({})).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.machineLearning.getCustomClipDimSize).toHaveBeenCalled();
-      expect(mocks.job.queueSelection).toHaveBeenCalled();
+      expect(deps.machineLearning.getCustomClipDimSize).toHaveBeenCalled();
+      expect(deps.job.queueSelection).toHaveBeenCalled();
     });
 
-    const queueConfig = (name: string) => ({
-      machineLearning: { enabled: true, clip: { enabled: true, modelName: name } },
+    it('repairs a lingering vector dimension mismatch on the next queue-all run', async () => {
+      deps.systemMetadata.get.mockResolvedValue(clipConfig('ViT-B-32__openai'));
+      deps.database.getDimensionSize.mockResolvedValueOnce(768).mockResolvedValueOnce(768).mockResolvedValue(512);
+      deps.assetJob.selectionForEncodeClip.mockReturnValue({} as never);
+
+      await expect(service.handleQueueEncodeClip({})).resolves.toBe(JobStatus.Success);
+
+      expect(deps.database.setDimensionSize).toHaveBeenCalledWith(512);
+      expect(deps.job.queueSelection).toHaveBeenCalled();
     });
 
-    it('repairs a size mismatch left by a failed resize on the next queue-all run', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(queueConfig('ViT-B-32__openai'));
-      mocks.database.getDimensionSize.mockResolvedValueOnce(768).mockResolvedValueOnce(768).mockResolvedValue(512);
-      mocks.assetJob.selectionForEncodeClip.mockReturnValue({} as never);
+    it('skips index changes if a config update changed the model before acquiring the lock', async () => {
+      deps.systemMetadata.get
+        .mockResolvedValueOnce(clipConfig('ViT-B-32__openai'))
+        .mockResolvedValue(clipConfig('ViT-B-16-SigLIP-384__webli'));
+      deps.database.getDimensionSize.mockResolvedValue(768);
 
-      await expect(sut.handleQueueEncodeClip({})).resolves.toBe(JobStatus.Success);
+      await service.handleQueueEncodeClip({});
 
-      expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(512);
-      expect(mocks.job.queueSelection).toHaveBeenCalled();
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
     });
 
-    it('leaves the index alone when a save changed the model before the retry got the lock', async () => {
-      mocks.systemMetadata.get
-        .mockResolvedValueOnce(queueConfig('ViT-B-32__openai'))
-        .mockResolvedValue(queueConfig('ViT-B-16-SigLIP-384__webli'));
-      mocks.database.getDimensionSize.mockResolvedValue(768);
+    it('does not crash startup when custom dimension lookup fails', async () => {
+      deps.systemMetadata.get.mockResolvedValue({});
+      deps.machineLearning.getCustomClipDimSize.mockRejectedValue(new Error('fetch failed'));
 
-      await sut.handleQueueEncodeClip({});
+      await expect(service.onConfigInit({ newConfig: clipConfig(customModel) })).resolves.toBeUndefined();
 
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
     });
 
-    it('waits instead of breaking startup when the size cannot be learned', async () => {
-      mocks.systemMetadata.get.mockResolvedValue({});
-      mocks.machineLearning.getCustomClipDimSize.mockRejectedValue(new Error('fetch failed'));
+    it('fails queue-all without queuing assets while custom model dimension remains unknown', async () => {
+      deps.systemMetadata.get.mockResolvedValueOnce({ machineLearning: clipConfig(customModel).machineLearning });
+      deps.systemMetadata.get.mockResolvedValue({});
 
-      await expect(sut.onConfigInit({ newConfig: custom() })).resolves.toBeUndefined();
+      await expect(service.handleQueueEncodeClip({ force: false })).resolves.toBe(JobStatus.Failed);
 
-      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
-      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
-    });
-
-    it('queues nothing until the size is known', async () => {
-      mocks.systemMetadata.get.mockResolvedValueOnce({ machineLearning: custom().machineLearning });
-      mocks.systemMetadata.get.mockResolvedValue({});
-
-      await expect(sut.handleQueueEncodeClip({ force: false })).resolves.toBe(JobStatus.Failed);
-
-      expect(mocks.job.queueSelection).not.toHaveBeenCalled();
+      expect(deps.job.queueSelection).not.toHaveBeenCalled();
     });
   });
 
-  describe('getCLIPModelInfo', () => {
-    it('should return the model info', () => {
-      expect(getCLIPModelInfo('ViT-B-32__openai')).toEqual({ dimSize: 512 });
-      expect(getCLIPModelInfo('M-CLIP/XLM-Roberta-Large-Vit-L-14')).toEqual({ dimSize: 768 });
+  describe('CLIP model catalog lookup', suiteBlock_28);
+  function suiteBlock_28() {
+    it.each([
+      { model: 'ViT-B-32__openai', dimSize: 512 },
+      { model: 'M-CLIP/XLM-Roberta-Large-Vit-L-14', dimSize: 768 },
+      { model: 'ViT-B-32::openai', dimSize: 512 },
+    ])('resolves $dimSize dimensions for $model', ({ model, dimSize }) => {
+      expect(getCLIPModelInfo(model)).toEqual({ dimSize });
     });
 
-    it('should clean the model name', () => {
-      expect(getCLIPModelInfo('ViT-B-32::openai')).toEqual({ dimSize: 512 });
-    });
-
-    it('should throw an error if the model is not present', () => {
-      expect(() => getCLIPModelInfo('test-model')).toThrow('Unknown CLIP model: test-model');
-    });
-  });
-});
+    it('throws for models absent from the catalog', specCase_29);
+    function specCase_29() {
+      const missing = 'test-model';
+      expect(() => getCLIPModelInfo(missing)).toThrow(`Unknown CLIP model: ${missing}`);
+    }
+  }
+}

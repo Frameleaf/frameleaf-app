@@ -1,68 +1,60 @@
-import {
-  Column,
-  CreateDateColumn,
-  DeleteDateColumn,
-  ForeignKeyColumn,
-  PrimaryGeneratedColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import type { AlbumFolderChoices } from 'src/utils/album-folders.js';
 import type { FolderAlbumOptions } from 'src/utils/folder-albums.js';
-import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as schema from 'src/decorators.js';
 import { LibraryThumbnailMode } from 'src/enum.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@Table('library')
-@UpdatedAtTrigger('library_updatedAt')
+/** Frameleaf 1.4.0 external library configuration, scan rules, and folder-album preferences. */
+@sql.Table({ name: 'library' })
+@schema.UpdatedAtTrigger('library_updatedAt')
 export class LibraryTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   name!: string;
 
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false })
+  @sql.ForeignKeyColumn(() => UserTable, { nullable: false, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   ownerId!: string;
 
-  @Column({ type: 'text', array: true })
+  @sql.Column({ type: 'text', array: true })
   importPaths!: string[];
 
-  @Column({ type: 'text', array: true })
+  @sql.Column({ type: 'text', array: true })
   exclusionPatterns!: string[];
 
-  @Column({ type: 'boolean', default: false })
-  readOnly!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  readOnly!: sql.Generated<boolean>;
 
-  /** FL-838: keep an album for each folder of the library, synced after every scan. */
-  @Column({ type: 'boolean', default: false })
-  folderAlbums!: Generated<boolean>;
+  /** Maintains a synchronized album per scanned folder when enabled (FL-838). */
+  @sql.Column({ type: 'boolean', default: false })
+  folderAlbums!: sql.Generated<boolean>;
 
-  // FL-1837: which folders become albums; null for a library from before, which makes an album for every folder
-  @Column({ type: 'jsonb', nullable: true })
+  /** Selection filter controlling which library folders generate synced albums (FL-1837). */
+  @sql.Column({ type: 'jsonb', nullable: true })
   folderAlbumOptions!: FolderAlbumOptions | null;
 
-  // FL-1838: how the folders inside its albums show there, for every album without a choice of its own
-  @Column({ type: 'jsonb', nullable: true })
+  /** Default display preferences inherited by folder-backed albums in this library (FL-1838). */
+  @sql.Column({ type: 'jsonb', nullable: true })
   folderAlbumDisplay!: AlbumFolderChoices | null;
 
-  // FL-980: on-demand makes a photo's thumbnails when someone first scrolls to it instead of during the scan
-  @Column({ type: 'text', default: LibraryThumbnailMode.Ahead })
-  thumbnailMode!: Generated<LibraryThumbnailMode>;
+  /** Controls whether thumbnails build eagerly during scan or lazily on demand (FL-980). */
+  @sql.Column({ type: 'text', default: LibraryThumbnailMode.Ahead })
+  thumbnailMode!: sql.Generated<LibraryThumbnailMode>;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Date>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<Date>;
 
-  @DeleteDateColumn()
-  deletedAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  deletedAt!: sql.Timestamp | null;
 
-  @Column({ type: 'timestamp with time zone', nullable: true })
-  refreshedAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  refreshedAt!: sql.Timestamp | null;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 }

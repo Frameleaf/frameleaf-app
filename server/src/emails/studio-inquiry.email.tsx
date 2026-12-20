@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { Link, Section, Text } from 'react-email';
-import { ImmichButton } from 'src/emails/components/button.component.js';
+import { FrameleafButton } from 'src/emails/components/button.component.js';
 import { EmailMessage, useEmailText } from 'src/emails/components/email-locale.js';
-import ImmichLayout from 'src/emails/components/immich.layout.js';
+import FrameleafLayout from 'src/emails/components/frameleaf.layout.js';
 import { StudioInquiryEmailProps } from 'src/repositories/email.repository.js';
 
 /** FL-702: a message from the studio website, sent to the photographer. */
@@ -20,7 +20,7 @@ export const StudioInquiryEmail = ({
 }: StudioInquiryEmailProps) => {
   const t = useEmailText();
   return (
-    <ImmichLayout
+    <FrameleafLayout
       baseUrl={baseUrl}
       showBranding={showBranding}
       preview={t(kind === 'gallery-link' ? 'inquiry_gallery_preview' : 'inquiry_preview', { email, name })}
@@ -51,10 +51,10 @@ export const StudioInquiryEmail = ({
       )}
       {link ? (
         <Section className="flex justify-center my-6">
-          <ImmichButton href={link}>{t('open_clients')}</ImmichButton>
+          <FrameleafButton href={link}>{t('open_clients')}</FrameleafButton>
         </Section>
       ) : null}
-    </ImmichLayout>
+    </FrameleafLayout>
   );
 };
 

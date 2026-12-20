@@ -1,7 +1,7 @@
-1. Open **Backup** in the app.
-2. Under **Backup choices**, choose what to back up: everything, or only the albums (on Android, folders) you pick.
-3. Tap **Back Up Now** to start. Each photo only counts as backed up once the server's copy matches the one on your phone.
+1. Open the **Backup** tab inside the mobile app.
+2. Tap **Backup choices** to select either your entire camera roll or specific albums (folders on Android).
+3. Tap **Back Up Now**. Assets are marked backed up only after the server confirms a matching stored copy.
 
 :::info
-You can read more about backup options [here](/features/mobile-backup.md).
+Read the [Mobile Backup guide](/features/mobile-backup.md) for background sync, Wi-Fi-only rules, and album options.
 :::

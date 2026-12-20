@@ -23,14 +23,14 @@ const methods = [
   {
     id: newUuid(),
     name: 'assetTypeFilter',
-    pluginName: 'immich-plugin-core',
+    pluginName: 'frameleaf-plugin-core',
     types: [WorkflowType.AssetV1],
     schema: null,
   },
   {
     id: newUuid(),
     name: 'webhook',
-    pluginName: 'immich-plugin-core',
+    pluginName: 'frameleaf-plugin-core',
     types: [WorkflowType.AssetV1],
     schema: webhookSchema,
   },
@@ -187,7 +187,7 @@ describe(WorkflowService.name, () => {
       enabled: false,
       extra: { source: 'another-server', legacyDefinition: { trigger: 'Asset upload' } },
       steps: [
-        { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'], futureOption: true } },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'], futureOption: true } },
         { method: 'third-party#faceCount', config: { minimum: 2 }, enabled: false, extra: { note: 'keep me' } },
       ],
     };
@@ -207,7 +207,7 @@ describe(WorkflowService.name, () => {
         })),
       ).toEqual([
         {
-          method: 'immich-plugin-core#assetTypeFilter',
+          method: 'frameleaf-plugin-core#assetTypeFilter',
           config: { allowedTypes: ['IMAGE'], futureOption: true },
           enabled: true,
           extra: {},
@@ -263,7 +263,7 @@ describe(WorkflowService.name, () => {
         sut.create(auth, {
           trigger: WorkflowTrigger.AssetCreate,
           enabled: false,
-          steps: [{ method: 'immich-plugin-core#assetTypeFilter', config: { value: 'x'.repeat(300_000) } }],
+          steps: [{ method: 'frameleaf-plugin-core#assetTypeFilter', config: { value: 'x'.repeat(300_000) } }],
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
@@ -275,7 +275,7 @@ describe(WorkflowService.name, () => {
         sut.create(auth, {
           trigger: WorkflowTrigger.AssetCreate,
           enabled: true,
-          steps: [{ method: 'immich-plugin-core#webhook', config: {} }],
+          steps: [{ method: 'frameleaf-plugin-core#webhook', config: {} }],
         }),
       ).rejects.toThrow(/URL is required/);
     });
@@ -339,7 +339,7 @@ describe(WorkflowService.name, () => {
       steps: [
         {
           id: stepId,
-          method: 'immich-plugin-core#webhook',
+          method: 'frameleaf-plugin-core#webhook',
           config: { url: 'https://hooks.example.test', headerName: 'Authorization', headerValue: 'Bearer s3cret' },
           enabled: true,
           extra: {},
@@ -412,7 +412,7 @@ describe(WorkflowService.name, () => {
           steps: [
             {
               id: stepId,
-              method: 'immich-plugin-core#webhook',
+              method: 'frameleaf-plugin-core#webhook',
               config: { url: 'https://hooks.example.test', headerName: 'Authorization' },
             },
           ],
@@ -427,7 +427,7 @@ describe(WorkflowService.name, () => {
           steps: [
             {
               id: stepId,
-              method: 'immich-plugin-core#webhook',
+              method: 'frameleaf-plugin-core#webhook',
               config: { url: 'https://hooks.example.test', headerName: 'Authorization' },
             },
           ],
@@ -440,7 +440,7 @@ describe(WorkflowService.name, () => {
 
       it('does not carry a step extra over to a different method', async () => {
         await sut.update(auth, workflowId, {
-          steps: [{ id: stepId, method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'] } }],
+          steps: [{ id: stepId, method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'] } }],
         });
 
         expect(mocks.workflow.update.mock.calls[0]![2]!.definition.steps[0]!.extra).toEqual({});
@@ -460,7 +460,7 @@ describe(WorkflowService.name, () => {
         steps: [
           {
             id: stepId,
-            method: 'immich-plugin-core#webhook',
+            method: 'frameleaf-plugin-core#webhook',
             config: { url: 'https://hooks.example.test', headerName: 'Authorization' },
           },
         ],
@@ -477,7 +477,7 @@ describe(WorkflowService.name, () => {
     it('requires a credential again when the destination changes', async () => {
       await expect(
         sut.update(auth, workflowId, {
-          steps: [{ id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://other.test' } }],
+          steps: [{ id: stepId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://other.test' } }],
         }),
       ).rejects.toThrow(/Re-enter stored credentials/);
       expect(mocks.workflow.update).not.toHaveBeenCalled();
@@ -499,13 +499,13 @@ describe(WorkflowService.name, () => {
 
         await expect(
           sut.update(auth, workflowId, {
-            steps: [{ id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://new.test' } }],
+            steps: [{ id: stepId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://new.test' } }],
           }),
         ).rejects.toThrow(/Re-enter stored credentials/);
         expect(mocks.workflow.update).not.toHaveBeenCalled();
 
         await sut.update(auth, workflowId, {
-          steps: [{ id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://new.test', secret } }],
+          steps: [{ id: stepId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://new.test', secret } }],
         });
         expect(workflowActions(mocks.workflow.update.mock.calls[0]![2]!.definition.steps)[0]!.config).toEqual({
           url: 'https://new.test',
@@ -517,7 +517,7 @@ describe(WorkflowService.name, () => {
     it('replaces or clears a credential that is sent', async () => {
       await sut.update(auth, workflowId, {
         steps: [
-          { id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://h.test', headerValue: '' } },
+          { id: stepId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://h.test', headerValue: '' } },
         ],
       });
 
@@ -530,7 +530,7 @@ describe(WorkflowService.name, () => {
 
     it('does not hand a credential to a different step or method', async () => {
       await sut.update(auth, workflowId, {
-        steps: [{ method: 'immich-plugin-core#webhook', config: { url: 'https://other.test' } }],
+        steps: [{ method: 'frameleaf-plugin-core#webhook', config: { url: 'https://other.test' } }],
       });
 
       const replacement = mocks.workflow.update.mock.calls[0]![2];
@@ -557,8 +557,8 @@ describe(WorkflowService.name, () => {
 
       await sut.update(auth, workflowId, {
         steps: [
-          { id: secondId, method: 'immich-plugin-core#webhook', config: { url: 'https://b.test' } },
-          { id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://a.test' } },
+          { id: secondId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://b.test' } },
+          { id: stepId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://a.test' } },
         ],
       });
 
@@ -578,10 +578,10 @@ describe(WorkflowService.name, () => {
         steps: [
           {
             id: stepId,
-            method: 'immich-plugin-core#webhook',
+            method: 'frameleaf-plugin-core#webhook',
             config: { url: 'https://hooks.example.test', headerName: 'Authorization' },
           },
-          { id: stepId, method: 'immich-plugin-core#webhook', config: { url: 'https://other.test' } },
+          { id: stepId, method: 'frameleaf-plugin-core#webhook', config: { url: 'https://other.test' } },
         ],
       });
       const steps = workflowActions(mocks.workflow.update.mock.calls[0]![2]!.definition.steps);
@@ -596,7 +596,7 @@ describe(WorkflowService.name, () => {
         sut.create(auth, {
           trigger: WorkflowTrigger.AssetCreate,
           enabled: false,
-          steps: [{ method: 'immich-plugin-core#webhook', config: malicious }],
+          steps: [{ method: 'frameleaf-plugin-core#webhook', config: malicious }],
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.workflow.create).not.toHaveBeenCalled();
@@ -608,7 +608,7 @@ describe(WorkflowService.name, () => {
       );
       await expect(
         sut.update(auth, workflowId, {
-          steps: [{ id: stepId, method: 'immich-plugin-core#webhook', config: {} }],
+          steps: [{ id: stepId, method: 'frameleaf-plugin-core#webhook', config: {} }],
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.workflow.update).not.toHaveBeenCalled();
@@ -687,7 +687,7 @@ describe(WorkflowService.name, () => {
       steps: [
         {
           id: newUuid(),
-          method: 'immich-plugin-core#webhook',
+          method: 'frameleaf-plugin-core#webhook',
           config: { url: 'https://hooks.example.test' },
           enabled: true,
           extra: {},
@@ -741,7 +741,7 @@ describe(WorkflowService.name, () => {
       mocks.workflow.get.mockResolvedValue(
         stored({
           enabled: false,
-          definition: { ...definition, steps: [{ ...definition.steps[0], method: 'immich-plugin-core#gone' }] },
+          definition: { ...definition, steps: [{ ...definition.steps[0], method: 'frameleaf-plugin-core#gone' }] },
         }) as never,
       );
 
@@ -837,7 +837,7 @@ it('previews a saved credential-dependent workflow without requiring its secret 
 describe('preview with filter steps (FL-729)', () => {
   const coreMethod = (name: string) => ({
     id: newUuid(),
-    pluginName: 'immich-plugin-core',
+    pluginName: 'frameleaf-plugin-core',
     name,
     types: [WorkflowType.AssetV1],
     schema: null,
@@ -869,10 +869,10 @@ describe('preview with filter steps (FL-729)', () => {
       trigger: 'AssetCreate',
       source: { filter: {} },
       steps: [
-        { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } },
-        { method: 'immich-plugin-core#assetAddTags', config: { tags: [] } },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } },
+        { method: 'frameleaf-plugin-core#assetAddTags', config: { tags: [] } },
         { method: 'third-party#faces', config: {} },
-        { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'] }, enabled: false },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['IMAGE'] }, enabled: false },
       ],
     } as never);
     expect(result).toMatchObject({
@@ -880,10 +880,10 @@ describe('preview with filter steps (FL-729)', () => {
       exampleAssetIds: [video.id],
       partial: false,
       steps: [
-        { method: 'immich-plugin-core#assetTypeFilter', result: 'filtered', remaining: 1 },
-        { method: 'immich-plugin-core#assetAddTags', result: 'skipped', remaining: 1 },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', result: 'filtered', remaining: 1 },
+        { method: 'frameleaf-plugin-core#assetAddTags', result: 'skipped', remaining: 1 },
         { method: 'third-party#faces', result: 'unchecked', remaining: 1 },
-        { method: 'immich-plugin-core#assetTypeFilter', result: 'disabled', remaining: null },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', result: 'disabled', remaining: null },
       ],
     });
     expect(mocks.workflow.previewSource).not.toHaveBeenCalled();
@@ -898,7 +898,7 @@ describe('preview with filter steps (FL-729)', () => {
     const result = await sut.preview(factory.auth(), {
       trigger: 'AssetCreate',
       source: { filter: {} },
-      steps: [{ method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } }],
+      steps: [{ method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } }],
     } as never);
     expect(mocks.workflow.previewAssets).toHaveBeenCalledWith(
       expect.any(String),
@@ -920,16 +920,16 @@ describe('preview with filter steps (FL-729)', () => {
       trigger: 'AssetCreate',
       source: { filter: {} },
       steps: [
-        { method: 'immich-plugin-core#assetFileFilter', config: { pattern: '(a+)+$', matchType: 'regex' } },
-        { method: 'immich-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } },
+        { method: 'frameleaf-plugin-core#assetFileFilter', config: { pattern: '(a+)+$', matchType: 'regex' } },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', config: { allowedTypes: ['VIDEO'] } },
       ],
     } as never);
     expect(result).toMatchObject({
       count: 1,
       exampleAssetIds: [video.id],
       steps: [
-        { method: 'immich-plugin-core#assetFileFilter', result: 'unchecked', remaining: 2 },
-        { method: 'immich-plugin-core#assetTypeFilter', result: 'filtered', remaining: 1 },
+        { method: 'frameleaf-plugin-core#assetFileFilter', result: 'unchecked', remaining: 2 },
+        { method: 'frameleaf-plugin-core#assetTypeFilter', result: 'filtered', remaining: 1 },
       ],
     });
   });
@@ -940,12 +940,12 @@ describe('preview with filter steps (FL-729)', () => {
     const result = await sut.preview(factory.auth(), {
       trigger: 'AssetCreate',
       source: { filter: {} },
-      steps: [{ method: 'immich-plugin-core#assetAddTags', config: { tags: [] } }],
+      steps: [{ method: 'frameleaf-plugin-core#assetAddTags', config: { tags: [] } }],
     } as never);
     expect(result).toMatchObject({
       count: 80,
       partial: false,
-      steps: [{ method: 'immich-plugin-core#assetAddTags', result: 'skipped', remaining: null }],
+      steps: [{ method: 'frameleaf-plugin-core#assetAddTags', result: 'skipped', remaining: null }],
     });
     expect(mocks.workflow.previewAssets).not.toHaveBeenCalled();
   });
@@ -975,7 +975,7 @@ describe('Frameleaf event workflows (FL-819)', () => {
   const backupAlert = {
     trigger: WorkflowTrigger.CloudBackupFailed,
     enabled: true,
-    steps: [{ method: 'immich-plugin-core#webhook', config: { url: 'https://example.com/hook', secret: 'shh' } }],
+    steps: [{ method: 'frameleaf-plugin-core#webhook', config: { url: 'https://example.com/hook', secret: 'shh' } }],
   };
 
   it('lets an administrator send an event to a web address, keeping the signing secret', async () => {
@@ -1148,7 +1148,7 @@ describe('Frameleaf event workflows (FL-819)', () => {
     await expect(
       sut.create(factory.auth({ user: { isAdmin: true } }), {
         ...backupAlert,
-        steps: [{ method: 'immich-plugin-core#assetTypeFilter', config: {} }],
+        steps: [{ method: 'frameleaf-plugin-core#assetTypeFilter', config: {} }],
       } as never),
     ).rejects.toThrow('this method cannot run for this trigger');
   });
@@ -1334,7 +1334,7 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
 });
 
 describe('test run (FL-1977)', () => {
-  const method = (name: string, pluginName = 'immich-plugin-core') => ({
+  const method = (name: string, pluginName = 'frameleaf-plugin-core') => ({
     id: newUuid(),
     pluginName,
     name,
@@ -1363,7 +1363,7 @@ describe('test run (FL-1977)', () => {
       trigger: 'AssetCreate',
       source: { filter: {} },
       tree: [
-        action('first', 'immich-plugin-core#assetAddTags'),
+        action('first', 'frameleaf-plugin-core#assetAddTags'),
         {
           id: 'switch',
           kind: 'switch',
@@ -1373,7 +1373,7 @@ describe('test run (FL-1977)', () => {
             { id: 'rest', steps: [{ id: 'wait', kind: 'wait', config: { minutes: 5 } }] },
           ],
         },
-        action('last', 'immich-plugin-core#assetAddTags'),
+        action('last', 'frameleaf-plugin-core#assetAddTags'),
       ],
     } as never);
 
@@ -1469,26 +1469,29 @@ describe('suggestions (FL-1979)', () => {
     const auth = factory.auth();
     const templates = ['a', 'b', 'c', 'd', 'e', 'small'].map((name) => template(name, name === 'small' ? 500 : 1));
     mocks.plugin.search.mockResolvedValue([
-      { name: 'immich-plugin-core', templates: [...templates, template('never')] },
+      { name: 'frameleaf-plugin-core', templates: [...templates, template('never')] },
     ] as never);
     const counts: Record<string, number> = { a: 10, b: 50, c: 30, d: 40, e: 20, small: 100 };
     let next = 0;
     const order = Object.keys(counts);
     mocks.workflow.countSources.mockImplementation(() => Promise.resolve(counts[order[next++]!]!));
     mocks.workflow.search.mockResolvedValue([
-      { trigger: 'AssetCreate', steps: [], definition: { extra: { template: 'immich-plugin-core#b' } } },
+      { trigger: 'AssetCreate', steps: [], definition: { extra: { template: 'frameleaf-plugin-core#b' } } },
     ] as never);
     mocks.user.getMetadata.mockResolvedValue([
-      { key: UserMetadataKey.Preferences, value: { automations: { dismissedSuggestions: ['immich-plugin-core#d'] } } },
+      {
+        key: UserMetadataKey.Preferences,
+        value: { automations: { dismissedSuggestions: ['frameleaf-plugin-core#d'] } },
+      },
     ] as never);
 
     await expect(sut.getSuggestions(auth)).resolves.toEqual([]);
     await vi.waitFor(() => expect(mocks.workflow.countSources).toHaveBeenCalledTimes(6));
     await vi.waitFor(async () =>
       expect(await sut.getSuggestions(auth)).toEqual([
-        { templateKey: 'immich-plugin-core#c', count: 30 },
-        { templateKey: 'immich-plugin-core#e', count: 20 },
-        { templateKey: 'immich-plugin-core#a', count: 10 },
+        { templateKey: 'frameleaf-plugin-core#c', count: 30 },
+        { templateKey: 'frameleaf-plugin-core#e', count: 20 },
+        { templateKey: 'frameleaf-plugin-core#a', count: 10 },
       ]),
     );
     // the fresh counts are reused: nothing is counted again
@@ -1500,23 +1503,26 @@ describe('suggestions (FL-1979)', () => {
     const auth = factory.auth();
     mocks.user.getMetadata.mockResolvedValue([]);
 
-    await sut.dismissSuggestion(auth, 'immich-plugin-core#a');
+    await sut.dismissSuggestion(auth, 'frameleaf-plugin-core#a');
 
     expect(mocks.database.withUserPreferencesLock).toHaveBeenCalledWith(auth.user.id, expect.any(Function));
     expect(mocks.user.upsertMetadata).toHaveBeenCalledWith(
       auth.user.id,
       {
         key: UserMetadataKey.Preferences,
-        value: expect.objectContaining({ automations: { dismissedSuggestions: ['immich-plugin-core#a'] } }),
+        value: expect.objectContaining({ automations: { dismissedSuggestions: ['frameleaf-plugin-core#a'] } }),
       },
       undefined,
     );
 
     mocks.user.upsertMetadata.mockClear();
     mocks.user.getMetadata.mockResolvedValue([
-      { key: UserMetadataKey.Preferences, value: { automations: { dismissedSuggestions: ['immich-plugin-core#a'] } } },
+      {
+        key: UserMetadataKey.Preferences,
+        value: { automations: { dismissedSuggestions: ['frameleaf-plugin-core#a'] } },
+      },
     ] as never);
-    await sut.dismissSuggestion(auth, 'immich-plugin-core#a');
+    await sut.dismissSuggestion(auth, 'frameleaf-plugin-core#a');
     expect(mocks.user.upsertMetadata).not.toHaveBeenCalled();
   });
 });

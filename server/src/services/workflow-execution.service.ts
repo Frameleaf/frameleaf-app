@@ -1,25 +1,20 @@
-import { CurrentPlugin } from '@extism/extism';
-import {
-  WorkflowChanges,
-  WorkflowEventData,
-  WorkflowEventPayload,
-  WorkflowResponse,
-  WorkflowTrigger,
-} from '@frameleaf/plugin-sdk';
+import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { BadRequestException, ForbiddenException, HttpException, Inject, UnauthorizedException } from '@nestjs/common';
 import AsyncLock from 'async-lock';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { join as joinPath } from 'node:path';
+import type { CurrentPlugin } from '@extism/extism';
+import type { WorkflowChanges, WorkflowEventData, WorkflowEventPayload, WorkflowResponse } from '@frameleaf/plugin-sdk';
+import type { AlbumsAddAssetsDto, CreateAlbumDto, GetAlbumsDto } from 'src/dtos/album.dto.js';
+import type { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SystemConfig } from 'src/dtos/config.dto.js';
+import type { TagBulkAssetsDto } from 'src/dtos/tag.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { WorkflowRepository, WorkflowRunLog, WorkflowRunWait } from 'src/repositories/workflow.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
-import { AlbumsAddAssetsDto, CreateAlbumDto, GetAlbumsDto } from 'src/dtos/album.dto.js';
-import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
-import { TagBulkAssetsDto } from 'src/dtos/tag.dto.js';
 import {
   BootstrapEventPriority,
   DatabaseLock,
@@ -93,18 +88,47 @@ import {
   workflowDefinitionHash,
 } from 'src/utils/workflow-source.js';
 
-const dummy = () => {
+const rejectDisallowedHostCall = (): never => {
   throw new Error(
-    `Calling host functions is not allowed without setting methods[].hostFunctions=true in the plugin manifest`,
+    'Calling host functions is not allowed without setting methods[].hostFunctions=true in the plugin manifest',
   );
 };
 
-type ExecuteOptions<T extends WorkflowType> = {
+interface WorkflowExecutionAdapter<T extends WorkflowType> {
   read: (type: T) => Promise<{ authUserId: string; data: WorkflowEventData<T>; entityId?: string }>;
   write: (auth: AuthDto, changes: WorkflowChanges<T>) => Promise<void>;
-};
+}
 
-type AssetTrigger = { userId: string; assetId: string; trigger: WorkflowTrigger };
+interface AssetTriggerDispatch {
+  userId: string;
+  assetId: string;
+  trigger: WorkflowTrigger;
+}
+
+const encodeHostResponse = (plugin: CurrentPlugin, payload: Record<string, unknown>): bigint =>
+  plugin.store(JSON.stringify(payload));
+
+const buildPluginUpsertRecord = (manifest: PluginManifestDto, wasmBytes: Buffer, sha256hash: Buffer) => ({
+  enabled: true,
+  name: manifest.name,
+  title: manifest.title,
+  description: manifest.description,
+  author: manifest.author,
+  version: manifest.version,
+  templates: manifest.templates,
+  wasmBytes,
+  sha256hash,
+});
+
+const resolveWorkflowEventType = <T extends WorkflowType>(steps: { types: WorkflowType[] }[]): T => {
+  const matched = Object.values(WorkflowType).find((candidate) =>
+    steps.every((step) => step.types.includes(candidate)),
+  );
+  if (!matched) {
+    throw new Error('Unable to infer workflow event type from steps');
+  }
+  return matched as unknown as T;
+};
 
 type RunnableWorkflow = NonNullable<Awaited<ReturnType<WorkflowRepository['getForWorkflowRun']>>>;
 
@@ -232,7 +256,7 @@ export class WorkflowExecutionService extends BaseService {
   private cloudBackup!: CloudBackupService;
   @Inject(PhotoToolsRepository)
   private photoTools!: PhotoToolsRepository;
-  private jwtSecret!: string;
+  private hostTokenSecret!: string;
   /**
    * FL-1977: photos of one trip or person run side by side, and each would make the album it is named after.
    * ponytail: one process; two microservices workers can still make an album twice
@@ -423,7 +447,7 @@ export class WorkflowExecutionService extends BaseService {
     const userId = await this.workflowRepository.getAssetOwner(assetId);
     if (!userId) return;
     await workflowCausation.run(causation ?? inheritWorkflowCausation({}).causation ?? [], () =>
-      this.onAssetTrigger({ assetId, userId, trigger: WorkflowTrigger.AssetChanged }),
+      this.dispatchAssetTrigger({ assetId, userId, trigger: WorkflowTrigger.AssetChanged }),
     );
   }
 
@@ -607,23 +631,19 @@ export class WorkflowExecutionService extends BaseService {
     if (over.length > 0) await this.workflowRepository.releaseHeldForContents(chainId, assetId, over);
   }
 
-  // FL-179: the missing step table is reported once per process
-
   @OnEvent({
     name: 'AppBootstrap',
     priority: BootstrapEventPriority.PluginSync,
     workers: [FrameleafWorker.Microservices],
   })
-  async onPluginSync() {
+  async onPluginSync(): Promise<void> {
     await this.databaseRepository.withLock(DatabaseLock.PluginImport, async () => {
-      // TODO avoid importing plugins in each worker
-      // Can this use system metadata similar to geocoding?
-
       const { environment, resourcePaths, plugins } = this.configRepository.getEnv();
-      await this.importFolder(resourcePaths.corePlugin, { force: environment === FrameleafEnvironment.Development });
+      const forceReload = environment === FrameleafEnvironment.Development;
+      await this.importPluginDirectory(resourcePaths.corePlugin, { force: forceReload });
 
       if (plugins.external.allow && plugins.external.installFolder) {
-        await this.importFolders(plugins.external.installFolder);
+        await this.importExternalPluginDirectory(plugins.external.installFolder);
       }
     });
   }
@@ -633,165 +653,168 @@ export class WorkflowExecutionService extends BaseService {
     priority: BootstrapEventPriority.PluginLoad,
     workers: [FrameleafWorker.Microservices],
   })
-  async onPluginLoad() {
-    this.jwtSecret = this.cryptoRepository.randomBytesAsText(32);
+  async onPluginLoad(): Promise<void> {
+    this.hostTokenSecret = this.cryptoRepository.randomBytesAsText(32);
 
-    const albumService = BaseService.create(AlbumService, this);
-    const tagService = BaseService.create(TagService, this);
-    const assetService = BaseService.create(AssetService, this);
-    const stackService = BaseService.create(StackService, this);
-    const itemShareService = BaseService.create(ItemShareService, this);
-    const notificationService = BaseService.create(NotificationService, this);
+    const albums = BaseService.create(AlbumService, this);
+    const tags = BaseService.create(TagService, this);
+    const assets = BaseService.create(AssetService, this);
+    const stacks = BaseService.create(StackService, this);
+    const itemShares = BaseService.create(ItemShareService, this);
+    const notifications = BaseService.create(NotificationService, this);
 
-    const searchAlbums = this.wrap<[dto: GetAlbumsDto]>((authDto, ctx, args) => albumService.getAll(authDto, ...args));
-    const createAlbum = this.wrap<[dto: CreateAlbumDto]>((authDto, ctx, args) => albumService.create(authDto, ...args));
-    const addAssetsToAlbum = this.wrap<[id: string, dto: BulkIdsDto]>((authDto, ctx, args) =>
-      albumService.addAssets(authDto, ...args),
+    const searchAlbums = this.wrapHostCall<[dto: GetAlbumsDto]>((auth, _ctx, args) => albums.getAll(auth, ...args));
+    const createAlbum = this.wrapHostCall<[dto: CreateAlbumDto]>((auth, _ctx, args) => albums.create(auth, ...args));
+    const addAssetsToAlbum = this.wrapHostCall<[id: string, dto: BulkIdsDto]>((auth, _ctx, args) =>
+      albums.addAssets(auth, ...args),
     );
-    // ponytail: legacy host-function name — the packages/plugin-core wasm still imports
-    // albumAddAssets, and wasm instantiation fails (hanging plugin load) if any import is
-    // missing. Drop when plugin-core/plugin-sdk are ported to the upstream host API.
+    // Compatibility alias retained for bundled plugin-core WASM imports.
     const albumAddAssets = addAssetsToAlbum;
-    const addAssetsToAlbums = this.wrap<[dto: AlbumsAddAssetsDto]>((authDto, ctx, args) =>
-      albumService.addAssetsToAlbums(authDto, ...args),
+    const addAssetsToAlbums = this.wrapHostCall<[dto: AlbumsAddAssetsDto]>((auth, _ctx, args) =>
+      albums.addAssetsToAlbums(auth, ...args),
     );
-    const httpRequest = this.wrap<[url: string, options?: HttpRequestOptions]>(async (authDto, context, args) => {
-      const allowedHosts = context.allowedHosts.map(
-        (pattern) =>
-          new RegExp(
-            `^${pattern
-              .split('*')
-              .map((part) => part.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
-              .join('.*')}$`,
-            'i',
-          ),
-      );
-      let url = new URL(args[0]);
-      const { signingSecret, ...request } = args[1] ?? {};
-      // the X-Frameleaf-* headers are this server's own; a step cannot set them
-      const headers = new Headers(
-        Object.entries(request.headers ?? {}).filter(([name]) => !name.toLowerCase().startsWith('x-frameleaf-')),
-      );
-      // FL-1631 (TM-7): nothing about a Frameleaf event leaves unsigned. Saving the step gives it a secret.
-      if (context.event && !signingSecret) {
-        throw new Error('A message about a Frameleaf event must be signed. Save this step with a signing secret.');
-      }
-      const deliveryId = context.event?.deliveryId ?? context.deliveryId ?? crypto.randomUUID();
-      if (context.event || signingSecret) {
-        headers.set('X-Frameleaf-Delivery', deliveryId);
-      }
-      if (signingSecret) {
-        // FL-819: the receiver recomputes this over the timestamp, the delivery id and the exact body
-        const timestamp = Math.floor(Date.now() / 1000).toString();
-        headers.set('X-Frameleaf-Timestamp', timestamp);
-        headers.set('X-Frameleaf-Signature', signEventBody(signingSecret, timestamp, deliveryId, request.body ?? ''));
-      }
-      // an event, and any signed message, goes out under the event rules: https only (home addresses only
-      // when the administrator allows them), never redirected, so a signature reaches only its address
-      if (context.event || signingSecret) {
-        if (allowedHosts.every((pattern) => !pattern.test(url.hostname))) {
-          throw new Error('Hostname did not match any listed in methods[].allowedHosts in the plugin manifest');
-        }
-        const allowHomeNetwork =
-          context.event?.allowHomeNetwork ?? (await this.getConfig({ withCache: true })).server.automationsLocalNetwork;
-        const { ok, status, body } = await sendWebhook(
-          url.href,
-          { method: request.method, headers, body: request.body },
-          { allowHomeNetwork },
+    const httpRequest = this.wrapHostCall<[url: string, options?: HttpRequestOptions]>(
+      async (authDto, context, args) => {
+        const allowedHosts = context.allowedHosts.map(
+          (pattern) =>
+            new RegExp(
+              `^${pattern
+                .split('*')
+                .map((part) => part.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
+                .join('.*')}$`,
+              'i',
+            ),
         );
-        return { ok, status, body };
-      }
-      // FL-1420: unsigned requests follow redirects, but every hop goes only where an automation may
-      const { automationsLocalNetwork: allowHomeNetwork } = (await this.getConfig({ withCache: true })).server;
-      const options: { method?: string; body?: string | null } = { method: request.method, body: request.body };
+        let url = new URL(args[0]);
+        const { signingSecret, ...request } = args[1] ?? {};
+        // the X-Frameleaf-* headers are this server's own; a step cannot set them
+        const headers = new Headers(
+          Object.entries(request.headers ?? {}).filter(([name]) => !name.toLowerCase().startsWith('x-frameleaf-')),
+        );
+        // FL-1631 (TM-7): nothing about a Frameleaf event leaves unsigned. Saving the step gives it a secret.
+        if (context.event && !signingSecret) {
+          throw new Error('A message about a Frameleaf event must be signed. Save this step with a signing secret.');
+        }
+        const deliveryId = context.event?.deliveryId ?? context.deliveryId ?? crypto.randomUUID();
+        if (context.event || signingSecret) {
+          headers.set('X-Frameleaf-Delivery', deliveryId);
+        }
+        if (signingSecret) {
+          // FL-819: the receiver recomputes this over the timestamp, the delivery id and the exact body
+          const timestamp = Math.floor(Date.now() / 1000).toString();
+          headers.set('X-Frameleaf-Timestamp', timestamp);
+          headers.set('X-Frameleaf-Signature', signEventBody(signingSecret, timestamp, deliveryId, request.body ?? ''));
+        }
+        // an event, and any signed message, goes out under the event rules: https only (home addresses only
+        // when the administrator allows them), never redirected, so a signature reaches only its address
+        if (context.event || signingSecret) {
+          if (allowedHosts.every((pattern) => !pattern.test(url.hostname))) {
+            throw new Error('Hostname did not match any listed in methods[].allowedHosts in the plugin manifest');
+          }
+          const allowHomeNetwork =
+            context.event?.allowHomeNetwork ??
+            (await this.getConfig({ withCache: true })).server.automationsLocalNetwork;
+          const { ok, status, body } = await sendWebhook(
+            url.href,
+            { method: request.method, headers, body: request.body },
+            { allowHomeNetwork },
+          );
+          return { ok, status, body };
+        }
+        // FL-1420: unsigned requests follow redirects, but every hop goes only where an automation may
+        const { automationsLocalNetwork: allowHomeNetwork } = (await this.getConfig({ withCache: true })).server;
+        const options: { method?: string; body?: string | null } = { method: request.method, body: request.body };
 
-      for (let redirects = 0; redirects <= 20; redirects++) {
-        if (allowedHosts.every((pattern) => !pattern.test(url.hostname))) {
-          throw new Error('Hostname did not match any listed in methods[].allowedHosts in the plugin manifest');
+        for (let redirects = 0; redirects <= 20; redirects++) {
+          if (allowedHosts.every((pattern) => !pattern.test(url.hostname))) {
+            throw new Error('Hostname did not match any listed in methods[].allowedHosts in the plugin manifest');
+          }
+          const res = await fetchAutomationHop(url.href, { ...options, headers }, { allowHomeNetwork });
+          const location = res.headers.get('location');
+          if (![301, 302, 303, 307, 308].includes(res.status) || !location) {
+            return { ok: res.ok, status: res.status, body: await readAutomationAnswer(res) };
+          }
+          await res.body?.cancel();
+          const next = new URL(location, url);
+          if (next.origin !== url.origin) {
+            headers.delete('authorization');
+            headers.delete('proxy-authorization');
+            headers.delete('cookie');
+          }
+          const method = (options.method ?? 'GET').toUpperCase();
+          if (
+            (res.status === 303 && method !== 'GET' && method !== 'HEAD') ||
+            ((res.status === 301 || res.status === 302) && method === 'POST')
+          ) {
+            options.method = 'GET';
+            options.body = undefined;
+            headers.delete('content-type');
+            headers.delete('content-length');
+          }
+          url = next;
         }
-        const res = await fetchAutomationHop(url.href, { ...options, headers }, { allowHomeNetwork });
-        const location = res.headers.get('location');
-        if (![301, 302, 303, 307, 308].includes(res.status) || !location) {
-          return { ok: res.ok, status: res.status, body: await readAutomationAnswer(res) };
-        }
-        await res.body?.cancel();
-        const next = new URL(location, url);
-        if (next.origin !== url.origin) {
-          headers.delete('authorization');
-          headers.delete('proxy-authorization');
-          headers.delete('cookie');
-        }
-        const method = (options.method ?? 'GET').toUpperCase();
-        if (
-          (res.status === 303 && method !== 'GET' && method !== 'HEAD') ||
-          ((res.status === 301 || res.status === 302) && method === 'POST')
-        ) {
-          options.method = 'GET';
-          options.body = undefined;
-          headers.delete('content-type');
-          headers.delete('content-length');
-        }
-        url = next;
-      }
-      throw new Error('Too many plugin HTTP redirects');
-    });
-    const bulkTagAssets = this.wrap<[dto: TagBulkAssetsDto]>((authDto, ctx, args) =>
-      tagService.bulkTagAssets(authDto, ...args),
+        throw new Error('Too many plugin HTTP redirects');
+      },
+    );
+    const bulkTagAssets = this.wrapHostCall<[dto: TagBulkAssetsDto]>((auth, _ctx, args) =>
+      tags.bulkTagAssets(auth, ...args),
     );
 
     // FL-1971: the library basics actions
-    const removeAssetsFromAlbum = this.wrap<[id: string, dto: BulkIdsDto]>((authDto, ctx, args) =>
-      albumService.removeAssets(authDto, ...args),
+    const removeAssetsFromAlbum = this.wrapHostCall<[id: string, dto: BulkIdsDto]>((auth, _ctx, args) =>
+      albums.removeAssets(auth, ...args),
     );
-    const removeTagFromAssets = this.wrap<[id: string, dto: BulkIdsDto]>((authDto, ctx, args) =>
-      tagService.removeAssets(authDto, ...args),
+    const removeTagFromAssets = this.wrapHostCall<[id: string, dto: BulkIdsDto]>((auth, _ctx, args) =>
+      tags.removeAssets(auth, ...args),
     );
     // a step only ever moves photos to the Trash: whatever it sends, it can never delete them for good
-    const trashAssets = this.wrap<[dto: BulkIdsDto]>(async (authDto, ctx, [dto]) => {
-      await assetService.deleteAll(authDto, { ids: dto.ids, force: false });
+    const trashAssets = this.wrapHostCall<[dto: BulkIdsDto]>(async (auth, _ctx, [dto]) => {
+      await assets.deleteAll(auth, { ids: dto.ids, force: false });
       return {};
     });
-    const stackSimilar = this.wrap<[dto: { assetId: string; match?: 'time' | 'name'; seconds?: number }]>(
-      (authDto, ctx, [dto]) => stackService.stackSimilar(authDto, dto),
+    const stackSimilar = this.wrapHostCall<[dto: { assetId: string; match?: 'time' | 'name'; seconds?: number }]>(
+      (auth, _ctx, [dto]) => stacks.stackSimilar(auth, dto),
     );
 
     // FL-1972: sharing and messages. Sharing keeps every rule a person sharing by hand meets (Locked and
     // hidden items are refused); notify and email only ever reach the automation's owner.
-    const shareAssets = this.wrap<[dto: { assetIds: string[]; userIds: string[] }]>(async (authDto, ctx, [dto]) => {
-      const owner = authDto.user.name ? undefined : await this.userRepository.get(authDto.user.id, {});
-      const shareAuth = owner ? { ...authDto, user: { ...authDto.user, name: owner.name } } : authDto;
-      return itemShareService.share(shareAuth, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
-        fromAutomation: true,
-      });
-    });
-    type MessageArgs = { workflowId: string; title: string; message?: string };
-    const notifyOwner = this.wrap<[dto: MessageArgs]>((authDto, ctx, [dto]) =>
-      notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'notify' }),
+    const shareAssets = this.wrapHostCall<[dto: { assetIds: string[]; userIds: string[] }]>(
+      async (auth, _ctx, [dto]) => {
+        const owner = auth.user.name ? undefined : await this.userRepository.get(auth.user.id, {});
+        const shareAuth = owner ? { ...auth, user: { ...auth.user, name: owner.name } } : auth;
+        return itemShares.share(shareAuth, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
+          fromAutomation: true,
+        });
+      },
     );
-    const emailOwner = this.wrap<[dto: MessageArgs]>((authDto, ctx, [dto]) =>
-      notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'email' }),
+    type MessageArgs = { workflowId: string; title: string; message?: string };
+    const notifyOwner = this.wrapHostCall<[dto: MessageArgs]>((auth, _ctx, [dto]) =>
+      notifications.sendAutomationMessage(auth, { ...dto, channel: 'notify' }),
+    );
+    const emailOwner = this.wrapHostCall<[dto: MessageArgs]>((auth, _ctx, [dto]) =>
+      notifications.sendAutomationMessage(auth, { ...dto, channel: 'email' }),
     );
 
     // FL-1973: fixes and products
-    const setAssetLocation = this.wrap<[dto: { assetIds: string[]; placeId: string | null }]>(
-      async (authDto, ctx, [dto]) => {
+    const setAssetLocation = this.wrapHostCall<[dto: { assetIds: string[]; placeId: string | null }]>(
+      async (auth, _ctx, [dto]) => {
         let coordinates = { latitude: null as number | null, longitude: null as number | null };
         if (dto.placeId) {
-          const place = (await this.mapRepository.getUserPlaces(authDto.user.id)).find(({ id }) => id === dto.placeId);
+          const place = (await this.mapRepository.getUserPlaces(auth.user.id)).find(({ id }) => id === dto.placeId);
           if (!place) {
             throw new BadRequestException('The place this automation sets was deleted. Choose another place.');
           }
           coordinates = { latitude: place.latitude, longitude: place.longitude };
         }
-        await assetService.updateAll(authDto, { ids: dto.assetIds, ...coordinates });
+        await assets.updateAll(auth, { ids: dto.assetIds, ...coordinates });
         return {};
       },
     );
     // each photo moves from the time it was read at, so a step run twice for the same change moves it once
-    const shiftAssetTime = this.wrap<[dto: { items: { id: string; from: string }[]; minutes: number }]>(
-      async (authDto, ctx, [dto]) => {
-        await assetService.shiftDateTimeOriginalFrom(
-          authDto,
+    const shiftAssetTime = this.wrapHostCall<[dto: { items: { id: string; from: string }[]; minutes: number }]>(
+      async (auth, _ctx, [dto]) => {
+        await assets.shiftDateTimeOriginalFrom(
+          auth,
           dto.items.map(({ id, from }) => ({ id, from: new Date(from) })),
           dto.minutes,
         );
@@ -799,8 +822,8 @@ export class WorkflowExecutionService extends BaseService {
       },
     );
     // the preset's settings go on top of the photo's current edit, so its crop and other fixes stay
-    const applyPreset = this.wrap<[dto: { assetId: string; presetId: string }]>(async (authDto, ctx, [dto]) => {
-      const preset = await this.photoTools.getPreset(authDto.user.id, dto.presetId);
+    const applyPreset = this.wrapHostCall<[dto: { assetId: string; presetId: string }]>(async (auth, _ctx, [dto]) => {
+      const preset = await this.photoTools.getPreset(auth.user.id, dto.presetId);
       if (!preset) {
         throw new BadRequestException('The preset this automation applies was deleted. Choose another preset.');
       }
@@ -808,7 +831,7 @@ export class WorkflowExecutionService extends BaseService {
       const settings = normalizePresetSettings(preset.settings as never);
       delete settings.native;
       const current = await this.assetDevelopRepository.getCurrent(dto.assetId);
-      await this.assetDevelop.save(authDto, dto.assetId, {
+      await this.assetDevelop.save(auth, dto.assetId, {
         // the edit keeps the contract version of the recipe it is laid on, which saving requires
         recipe: { ...settings, version: current?.recipe.version ?? 1 } as never,
         sourceRevisionId: current?.id,
@@ -818,17 +841,17 @@ export class WorkflowExecutionService extends BaseService {
       return {};
     });
     // one run backs up everything new; a run already waiting or running is the answer
-    const backUpToCloud = this.wrap<[]>(async (authDto) => {
+    const backUpToCloud = this.wrapHostCall<[]>(async (auth) => {
       // plugin auth carries only the owner's id, so whether they are an administrator is read here
-      const owner = await this.userRepository.get(authDto.user.id, {});
+      const owner = await this.userRepository.get(auth.user.id, {});
       if (!owner?.isAdmin) {
         throw new ForbiddenException('Only an administrator can start a Cloud Backup.');
       }
-      await this.cloudBackup.startRun(authDto);
+      await this.cloudBackup.startRun(auth);
       return {};
     });
 
-    const functions = {
+    const hostBindings = {
       searchAlbums,
       createAlbum,
       addAssetsToAlbum,
@@ -849,183 +872,173 @@ export class WorkflowExecutionService extends BaseService {
       backUpToCloud,
     };
 
-    const stubs: typeof functions = Object.fromEntries(
-      Object.keys(functions).map((name) => [name, dummy]),
-    ) as unknown as typeof functions;
+    const blockedHostStubs = Object.fromEntries(
+      Object.keys(hostBindings).map((bindingName) => [bindingName, rejectDisallowedHostCall]),
+    ) as unknown as typeof hostBindings;
 
-    const plugins = await this.pluginRepository.getForLoad();
-    for (const { id, name, version, wasmBytes, methods } of plugins) {
-      const isMethod = methods.some(({ hostFunctions }) => !hostFunctions);
-      if (isMethod) {
-        const label = `${name}@${version}`;
-        const key = this.getPluginKey({ id, hostFunctions: false });
-        try {
-          await this.pluginRepository.load({ key, label, wasmBytes }, { runInWorker: false, functions: stubs });
-          this.logger.log(`Loaded plugin: ${label}`);
-        } catch (error) {
-          this.logger.error(`Unable to load plugin ${label} (${id})`, error);
-        }
+    const registeredPlugins = await this.pluginRepository.getForLoad();
+    for (const pluginRecord of registeredPlugins) {
+      await this.loadPluginInstances(pluginRecord, hostBindings, blockedHostStubs);
+    }
+  }
+
+  private async loadPluginInstances(
+    pluginRecord: Awaited<ReturnType<typeof this.pluginRepository.getForLoad>>[number],
+    hostBindings: Record<string, (plugin: CurrentPlugin, offset: bigint) => Promise<bigint>>,
+    blockedHostStubs: Record<string, (plugin: CurrentPlugin, offset: bigint) => Promise<bigint>>,
+  ): Promise<void> {
+    const { id, name, version, wasmBytes, methods } = pluginRecord;
+
+    if (methods.some((method) => !method.hostFunctions)) {
+      const label = `${name}@${version}`;
+      const key = this.getPluginKey({ id, hostFunctions: false });
+      try {
+        await this.pluginRepository.load(
+          { key, label, wasmBytes },
+          { runInWorker: false, functions: blockedHostStubs },
+        );
+        this.logger.log(`Loaded plugin: ${label}`);
+      } catch (error) {
+        this.logger.error(`Unable to load plugin ${label} (${id})`, error);
       }
+    }
 
-      const isMethodWithFunction = methods.some(({ hostFunctions }) => hostFunctions);
-      if (isMethodWithFunction) {
-        const label = `${name}@${version}/worker`;
-        const key = this.getPluginKey({ id, hostFunctions: true });
-        try {
-          await this.pluginRepository.load({ key, label, wasmBytes }, { runInWorker: true, functions });
-          this.logger.log(`Loaded plugin with host functions: ${label}`);
-        } catch (error) {
-          this.logger.error(`Unable to load plugin with host functions ${label} (${id})`, error);
-        }
+    if (methods.some((method) => method.hostFunctions)) {
+      const label = `${name}@${version}/worker`;
+      const key = this.getPluginKey({ id, hostFunctions: true });
+      try {
+        await this.pluginRepository.load({ key, label, wasmBytes }, { runInWorker: true, functions: hostBindings });
+        this.logger.log(`Loaded plugin with host functions: ${label}`);
+      } catch (error) {
+        this.logger.error(`Unable to load plugin with host functions ${label} (${id})`, error);
       }
     }
   }
 
-  private getPluginKey({ id, hostFunctions }: { id: string; hostFunctions: boolean }) {
-    return id + (hostFunctions ? '/worker' : '');
+  private getPluginKey({ id, hostFunctions }: { id: string; hostFunctions: boolean }): string {
+    return hostFunctions ? `${id}/worker` : id;
   }
 
-  private wrap<T>(fn: (authDto: AuthDto, context: HostContext, args: T) => Promise<unknown>) {
-    return async (plugin: CurrentPlugin, offset: bigint) => {
+  private wrapHostCall<T>(handler: (auth: AuthDto, context: HostContext, args: T) => Promise<unknown>) {
+    return async (instance: CurrentPlugin, memoryOffset: bigint) => {
       try {
-        const handle = plugin.read(offset);
-        if (!handle) {
-          return plugin.store(
-            JSON.stringify({ success: false, status: 400, message: 'Called host function without input' }),
-          );
+        const inputHandle = instance.read(memoryOffset);
+        if (!inputHandle) {
+          return encodeHostResponse(instance, {
+            success: false,
+            status: 400,
+            message: 'Called host function without input',
+          });
         }
 
-        const { authToken, args } = handle.json() as { authToken: string; args: T };
+        const { authToken, args } = inputHandle.json() as { authToken: string; args: T };
         if (!authToken) {
           throw new Error('authToken is required');
         }
 
-        const context = plugin.hostContext<HostContext>();
-        const authDto = this.validate(authToken);
-        const response = await workflowCausation.run(context.causation ?? [], () => fn(authDto, context, args));
+        const hostContext = instance.hostContext<HostContext>();
+        const auth = this.verifyHostToken(authToken);
+        const result = await workflowCausation.run(hostContext.causation ?? [], () => handler(auth, hostContext, args));
 
-        return plugin.store(JSON.stringify({ success: true, response }));
-      } catch (error: any) {
+        return encodeHostResponse(instance, { success: true, response: result });
+      } catch (error: unknown) {
         if (error instanceof HttpException) {
           this.logger.error(`Plugin host exception: ${error}`);
-          return plugin.store(
-            JSON.stringify({ success: false, status: error.getStatus(), message: error.getResponse() }),
-          );
+          return encodeHostResponse(instance, {
+            success: false,
+            status: error.getStatus(),
+            message: error.getResponse(),
+          });
         }
 
-        this.logger.error(`Plugin host exception: ${error}`, error?.stack);
-
-        return plugin.store(
-          JSON.stringify({
-            success: false,
-            status: 500,
-            message: `Internal server error: ${error}`,
-          }),
-        );
+        const stack = error instanceof Error ? error.stack : undefined;
+        this.logger.error(`Plugin host exception: ${error}`, stack);
+        return encodeHostResponse(instance, {
+          success: false,
+          status: 500,
+          message: `Internal server error: ${error}`,
+        });
       }
     };
   }
 
-  private async importFolders(installFolder: string): Promise<void> {
+  private async importExternalPluginDirectory(rootDir: string): Promise<void> {
     try {
-      const entries = await this.storageRepository.readdirWithTypes(installFolder);
-      for (const entry of entries) {
-        if (!entry.isDirectory()) {
-          continue;
+      const dirEntries = await this.storageRepository.readdirWithTypes(rootDir);
+      for (const entry of dirEntries) {
+        if (entry.isDirectory()) {
+          await this.importPluginDirectory(joinPath(rootDir, entry.name));
         }
-
-        await this.importFolder(join(installFolder, entry.name));
       }
     } catch (error) {
-      this.logger.error(`Failed to import plugins folder ${installFolder}:`, error);
+      this.logger.error(`Failed to import plugins folder ${rootDir}:`, error);
     }
   }
 
-  private async importFolder(folder: string, options?: { force?: boolean }) {
+  private async importPluginDirectory(directory: string, options?: { force?: boolean }) {
     try {
-      const manifestPath = join(folder, 'manifest.json');
-      const bytes = await this.storageRepository.readFile(manifestPath);
-      const contents = bytes.toString('utf8');
-      const dto = JSON.parse(contents);
-      const result = PluginManifestDto.schema.safeParse(dto);
-      if (!result.success) {
-        const issues = result.error.issues.map((issue) => `  - [${issue.path.join('.')}] ${issue.message}`).join('\n');
-        this.logger.warn(`Invalid plugin manifest at ${manifestPath}:\n${issues}`);
+      const manifestFile = joinPath(directory, 'manifest.json');
+      const rawManifestBytes = await this.storageRepository.readFile(manifestFile);
+      const manifestText = rawManifestBytes.toString('utf8');
+      const parsed = PluginManifestDto.schema.safeParse(JSON.parse(manifestText));
+      if (!parsed.success) {
+        const formattedIssues = parsed.error.issues
+          .map((issue) => `  - [${issue.path.join('.')}] ${issue.message}`)
+          .join('\n');
+        this.logger.warn(`Invalid plugin manifest at ${manifestFile}:\n${formattedIssues}`);
         return;
       }
-      const manifest = result.data;
 
-      const existing = await this.pluginRepository.getByName(manifest.name);
-      const wasmPath = `${folder}/${manifest.wasmPath}`;
-      const wasmBytes = await this.storageRepository.readFile(wasmPath);
-      // Keep the bundled API version compatible while detecting changes to its implementation.
-      const sha256hash = this.cryptoRepository.hashSha256(`${contents}\0${wasmBytes.toString('base64')}`) as Buffer;
+      const manifest = parsed.data;
+      const existingPlugin = await this.pluginRepository.getByName(manifest.name);
+      const wasmBytes = await this.storageRepository.readFile(`${directory}/${manifest.wasmPath}`);
+      // Hash manifest + WASM bytes together so implementation updates always trigger re-import.
+      const digest = this.cryptoRepository.hashSha256(`${manifestText}\0${wasmBytes.toString('base64')}`) as Buffer;
 
       if (!options?.force) {
-        const match = await this.pluginRepository.getByHash(sha256hash);
-        if (match) {
-          this.logger.log(`Plugin up to date (name=${match.name}@${match.version}, hash=${sha256hash.toString('hex')}`);
+        const unchanged = await this.pluginRepository.getByHash(digest);
+        if (unchanged) {
+          this.logger.log(
+            `Plugin up to date (name=${unchanged.name}@${unchanged.version}, hash=${digest.toString('hex')}`,
+          );
           return;
         }
       }
 
-      const plugin = await this.pluginRepository.upsert(
-        {
-          // NOTE: new properties here need to be added to the on conflict clause in the repository
-          enabled: true,
-          name: manifest.name,
-          title: manifest.title,
-          description: manifest.description,
-          author: manifest.author,
-          version: manifest.version,
-          templates: manifest.templates,
-          wasmBytes,
-          sha256hash,
-        },
+      const saved = await this.pluginRepository.upsert(
+        buildPluginUpsertRecord(manifest, wasmBytes, digest),
         manifest.methods,
       );
 
-      if (existing) {
-        this.logger.log(
-          `Upgraded plugin ${manifest.name} (${plugin.methods.length} methods) from ${existing.version} to ${manifest.version} `,
-        );
-      } else {
-        this.logger.log(
-          `Imported plugin ${manifest.name}@${manifest.version} (${plugin.methods.length} methods) from ${folder}`,
-        );
-      }
+      const summaryMessage = existingPlugin
+        ? `Upgraded plugin ${manifest.name} (${saved.methods.length} methods) from ${existingPlugin.version} to ${manifest.version} `
+        : `Imported plugin ${manifest.name}@${manifest.version} (${saved.methods.length} methods) from ${directory}`;
+      this.logger.log(summaryMessage);
 
       return manifest;
     } catch {
-      this.logger.warn(`Failed to import plugin from ${folder}:`);
+      this.logger.warn(`Failed to import plugin from ${directory}:`);
+      return;
     }
   }
 
-  private validate(authToken: string): AuthDto {
+  private verifyHostToken(token: string): AuthDto {
     try {
-      const jwt = this.cryptoRepository.verifyJwt<{ userId: string }>(authToken, this.jwtSecret);
-      if (!jwt.userId) {
+      const claims = this.cryptoRepository.verifyJwt<{ userId: string }>(token, this.hostTokenSecret);
+      if (!claims.userId) {
         throw new UnauthorizedException('Invalid token: missing userId');
       }
 
-      // Synthesized plugin auth always denies access to suppressed content.
-      // Without this, host functions like albumAddAssets would let a plugin
-      // move an owner's NSFW/hidden asset into a shared album, bypassing the
-      // per-job workflow eligibility gate.
-      return {
-        user: {
-          id: jwt.userId,
-        },
-        hideNsfwAssets: true,
-      } as AuthDto;
+      // Synthesized plugin auth always suppresses NSFW/hidden content so host calls cannot bypass eligibility.
+      return { user: { id: claims.userId }, hideNsfwAssets: true } as AuthDto;
     } catch (error) {
       this.logger.error('Token validation failed:', error);
       throw new UnauthorizedException('Invalid token');
     }
   }
 
-  private sign(userId: string) {
-    return this.cryptoRepository.signJwt({ userId }, this.jwtSecret);
+  private sign(userId: string): string {
+    return this.cryptoRepository.signJwt({ userId }, this.hostTokenSecret);
   }
 
   /**
@@ -1039,38 +1052,37 @@ export class WorkflowExecutionService extends BaseService {
    * "Refresh metadata" changes the photo, it does not add it.
    */
   @OnEvent({ name: 'AssetMetadataExtracted' })
-  async onAssetMetadataExtracted({ userId, assetId, source, firstExtraction }: ArgOf<'AssetMetadataExtracted'>) {
-    // prevent loops
-    // TODO loop detection in job service directly
-    // a write to the photo's sidecar can overtake its upload's own extraction, and then is the one that adds it
-    const isWriteBack = source === 'sidecar-write';
-    if (isWriteBack && !firstExtraction) {
-      return;
-    }
-    // no workflow anyone has runs on an added or changed photo: the eligibility read below is skipped too
-    const triggers = [...ADDED_TRIGGERS, WorkflowTrigger.AssetChanged];
-    const enabled = await Promise.all(triggers.map((trigger) => this.enabledWorkflows(trigger)));
-    if (enabled.every((byOwner) => !byOwner.has(userId))) {
+  async onAssetMetadataExtracted({
+    userId,
+    assetId,
+    source,
+    firstExtraction,
+  }: ArgOf<'AssetMetadataExtracted'>): Promise<void> {
+    // Sidecar write-back extractions skip re-triggering unless they beat initial extraction.
+    const isSidecarWrite = source === 'sidecar-write';
+    if (isSidecarWrite && !firstExtraction) {
       return;
     }
 
-    // Either NSFW detection OR image-description can flag an asset as NSFW
-    // (description.safety.is_nsfw_likely flows through nsfwAssetIdExists). If
-    // EITHER is enabled, require the asset to be enriched so the workflow gate
-    // never fires before the NSFW signal lands.
+    const relevantTriggers = [...ADDED_TRIGGERS, WorkflowTrigger.AssetChanged];
+    const ownerWorkflowMaps = await Promise.all(relevantTriggers.map((trigger) => this.enabledWorkflows(trigger)));
+    if (ownerWorkflowMaps.every((byOwner) => !byOwner.has(userId))) {
+      return;
+    }
+
     const { machineLearning } = await this.getConfig({ withCache: true });
     const requireEnrichment = isSensitiveAnalysisEnabled(machineLearning);
     if (!(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment: false }))) {
       return;
     }
 
-    // FL-2025: "when added" workflows are held until that check is over, as nothing announces the photo again then
+    // FL-2025: added-asset workflows wait until initial sensitive checks complete when required.
     if (firstExtraction !== false) {
       for (const trigger of ADDED_TRIGGERS) {
         await this.onAddedTrigger({ userId, assetId, trigger });
       }
     }
-    if (isWriteBack) {
+    if (isSidecarWrite) {
       return;
     }
     if (requireEnrichment && !(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment }))) {
@@ -1086,7 +1098,7 @@ export class WorkflowExecutionService extends BaseService {
    * With smart search off a "looks like" condition can never match, so it is neither held nor run. Every other
    * workflow is queued now, as before, unless the photo has yet to be checked for sensitive content: then all wait.
    */
-  private async onAddedTrigger({ userId, assetId, trigger }: AssetTrigger) {
+  private async onAddedTrigger({ userId, assetId, trigger }: AssetTriggerDispatch) {
     const workflows = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
     if (workflows.length === 0) return;
     const waitable = this.waitableAnalyses(await this.getConfig({ withCache: true }));
@@ -1177,16 +1189,17 @@ export class WorkflowExecutionService extends BaseService {
   }
 
   @OnEvent({ name: 'AssetTag' })
-  async onAssetTagged({ assetId, userId }: ArgOf<'AssetTag'>) {
-    await this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetTagged });
-    await this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetChanged });
+  async onAssetTagged({ assetId, userId }: ArgOf<'AssetTag'>): Promise<void> {
+    await this.dispatchAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetTagged });
+    await this.dispatchAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetChanged });
   }
 
-  private async onAssetTrigger({ userId, assetId, trigger }: AssetTrigger) {
-    // paused workflows get no job at all; one paused after this still skips at run time
-    const items = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
-    if (items.length === 0) return;
-    await this.jobRepository.queueAll(this.assetTriggerJobs(items, assetId));
+  private async dispatchAssetTrigger({ userId, assetId, trigger }: AssetTriggerDispatch): Promise<void> {
+    const matching = (await this.enabledWorkflows(trigger)).get(userId) ?? [];
+    if (matching.length === 0) {
+      return;
+    }
+    await this.jobRepository.queueAll(this.assetTriggerJobs(matching, assetId));
   }
 
   private assetTriggerJobs(
@@ -1196,11 +1209,11 @@ export class WorkflowExecutionService extends BaseService {
   ): JobItem[] {
     const inherited = inheritWorkflowCausation({}).causation;
     const chain = inherited?.length ? inherited : [`chain:${crypto.randomUUID()}`];
+    const priorEntries = inherited ?? [];
     return workflows
-      .filter((workflow) => !(inherited ?? []).includes(`${workflow.id}:${assetId}`))
+      .filter((workflow) => !priorEntries.includes(`${workflow.id}:${assetId}`))
       .map((workflow) => ({
         name: JobName.WorkflowAssetTrigger,
-        // FL-179: fixed when queued, so a replay of this job continues the same run and its completed steps
         data: {
           workflowId: workflow.id,
           assetId,
@@ -1236,56 +1249,52 @@ export class WorkflowExecutionService extends BaseService {
 
   @OnJob({ name: JobName.WorkflowAssetTrigger, queue: QueueName.Workflow })
   handleAssetTrigger(job: JobOf<JobName.WorkflowAssetTrigger>, batchContext?: BatchRunContext) {
-    const { assetId } = job;
-    return workflowCausation.run(
-      job.causation ?? [`chain:${job.runId ?? job.executionId ?? crypto.randomUUID()}`, `${job.workflowId}:${assetId}`],
-      () =>
-        this.execute<WorkflowType.AssetV1>(
-          job,
-          [assetId],
-          (type) => {
-            const assetService = BaseService.create(AssetService, this);
+    const targetAssetId = job.assetId;
+    const causationChain = job.causation ?? [
+      `chain:${job.runId ?? job.executionId ?? crypto.randomUUID()}`,
+      `${job.workflowId}:${targetAssetId}`,
+    ];
 
-            switch (type) {
-              case WorkflowType.AssetV1: {
-                return {
-                  read: async () => {
-                    const asset = await this.workflowRepository.getForAssetV1(assetId);
-                    // Kysely returns timestamp columns from `jsonObjectFrom` as ISO strings,
-                    // but the SDK declares them as Date. The runtime contract is fine for
-                    // plugin authors (Date constructors accept ISO strings); this cast just
-                    // bridges the type mismatch in upstream's `AssetV1` declaration.
-                    return {
-                      data: { asset } as unknown as WorkflowEventData<typeof type>,
-                      authUserId: asset.ownerId,
-                      entityId: asset.id,
-                    };
-                  },
-                  write: async (auth, changes) => {
-                    const asset = changes.asset;
-                    if (!asset) {
-                      return;
-                    }
+    return workflowCausation.run(causationChain, () =>
+      this.executeWorkflowJob<WorkflowType.AssetV1>(
+        job,
+        [targetAssetId],
+        (eventType) => {
+          if (eventType !== WorkflowType.AssetV1) {
+            return;
+          }
 
-                    await assetService.update(auth, assetId, {
-                      isFavorite: asset.isFavorite,
-                      visibility: asset.visibility,
-                      dateTimeOriginal: asset.exifInfo?.dateTimeOriginal ?? undefined,
-                      // TODO allow setting to null
-                      longitude: asset.exifInfo?.longitude ?? undefined,
-                      // TODO allow setting to null
-                      latitude: asset.exifInfo?.latitude ?? undefined,
-                      // TODO allow setting to null
-                      description: asset.exifInfo?.description ?? undefined,
-                      rating: asset.exifInfo?.rating,
-                    });
-                  },
-                } satisfies ExecuteOptions<typeof type>;
+          const assetService = BaseService.create(AssetService, this);
+          return {
+            read: async () => {
+              const assetRow = await this.workflowRepository.getForAssetV1(targetAssetId);
+              // Bridge ISO string timestamps returned by Kysely jsonObjectFrom to the SDK AssetV1 type.
+              return {
+                data: { asset: assetRow } as unknown as WorkflowEventData<typeof eventType>,
+                authUserId: assetRow.ownerId,
+                entityId: assetRow.id,
+              };
+            },
+            write: async (auth, changes) => {
+              const updatedAsset = changes.asset;
+              if (!updatedAsset) {
+                return;
               }
-            }
-          },
-          batchContext,
-        ),
+
+              await assetService.update(auth, targetAssetId, {
+                isFavorite: updatedAsset.isFavorite,
+                visibility: updatedAsset.visibility,
+                dateTimeOriginal: updatedAsset.exifInfo?.dateTimeOriginal ?? undefined,
+                longitude: updatedAsset.exifInfo?.longitude ?? undefined,
+                latitude: updatedAsset.exifInfo?.latitude ?? undefined,
+                description: updatedAsset.exifInfo?.description ?? undefined,
+                rating: updatedAsset.exifInfo?.rating,
+              });
+            },
+          } satisfies WorkflowExecutionAdapter<typeof eventType>;
+        },
+        batchContext,
+      ),
     );
   }
 
@@ -1531,24 +1540,21 @@ export class WorkflowExecutionService extends BaseService {
    * FL-179: a failed job is not kept (JOBS_NOT_RETRIED), so a run that fails before its first step
    * is recorded in run history as an error, where Retry runs it again.
    */
-  private async execute<T extends WorkflowType>(
+  private async executeWorkflowJob<T extends WorkflowType>(
     job: JobOf<JobName.WorkflowAssetTrigger>,
     assetIds: string[],
-    getHandler: (type: T) => ExecuteOptions<T> | undefined,
+    resolveAdapter: (type: T) => WorkflowExecutionAdapter<T> | undefined,
     batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
-    const run = { ...job, runId: job.runId ?? crypto.randomUUID() };
-    // what is known of the workflow when the run fails
-    const known: { logging?: boolean; definition?: unknown; held?: boolean } = {};
+    const runContext = { ...job, runId: job.runId ?? crypto.randomUUID() };
+    const failureMeta: { logging?: boolean; definition?: unknown; held?: boolean } = {};
     try {
-      return await this.executeRun(run, assetIds, getHandler, known, batchContext);
+      return await this.executeRun(runContext, assetIds, resolveAdapter, failureMeta, batchContext);
     } catch (error) {
-      // Once a step has run nothing throws (FL-169), so this failed before the first step.
-      await this.recordRunFailure(run, error, known);
+      await this.recordRunFailure(runContext, error, failureMeta);
       throw error;
     } finally {
-      // FL-1976: however it ended, the run that stopped at a block has carried on
-      if (job.resume && !known.held) {
+      if (job.resume && !failureMeta.held) {
         await this.workflowRepository
           .finishWait(job.resume.waitId)
           .catch((error) => this.logger.warn(`Unable to finish paused run ${job.resume?.waitId}: ${error}`));
@@ -1586,7 +1592,7 @@ export class WorkflowExecutionService extends BaseService {
   private async executeRun<T extends WorkflowType>(
     job: JobOf<JobName.WorkflowAssetTrigger> & { runId: string },
     assetIds: string[],
-    getHandler: (type: T) => ExecuteOptions<T> | undefined,
+    getHandler: (type: T) => WorkflowExecutionAdapter<T> | undefined,
     known: { logging?: boolean; definition?: unknown; held?: boolean },
     batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
@@ -1625,16 +1631,15 @@ export class WorkflowExecutionService extends BaseService {
     const stopped = 'The automation was turned off or changed, so this run was not finished.';
     const workflow = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff });
     if (!workflow) {
-      // FL-1976: turned off as its paused run was handed back: the photo is held until it is on again
       if (job.resume) {
+        // FL-1976: hold resumed waits when the workflow was turned off in the meantime.
         await this.workflowRepository.holdWait(job.resume.waitId);
         known.held = true;
       } else if (started) {
-        // deleted ones are not found, and have no run history
-        const off = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff: true });
-        await skipStarted(off, stopped);
+        const disabledWorkflow = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff: true });
+        await skipStarted(disabledWorkflow, stopped);
       }
-      return;
+      return undefined;
     }
     known.logging = workflow.logging;
     // FL-819: a workflow now on a Frameleaf event never runs for a photo (an old retry, or one queued
@@ -1847,33 +1852,20 @@ export class WorkflowExecutionService extends BaseService {
     );
     let refused = question?.type === 'block' && question.block.kind === 'ask' && ownerAnswer(job.values) !== 'yes';
 
-    // TODO infer from steps
-    let type: T | undefined;
-    for (const targetType of Object.values(WorkflowType)) {
-      const isMissing = workflow.steps.some((step) => !step.types.includes(targetType));
-      if (!isMissing) {
-        type = targetType as unknown as T;
-        break;
-      }
-    }
-
-    if (!type) {
-      throw new Error('Unable to infer workflow event type from steps');
-    }
-
-    const handler = getHandler(type);
-    if (!handler) {
+    const type = resolveWorkflowEventType<T>(workflow.steps);
+    const adapter = getHandler(type);
+    if (!adapter) {
       this.logger.error(`Misconfigured workflow ${workflowId}: no handler for type ${type}`);
-      return;
+      return undefined;
     }
 
-    const { read, write } = handler;
-    const readResult = await read(type);
-    if (workflow.ownerId && readResult.authUserId !== workflow.ownerId) {
+    const { read, write } = adapter;
+    const initialSnapshot = await read(type);
+    if (workflow.ownerId && initialSnapshot.authUserId !== workflow.ownerId) {
       await skipStarted(workflow, unusable);
       return JobStatus.Skipped;
     }
-    let data = readResult.data;
+    let data = initialSnapshot.data;
 
     let haltedStepId: string | undefined;
     // set when this is a replay that skipped a step an earlier run of the job completed
@@ -2011,7 +2003,7 @@ export class WorkflowExecutionService extends BaseService {
             const row = {
               id: uuidFromText(`${executionId ?? runId}:${block.id}`),
               workflowId,
-              ownerId: readResult.authUserId,
+              ownerId: initialSnapshot.authUserId,
               assetId,
               runId,
               stepId: block.id,
@@ -2058,7 +2050,7 @@ export class WorkflowExecutionService extends BaseService {
             }
             row.resumeAt = new Date(Date.now() + (Number(config.days) || 3) * 24 * HOUR_MS);
             if (await this.workflowRepository.pauseRun(row)) {
-              await this.askOwner(readResult.authUserId, workflow, config.by);
+              await this.askOwner(initialSnapshot.authUserId, workflow, config.by);
             }
             return;
           } else if (block.kind === 'run') {
@@ -2111,7 +2103,7 @@ export class WorkflowExecutionService extends BaseService {
             config: usedValues.size > 0 ? fillValues(step.config ?? {}, values) : (step.config ?? {}),
             workflow: {
               id: workflowId,
-              authToken: this.sign(readResult.authUserId),
+              authToken: this.sign(initialSnapshot.authUserId),
               stepId: step.id,
             },
             data,
@@ -2133,7 +2125,7 @@ export class WorkflowExecutionService extends BaseService {
             );
           const albumName = (payload.config as { albumName?: unknown }).albumName;
           const result = await (namedByValue && typeof albumName === 'string'
-            ? this.albumNameLock.acquire(`${readResult.authUserId}:${albumName}`, callStep)
+            ? this.albumNameLock.acquire(`${initialSnapshot.authUserId}:${albumName}`, callStep)
             : callStep());
           halts = !(result?.workflow?.continue ?? true);
           if (result?.changes) {
@@ -2141,7 +2133,7 @@ export class WorkflowExecutionService extends BaseService {
             await write(
               {
                 user: {
-                  id: readResult.authUserId,
+                  id: initialSnapshot.authUserId,
                 },
                 hideNsfwAssets: true,
               } as AuthDto,
@@ -2157,32 +2149,28 @@ export class WorkflowExecutionService extends BaseService {
             await this.workflowRepository.completeStep({ executionId, workflowId, stepId: step.id, halted: halts });
           }
           if (result?.changes) {
-            ({ data } = await read(type));
+            const refreshed = await read(type);
+            data = refreshed.data;
           }
-
           if (result?.config && !namedByValue) {
-            if (job.batchId)
+            if (job.batchId) {
               await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config, {
                 batchId: job.batchId,
                 expectedHash: workflowDefinitionHash(expectedDefinition),
               });
-            else await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config);
+            } else {
+              await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config);
+            }
             if (definitionStep) {
               definitionStep.config = structuredClone(result.config);
             }
           }
-
-          // The halt is recorded after the loop: in here, a record that failed to save would be taken
-          // for a failed step, and the automatic retry would run this finished step again.
           if (halts) {
             haltedStepId = step.id;
             break run;
           }
           break;
         } catch (error) {
-          // FL-1977: a step that fails before its changes are written is tried again, then its failure
-          // path runs and the run carries on after it. ponytail: the tries follow each other at once;
-          // wait between them (a Wait block in the path does today) if a busy service needs the pause.
           if (item.onError && !applied) {
             if (failures < item.onError.retries) {
               failures++;
@@ -2197,8 +2185,6 @@ export class WorkflowExecutionService extends BaseService {
           }
           this.logger.error(`Error executing workflow ${workflowId} run ${runId} (attempt ${attempt}):`, error);
 
-          // Imported definitions keep fields this server does not use; a credential can sit there as
-          // well as in the step's parameters, so both are scrubbed from what run history keeps.
           const message = redactRunError(error instanceof Error ? error.message : String(error), {
             config: step.config ?? null,
             stepExtra: definitionStep?.extra ?? null,
@@ -2211,25 +2197,16 @@ export class WorkflowExecutionService extends BaseService {
             error: message,
           });
 
-          // A step that failed before its changes were written runs again. One whose changes were written
-          // is not repeated: the retry resumes at the next step, and there is none when this step was the
-          // last or asked the run to stop. A step of a failure path is not retried: the retry would not
-          // find it, as the step it follows would have to fail again first.
-          let retryFromStepId: string | undefined = step.id;
-          if (applied) {
-            retryFromStepId = halts || !pending[0] ? undefined : itemId(pending[0].item);
-          }
+          const retryFromStepId = applied ? (halts || !pending[0] ? undefined : itemId(pending[0].item)) : step.id;
           if (attempt === 0 && !job.manual && retryFromStepId && !afterFailure && !pending[0]?.afterFailure) {
             await queueRetry(retryFromStepId);
           }
-
           return JobStatus.Failed;
         }
       }
     }
 
-    // FL-179: a replay of a run that already finished and logged it does not log it again
-    const finish = async (entry: RunLogEntry) => {
+    const recordTerminalOutcome = async (entry: RunLogEntry) => {
       if (replayed && workflow.logging && (await this.isRunFinished(workflowId, runId, attempt))) {
         this.logger.debug(`Workflow ${workflowId} run ${runId} was already recorded as ${entry.result}`);
         return;
@@ -2238,18 +2215,19 @@ export class WorkflowExecutionService extends BaseService {
     };
 
     if (refused) {
-      await finish({ result: WorkflowResult.Halted });
-      return;
+      await recordTerminalOutcome({ result: WorkflowResult.Halted });
+      return undefined;
     }
 
     if (haltedStepId) {
-      await finish({ result: WorkflowResult.Halted, workflowStepId: haltedStepId });
+      await recordTerminalOutcome({ result: WorkflowResult.Halted, workflowStepId: haltedStepId });
       this.logger.debug(`Workflow ${workflowId} run ${runId} stopped on step ${haltedStepId}`);
-      return;
+      return undefined;
     }
 
-    await finish({ result: WorkflowResult.Completed });
+    await recordTerminalOutcome({ result: WorkflowResult.Completed });
     this.logger.debug(`Workflow ${workflowId} run ${runId} executed successfully`);
+    return undefined;
   }
 
   /**

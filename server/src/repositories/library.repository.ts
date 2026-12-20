@@ -1,5 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { type Insertable, type Kysely, type RawBuilder, type Transaction, type Updateable, sql } from 'kysely';
+import {
+  type ExpressionBuilder,
+  type Insertable,
+  type Kysely,
+  type RawBuilder,
+  type Transaction,
+  type Updateable,
+  sql,
+} from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { LibraryStatsResponseDto, ManagedUploadsStatsResponseDto } from 'src/dtos/library.dto.js';
@@ -20,13 +28,11 @@ import { folderOf, isFolderPhoto } from 'src/utils/folder-albums.js';
 import { LibraryScanStopReason, libraryPathsFingerprint } from 'src/utils/library-scan.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
-/** FL-1837: `AlbumChangeKind.FolderAlbumMoved` (album-merge.repository.ts), written out to keep the modules apart. */
-const FOLDER_ALBUM_MOVED = 'album.folder_album_moved';
+const FOLDER_ALBUM_MOVED_CHANGE_KIND = 'album.folder_album_moved';
 
 /**
- * What removing a library would take with it (FL-78). Counts only: never a path, a name or an id of
- * anything inside it. Locked media is left out of every count an administrator sees (FL-34); the
- * removal still covers it, which the review says in general terms.
+ * Aggregated counts describing what removing an external library affects.
+ * Locked assets are excluded from all user-facing counts; `all` includes them for change detection.
  */
 export type LibraryRemovalCounts = {
   photos: number;
@@ -36,12 +42,19 @@ export type LibraryRemovalCounts = {
   albums: number;
   sharedLinks: number;
   faces: number;
-  /** Every item, Locked included. Only used to notice a change between review and removal. */
+  /** Total asset count including locked items, used solely to detect drift between review and removal. */
   all: number;
 };
 
-/** Size of each distinct original once: files shared between items count once (FL-78). */
-const physicalUsage = (scope: RawBuilder<unknown>) =>
+export enum AssetSyncResult {
+  DO_NOTHING,
+  UPDATE,
+  OFFLINE,
+  CHECK_OFFLINE,
+}
+
+/** Deduplicated original byte usage across distinct `originalPath` values within `scope`. */
+const distinctOriginalUsage = (scope: RawBuilder<unknown>) =>
   sql<number>`(
     SELECT coalesce(sum("size"), 0)::bigint FROM (
       SELECT DISTINCT ON ("scoped"."originalPath") "scoped_exif"."fileSizeInByte" AS "size"
@@ -51,12 +64,12 @@ const physicalUsage = (scope: RawBuilder<unknown>) =>
     ) AS "distinct_originals"
   )`;
 
-export enum AssetSyncResult {
-  DO_NOTHING,
-  UPDATE,
-  OFFLINE,
-  CHECK_OFFLINE,
-}
+const visibleUnlockedMediaFilter = (eb: ExpressionBuilder<any, any>, assetType: AssetType) =>
+  eb.and([
+    eb('asset.type', '=', assetType),
+    eb('asset.visibility', '!=', AssetVisibility.Hidden),
+    isNotLockedAsset(eb),
+  ]);
 
 @Injectable()
 export class LibraryRepository {
@@ -82,18 +95,19 @@ export class LibraryRepository {
       .execute();
   }
 
-  /** Items in each library, counted as its statistics' `total`: photos and videos, no hidden or Locked media. */
+  /** Counts visible, non-locked photos and videos per library ID. */
   async getAssetCounts(ids: string[]): Promise<Map<string, number>> {
     if (ids.length === 0) {
       return new Map();
     }
+
     const rows = await this.db
       .selectFrom('asset')
       .select((eb) => ['asset.libraryId', eb.fn.countAll<number>().as('count')])
       .where(
         'asset.libraryId',
         'in',
-        ids.map((id) => asUuid(id)),
+        ids.map((libraryId) => asUuid(libraryId)),
       )
       .where('asset.deletedAt', 'is', null)
       .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
@@ -101,6 +115,7 @@ export class LibraryRepository {
       .where(isNotLocked('asset'))
       .groupBy('asset.libraryId')
       .execute();
+
     return new Map(rows.map((row) => [row.libraryId!, Number(row.count)]));
   }
 
@@ -122,16 +137,18 @@ export class LibraryRepository {
     await this.db.deleteFrom('library').where('library.id', '=', id).execute();
   }
 
-  /** FL-2057: a removed library goes once its last item has; atomic, so the last two removals can both call it. */
+  /** Atomically removes a soft-deleted library once no assets remain associated with it. */
   async deleteIfRemovedAndEmpty(id: string): Promise<boolean> {
+    const libraryUuid = asUuid(id);
     const result = await this.db
       .deleteFrom('library')
-      .where('library.id', '=', asUuid(id))
+      .where('library.id', '=', libraryUuid)
       .where('library.deletedAt', 'is not', null)
       .where((eb) =>
-        eb.not(eb.exists(eb.selectFrom('asset').select('asset.id').where('asset.libraryId', '=', asUuid(id)))),
+        eb.not(eb.exists(eb.selectFrom('asset').select('asset.id').where('asset.libraryId', '=', libraryUuid))),
       )
       .executeTakeFirst();
+
     return Number(result.numDeletedRows) > 0;
   }
 
@@ -150,44 +167,30 @@ export class LibraryRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async getStatistics(id: string): Promise<LibraryStatsResponseDto | undefined> {
-    const stats = await this.db
+    const summary = await this.db
       .selectFrom('library')
       .innerJoin('asset', 'asset.libraryId', 'library.id')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select((eb) =>
         eb.fn
           .countAll<number>()
-          .filterWhere((eb) =>
-            eb.and([
-              eb('asset.type', '=', AssetType.Image),
-              eb('asset.visibility', '!=', AssetVisibility.Hidden),
-              // an administrator's library counts never include Locked media (FL-34)
-              isNotLockedAsset(eb),
-            ]),
-          )
+          .filterWhere((filter) => visibleUnlockedMediaFilter(filter, AssetType.Image))
           .as('photos'),
       )
       .select((eb) =>
         eb.fn
           .countAll<number>()
-          .filterWhere((eb) =>
-            eb.and([
-              eb('asset.type', '=', AssetType.Video),
-              eb('asset.visibility', '!=', AssetVisibility.Hidden),
-              isNotLockedAsset(eb),
-            ]),
-          )
+          .filterWhere((filter) => visibleUnlockedMediaFilter(filter, AssetType.Video))
           .as('videos'),
       )
-      .select((eb) => eb.fn.coalesce((eb) => eb.fn.sum('asset_exif.fileSizeInByte'), eb.val(0)).as('usage'))
+      .select((eb) => eb.fn.coalesce((inner) => inner.fn.sum('asset_exif.fileSizeInByte'), eb.val(0)).as('usage'))
       .where('asset.deletedAt', 'is', null)
       .where(isNotLocked('asset'))
       .groupBy('library.id')
       .where('library.id', '=', id)
       .executeTakeFirst();
 
-    // possibly a new library with 0 assets
-    if (!stats) {
+    if (!summary) {
       const zero = sql<number>`0::int`;
       return this.db
         .selectFrom('library')
@@ -201,22 +204,21 @@ export class LibraryRepository {
     }
 
     const physical = await this.db
-      .selectNoFrom(physicalUsage(sql`"scoped"."libraryId" = ${asUuid(id)}`).as('usagePhysical'))
+      .selectNoFrom(distinctOriginalUsage(sql`"scoped"."libraryId" = ${asUuid(id)}`).as('usagePhysical'))
       .executeTakeFirstOrThrow();
 
     return {
-      photos: stats.photos,
-      videos: stats.videos,
-      usage: stats.usage,
+      photos: summary.photos,
+      videos: summary.videos,
+      usage: summary.usage,
       usagePhysical: Number(physical.usagePhysical),
-      total: stats.photos + stats.videos,
+      total: summary.photos + summary.videos,
     };
   }
 
   /**
-   * Every active account's managed uploads (FL-78): the items and original sizes that live in
-   * Frameleaf's own storage, as opposed to external folders. The same counting rules as a library's
-   * statistics: no Locked or hidden media in the counts.
+   * Computes per-user statistics for managed uploads (assets outside external libraries),
+   * excluding hidden and locked items.
    */
   @GenerateSql()
   async getManagedUploadStatistics(): Promise<ManagedUploadsStatsResponseDto[]> {
@@ -234,38 +236,29 @@ export class LibraryRepository {
       .select((eb) =>
         eb.fn
           .countAll<number>()
-          .filterWhere((eb) =>
-            eb.and([
-              eb('asset.type', '=', AssetType.Image),
-              eb('asset.visibility', '!=', AssetVisibility.Hidden),
-              isNotLockedAsset(eb),
-            ]),
-          )
+          .filterWhere((filter) => visibleUnlockedMediaFilter(filter, AssetType.Image))
           .as('photos'),
       )
       .select((eb) =>
         eb.fn
           .countAll<number>()
-          .filterWhere((eb) =>
-            eb.and([
-              eb('asset.type', '=', AssetType.Video),
-              eb('asset.visibility', '!=', AssetVisibility.Hidden),
-              isNotLockedAsset(eb),
-            ]),
-          )
+          .filterWhere((filter) => visibleUnlockedMediaFilter(filter, AssetType.Video))
           .as('videos'),
       )
       .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('asset_exif.fileSizeInByte'), eb.lit(0)).as('usage'))
-      .select(physicalUsage(sql`"scoped"."libraryId" IS NULL AND "scoped"."ownerId" = "user"."id"`).as('usagePhysical'))
-      // When the newest counted item was added, for "Last photo added …" (the prototype's uploads rows)
+      .select(
+        distinctOriginalUsage(sql`"scoped"."libraryId" IS NULL AND "scoped"."ownerId" = "user"."id"`).as(
+          'usagePhysical',
+        ),
+      )
       .select((eb) =>
         eb.fn
           .max('asset.createdAt')
-          .filterWhere((eb) =>
-            eb.and([
-              eb('asset.type', 'in', [AssetType.Image, AssetType.Video]),
-              eb('asset.visibility', '!=', AssetVisibility.Hidden),
-              isNotLockedAsset(eb),
+          .filterWhere((filter) =>
+            filter.and([
+              filter('asset.type', 'in', [AssetType.Image, AssetType.Video]),
+              filter('asset.visibility', '!=', AssetVisibility.Hidden),
+              isNotLockedAsset(filter),
             ]),
           )
           .as('lastAddedAt'),
@@ -276,27 +269,31 @@ export class LibraryRepository {
       .orderBy('user.createdAt', 'asc')
       .execute();
 
-    return rows.map((row) => ({
-      ownerId: row.ownerId,
-      photos: Number(row.photos),
-      videos: Number(row.videos),
-      total: Number(row.photos) + Number(row.videos),
-      usage: Number(row.usage),
-      usagePhysical: Number(row.usagePhysical),
-      lastAddedAt: row.lastAddedAt ? new Date(row.lastAddedAt) : null,
-    }));
+    return rows.map((row) => {
+      const photos = Number(row.photos);
+      const videos = Number(row.videos);
+      return {
+        ownerId: row.ownerId,
+        photos,
+        videos,
+        total: photos + videos,
+        usage: Number(row.usage),
+        usagePhysical: Number(row.usagePhysical),
+        lastAddedAt: row.lastAddedAt ? new Date(row.lastAddedAt) : null,
+      };
+    });
   }
 
-  /** Fence scan mutations against cancellation, replacement claims and changed library settings. */
+  /** Executes scan mutations inside a fenced transaction verifying claim liveness, library settings, and owner status. */
   async withScanClaim<T>(
     claim: { operationId: string; claimToken: string; libraryId: string; fingerprint: string; leaseMs?: number },
     mutate: (assets: AssetRepository, library: LibraryRepository) => Promise<T>,
     executor?: Transaction<DB>,
   ): Promise<{ value: T } | { stopReason: LibraryScanStopReason } | undefined> {
-    const work = async (
+    const runFenced = async (
       tx: Transaction<DB>,
     ): Promise<{ value: T } | { stopReason: LibraryScanStopReason } | undefined> => {
-      const operation = await tx
+      const activeOperation = await tx
         .selectFrom('media_operation')
         .select('id')
         .where('id', '=', claim.operationId)
@@ -308,44 +305,54 @@ export class LibraryRepository {
         .where('pauseRequestedAt', 'is', null)
         .forUpdate()
         .executeTakeFirst();
-      if (!operation) return;
+
+      if (!activeOperation) {
+        return undefined;
+      }
+
       if (claim.leaseMs) {
-        // FL-1590: the scan's keep-alive waits on this row lock, so a long batch renews the claim it holds itself.
         await tx
           .updateTable('media_operation')
           .set({
-            // clock_timestamp(): now() is when this transaction began, before any wait for the lock
             heartbeatAt: sql<Date>`clock_timestamp()`,
             claimExpiresAt: sql<Date>`greatest("claimExpiresAt", clock_timestamp() + ${sql.lit(claim.leaseMs)} * interval '1 millisecond')`,
           })
           .where('id', '=', claim.operationId)
           .execute();
       }
+
       const library = await tx
         .selectFrom('library')
         .selectAll()
         .where('id', '=', claim.libraryId)
         .forShare()
         .executeTakeFirst();
-      if (!library || library.deletedAt) return { stopReason: 'library_removed' };
-      if (libraryPathsFingerprint(library) !== claim.fingerprint) return { stopReason: 'paths_changed' };
+
+      if (!library || library.deletedAt) {
+        return { stopReason: 'library_removed' };
+      }
+      if (libraryPathsFingerprint(library) !== claim.fingerprint) {
+        return { stopReason: 'paths_changed' };
+      }
+
       const owner = await tx
         .selectFrom('user')
         .select(['id', 'deletedAt', 'status'])
         .where('id', '=', library.ownerId)
-        // FL-2202: holds off deleting or disabling the account, and not its uploads, which charge its storage
         .forKeyShare()
         .executeTakeFirst();
-      if (!owner || owner.deletedAt || owner.status !== UserStatus.Active) return { stopReason: 'owner_deleted' };
+
+      if (!owner || owner.deletedAt || owner.status !== UserStatus.Active) {
+        return { stopReason: 'owner_deleted' };
+      }
+
       return { value: await mutate(new AssetRepository(tx), new LibraryRepository(tx)) };
     };
-    return executor ? work(executor) : this.db.transaction().execute(work);
+
+    return executor ? runFenced(executor) : this.db.transaction().execute(runFenced);
   }
 
-  /**
-   * One page of a library's items in path order, after the path `afterPath` (FL-78 scan check phase). Path order
-   * keeps a folder's files together: looked at in id order, every file is a jump to another part of another disk.
-   */
+  /** Fetches a keyset page of library assets ordered by `originalPath` for sequential disk traversal. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING, 1000] })
   getAssetIdPage(libraryId: string, afterPath: string | null, take: number) {
     return this.db
@@ -358,115 +365,103 @@ export class LibraryRepository {
       .execute();
   }
 
-  /**
-   * Items still online and not in the trash under one import folder (FL-78). A folder that turns
-   * up empty while this is not zero is a folder that went away, not photos that were deleted.
-   */
+  /** Counts online, non-trashed assets inside `libraryId` whose paths reside under `folder`. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   async countOnlineAssetsUnder(libraryId: string, folder: string): Promise<number> {
-    const prefix = folder === '/' ? '/' : `${folder}/`;
+    const pathPrefix = folder === '/' ? '/' : `${folder}/`;
     const { count } = await this.db
       .selectFrom('asset')
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('asset.libraryId', '=', asUuid(libraryId))
       .where('asset.isOffline', '=', false)
       .where('asset.deletedAt', 'is', null)
-      .where(sql<boolean>`starts_with("asset"."originalPath", ${prefix})`)
+      .where(sql<boolean>`starts_with("asset"."originalPath", ${pathPrefix})`)
       .executeTakeFirstOrThrow();
+
     return Number(count);
   }
 
-  /** The consequences of removing a library, for the two-stage removal review (FL-78). */
+  /** Computes impact counts shown before removing an external library. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getRemovalCounts(libraryId: string): Promise<LibraryRemovalCounts> {
-    const id = asUuid(libraryId);
-    const visible = this.db
+    const libraryUuid = asUuid(libraryId);
+    const unlockedAssetIds = this.db
       .selectFrom('asset')
       .select('asset.id')
-      .where('asset.libraryId', '=', id)
+      .where('asset.libraryId', '=', libraryUuid)
       .where((eb) => isNotLockedAsset(eb));
 
-    const row = await this.db
+    const result = await this.db
       .selectNoFrom((eb) => [
         eb
           .selectFrom('asset')
-          .select((eb) =>
-            eb.fn
+          .select((inner) =>
+            inner.fn
               .countAll<number>()
-              .filterWhere((eb) =>
-                eb.and([
-                  eb('asset.type', '=', AssetType.Image),
-                  eb('asset.visibility', '!=', AssetVisibility.Hidden),
-                  isNotLockedAsset(eb),
-                ]),
-              )
+              .filterWhere((filter) => visibleUnlockedMediaFilter(filter, AssetType.Image))
               .as('count'),
           )
-          .where('asset.libraryId', '=', id)
+          .where('asset.libraryId', '=', libraryUuid)
           .as('photos'),
         eb
           .selectFrom('asset')
-          .select((eb) =>
-            eb.fn
+          .select((inner) =>
+            inner.fn
               .countAll<number>()
-              .filterWhere((eb) =>
-                eb.and([
-                  eb('asset.type', '=', AssetType.Video),
-                  eb('asset.visibility', '!=', AssetVisibility.Hidden),
-                  isNotLockedAsset(eb),
-                ]),
-              )
+              .filterWhere((filter) => visibleUnlockedMediaFilter(filter, AssetType.Video))
               .as('count'),
           )
-          .where('asset.libraryId', '=', id)
+          .where('asset.libraryId', '=', libraryUuid)
           .as('videos'),
         eb
           .selectFrom('asset')
           .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-          .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('asset_exif.fileSizeInByte'), eb.lit(0)).as('usage'))
-          .where('asset.libraryId', '=', id)
-          .where((eb) => isNotLockedAsset(eb))
+          .select((inner) =>
+            inner.fn.coalesce(inner.fn.sum<number>('asset_exif.fileSizeInByte'), inner.lit(0)).as('usage'),
+          )
+          .where('asset.libraryId', '=', libraryUuid)
+          .where((inner) => isNotLockedAsset(inner))
           .as('usage'),
         eb
           .selectFrom('asset')
-          .select((eb) => eb.fn.countAll<number>().as('count'))
-          .where('asset.libraryId', '=', id)
+          .select((inner) => inner.fn.countAll<number>().as('count'))
+          .where('asset.libraryId', '=', libraryUuid)
           .where('asset.isOffline', '=', true)
-          .where((eb) => isNotLockedAsset(eb))
+          .where((inner) => isNotLockedAsset(inner))
           .as('offline'),
         eb
           .selectFrom('album_asset')
-          .select((eb) => eb.fn.count<number>('album_asset.albumId').distinct().as('count'))
-          .where('album_asset.assetId', 'in', visible)
+          .select((inner) => inner.fn.count<number>('album_asset.albumId').distinct().as('count'))
+          .where('album_asset.assetId', 'in', unlockedAssetIds)
           .as('albums'),
         eb
           .selectFrom('shared_link_asset')
-          .select((eb) => eb.fn.count<number>('shared_link_asset.sharedLinkId').distinct().as('count'))
-          .where('shared_link_asset.assetId', 'in', visible)
+          .select((inner) => inner.fn.count<number>('shared_link_asset.sharedLinkId').distinct().as('count'))
+          .where('shared_link_asset.assetId', 'in', unlockedAssetIds)
           .as('sharedLinks'),
         eb
           .selectFrom('asset_face')
-          .select((eb) => eb.fn.countAll<number>().as('count'))
-          .where('asset_face.assetId', 'in', visible)
+          .select((inner) => inner.fn.countAll<number>().as('count'))
+          .where('asset_face.assetId', 'in', unlockedAssetIds)
           .where('asset_face.deletedAt', 'is', null)
           .as('faces'),
         eb
           .selectFrom('asset')
-          .select((eb) => eb.fn.countAll<number>().as('count'))
-          .where('asset.libraryId', '=', id)
+          .select((inner) => inner.fn.countAll<number>().as('count'))
+          .where('asset.libraryId', '=', libraryUuid)
           .as('all'),
       ])
       .executeTakeFirstOrThrow();
 
     return {
-      photos: Number(row.photos ?? 0),
-      videos: Number(row.videos ?? 0),
-      usage: Number(row.usage ?? 0),
-      offline: Number(row.offline ?? 0),
-      albums: Number(row.albums ?? 0),
-      sharedLinks: Number(row.sharedLinks ?? 0),
-      faces: Number(row.faces ?? 0),
-      all: Number(row.all ?? 0),
+      photos: Number(result.photos ?? 0),
+      videos: Number(result.videos ?? 0),
+      usage: Number(result.usage ?? 0),
+      offline: Number(result.offline ?? 0),
+      albums: Number(result.albums ?? 0),
+      sharedLinks: Number(result.sharedLinks ?? 0),
+      faces: Number(result.faces ?? 0),
+      all: Number(result.all ?? 0),
     };
   }
 
@@ -474,44 +469,54 @@ export class LibraryRepository {
     return this.db.selectFrom('asset').select(['id']).where('libraryId', '=', libraryId).stream();
   }
 
-  /* FL-838: folder albums ------------------------------------------------ */
+  /* Folder albums */
 
-  /**
-   * Each folder holding items, with how many photos and videos a folder album shows directly in it and how many items
-   * it holds that are online and neither Locked nor trashed (FL-1837: a folder whose items are none of them shown is "empty").
-   */
+  /** Counts visible folder-album photos and total online non-locked items per folder path. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getFolderPhotoCounts(libraryId: string): Promise<{ folderPath: string; photos: number; items: number }[]> {
     const { rows } = await sql<{ folderPath: string; photos: string; items: string }>`
-      SELECT ${folderOf('asset')} AS "folderPath", count(*) FILTER (WHERE ${isFolderPhoto('asset')}) AS photos,
+      SELECT
+        ${folderOf('asset')} AS "folderPath",
+        count(*) FILTER (WHERE ${isFolderPhoto('asset')}) AS photos,
         count(*) AS items
       FROM asset
-      WHERE asset."libraryId" = ${asUuid(libraryId)} AND asset."isOffline" = false AND asset."deletedAt" IS NULL
+      WHERE asset."libraryId" = ${asUuid(libraryId)}
+        AND asset."isOffline" = false
+        AND asset."deletedAt" IS NULL
         AND ${isNotLocked('asset')}
-      GROUP BY 1`.execute(this.db);
-    return rows.map((row) => ({ folderPath: row.folderPath, photos: Number(row.photos), items: Number(row.items) }));
+      GROUP BY 1
+    `.execute(this.db);
+
+    return rows.map((row) => ({
+      folderPath: row.folderPath,
+      photos: Number(row.photos),
+      items: Number(row.items),
+    }));
   }
 
-  /**
-   * FL-1837: the folders at or below `under` the library has items in, offline and trashed ones too (not Locked ones),
-   * to work out which folders joined a gone album.
-   */
+  /** Lists distinct non-locked folder paths beneath any prefix in `under`, including offline and trashed items. */
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.STRING]] })
   async getFolderPaths(libraryId: string, under: string[]): Promise<string[]> {
     if (under.length === 0) {
       return [];
     }
+
     const { rows } = await sql<{ folderPath: string }>`
       SELECT DISTINCT ${folderOf('asset')} AS "folderPath"
       FROM asset
-      WHERE asset."libraryId" = ${asUuid(libraryId)} AND ${isNotLocked('asset')}
+      WHERE asset."libraryId" = ${asUuid(libraryId)}
+        AND ${isNotLocked('asset')}
         AND EXISTS (
-          SELECT 1 FROM unnest(${under}::text[]) AS gone(path) WHERE starts_with(asset."originalPath", gone.path || '/')
-        )`.execute(this.db);
+          SELECT 1
+          FROM unnest(${under}::text[]) AS gone(path)
+          WHERE starts_with(asset."originalPath", gone.path || '/')
+        )
+    `.execute(this.db);
+
     return rows.map(({ folderPath }) => folderPath);
   }
 
-  /** FL-1837: this link, and every link of the library pointing at this album, as they are now. */
+  /** Fetches the folder-album link with `linkId` along with any links targeting `albumId`. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
   getFolderAlbumLinks(linkId: string, albumId: string) {
     return this.db
@@ -521,38 +526,57 @@ export class LibraryRepository {
       .execute();
   }
 
-  /** FL-1837: how many folder albums a library has, and how many of them show nothing. */
+  /** Counts total active folder albums and how many plain folder albums currently contain no active assets. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async getFolderAlbumCounts(libraryId: string): Promise<{ albums: number; empty: number }> {
     const { rows } = await sql<{ albums: string; empty: string }>`
-      SELECT count(*) AS albums,
-        count(*) FILTER (WHERE album.kind = ${sql.lit(AlbumKind.Album)} AND NOT EXISTS (
-          SELECT 1 FROM album_asset member JOIN asset ON asset.id = member."assetId"
-          WHERE member."albumId" = album.id AND asset."deletedAt" IS NULL
-        )) AS empty
+      SELECT
+        count(*) AS albums,
+        count(*) FILTER (
+          WHERE album.kind = ${sql.lit(AlbumKind.Album)}
+            AND NOT EXISTS (
+              SELECT 1
+              FROM album_asset member
+              JOIN asset ON asset.id = member."assetId"
+              WHERE member."albumId" = album.id
+                AND asset."deletedAt" IS NULL
+            )
+        ) AS empty
       FROM library_folder_album link
       JOIN album ON album.id = link."albumId" AND album."deletedAt" IS NULL
-      WHERE link."libraryId" = ${asUuid(libraryId)}`.execute(this.db);
-    return { albums: Number(rows[0]?.albums ?? 0), empty: Number(rows[0]?.empty ?? 0) };
+      WHERE link."libraryId" = ${asUuid(libraryId)}
+    `.execute(this.db);
+
+    return {
+      albums: Number(rows[0]?.albums ?? 0),
+      empty: Number(rows[0]?.empty ?? 0),
+    };
   }
 
   /**
-   * FL-1837: albums made so far stay as they are (`kept`) or follow the library's rules again. A folder whose album was
-   * merged into another (and not undone) stays kept either way: the merged album is the owner's.
+   * Marks folder albums as kept (`isKept = true`) or restores automatic management (`isKept = false`),
+   * preserving kept status on albums previously merged into another album.
    */
   @GenerateSql({ params: [DummyValue.UUID, true] })
   async setFolderAlbumsKept(libraryId: string, kept: boolean): Promise<void> {
     await sql`
-      UPDATE library_folder_album link SET "isKept" = ${kept}
+      UPDATE library_folder_album link
+      SET "isKept" = ${kept}
       WHERE link."libraryId" = ${asUuid(libraryId)}
-        AND (${kept} OR NOT EXISTS (
-          SELECT 1 FROM album_change change
-          WHERE change.kind = ${FOLDER_ALBUM_MOVED} AND change."albumId" = link."albumId"
-            AND change.after->>'id' = link.id::text
-        ))`.execute(this.db);
+        AND (
+          ${kept}
+          OR NOT EXISTS (
+            SELECT 1
+            FROM album_change change
+            WHERE change.kind = ${FOLDER_ALBUM_MOVED_CHANGE_KIND}
+              AND change."albumId" = link."albumId"
+              AND change.after->>'id' = link.id::text
+          )
+        )
+    `.execute(this.db);
   }
 
-  /** The library's folder albums, with the album's name, place and kind as they are now. */
+  /** Lists all folder-album mappings for a library together with live album metadata. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getFolderAlbums(libraryId: string) {
     return this.db
@@ -588,7 +612,7 @@ export class LibraryRepository {
     await this.db.deleteFrom('library_folder_album').where('id', '=', id).execute();
   }
 
-  /** Forget every folder album of the library; the albums themselves are left as they are. */
+  /** Removes all folder-album links for a library while leaving the underlying albums intact. */
   @GenerateSql({ params: [DummyValue.UUID] })
   async deleteFolderAlbums(libraryId: string): Promise<{ albumId: string; folderPath: string }[]> {
     return this.db
@@ -598,11 +622,7 @@ export class LibraryRepository {
       .execute();
   }
 
-  /**
-   * What tells a moved folder's files apart: name and modification time, which a folder rename keeps while the
-   * files' items are made anew. `goneFolders` are read with every item they ever held (offline ones included);
-   * `newFolders` with the photos a folder album would show.
-   */
+  /** Fetches file name and mtime signatures across disappeared and newly discovered folders to match renames. */
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.STRING], [DummyValue.STRING]] })
   async getFolderFileKeys(
     libraryId: string,
@@ -612,6 +632,7 @@ export class LibraryRepository {
     if (goneFolders.length === 0 || newFolders.length === 0) {
       return [];
     }
+
     const { rows } = await sql<{ folderPath: string; originalFileName: string; fileModifiedAt: Date; gone: boolean }>`
       SELECT folder.path AS "folderPath", asset."originalFileName", asset."fileModifiedAt", folder.gone
       FROM asset
@@ -620,14 +641,14 @@ export class LibraryRepository {
         UNION ALL
         SELECT unnest(${newFolders}::text[]) AS path, false AS gone
       ) folder ON folder.path = ${folderOf('asset')}
-      WHERE asset."libraryId" = ${asUuid(libraryId)} AND (folder.gone OR ${isFolderPhoto('asset')})`.execute(this.db);
+      WHERE asset."libraryId" = ${asUuid(libraryId)}
+        AND (folder.gone OR ${isFolderPhoto('asset')})
+    `.execute(this.db);
+
     return rows;
   }
 
-  /**
-   * The folder albums holding something that is not one of their folder's own items: a photo the owner put in
-   * by hand. `folders` may name more than one folder for an album (its folder before and after a rename).
-   */
+  /** Identifies folder albums that contain manually added assets outside their mapped library folders. */
   @GenerateSql({ params: [DummyValue.UUID, [{ folderPath: DummyValue.STRING, albumId: DummyValue.UUID }]] })
   async getFolderAlbumsWithOtherItems(
     libraryId: string,
@@ -636,21 +657,27 @@ export class LibraryRepository {
     if (folders.length === 0) {
       return new Set();
     }
-    const albumIds = [...new Set(folders.map(({ albumId }) => albumId))];
+
+    const distinctAlbumIds = [...new Set(folders.map(({ albumId }) => albumId))];
+    const mappedPaths = folders.map(({ folderPath }) => folderPath);
+    const mappedAlbumIds = folders.map(({ albumId }) => albumId);
+
     const { rows } = await sql<{ albumId: string }>`
       SELECT DISTINCT member."albumId"
       FROM album_asset member
       JOIN asset ON asset.id = member."assetId"
-      WHERE member."albumId" = ANY(${albumIds}::uuid[])
+      WHERE member."albumId" = ANY(${distinctAlbumIds}::uuid[])
         AND NOT (
           asset."libraryId" IS NOT DISTINCT FROM ${asUuid(libraryId)}
           AND EXISTS (
             SELECT 1
-            FROM unnest(${folders.map(({ folderPath }) => folderPath)}::text[], ${folders.map(({ albumId }) => albumId)}::uuid[])
-              AS folder(path, "albumId")
-            WHERE folder."albumId" = member."albumId" AND folder.path = ${folderOf('asset')}
+            FROM unnest(${mappedPaths}::text[], ${mappedAlbumIds}::uuid[]) AS folder(path, "albumId")
+            WHERE folder."albumId" = member."albumId"
+              AND folder.path = ${folderOf('asset')}
           )
-        )`.execute(this.db);
+        )
+    `.execute(this.db);
+
     return new Set(rows.map(({ albumId }) => albumId));
   }
 }

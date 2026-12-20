@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { SystemConfigSmtpDto } from 'src/dtos/config.dto.js';
-import { NotificationCreateDto, mapNotification } from 'src/dtos/notification.dto.js';
+import type { SystemConfig, SystemConfigSmtpDto } from 'src/dtos/config.dto.js';
+import type { NotificationCreateDto } from 'src/dtos/notification.dto.js';
+import { mapNotification } from 'src/dtos/notification.dto.js';
 import { emailText } from 'src/emails/components/email-locale.js';
 import { NotificationLevel, NotificationType } from 'src/enum.js';
 import { EmailTemplate, MailApiError } from 'src/repositories/email.repository.js';
@@ -16,170 +17,183 @@ import {
 } from 'src/utils/mail-connection.js';
 import { localeOf } from 'src/utils/preferences.js';
 
+type EmailTemplatesConfig = SystemConfig['templates']['email'];
+type SmtpTransportConfig = SystemConfigSmtpDto['transport'];
+
+const isActionableConnectedMailError = (error: unknown): error is Error =>
+  error instanceof MailNeedsSignInError ||
+  error instanceof MailAccountNotConnectedError ||
+  error instanceof MailSignInUnavailableError ||
+  error instanceof MailApiError ||
+  error instanceof FrameleafCloudError;
+
+const matchesStoredSmtpEndpoint = (stored: SmtpTransportConfig, candidate: SmtpTransportConfig): boolean =>
+  stored.host === candidate.host &&
+  stored.port === candidate.port &&
+  stored.username === candidate.username &&
+  stored.secure === candidate.secure &&
+  stored.ignoreCert === candidate.ignoreCert;
+
 @Injectable()
 export class NotificationAdminService extends BaseService {
-  async create(auth: AuthDto, dto: NotificationCreateDto) {
-    const item = await this.notificationRepository.create({
-      userId: dto.userId,
-      type: dto.type ?? NotificationType.Custom,
-      level: dto.level ?? NotificationLevel.Info,
-      title: dto.title,
-      description: dto.description,
-      data: dto.data,
+  async create(_auth: AuthDto, payload: NotificationCreateDto) {
+    const created = await this.notificationRepository.create({
+      userId: payload.userId,
+      type: payload.type ?? NotificationType.Custom,
+      level: payload.level ?? NotificationLevel.Info,
+      title: payload.title,
+      description: payload.description,
+      data: payload.data,
     });
 
-    return mapNotification(item);
+    return mapNotification(created);
   }
 
-  async sendTestEmail(id: string, dto: SystemConfigSmtpDto, tempTemplate?: string) {
-    const user = await this.userRepository.get(id, { withDeleted: false });
-    if (!user) {
+  async sendTestEmail(userId: string, smtpConfig: SystemConfigSmtpDto, draftTemplate?: string) {
+    const recipient = await this.userRepository.get(userId, { withDeleted: false });
+    if (!recipient) {
       throw new Error('User not found');
     }
-    if (!user.email) {
+    if (!recipient.email) {
       throw new BadRequestException('Your account has no email address, so a test email cannot be sent to you');
     }
 
-    // FL-379: a connected Gmail or Microsoft account is tested by sending through it; there is no
-    // mail server to verify, and a refused renewal answers with the "sign in again" reason
-    const provider = signInProviderOf(dto.transport.type);
-    const transport = provider ? dto.transport : await this.withStoredSmtpPassword(dto.transport);
+    // FL-379: connected OAuth mail providers are verified directly on send; SMTP transports verify beforehand.
+    const connectedProvider = signInProviderOf(smtpConfig.transport.type);
+    const effectiveTransport = connectedProvider
+      ? smtpConfig.transport
+      : await this.resolveSmtpTransportPassword(smtpConfig.transport);
 
-    if (!provider) {
-      try {
-        await this.emailRepository.verifySmtp(transport);
-      } catch (error) {
-        throw new BadRequestException('Failed to verify SMTP configuration', { cause: error });
-      }
+    if (!connectedProvider) {
+      await this.verifySmtpOrThrow(effectiveTransport);
     }
 
     const { server, templates } = await this.getConfig({ withCache: false });
-    const { html, text } = await this.emailRepository.renderEmail({
+    const recipientLocale = localeOf(recipient.metadata);
+    const rendered = await this.emailRepository.renderEmail({
       template: EmailTemplate.TEST_EMAIL,
       data: {
-        locale: localeOf(user.metadata),
+        locale: recipientLocale,
         baseUrl: await this.getPublicUrl(server),
-        displayName: user.name,
+        displayName: recipient.name,
         showBranding: templates.email.showBranding,
       },
-      customTemplate: tempTemplate!,
+      customTemplate: draftTemplate!,
     });
-    const message = {
-      to: user.email,
-      subject: emailText(localeOf(user.metadata), 'test_subject'),
-      html,
-      text,
-      from: dto.from,
-      replyTo: dto.replyTo || dto.from,
+
+    const outboundMessage = {
+      to: recipient.email,
+      subject: emailText(recipientLocale, 'test_subject'),
+      html: rendered.html,
+      text: rendered.text,
+      from: smtpConfig.from,
+      replyTo: smtpConfig.replyTo || smtpConfig.from,
     };
-    if (!provider) {
-      const { messageId } = await this.emailRepository.sendEmail({ ...message, smtp: transport });
-      return { messageId };
+
+    if (!connectedProvider) {
+      const delivery = await this.emailRepository.sendEmail({ ...outboundMessage, smtp: effectiveTransport });
+      return { messageId: delivery.messageId };
     }
 
     try {
-      const { messageId } = await sendConnectedEmail(this.mailDeps, provider, message);
-      return { messageId };
+      const delivery = await sendConnectedEmail(this.mailDeps, connectedProvider, outboundMessage);
+      return { messageId: delivery.messageId };
     } catch (error) {
-      if (
-        error instanceof MailNeedsSignInError ||
-        error instanceof MailAccountNotConnectedError ||
-        error instanceof MailSignInUnavailableError ||
-        error instanceof MailApiError ||
-        error instanceof FrameleafCloudError
-      ) {
-        // each of these carries a reason an administrator can act on, and never a token
+      if (isActionableConnectedMailError(error)) {
+        // Expose actionable admin-facing errors without leaking credentials or tokens.
         throw new BadRequestException(error.message, { cause: error });
       }
       throw error;
     }
   }
 
+  async getTemplate(templateName: EmailTemplate, overrideTemplate: string) {
+    const { server, templates } = await this.getConfig({ withCache: false });
+    const html = await this.renderPreviewHtml(templateName, overrideTemplate, server, templates.email);
+    return { name: templateName, html };
+  }
+
+  private async verifySmtpOrThrow(transport: SmtpTransportConfig): Promise<void> {
+    try {
+      await this.emailRepository.verifySmtp(transport);
+    } catch (error) {
+      throw new BadRequestException('Failed to verify SMTP configuration', { cause: error });
+    }
+  }
+
   /**
-   * FL-67: the SMTP password is write-only, so the settings page tests a draft with an empty
-   * password. The stored password is used then, but only when every other transport setting is the
-   * stored one, so a saved password is never sent to a different server, account or security mode.
+   * FL-67: reuses the stored write-only SMTP password when a draft leaves it blank,
+   * provided every server, account, and security field still matches the stored transport.
    */
-  private async withStoredSmtpPassword(transport: SystemConfigSmtpDto['transport']) {
-    if (transport.password !== '') {
-      return transport;
+  private async resolveSmtpTransportPassword(candidate: SmtpTransportConfig): Promise<SmtpTransportConfig> {
+    if (candidate.password !== '') {
+      return candidate;
     }
 
     const { notifications } = await this.getConfig({ withCache: false });
     const stored = notifications.smtp.transport;
-    const sameServer =
-      stored.host === transport.host &&
-      stored.port === transport.port &&
-      stored.username === transport.username &&
-      stored.secure === transport.secure &&
-      stored.ignoreCert === transport.ignoreCert;
-
-    return stored.password && sameServer ? { ...transport, password: stored.password } : transport;
-  }
-
-  async getTemplate(name: EmailTemplate, customTemplate: string) {
-    const { server, templates } = await this.getConfig({ withCache: false });
-
-    let templateResponse: string;
-
-    switch (name) {
-      case EmailTemplate.WELCOME: {
-        const { html: _welcomeHtml } = await this.emailRepository.renderEmail({
-          template: EmailTemplate.WELCOME,
-          data: {
-            baseUrl: await this.getPublicUrl(server),
-            displayName: 'John Doe',
-            username: 'john@doe.com',
-            password: 'thisIsAPassword123',
-            showBranding: templates.email.showBranding,
-          },
-          customTemplate: customTemplate || templates.email.welcomeTemplate,
-        });
-
-        templateResponse = _welcomeHtml;
-        break;
-      }
-      case EmailTemplate.ALBUM_UPDATE: {
-        const { html: _updateAlbumHtml } = await this.emailRepository.renderEmail({
-          template: EmailTemplate.ALBUM_UPDATE,
-          data: {
-            baseUrl: await this.getPublicUrl(server),
-            albumId: '1',
-            albumName: 'Favorite Photos',
-            recipientName: 'Jane Doe',
-            cid: undefined,
-            showBranding: templates.email.showBranding,
-          },
-          customTemplate: customTemplate || templates.email.albumUpdateTemplate,
-        });
-        templateResponse = _updateAlbumHtml;
-        break;
-      }
-
-      case EmailTemplate.ALBUM_INVITE: {
-        const { html } = await this.emailRepository.renderEmail({
-          template: EmailTemplate.ALBUM_INVITE,
-          data: {
-            baseUrl: await this.getPublicUrl(server),
-            albumId: '1',
-            albumName: "John Doe's Favorites",
-            senderName: 'John Doe',
-            recipientName: 'Jane Doe',
-            cid: undefined,
-            showBranding: templates.email.showBranding,
-            firstLine: templates.email.invitationFirstLine,
-          },
-          customTemplate: customTemplate || templates.email.albumInviteTemplate,
-        });
-        templateResponse = html;
-        break;
-      }
-      default: {
-        templateResponse = '';
-        break;
-      }
+    if (!stored.password || !matchesStoredSmtpEndpoint(stored, candidate)) {
+      return candidate;
     }
 
-    return { name, html: templateResponse };
+    return { ...candidate, password: stored.password };
+  }
+
+  private async renderPreviewHtml(
+    templateName: EmailTemplate,
+    overrideTemplate: string,
+    server: SystemConfig['server'],
+    emailTemplates: EmailTemplatesConfig,
+  ): Promise<string> {
+    if (templateName === EmailTemplate.WELCOME) {
+      const rendered = await this.emailRepository.renderEmail({
+        template: EmailTemplate.WELCOME,
+        data: {
+          baseUrl: await this.getPublicUrl(server),
+          displayName: 'John Doe',
+          username: 'john@doe.com',
+          password: 'thisIsAPassword123',
+          showBranding: emailTemplates.showBranding,
+        },
+        customTemplate: overrideTemplate || emailTemplates.welcomeTemplate,
+      });
+      return rendered.html;
+    }
+
+    if (templateName === EmailTemplate.ALBUM_UPDATE) {
+      const rendered = await this.emailRepository.renderEmail({
+        template: EmailTemplate.ALBUM_UPDATE,
+        data: {
+          baseUrl: await this.getPublicUrl(server),
+          albumId: '1',
+          albumName: 'Favorite Photos',
+          recipientName: 'Jane Doe',
+          cid: undefined,
+          showBranding: emailTemplates.showBranding,
+        },
+        customTemplate: overrideTemplate || emailTemplates.albumUpdateTemplate,
+      });
+      return rendered.html;
+    }
+
+    if (templateName === EmailTemplate.ALBUM_INVITE) {
+      const rendered = await this.emailRepository.renderEmail({
+        template: EmailTemplate.ALBUM_INVITE,
+        data: {
+          baseUrl: await this.getPublicUrl(server),
+          albumId: '1',
+          albumName: "John Doe's Favorites",
+          senderName: 'John Doe',
+          recipientName: 'Jane Doe',
+          cid: undefined,
+          showBranding: emailTemplates.showBranding,
+          firstLine: emailTemplates.invitationFirstLine,
+        },
+        customTemplate: overrideTemplate || emailTemplates.albumInviteTemplate,
+      });
+      return rendered.html;
+    }
+
+    return '';
   }
 }

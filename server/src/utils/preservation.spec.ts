@@ -383,10 +383,10 @@ describe(compareWithLibrary.name, () => {
     expect(comparison.fills).not.toContain('description');
   });
 
-  it('normalizes old backup lock reasons without removing the lock', () => {
+  it('accepts the canonical frameleaf-locked-folder lock reason without removing the lock', () => {
     const restored = PreservationSidecarSchema.parse({
       ...sidecarOf(),
-      lock: { reason: 'immich-locked-folder', lockedAt: null },
+      lock: { reason: 'frameleaf-locked-folder', lockedAt: null },
     });
     expect(restored.lock).toEqual({ reason: 'frameleaf-locked-folder', lockedAt: null });
     expect(compareWithLibrary(restored, libraryOf(), { restoreEditRecipes: true }).lock).toBe(true);

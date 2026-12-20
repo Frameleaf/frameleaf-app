@@ -46,10 +46,10 @@ test.describe('slideshow keys and states', () => {
     await page.keyboard.press('s');
     await page.keyboard.press(' ');
     await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
-    const id = await page.locator('#immich-asset-viewer').getAttribute('data-asset-id');
+    const id = await page.locator('#frameleaf-asset-viewer').getAttribute('data-asset-id');
 
     await page.keyboard.press('ArrowRight');
-    await expect(page.locator('#immich-asset-viewer')).not.toHaveAttribute('data-asset-id', id!);
+    await expect(page.locator('#frameleaf-asset-viewer')).not.toHaveAttribute('data-asset-id', id!);
     // the fade-in is finished, not held at its transparent first frame
     await expect(page.locator('.fl-viewer-stage')).toHaveCSS('opacity', '1');
     await expect(footer(page).getByRole('button', { name: 'Play slideshow' })).toBeVisible();
@@ -66,7 +66,7 @@ test.describe('slideshow keys and states', () => {
 
     await page.goBack();
     await expect.poll(() => new URL(page.url()).pathname).toBe('/photos');
-    await expect(page.locator('#immich-asset-viewer')).toHaveCount(0);
+    await expect(page.locator('#frameleaf-asset-viewer')).toHaveCount(0);
 
     await thumbnailUtils.clickAssetId(page, fixture.primaryAsset.id);
     await assetViewerUtils.waitForViewerLoad(page, fixture.primaryAsset);
@@ -89,7 +89,7 @@ test.describe('slideshow keys and states', () => {
     const last = fixture.assets.at(-1)!;
     await openFromTimeline(page, first.id);
     await page.keyboard.press('s');
-    await expect(page.locator('#immich-asset-viewer')).toHaveAttribute('data-asset-id', last.id, { timeout: 15_000 });
+    await expect(page.locator('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', last.id, { timeout: 15_000 });
     // the address follows, so the next step and a reload both start from here
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${last.id}`);
     await expect(footer(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();
@@ -110,7 +110,7 @@ test.describe('slideshow keys and states', () => {
     await page.keyboard.press('s');
     // the first item stays for one slide (3 s); poll often enough not to miss it
     await page.waitForFunction(
-      (id) => document.querySelector<HTMLElement>('#immich-asset-viewer')?.dataset.assetId === id,
+      (id) => document.querySelector<HTMLElement>('#frameleaf-asset-viewer')?.dataset.assetId === id,
       first.id,
       { polling: 50, timeout: 15_000 },
     );

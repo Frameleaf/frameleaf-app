@@ -97,7 +97,6 @@ vi.mock('src/repositories/config.repository.js', () => ({
       };
     }
   },
-  warnDeprecatedEnv: () => {},
 }));
 vi.mock('src/repositories/system-metadata.repository.js', () => ({
   SystemMetadataRepository: class {

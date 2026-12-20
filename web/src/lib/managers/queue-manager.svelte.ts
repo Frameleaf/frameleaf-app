@@ -3,30 +3,22 @@ import { DateTime } from 'luxon';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import type { QueueSnapshot } from '$lib/types';
 
+const POLL_INTERVAL_MS = 3000;
+const POLL_TIMEOUT_MS = 30_000;
+const MAX_SNAPSHOTS = 30;
+
 export class QueueManager {
-  #snapshots = $state<QueueSnapshot[]>([]);
-  /** The last answer the server gave: a failed or skipped poll keeps the page's queues on screen. */
-  #queues: QueueResponseDto[] = $derived(this.#snapshots.findLast((entry) => entry.snapshot)?.snapshot ?? []);
-  /** The newest poll failed; `queues` still holds the answer before it. */
-  #failed = $derived(this.#snapshots.length > 0 && this.#snapshots.at(-1)?.snapshot === undefined);
+  #history = $state<QueueSnapshot[]>([]);
+  /** Most recent successful queue response so transient poll errors do not blank the view. */
+  #latestQueues = $derived<QueueResponseDto[]>(this.#history.findLast((entry) => entry.snapshot)?.snapshot ?? []);
+  /** True when the latest recorded poll attempt failed. */
+  #pollFailed = $derived(this.#history.length > 0 && this.#history.at(-1)?.snapshot === undefined);
 
-  #interval?: ReturnType<typeof setInterval>;
-  #listenerCount = 0;
-  #refreshing = 0;
-  /** Bumped when the last listener leaves: a refresh from before then no longer holds back the ticks. */
-  #session = 0;
-
-  get snapshots() {
-    return this.#snapshots;
-  }
-
-  get queues() {
-    return this.#queues;
-  }
-
-  get failed() {
-    return this.#failed;
-  }
+  #pollTimer?: ReturnType<typeof setInterval>;
+  #subscribers = 0;
+  #activeRefreshes = 0;
+  /** Incremented when the last listener unsubscribes so stale refreshes cannot affect later sessions. */
+  #epoch = 0;
 
   constructor() {
     eventManager.on({
@@ -34,53 +26,67 @@ export class QueueManager {
     });
   }
 
-  listen() {
-    if (!this.#interval) {
-      this.#interval = setInterval(() => void this.refresh(true), 3000);
+  get snapshots(): QueueSnapshot[] {
+    return this.#history;
+  }
+
+  get queues(): QueueResponseDto[] {
+    return this.#latestQueues;
+  }
+
+  get failed(): boolean {
+    return this.#pollFailed;
+  }
+
+  listen(): () => void {
+    if (!this.#pollTimer) {
+      this.#pollTimer = setInterval(() => void this.refresh(true), POLL_INTERVAL_MS);
     }
 
-    this.#listenerCount++;
+    this.#subscribers += 1;
     void this.refresh();
 
-    let listening = true;
+    let active = true;
     return () => {
-      if (!listening) {
+      if (!active) {
         return;
       }
-      listening = false;
-      if (--this.#listenerCount === 0) {
-        clearInterval(this.#interval);
-        this.#interval = undefined;
-        this.#session++;
-        this.#refreshing = 0;
+
+      active = false;
+      this.#subscribers -= 1;
+      if (this.#subscribers === 0) {
+        clearInterval(this.#pollTimer);
+        this.#pollTimer = undefined;
+        this.#epoch += 1;
+        this.#activeRefreshes = 0;
       }
     };
   }
 
-  async refresh(tick = false) {
-    // A timer tick skips a hidden tab and never stacks a request on one still waiting: on a busy
-    // server every queue's counts can take longer than the poll interval.
-    if (tick && (this.#refreshing > 0 || document.hidden)) {
+  async refresh(tick = false): Promise<void> {
+    // Periodic ticks skip hidden tabs and never pile onto an in-flight request.
+    if (tick && (this.#activeRefreshes > 0 || document.hidden)) {
       return;
     }
-    // a count, not a flag: a direct refresh (a new listener, a queue update) may overlap another, and
-    // the first to settle must not clear the guard while the other is still waiting
-    const session = this.#session;
-    this.#refreshing++;
+
+    const epoch = this.#epoch;
+    this.#activeRefreshes += 1;
+
     try {
-      const snapshot =
-        this.#listenerCount > 0 || !tick
-          ? await getQueues({ signal: AbortSignal.timeout(30_000) }).catch(() => undefined)
-          : undefined;
-      // an answer from before the last listener left is older than whatever a later listener has
-      if (session !== this.#session) {
+      const shouldFetch = this.#subscribers > 0 || !tick;
+      const snapshot = shouldFetch
+        ? await getQueues({ signal: AbortSignal.timeout(POLL_TIMEOUT_MS) }).catch(() => undefined)
+        : undefined;
+
+      if (epoch !== this.#epoch) {
         return;
       }
-      this.#snapshots.push({ timestamp: DateTime.now().toMillis(), snapshot });
-      this.#snapshots = this.#snapshots.slice(-30);
+
+      const nextHistory = [...this.#history, { timestamp: DateTime.now().toMillis(), snapshot }];
+      this.#history = nextHistory.length > MAX_SNAPSHOTS ? nextHistory.slice(-MAX_SNAPSHOTS) : nextHistory;
     } finally {
-      if (session === this.#session) {
-        this.#refreshing--;
+      if (epoch === this.#epoch) {
+        this.#activeRefreshes -= 1;
       }
     }
   }

@@ -1,8 +1,9 @@
 ---
+title: Comparison
+description: Compare Frameleaf with other self-hosted open-source photo libraries.
 sidebar_position: 3
 ---
 
-# Comparison
+# Comparing Self-Hosted Photo Libraries
 
-If you're new here and came from other asset self-hosting alternatives you might want to look at a comparison between Frameleaf and your current solution.
-Here you can see a [comparison between the various OpenSource Photo Libraries](https://meichthys.github.io/foss_photo_libraries/) including the upstream project Frameleaf is built on.
+Evaluating Frameleaf alongside other self-hosted media servers? The community-maintained [Open Source Photo Libraries comparison chart](https://meichthys.github.io/foss_photo_libraries/) tracks features, platforms, and architecture across popular self-hosted photo managers.

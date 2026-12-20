@@ -1,55 +1,50 @@
 # Contributing to Frameleaf
 
-We appreciate every contribution, and we're happy about every new contributor.
+Thank you for your interest in contributing to Frameleaf. Every bug report, documentation improvement, translation update, and code change helps make the project better.
 
-## Getting started
+## Development setup
 
-To get started quickly, follow the [development setup guide](https://help.frameleaf.app/developer/setup). If you prefer, you can also use [Devcontainers](https://help.frameleaf.app/developer/devcontainers).
-The [developer documentation](https://help.frameleaf.app/developer/architecture) covers Frameleaf's architecture, database migrations, the use of OpenAPI and more.
+Start with the [development setup guide](https://help.frameleaf.app/developer/setup) or use the provided [Devcontainers configuration](https://help.frameleaf.app/developer/devcontainers).
+For system layout, database schema migrations, OpenAPI generation, and service conventions, refer to the [developer architecture docs](https://help.frameleaf.app/developer/architecture).
 
-## General
+## Pull request guidelines
 
-Keep pull requests as focused as possible. A PR should do exactly one thing and not bleed into other, unrelated areas. The smaller a PR, the fewer changes are likely needed, and the quicker it will likely be merged. For larger or more impactful PRs, start a thread in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) first to discuss your plans. Fill out the entire template when opening a PR.
+Keep each pull request tightly scoped to a single change so reviews stay clear and fast. Before undertaking substantial architectural changes or new feature work, open a topic in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) to align on design and scope. Complete all sections of the pull request template when submitting changes.
 
-## Finding work
+## Choosing tasks and filing issues
 
-If you are looking for something to work on, look for discussions and issues with a `good-first-issue` label. If none of them fit your skill set, ask in GitHub Discussions and we'll help you find something.
+Browse open issues and discussions tagged `good-first-issue` for well-defined starter tasks, or ask in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) for recommendations.
 
-We usually do not assign issues to new contributors, since a PR is often never opened. Ask first if you're worried about putting a lot of time into an issue and ending up with a duplicate PR.
+Issues are generally not pre-assigned to new contributors. If you plan to invest significant effort on an issue, comment first to avoid duplicate work.
 
-### Opening new issues
+### Reporting defects
 
-If you find bugs or other problems while working on something, open an [issue](https://github.com/Frameleaf/frameleaf-app/issues) if none covers the problem yet. To make it easier to debug and fix, fill out the whole issue template.
+If you discover a bug that is not yet tracked, submit a new report in [GitHub Issues](https://github.com/Frameleaf/frameleaf-app/issues) and complete every section of the bug report form so maintainers can reproduce the problem.
 
-## Use of generative AI
+## Generative AI policy
 
-We ask you not to open PRs generated with an LLM unless you fully understand and have verified every change. Even a one line change can have significant impact. If it's non-trivial for us to verify that a change works and you don't show that you understand all its implications, the PR is not worth reviewing.
+Do not submit pull requests authored with an LLM unless you completely understand, review, and verify every line changed. Even small edits can carry subtle side effects, and PRs whose authors cannot explain or validate their changes will not be reviewed.
 
-If you use an LLM to translate a PR description or title, that is fine. Stick to the PR template and keep the text concise.
+Using an LLM strictly to translate a pull request title or description is acceptable, provided you follow the PR template and keep the summary brief.
 
-LLMs must not be used to fix GitHub issues labelled good first issue. Those issues are learning opportunities for new contributors, and PRs that automate them will be closed.
+Automated or LLM-generated submissions targeting `good-first-issue` items are not accepted; those issues are reserved for contributors learning the codebase and automated PRs against them will be closed.
 
-Misrepresenting LLM use, contribution farming (automated low-effort PRs), or repeatedly hitting auto-close rules may be grounds for a block at maintainer discretion.
+Concealing LLM usage, low-effort contribution farming, or repeated violations of repository automation policies may result in a block at maintainer discretion.
 
-## Non-code contributions
+## Other ways to help
 
-If you want to contribute to Frameleaf but you don't feel comfortable programming in our tech stack, there are other ways you can help.
+Code is only one part of the project:
 
-### Translations
+### Localization and translations
 
-Translations live in the `i18n` folder. Corrections and new translations are welcome as pull requests.
+Localization catalogues live under `i18n/`. Pull requests with fixes or expanded translations are always welcome.
 
-### Community support
+### Community help
 
-If you like helping others, answering questions in GitHub Discussions is always appreciated.
+Answering setup and usage questions in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) is a direct and valuable contribution.
 
-## Commit hygiene
+## Repository and commit hygiene
 
-Keep agent skills, plugins, local state, plans, reports, handoffs, private exports,
-credentials, and customer data out of Git. Store work products outside the repo
-or in ignored local directories; never force-add them. Product docs, tests, and
-required license/provenance records remain reviewable source files.
+Keep agent skills, plugins, local caches, session state, plans, audit reports, handoffs, private exports, credentials, and user media outside Git or in ignored local paths. Never force-add ignored files. Application code, tests, reviewed documentation, and required license/provenance notices belong in source control.
 
-Before committing, review `git diff --cached --name-status` and run
-`bash .github/check-repository-hygiene.sh`. CI rejects tracked ignored files,
-including files added with `git add -f`. See `AGENTS.md` for repository rules.
+Before creating a commit, check `git diff --cached --name-status` and run `bash .github/check-repository-hygiene.sh`. CI enforces the same hygiene check and rejects tracked ignored files (including force-added files). Review `AGENTS.md` for full repository rules.

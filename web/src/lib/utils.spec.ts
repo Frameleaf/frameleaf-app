@@ -1,4 +1,5 @@
 import { AssetTypeEnum } from '@frameleaf/sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bumpPlaybackRevision,
   markDevelopPlaybackUnresolved,
@@ -7,12 +8,127 @@ import {
 } from '$lib/frameleaf/playback-revision.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { AbortError, cancelUploadRequests, getAssetUrl, getAssetUrls, semverToName, uploadRequest } from '$lib/utils';
-import { assetFactory } from '@test-data/factories/asset-factory';
+import { assetFactory as assetBuilder } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
-import { sharedLinkFactory } from '@test-data/factories/shared-link-factory';
-import { userAdminFactory } from '@test-data/factories/user-factory';
+import { sharedLinkFactory as sharedLinkBuilder } from '@test-data/factories/shared-link-factory';
+import { userAdminFactory as adminUserBuilder } from '@test-data/factories/user-factory';
 
-describe('utils', () => {
+const assetFactory = assetBuilder;
+const userAdminFactory = adminUserBuilder;
+
+function assetUrlSuite() {
+  const buildMediaAsset = (
+    originalPath: string,
+    originalMimeType: string,
+    options: { type?: AssetTypeEnum; duration?: number } = {},
+  ) => {
+    const payload = {
+      originalPath,
+      originalMimeType,
+      type: options.type ?? AssetTypeEnum.Image,
+      ...(options.duration !== undefined && { duration: options.duration }),
+    };
+    return assetBuilder.build(payload);
+  };
+
+  function checkStaticAsset(_label: string, path: string, mime: string) {
+    const media = buildMediaAsset(path, mime);
+    const resolved = getAssetUrl({ asset: media });
+    expect(resolved).toContain('/thumbnail');
+    expect(resolved).toContain(media.id);
+  }
+
+  function checkAnimatedAsset(_label: string, path: string, mime: string) {
+    const media = buildMediaAsset(path, mime, { duration: 2000 });
+    const resolved = getAssetUrl({ asset: media });
+    expect(resolved).toContain('/original');
+    expect(resolved).toContain(media.id);
+  }
+
+  function checkVideoAsset(forceOriginal: boolean, expectedSegment: string) {
+    const video = buildMediaAsset('video.mp4', 'video/mp4', { type: AssetTypeEnum.Video });
+    const resolved = getAssetUrl({ asset: video, ...(forceOriginal && { forceOriginal: true }) });
+    expect(resolved).toContain(expectedSegment);
+    expect(resolved).toContain(video.id);
+  }
+
+  function checkStaticSharedLink() {
+    const media = buildMediaAsset('image.gif', 'image/gif');
+    const link = sharedLinkBuilder.build({ allowDownload: true, showMetadata: true, assets: [media] });
+    const resolved = getAssetUrl({ asset: media, sharedLink: link });
+    expect(resolved).toContain('/thumbnail');
+    expect(resolved).toContain(media.id);
+  }
+
+  function checkAnimatedSharedLinkAllowed() {
+    const media = buildMediaAsset('image.gif', 'image/gif', { duration: 2000 });
+    const link = sharedLinkBuilder.build({ allowDownload: true, showMetadata: true, assets: [media] });
+    const resolved = getAssetUrl({ asset: media, sharedLink: link });
+    expect(resolved).toContain('/original');
+    expect(resolved).toContain(media.id);
+  }
+
+  function checkAnimatedSharedLinkRestricted(
+    _label: string,
+    linkOverrides: { allowDownload?: boolean; showMetadata?: boolean },
+  ) {
+    const media = buildMediaAsset('image.gif', 'image/gif', { duration: 2000 });
+    const link = sharedLinkBuilder.build({ ...linkOverrides, assets: [media] });
+    const resolved = getAssetUrl({ asset: media, sharedLink: link });
+    expect(resolved).toContain('/thumbnail');
+    expect(resolved).not.toContain('/original');
+    expect(resolved).toContain(media.id);
+  }
+
+  it.each([
+    ['static JPEG', 'image.jpg', 'image/jpeg'],
+    ['static GIF', 'image.gif', 'image/gif'],
+    ['static WebP', 'image.webp', 'image/webp'],
+  ] as const)('resolves the thumbnail endpoint for a %s', checkStaticAsset);
+
+  it.each([
+    ['animated GIF', 'image.gif', 'image/gif'],
+    ['animated WebP', 'image.webp', 'image/webp'],
+  ] as const)('resolves the original endpoint for an %s', checkAnimatedAsset);
+
+  it.each([
+    [true, '/original'],
+    [false, '/thumbnail'],
+  ] as const)('selects %s for video assets when forceOriginal=%s', checkVideoAsset);
+
+  it(
+    'uses the thumbnail endpoint for static shared-link assets even when download and metadata are allowed',
+    checkStaticSharedLink,
+  );
+
+  it(
+    'uses the original endpoint for animated shared-link assets when download and metadata are allowed',
+    checkAnimatedSharedLinkAllowed,
+  );
+
+  it.each([
+    ['download is disabled', { allowDownload: false }],
+    ['metadata visibility is disabled', { showMetadata: false }],
+  ] as const)(
+    'falls back to the thumbnail endpoint for animated shared-link assets when %s',
+    checkAnimatedSharedLinkRestricted,
+  );
+}
+
+function semverFormattingSuite() {
+  function checksStableVersion() {
+    expect(semverToName({ major: 3, minor: 0, patch: 0, prerelease: null })).toBe('v3.0.0');
+  }
+
+  function checksNumericPrerelease() {
+    expect(semverToName({ major: 3, minor: 0, patch: 0, prerelease: 0 })).toBe('v3.0.0-rc.0');
+  }
+
+  it('omits any prerelease suffix when prerelease is null', checksStableVersion);
+  it('appends the rc tag when a numeric prerelease is provided', checksNumericPrerelease);
+}
+
+function frameleafUtilsSuite() {
   describe('FL-45 cancelling uploads', () => {
     class FakeXhr extends EventTarget {
       upload = new EventTarget();
@@ -168,168 +284,7 @@ describe('utils', () => {
     });
   });
 
-  describe(getAssetUrl.name, () => {
-    it('should return thumbnail URL for static images', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.jpg',
-        originalMimeType: 'image/jpeg',
-        type: AssetTypeEnum.Image,
-      });
-
-      const url = getAssetUrl({ asset });
-
-      // Should return a thumbnail URL (contains /thumbnail)
-      expect(url).toContain('/thumbnail');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return thumbnail URL for static gifs', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.gif',
-        originalMimeType: 'image/gif',
-        type: AssetTypeEnum.Image,
-      });
-
-      const url = getAssetUrl({ asset });
-
-      expect(url).toContain('/thumbnail');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return thumbnail URL for static webp images', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.webp',
-        originalMimeType: 'image/webp',
-        type: AssetTypeEnum.Image,
-      });
-
-      const url = getAssetUrl({ asset });
-
-      expect(url).toContain('/thumbnail');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return original URL for animated gifs', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.gif',
-        originalMimeType: 'image/gif',
-        type: AssetTypeEnum.Image,
-        duration: 2000,
-      });
-
-      const url = getAssetUrl({ asset });
-
-      // Should return original URL (contains /original)
-      expect(url).toContain('/original');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return original URL for animated webp images', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.webp',
-        originalMimeType: 'image/webp',
-        type: AssetTypeEnum.Image,
-        duration: 2000,
-      });
-
-      const url = getAssetUrl({ asset });
-
-      expect(url).toContain('/original');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return original URL for video assets with forceOriginal', () => {
-      const asset = assetFactory.build({
-        originalPath: 'video.mp4',
-        originalMimeType: 'video/mp4',
-        type: AssetTypeEnum.Video,
-      });
-
-      const url = getAssetUrl({ asset, forceOriginal: true });
-
-      expect(url).toContain('/original');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return thumbnail URL for video assets without forceOriginal', () => {
-      const asset = assetFactory.build({
-        originalPath: 'video.mp4',
-        originalMimeType: 'video/mp4',
-        type: AssetTypeEnum.Video,
-      });
-
-      const url = getAssetUrl({ asset });
-
-      expect(url).toContain('/thumbnail');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return thumbnail URL for static images in shared link even with download and showMetadata permissions', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.gif',
-        originalMimeType: 'image/gif',
-        type: AssetTypeEnum.Image,
-      });
-      const sharedLink = sharedLinkFactory.build({ allowDownload: true, showMetadata: true, assets: [asset] });
-
-      const url = getAssetUrl({ asset, sharedLink });
-
-      expect(url).toContain('/thumbnail');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return original URL for animated images in shared link with download and showMetadata permissions', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.gif',
-        originalMimeType: 'image/gif',
-        type: AssetTypeEnum.Image,
-        duration: 2000,
-      });
-      const sharedLink = sharedLinkFactory.build({ allowDownload: true, showMetadata: true, assets: [asset] });
-
-      const url = getAssetUrl({ asset, sharedLink });
-
-      expect(url).toContain('/original');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return thumbnail URL (not original) for animated images when shared link download permission is false', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.gif',
-        originalMimeType: 'image/gif',
-        type: AssetTypeEnum.Image,
-        duration: 2000,
-      });
-      const sharedLink = sharedLinkFactory.build({ allowDownload: false, assets: [asset] });
-
-      const url = getAssetUrl({ asset, sharedLink });
-
-      expect(url).toContain('/thumbnail');
-      expect(url).not.toContain('/original');
-      expect(url).toContain(asset.id);
-    });
-
-    it('should return thumbnail URL (not original) for animated images when shared link showMetadata permission is false', () => {
-      const asset = assetFactory.build({
-        originalPath: 'image.gif',
-        originalMimeType: 'image/gif',
-        type: AssetTypeEnum.Image,
-        duration: 2000,
-      });
-      const sharedLink = sharedLinkFactory.build({ showMetadata: false, assets: [asset] });
-
-      const url = getAssetUrl({ asset, sharedLink });
-
-      expect(url).toContain('/thumbnail');
-      expect(url).not.toContain('/original');
-      expect(url).toContain(asset.id);
-    });
-  });
-  describe('semverToName', () => {
-    it('should not append release candidate tag if prelease is not set', () => {
-      expect(semverToName({ major: 3, minor: 0, patch: 0, prerelease: null })).toEqual('v3.0.0');
-    });
-
+  function fl80SemverSuite() {
     it('uses the full pre-release identifier when the server sends it (FL-80)', () => {
       expect(semverToName({ major: 3, minor: 3, patch: 0, prerelease: 2, prereleaseName: 'beta.2' })).toEqual(
         'v3.3.0-beta.2',
@@ -338,9 +293,10 @@ describe('utils', () => {
         'v3.3.0-alpha',
       );
     });
+  }
+  describe('semverToName (FL-80)', fl80SemverSuite);
+}
 
-    it('should append release candidate if set', () => {
-      expect(semverToName({ major: 3, minor: 0, patch: 0, prerelease: 0 })).toEqual('v3.0.0-rc.0');
-    });
-  });
-});
+describe('Frameleaf web utilities', frameleafUtilsSuite);
+describe('getAssetUrl media endpoint selection', assetUrlSuite);
+describe('semverToName formatting', semverFormattingSuite);

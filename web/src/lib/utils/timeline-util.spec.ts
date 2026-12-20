@@ -1,7 +1,9 @@
+/** Timeline date and formatting tests. */
 import { DateTime, Settings } from 'luxon';
 import { get } from 'svelte/store';
-import { locale } from '$lib/stores/preferences.store';
-import { parseUtcDate } from '$lib/utils/date-time';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { locale as localeStore } from '$lib/stores/preferences.store';
+import { parseUtcDate as toUtcDateTime } from '$lib/utils/date-time';
 import {
   formatGroupTitle,
   formatTimelineMonthHeading,
@@ -12,93 +14,68 @@ import {
   toISOYearMonthUTC,
   type TimelineDateTime,
 } from '$lib/utils/timeline-util';
-import { assetFactory } from '@test-data/factories/asset-factory';
+import { assetFactory as buildAsset } from '@test-data/factories/asset-factory';
 
-describe('formatGroupTitle', () => {
-  beforeAll(() => {
-    vi.useFakeTimers();
-    process.env.TZ = 'UTC';
-  });
-
-  beforeEach(() => {
-    vi.setSystemTime(new Date('2024-07-27T12:00:00Z'));
-  });
-
-  afterAll(() => {
-    vi.useRealTimers();
-    delete process.env.TZ;
-  });
-
-  it('formats today', () => {
-    const date = parseUtcDate('2024-07-27T01:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('today');
-    locale.set('es');
-    expect(formatGroupTitle(date)).toBe('hoy');
-  });
-
-  it('formats yesterday', () => {
-    const date = parseUtcDate('2024-07-26T23:59:59Z');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('yesterday');
-    locale.set('fr');
-    expect(formatGroupTitle(date)).toBe('hier');
-  });
-
-  it('formats yesterday across month boundaries', () => {
-    vi.setSystemTime(new Date('2024-05-01T12:00:00Z'));
-    const date = parseUtcDate('2024-04-30T23:59:59Z');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('yesterday');
-  });
-
-  it('formats last week', () => {
-    const date = parseUtcDate('2024-07-21T00:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('Sunday');
-    locale.set('ar-SA');
-    expect(formatGroupTitle(date)).toBe('الأحد');
-  });
-
-  it('formats date 7 days ago', () => {
-    const date = parseUtcDate('2024-07-20T00:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('Sat, Jul 20');
-    locale.set('de');
-    expect(formatGroupTitle(date)).toBe('Sa., 20. Juli');
-  });
-
-  it('formats date this year', () => {
-    const date = parseUtcDate('2020-01-01T00:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('Wed, Jan 1, 2020');
-    locale.set('ja');
-    expect(formatGroupTitle(date)).toBe('2020年1月1日(水)');
-  });
-
-  it('formats future date', () => {
-    const tomorrow = parseUtcDate('2024-07-28T00:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(tomorrow)).toBe('Sun, Jul 28');
-
-    const nextMonth = parseUtcDate('2024-08-28T00:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(nextMonth)).toBe('Wed, Aug 28');
-
-    const nextYear = parseUtcDate('2025-01-10T12:00:00Z');
-    locale.set('en');
-    expect(formatGroupTitle(nextYear)).toBe('Fri, Jan 10, 2025');
-  });
-
-  it('returns "Invalid DateTime" when date is invalid', () => {
-    const date = DateTime.invalid('test');
-    locale.set('en');
-    expect(formatGroupTitle(date)).toBe('Invalid DateTime');
-    locale.set('es');
-    expect(formatGroupTitle(date)).toBe('Invalid DateTime');
-  });
-});
-
+const assetFactory = buildAsset;
+const locale = localeStore;
+const BASE_NOW_UTC = '2024-07-27T12:00:00Z';
+const MAY_ROLLOVER_UTC = '2024-05-01T12:00:00Z';
+const setupFakeUtcClock = () => {
+  vi.useFakeTimers();
+  vi.stubEnv('TZ', 'UTC');
+};
+const resetFakeUtcClock = () => {
+  vi.setSystemTime(new Date(BASE_NOW_UTC));
+  localeStore.set('en');
+};
+const teardownFakeUtcClock = () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+};
+function groupTitleSuite() {
+  beforeAll(setupFakeUtcClock);
+  beforeEach(resetFakeUtcClock);
+  afterAll(teardownFakeUtcClock);
+  function verifiesFormattedTitle(_label: string, iso: string, lang: string, expected: string) {
+    localeStore.set(lang);
+    expect(formatGroupTitle(toUtcDateTime(iso))).toBe(expected);
+  }
+  function verifiesYesterdayAcrossMonthRollover() {
+    vi.setSystemTime(new Date(MAY_ROLLOVER_UTC));
+    expect(formatGroupTitle(toUtcDateTime('2024-04-30T23:59:59Z'))).toBe('yesterday');
+  }
+  function verifiesInvalidDateTitle(lang: string) {
+    localeStore.set(lang);
+    expect(formatGroupTitle(DateTime.invalid('test'))).toBe('Invalid DateTime');
+  }
+  it.each([
+    ['today (en)', '2024-07-27T01:00:00Z', 'en', 'today'],
+    ['today (es)', '2024-07-27T01:00:00Z', 'es', 'hoy'],
+    ['yesterday (en)', '2024-07-26T23:59:59Z', 'en', 'yesterday'],
+    ['yesterday (fr)', '2024-07-26T23:59:59Z', 'fr', 'hier'],
+    ['within the past week (en)', '2024-07-21T00:00:00Z', 'en', 'Sunday'],
+    ['within the past week (ar-SA)', '2024-07-21T00:00:00Z', 'ar-SA', 'الأحد'],
+    ['seven days ago (en)', '2024-07-20T00:00:00Z', 'en', 'Sat, Jul 20'],
+    ['seven days ago (de)', '2024-07-20T00:00:00Z', 'de', 'Sa., 20. Juli'],
+    ['prior year (en)', '2020-01-01T00:00:00Z', 'en', 'Wed, Jan 1, 2020'],
+    ['prior year (ja)', '2020-01-01T00:00:00Z', 'ja', '2020年1月1日(水)'],
+    ['tomorrow', '2024-07-28T00:00:00Z', 'en', 'Sun, Jul 28'],
+    ['next month', '2024-08-28T00:00:00Z', 'en', 'Wed, Aug 28'],
+    ['next year', '2025-01-10T12:00:00Z', 'en', 'Fri, Jan 10, 2025'],
+  ] as const)('formats %s as "%s"', verifiesFormattedTitle);
+  it('identifies yesterday across a month rollover', verifiesYesterdayAcrossMonthRollover);
+  it.each(['en', 'es'])('returns Invalid DateTime for invalid inputs under locale %s', verifiesInvalidDateTitle);
+}
+function isoYearMonthSuite() {
+  function verifiesIsoYearMonth(_label: string, input: { year: number; month: number }, expected: string) {
+    expect(toISOYearMonthUTC(input)).toBe(expected);
+  }
+  it.each([
+    ['pads short years to four digits', { year: 28, month: 1 }, '0028-01-01T00:00:00.000Z'],
+    ['pads single-digit months to two digits', { year: 2025, month: 1 }, '2025-01-01T00:00:00.000Z'],
+  ] as const)('%s', verifiesIsoYearMonth);
+}
+describe('timeline day group titles', groupTitleSuite);
 describe('formatTimelineMonthHeading', () => {
   it('writes the month in full for the loading heading, and keeps the short form for the scrubber', () => {
     locale.set('en');
@@ -108,15 +85,7 @@ describe('formatTimelineMonthHeading', () => {
   });
 });
 
-describe('toISOYearMonthUTC', () => {
-  it('should prefix year with 0s', () => {
-    expect(toISOYearMonthUTC({ year: 28, month: 1 })).toBe('0028-01-01T00:00:00.000Z');
-  });
-
-  it('should prefix month with 0s', () => {
-    expect(toISOYearMonthUTC({ year: 2025, month: 1 })).toBe('2025-01-01T00:00:00.000Z');
-  });
-});
+describe('ISO UTC year-month serialization', isoYearMonthSuite);
 
 describe('EXIF timeline rating projection', () => {
   it.each([

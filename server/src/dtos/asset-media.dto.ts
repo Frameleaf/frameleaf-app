@@ -6,18 +6,50 @@ import { AssetMetadataUpsertItemSchema } from 'src/dtos/asset.dto.js';
 import { ApiCustomExtension, AssetVisibilitySchema, LibraryScopeSchema } from 'src/enum.js';
 import { JsonParsed, isoDatetimeToDate, stringToBool } from 'src/validation.js';
 
+// ============================================================================
+// Enums & Normalization Helpers
+// ============================================================================
+
 export enum AssetMediaSize {
   Original = 'original',
-  /**
-   * An full-sized image extracted/converted from non-web-friendly formats like RAW/HIF.
-   * or otherwise the original image itself.
-   */
+  /** Full-sized derivative converted from RAW/HIF, or the original image itself. */
   FULLSIZE = 'fullsize',
   PREVIEW = 'preview',
   THUMBNAIL = 'thumbnail',
 }
 
+export enum UploadFieldName {
+  ASSET_DATA = 'assetData',
+  SIDECAR_DATA = 'sidecarData',
+  PROFILE_DATA = 'file',
+}
+
 const AssetMediaSizeSchema = z.enum(AssetMediaSize).describe('Asset media size').meta({ id: 'AssetMediaSize' });
+
+const HMS_DURATION_REGEX = /^(\d{1,6}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/;
+const MAX_DURATION_INPUT_LENGTH = 64;
+
+/** Converts bounded `hh:mm:ss[.SSSSSS]` duration strings into integer milliseconds for legacy upload clients. */
+const parseDurationMilliseconds = (value: unknown): unknown => {
+  if (typeof value !== 'string' || value.length > MAX_DURATION_INPUT_LENGTH) {
+    return value;
+  }
+
+  const match = HMS_DURATION_REGEX.exec(value);
+  if (!match) {
+    return value;
+  }
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3]);
+  const milliseconds = match[4] ? Number(match[4].padEnd(3, '0').slice(0, 3)) : 0;
+  return hours * 3_600_000 + minutes * 60_000 + seconds * 1000 + milliseconds;
+};
+
+// ============================================================================
+// Media Retrieval & Playback Option Schemas
+// ============================================================================
 
 const AssetMediaOptionsSchema = z
   .object({
@@ -41,42 +73,30 @@ const AssetMediaOptionsSchema = z
   })
   .meta({ id: 'AssetMediaOptionsDto' });
 
-export enum UploadFieldName {
-  ASSET_DATA = 'assetData',
-  SIDECAR_DATA = 'sidecarData',
-  PROFILE_DATA = 'file',
-}
+const AssetPlaybackOptionsSchema = z
+  .object({
+    edited: stringToBool
+      .default(true)
+      .optional()
+      .describe(
+        "Play the edited version when one exists (default). false plays the unedited source for the asset's owner, as the quick editor needs; everyone else is always given the edited version",
+      ),
+  })
+  .meta({ id: 'AssetPlaybackOptionsDto' });
 
-// Fork-only: legacy clients (immich-go, pre-3.0 mobile) send `duration` as an
-// `hh:mm:ss[.SSSSSS]` string instead of integer milliseconds. Convert that
-// shape here so the rest of the chain (.int().min(0)) sees a number.
-// SECURITY (security.md L4): hours and fractional-seconds parts are bounded
-// to a sane upper digit count so a pathological multi-megabyte input string
-// is rejected at regex time rather than coerced into Number().
-const hmsToMillisecondsPreprocess = (value: unknown) => {
-  if (typeof value !== 'string' || value.length > 64) {
-    return value;
-  }
-  const match = /^(\d{1,6}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/.exec(value);
-  if (!match) {
-    return value;
-  }
-  const milli = match[4] ? Number(match[4].padEnd(3, '0').slice(0, 3)) : 0;
-  return Number(match[1]) * 3_600_000 + Number(match[2]) * 60_000 + Number(match[3]) * 1000 + milli;
-};
+// ============================================================================
+// Upload & Bulk Check Schemas
+// ============================================================================
 
 const AssetMediaBaseSchema = z.object({
   fileCreatedAt: isoDatetimeToDate.describe('File creation date'),
   fileModifiedAt: isoDatetimeToDate.describe('File modification date'),
   duration: z
-    .preprocess(hmsToMillisecondsPreprocess, z.coerce.number().int().min(0))
+    .preprocess(parseDurationMilliseconds, z.coerce.number().int().min(0))
     .optional()
     .describe('Duration in milliseconds (for videos)'),
   filename: z.string().optional().describe('Filename'),
-  /**
-   * The properties below are added to correctly generate the API docs and client SDKs. Validation should be handled
-   * in the controller. File parts never reach the request body, so they must be optional here
-   */
+  // Binary multipart fields are documented for OpenAPI/SDK generation and validated in the controller.
   [UploadFieldName.ASSET_DATA]: z
     .any()
     .optional()
@@ -129,19 +149,11 @@ const AssetBulkUploadCheckSchema = z
   })
   .meta({ id: 'AssetBulkUploadCheckDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
 export class AssetMediaOptionsDto extends createZodDto(AssetMediaOptionsSchema) {}
-
-const AssetPlaybackOptionsSchema = z
-  .object({
-    edited: stringToBool
-      .default(true)
-      .optional()
-      .describe(
-        "Play the edited version when one exists (default). false plays the unedited source for the asset's owner, as the quick editor needs; everyone else is always given the edited version",
-      ),
-  })
-  .meta({ id: 'AssetPlaybackOptionsDto' });
-
 export class AssetPlaybackOptionsDto extends createZodDto(AssetPlaybackOptionsSchema) {}
 export class AssetMediaCreateDto extends createZodDto(AssetMediaCreateSchema) {}
 export class AssetBulkUploadCheckDto extends createZodDto(AssetBulkUploadCheckSchema) {}

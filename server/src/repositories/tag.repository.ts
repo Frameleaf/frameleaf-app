@@ -28,36 +28,40 @@ import {
   tagIsSuppressed,
 } from 'src/utils/database.js';
 
-/**
- * `hideLocked`: the session is not unlocked, so a tag carried only by locked items is left out
- * (owner decision, September 27, 2026; see `tagHasVisibleAssetOrNoAssets`).
- */
+/** Search options for listing a user's tags with locked and hidden-content visibility rules. */
 export type TagSearchOptions = HiddenContentQueryOptions & {
   hideLocked?: boolean;
-  /** FL-647: only tags whose value contains this text, ignoring case */
+  /** Case-insensitive substring filter applied to tag values. */
   search?: string;
   take?: number;
 };
 
-/** A tag's new leaf name, colour and parent (`null`: top level); omitted fields stay as they are. */
+/** Patch for renaming, recoloring, or reparenting a tag (`parentId: null` moves it to root). */
 export type TagUpdate = { name?: string; color?: string | null; parentId?: string | null };
 
-/** What a merge did, for the service to finish outside the tag tables. */
+/** Summary of a tag merge returned for downstream cache/search updates outside tag tables. */
 export type TagMergeResult = {
-  /** The tag merged into, as it is afterwards. */
+  /** Surviving target tag after the merge. */
   tag: Tag;
-  /** Every tag the merge removed, with the tag that took its place. */
+  /** Mapping of each removed source tag id to the target tag id that absorbed it. */
   merged: { id: string; targetId: string }[];
-  /** Assets that now carry a tag they did not carry before. */
+  /** Asset ids that newly acquired a target tag during the merge. */
   taggedAssetIds: string[];
-  /** Every asset that carried the merged tag or a tag inside it: its tags changed or took a new path. */
+  /** All asset ids previously tagged with the merged tag or any of its descendants. */
   assetIds: string[];
 };
 
-const TAG_VALUE_CONSTRAINT = 'tag_userId_value_uq';
-const TAG_EXISTS = 'A tag with that name already exists';
-const TAGS_CHANGED = 'The tags changed while they were being merged. Try again';
-const jsonb = (value: string[]) => sql<string[]>`${JSON.stringify(value)}::text::jsonb`;
+const UNIQUE_VALUE_CONSTRAINT = 'tag_userId_value_uq';
+const ERROR_TAG_NOT_FOUND = 'Tag not found';
+const ERROR_TAG_EXISTS = 'A tag with that name already exists';
+const ERROR_TAGS_CHANGED = 'The tags changed while they were being merged. Try again';
+
+const toJsonbArray = (values: string[]) => sql<string[]>`${JSON.stringify(values)}::text::jsonb`;
+
+const isDuplicateTagValueError = (error: unknown): boolean =>
+  (error as PostgresError)?.constraint_name === UNIQUE_VALUE_CONSTRAINT;
+
+const leafSegment = (tagValue: string): string => tagValue.split('/').at(-1) as string;
 
 @Injectable()
 export class TagRepository {
@@ -85,39 +89,34 @@ export class TagRepository {
   }
 
   @GenerateSql({ params: [{ userId: DummyValue.UUID, value: DummyValue.STRING, parentId: DummyValue.UUID }] })
-  async upsertValue({ userId, value, parentId: _parentId }: { userId: string; value: string; parentId?: string }) {
-    const parentId = _parentId ?? null;
-    // A tag that already exists under this parent is returned as it is. The upsert below rewrote it (a new row
-    // version, updatedAt and updateId) and held its row lock until the caller's job committed, so every metadata,
-    // tagging and description job applying the same keyword (and its parents) waited on the others, and two jobs
-    // taking the same tags in a different order deadlocked.
+  async upsertValue({ userId, value, parentId: rawParentId }: { userId: string; value: string; parentId?: string }) {
+    const parentId = rawParentId ?? null;
     const existing = await this.db
       .selectFrom('tag')
       .selectAll('tag')
       .where('tag.userId', '=', userId)
       .where('tag.value', '=', value)
       .where(sql<boolean>`"tag"."parentId" is not distinct from ${parentId}::uuid`)
-      // its closure rows are written with it; without them the upsert below adds them
       .where(
         sql<boolean>`exists (select 1 from tag_closure where tag_closure.id_ancestor = "tag"."id" and tag_closure.id_descendant = "tag"."id")`,
       )
       .executeTakeFirst();
+
     if (existing) {
       return existing;
     }
+
     return this.insertTagWithClosures((db) =>
       db
         .insertInto('tag')
         .values({ userId, value, parentId })
-        .onConflict((oc) => oc.columns(['userId', 'value']).doUpdateSet({ parentId }))
+        .onConflict((conflict) => conflict.columns(['userId', 'value']).doUpdateSet({ parentId }))
         .returningAll(),
     );
   }
 
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true, hideLocked: true }] })
   getAll(userId: string, options: TagSearchOptions = {}) {
-    // FL-46: a session that is not unlocked never lists a suppressed tag or one nested under it,
-    // even an empty one, so the list agrees with the 404 its own page answers
     const suppressedTagIds = options.hiddenContent?.tagIds ?? [];
     return this.db
       .selectFrom('tag')
@@ -131,9 +130,11 @@ export class TagRepository {
           hideLocked: options.hideLocked,
         }),
       )
-      .$if(!!options.search, (qb) => qb.where(sql<boolean>`strpos(lower("tag"."value"), lower(${options.search})) > 0`))
+      .$if(Boolean(options.search), (qb) =>
+        qb.where(sql<boolean>`strpos(lower("tag"."value"), lower(${options.search})) > 0`),
+      )
       .orderBy('value')
-      .$if(!!options.take, (qb) => qb.limit(options.take!))
+      .$if(Boolean(options.take), (qb) => qb.limit(options.take!))
       .execute();
   }
 
@@ -142,16 +143,7 @@ export class TagRepository {
     return this.insertTagWithClosures((db) => db.insertInto('tag').values(tag).returningAll());
   }
 
-  /**
-   * Renames, recolours or moves a tag (FL-46). `parentId: null` moves it to the top level, a tag id
-   * under that tag; the tag's and every descendant's value follow, and the subtree's closure rows are
-   * re-rooted.
-   *
-   * A rename or move locks all of the owner's tags (in id order, so two of them cannot deadlock) before
-   * it reads anything, then checks for a cycle and a taken path inside the same transaction: two
-   * concurrent moves (A under B, B under A) cannot both pass, and a unique-violation that still slips
-   * through (a tag created meanwhile by an upsert) is answered as the same 400.
-   */
+  /** Renames, recolors, or reparents a tag, locking the owner's tag tree before mutating paths or closures. */
   @GenerateSql({ params: [DummyValue.UUID, { name: DummyValue.STRING, color: DummyValue.STRING }] })
   async update(id: string, { name, color, parentId }: TagUpdate) {
     try {
@@ -162,127 +154,21 @@ export class TagRepository {
             .set({ color })
             .where('id', '=', id)
             .returningAll()
-            .executeTakeFirstOrThrow(() => new NotFoundException('Tag not found'));
+            .executeTakeFirstOrThrow(() => new NotFoundException(ERROR_TAG_NOT_FOUND));
         }
 
         await this.lockOwnerTags(tx, id);
-        return this.moveOrRename(tx, id, { name, color, parentId });
+        return this.applyMoveOrRename(tx, id, { name, color, parentId });
       });
     } catch (error) {
-      if ((error as PostgresError)?.constraint_name === TAG_VALUE_CONSTRAINT) {
-        throw new BadRequestException(TAG_EXISTS);
+      if (isDuplicateTagValueError(error)) {
+        throw new BadRequestException(ERROR_TAG_EXISTS);
       }
       throw error;
     }
   }
 
-  /** Locks every tag of the owner of this tag, in id order, for the rest of the transaction. */
-  private async lockOwnerTags(tx: Transaction<DB>, id: string) {
-    await tx
-      .selectFrom('tag')
-      .select('id')
-      .where('userId', '=', (eb) => eb.selectFrom('tag as moved').select('moved.userId').where('moved.id', '=', id))
-      .orderBy('id')
-      .forUpdate()
-      .execute();
-  }
-
-  /**
-   * The rename and move of `update`, for a caller that already holds the owner's tags locked
-   * (`lockOwnerTags`): the path, cycle and duplicate checks, the tag's and every descendant's value,
-   * and the subtree's closure rows.
-   */
-  private async moveOrRename(tx: Transaction<DB>, id: string, { name, color, parentId }: TagUpdate) {
-    const existing = await tx
-      .selectFrom('tag')
-      .select(['userId', 'value', 'parentId'])
-      .where('id', '=', id)
-      .executeTakeFirstOrThrow(() => new NotFoundException('Tag not found'));
-
-    const leaf = name || (existing.value.split('/').at(-1) as string);
-    let value: string;
-    if (parentId === undefined) {
-      const parts = existing.value.split('/');
-      parts[parts.length - 1] = leaf;
-      value = parts.join('/');
-    } else if (parentId === null) {
-      value = leaf;
-    } else {
-      if (parentId === id || (await this.isAncestor(tx, id, parentId))) {
-        throw new BadRequestException('A tag cannot be moved under itself or one of its descendants');
-      }
-      const parent = await tx
-        .selectFrom('tag')
-        .select('value')
-        .where('id', '=', parentId)
-        .where('userId', '=', existing.userId)
-        .executeTakeFirstOrThrow(() => new NotFoundException('Tag not found'));
-      value = `${parent.value}/${leaf}`;
-    }
-
-    if (value !== existing.value) {
-      const taken = await tx
-        .selectFrom('tag')
-        .select('id')
-        .where('userId', '=', existing.userId)
-        .where('value', '=', value)
-        .executeTakeFirst();
-      if (taken) {
-        throw new BadRequestException(TAG_EXISTS);
-      }
-    }
-
-    const updated = await tx
-      .updateTable('tag')
-      .set({ value, color, ...(parentId !== undefined && { parentId }) })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    // FL-46: a moved tag takes its whole subtree along, so the subtree's closure rows are re-rooted:
-    // links to the old ancestors are dropped and links to the new parent's ancestors added
-    if (parentId !== undefined && parentId !== existing.parentId) {
-      const subtree = tx.selectFrom('tag_closure').select('id_descendant').where('id_ancestor', '=', id);
-      await tx
-        .deleteFrom('tag_closure')
-        .where('id_descendant', 'in', subtree)
-        .where('id_ancestor', 'not in', subtree)
-        .execute();
-      if (parentId !== null) {
-        await tx
-          .insertInto('tag_closure')
-          .columns(['id_ancestor', 'id_descendant'])
-          .expression((eb) =>
-            eb
-              .selectFrom('tag_closure as ancestor')
-              .innerJoin('tag_closure as descendant', (join) => join.on('descendant.id_ancestor', '=', id))
-              .where('ancestor.id_descendant', '=', parentId)
-              .select(['ancestor.id_ancestor', 'descendant.id_descendant']),
-          )
-          .onConflict((oc) => oc.doNothing())
-          .execute();
-      }
-    }
-
-    if (value !== existing.value) {
-      await this.renameDescendants(tx, id, value);
-    }
-    return updated;
-  }
-
-  /**
-   * Merges a tag into another tag of the same owner, inside the caller's transaction (the service
-   * rewrites what names a tag outside these tables in the same one).
-   *
-   * Every item the merged tag is on carries the other tag afterwards, whatever its state: archived,
-   * trashed and Locked items too, which is why this is not left to a client. The tags directly inside
-   * the merged tag move under the other tag by the same code a move uses; one that meets a tag of its
-   * own name there is merged into it the same way, so no two siblings share a name. The merged tag is
-   * then deleted. The tag merged into keeps its name, colour and place.
-   *
-   * The deletes run as a delete of the tag's items and of the tag itself, so the audit triggers record
-   * exactly what untagging every item and deleting the tag would have.
-   */
+  /** Merges a source tag and its subtree into `targetId` within the caller's transaction. */
   async merge(tx: Transaction<DB>, id: string, targetId: string): Promise<TagMergeResult> {
     try {
       await this.lockOwnerTags(tx, id);
@@ -290,19 +176,20 @@ export class TagRepository {
         .selectFrom('tag')
         .select('userId')
         .where('id', '=', id)
-        .executeTakeFirstOrThrow(() => new NotFoundException('Tag not found'));
+        .executeTakeFirstOrThrow(() => new NotFoundException(ERROR_TAG_NOT_FOUND));
+
       await tx
         .selectFrom('tag')
         .select('id')
         .where('id', '=', targetId)
         .where('userId', '=', source.userId)
-        .executeTakeFirstOrThrow(() => new NotFoundException('Tag not found'));
-      // the closure holds a row for the tag itself, so this is the tag as well as every tag inside it
+        .executeTakeFirstOrThrow(() => new NotFoundException(ERROR_TAG_NOT_FOUND));
+
       if (await this.isAncestor(tx, id, targetId)) {
         throw new BadRequestException('A tag cannot be merged into itself or one of its descendants');
       }
 
-      const carried = await tx
+      const affectedRows = await tx
         .selectFrom('tag_asset')
         .innerJoin('tag_closure', 'tag_closure.id_descendant', 'tag_asset.tagId')
         .select('tag_asset.assetId')
@@ -310,166 +197,96 @@ export class TagRepository {
         .where('tag_closure.id_ancestor', '=', id)
         .execute();
 
-      // The merged tag gives up its name first. Merged into a tag above it, a tag inside it may be about
-      // to take the very path it holds ("Trips/2019/2019" into "Trips"); nothing is ever moved to or
-      // merged with a tag that is on its way out.
-      await this.moveOrRename(tx, id, { name: id });
+      // Free the source tag's path before moving child tags that might adopt that path.
+      await this.applyMoveOrRename(tx, id, { name: id });
 
       const merged: TagMergeResult['merged'] = [];
-      const tagged = new Set<string>();
-      const mergeInto = async (sourceId: string, intoId: string) => {
+      const newlyTaggedAssets = new Set<string>();
+
+      const mergeSubtree = async (sourceId: string, destinationId: string) => {
         await tx
           .insertInto('bookmark_tag')
           .columns(['tagId', 'bookmarkId'])
           .expression((eb) =>
             eb
               .selectFrom('bookmark_tag as carried')
-              .select([sql<string>`${intoId}::uuid`.as('tagId'), 'carried.bookmarkId'])
+              .select([sql<string>`${destinationId}::uuid`.as('tagId'), 'carried.bookmarkId'])
               .where('carried.tagId', '=', sourceId),
           )
-          .onConflict((oc) => oc.doNothing())
+          .onConflict((conflict) => conflict.doNothing())
           .execute();
-        const gained = await tx
+
+        const addedAssets = await tx
           .insertInto('tag_asset')
           .columns(['tagId', 'assetId'])
           .expression((eb) =>
             eb
               .selectFrom('tag_asset as carried')
-              .select([sql<string>`${intoId}::uuid`.as('tagId'), 'carried.assetId'])
+              .select([sql<string>`${destinationId}::uuid`.as('tagId'), 'carried.assetId'])
               .where('carried.tagId', '=', sourceId),
           )
-          .onConflict((oc) => oc.doNothing())
+          .onConflict((conflict) => conflict.doNothing())
           .returning('assetId')
           .execute();
-        for (const { assetId } of gained) {
-          tagged.add(assetId);
+
+        for (const { assetId } of addedAssets) {
+          newlyTaggedAssets.add(assetId);
         }
 
-        const into = await tx.selectFrom('tag').select('value').where('id', '=', intoId).executeTakeFirstOrThrow();
-        const children = await tx
+        const destination = await tx
+          .selectFrom('tag')
+          .select('value')
+          .where('id', '=', destinationId)
+          .executeTakeFirstOrThrow();
+
+        const directChildren = await tx
           .selectFrom('tag')
           .select(['id', 'value'])
           .where('parentId', '=', sourceId)
           .orderBy('id')
           .execute();
-        for (const child of children) {
-          const leaf = child.value.split('/').at(-1) as string;
-          const twin = await tx
+
+        for (const child of directChildren) {
+          const matchingSibling = await tx
             .selectFrom('tag')
             .select('id')
             .where('userId', '=', source.userId)
-            .where('value', '=', `${into.value}/${leaf}`)
+            .where('value', '=', `${destination.value}/${leafSegment(child.value)}`)
             .executeTakeFirst();
-          await (twin ? mergeInto(child.id, twin.id) : this.moveOrRename(tx, child.id, { parentId: intoId }));
+
+          if (matchingSibling) {
+            await mergeSubtree(child.id, matchingSibling.id);
+          } else {
+            await this.applyMoveOrRename(tx, child.id, { parentId: destinationId });
+          }
         }
 
-        await this.followMergedTagInRules(tx, source.userId, sourceId, intoId);
+        await this.updateRulesForMergedTag(tx, source.userId, sourceId, destinationId);
         await tx.deleteFrom('tag_asset').where('tagId', '=', sourceId).execute();
         await tx.deleteFrom('tag').where('id', '=', sourceId).execute();
-        merged.push({ id: sourceId, targetId: intoId });
+        merged.push({ id: sourceId, targetId: destinationId });
       };
-      await mergeInto(id, targetId);
 
-      const tag = await tx.selectFrom('tag').select(columns.tag).where('id', '=', targetId).executeTakeFirstOrThrow();
-      return { tag, merged, taggedAssetIds: [...tagged], assetIds: carried.map(({ assetId }) => assetId) };
+      await mergeSubtree(id, targetId);
+
+      const survivingTag = await tx
+        .selectFrom('tag')
+        .select(columns.tag)
+        .where('id', '=', targetId)
+        .executeTakeFirstOrThrow();
+
+      return {
+        tag: survivingTag,
+        merged,
+        taggedAssetIds: [...newlyTaggedAssets],
+        assetIds: affectedRows.map(({ assetId }) => assetId),
+      };
     } catch (error) {
-      // a tag created meanwhile (an upsert takes no lock) on a path a moved tag was about to take
-      if ((error as PostgresError)?.constraint_name === TAG_VALUE_CONSTRAINT) {
-        throw new BadRequestException(TAGS_CHANGED);
+      if (isDuplicateTagValueError(error)) {
+        throw new BadRequestException(ERROR_TAGS_CHANGED);
       }
       throw error;
     }
-  }
-
-  /**
-   * A smart album rule that names a merged tag follows it to the tag it was merged into: as a tag it
-   * matches on, and as the tag it adds. A rule that would then add the very tag it matches on stops
-   * adding one, as it does when its tag is deleted. A rule whose tag changed no longer answers for
-   * what it added before (as `ClassificationRepository.forgetTagContributions`), so it can never take
-   * the surviving tag off an item that carried it already.
-   */
-  private async followMergedTagInRules(tx: Transaction<DB>, ownerId: string, id: string, targetId: string) {
-    const rules = await tx
-      .selectFrom('classification_rule')
-      .select(['id', 'tagIds', 'tagId'])
-      .where('ownerId', '=', ownerId)
-      .where((eb) => eb.or([eb('tagId', '=', id), sql<boolean>`"tagIds" @> ${jsonb([id])}`]))
-      .orderBy('id')
-      .forUpdate()
-      .execute();
-    for (const rule of rules) {
-      const tagIds = [...new Set(rule.tagIds.map((tagId) => (tagId === id ? targetId : tagId)))];
-      const followed = rule.tagId === id ? targetId : rule.tagId;
-      const tagId = followed && tagIds.includes(followed) ? null : followed;
-      await tx
-        .updateTable('classification_rule')
-        .set({ tagIds: jsonb(tagIds), tagId, updatedAt: sql`now()` })
-        .where('id', '=', rule.id)
-        .execute();
-      if (tagId !== rule.tagId) {
-        await tx
-          .updateTable('classification_match')
-          .set({ tagContributed: false, updatedAt: sql`now()` })
-          .where('ruleId', '=', rule.id)
-          .where('tagContributed', '=', true)
-          .execute();
-      }
-    }
-  }
-
-  /** Rewrites every descendant's value under a tag whose value became `value`. */
-  private async renameDescendants(tx: Transaction<DB>, id: string, value: string) {
-    await tx
-      // Use a recursive cte to get all levels of nested child tags that need to be updated
-      .withRecursive('descendants(id, value)', (qb) => {
-        const directChildren = qb
-          .selectFrom('tag as child')
-          .select((eb) => [
-            'child.id as id',
-            eb
-              .fn<string>('concat', [
-                eb.cast<string>(eb.val(value), 'text'),
-                eb.cast<string>(eb.val('/'), 'text'),
-                eb.fn<string>('regexp_replace', ['child.value', eb.val('^.*/'), eb.val('')]),
-              ])
-              .as('value'),
-          ])
-          .where('child.parentId', '=', id);
-
-        const nestedChildren = qb
-          .selectFrom('tag as child')
-          .innerJoin('descendants as parent', 'parent.id', 'child.parentId')
-          .select((eb) => [
-            'child.id as id',
-            eb
-              .fn<string>('concat', [
-                'parent.value',
-                eb.cast<string>(eb.val('/'), 'text'),
-                eb.fn<string>('regexp_replace', ['child.value', eb.val('^.*/'), eb.val('')]),
-              ])
-              .as('value'),
-          ]);
-
-        return directChildren.unionAll(nestedChildren);
-      })
-      .updateTable('tag')
-      .from('descendants')
-      .set((eb) => ({
-        value: eb.ref('descendants.value'),
-      }))
-      .whereRef('tag.id', '=', 'descendants.id')
-      .execute();
-  }
-
-  /** Whether `ancestorId` is `descendantId` or one of its ancestors. */
-  private async isAncestor(tx: Transaction<DB>, ancestorId: string, descendantId: string) {
-    const row = await tx
-      .selectFrom('tag_closure')
-      .select('id_ancestor')
-      .where('id_ancestor', '=', ancestorId)
-      .where('id_descendant', '=', descendantId)
-      .executeTakeFirst();
-    return !!row;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -484,7 +301,7 @@ export class TagRepository {
     );
   }
 
-  /** A rename or move changes the values carried by the entire subtree's assets. */
+  /** Returns distinct asset ids carrying `tagId` or any descendant tag in its subtree. */
   async getSubtreeAssetIds(tagId: string): Promise<string[]> {
     const rows = await this.db
       .selectFrom('tag_asset')
@@ -503,14 +320,14 @@ export class TagRepository {
       return new Set();
     }
 
-    const results = await this.db
+    const rows = await this.db
       .selectFrom('tag_asset')
       .select(['assetId as assetId'])
       .where('tagId', '=', tagId)
       .where('assetId', 'in', assetIds)
       .execute();
 
-    return new Set(results.map(({ assetId }) => assetId));
+    return new Set(rows.map(({ assetId }) => assetId));
   }
 
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
@@ -538,24 +355,25 @@ export class TagRepository {
       return Promise.resolve([]);
     }
 
-    const execute = async (tx: Kysely<DB>) => {
-      const results: Selectable<TagAssetTable>[] = [];
-      // Each membership can bind assetId, tagId and a supplied updateId.
-      for (const batch of chunk(items, Math.floor(DATABASE_PARAMETER_CHUNK_SIZE / 3))) {
+    const run = async (tx: Kysely<DB>) => {
+      const insertedAll: Selectable<TagAssetTable>[] = [];
+      const batchSize = Math.floor(DATABASE_PARAMETER_CHUNK_SIZE / 3);
+      for (const batch of chunk(items, batchSize)) {
         const inserted = await tx
           .insertInto('tag_asset')
           .values(batch)
-          .onConflict((oc) => oc.doNothing())
+          .onConflict((conflict) => conflict.doNothing())
           .returningAll()
           .execute();
-        results.push(...inserted);
+        insertedAll.push(...inserted);
       }
-      return results;
+      return insertedAll;
     };
-    return this.db.isTransaction ? execute(this.db) : this.db.transaction().execute(execute);
+
+    return this.db.isTransaction ? run(this.db) : this.db.transaction().execute(run);
   }
 
-  /** Removes the owner's tags with these exact values from one asset, leaving every other tag on it. */
+  /** Untags an asset from the owner's tags matching any exact value in `values`. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, [DummyValue.STRING]] })
   async removeAssetTagValues(assetId: string, userId: string, values: string[]): Promise<void> {
     if (values.length === 0) {
@@ -571,11 +389,7 @@ export class TagRepository {
       .execute();
   }
 
-  /**
-   * FL-667: one page of the assets whose AI description applied a tag with one of these values, in
-   * asset id order after `afterAssetId`, with each asset's owner. Only the
-   * description step's own record (`description.appliedTagValues`) counts, never a tag a person added.
-   */
+  /** Pages assets whose AI description enrichment applied any tag value in `values`. */
   getDescriptionTaggedAssets(values: string[], afterAssetId: string | undefined, limit: number) {
     return this.db
       .selectFrom('asset_metadata')
@@ -583,40 +397,37 @@ export class TagRepository {
       .select(['asset_metadata.assetId', 'asset.ownerId'])
       .where('asset_metadata.key', '=', AssetMetadataKey.MlEnrichment)
       .where(sql<boolean>`"asset_metadata"."value"->'description'->'appliedTagValues' ?| ${values}::text[]`)
-      .$if(!!afterAssetId, (qb) => qb.where('asset_metadata.assetId', '>', afterAssetId!))
+      .$if(Boolean(afterAssetId), (qb) => qb.where('asset_metadata.assetId', '>', afterAssetId!))
       .orderBy('asset_metadata.assetId')
       .limit(limit)
       .execute();
   }
 
-  /**
-   * FL-667: takes tags the AI description applied off one asset. Under the enrichment record's row lock
-   * it reads `description.appliedTagValues`, lets `choose` pick the values to remove, removes the
-   * owner's tags with those values from the asset, and drops them from `description.appliedTagValues`
-   * and `description.result.tags` in place, leaving the rest of the record as it is. Returns the values
-   * removed. Runs in `kysely` when given, else in its own transaction.
-   */
+  /** Removes selected AI-applied tag values from an asset and updates its enrichment metadata under row lock. */
   removeDescriptionTagValues(
     assetId: string,
     userId: string,
     choose: (applied: string[]) => string[],
     kysely?: Kysely<DB>,
   ): Promise<string[]> {
-    const execute = async (tx: Kysely<DB>) => {
-      const row = await tx
+    const run = async (tx: Kysely<DB>) => {
+      const metadataRow = await tx
         .selectFrom('asset_metadata')
         .select(sql<unknown>`"value"->'description'`.as('description'))
         .where('assetId', '=', assetId)
         .where('key', '=', AssetMetadataKey.MlEnrichment)
         .forUpdate()
         .executeTakeFirst();
-      const description = row?.description as { status?: unknown; appliedTagValues?: unknown } | null | undefined;
+
+      const description = metadataRow?.description as
+        { status?: unknown; appliedTagValues?: unknown } | null | undefined;
       if (description?.status !== 'success' || !Array.isArray(description.appliedTagValues)) {
         return [];
       }
-      const applied = description.appliedTagValues.filter((value): value is string => typeof value === 'string');
-      const removed = [...new Set(choose(applied))];
-      if (removed.length === 0) {
+
+      const appliedValues = description.appliedTagValues.filter((entry): entry is string => typeof entry === 'string');
+      const valuesToRemove = [...new Set(choose(appliedValues))];
+      if (valuesToRemove.length === 0) {
         return [];
       }
 
@@ -624,54 +435,54 @@ export class TagRepository {
         .deleteFrom('tag_asset')
         .where('assetId', '=', assetId)
         .where('tagId', 'in', (eb) =>
-          eb.selectFrom('tag').select('tag.id').where('tag.userId', '=', userId).where('tag.value', 'in', removed),
+          eb
+            .selectFrom('tag')
+            .select('tag.id')
+            .where('tag.userId', '=', userId)
+            .where('tag.value', 'in', valuesToRemove),
         )
         .execute();
 
-      const without = (path: string) => sql<unknown>`coalesce(
+      const filterJsonArrayAtPath = (jsonPath: string) => sql<unknown>`coalesce(
         (
           select jsonb_agg(element order by position)
-          from jsonb_array_elements("value" #> ${path}::text[]) with ordinality as list(element, position)
-          where not ((element #>> '{}') = any(${removed}::text[]))
+          from jsonb_array_elements("value" #> ${jsonPath}::text[]) with ordinality as list(element, position)
+          where not ((element #>> '{}') = any(${valuesToRemove}::text[]))
         ),
         '[]'::jsonb
       )`;
+
       await tx
         .updateTable('asset_metadata')
         .set({
           value: sql`jsonb_set(
             case
               when jsonb_typeof("value" #> '{description,result,tags}') = 'array'
-                then jsonb_set("value", '{description,result,tags}', ${without('{description,result,tags}')})
+                then jsonb_set("value", '{description,result,tags}', ${filterJsonArrayAtPath('{description,result,tags}')})
               else "value"
             end,
             '{description,appliedTagValues}',
-            ${without('{description,appliedTagValues}')}
+            ${filterJsonArrayAtPath('{description,appliedTagValues}')}
           )`,
         })
         .where('assetId', '=', assetId)
         .where('key', '=', AssetMetadataKey.MlEnrichment)
         .execute();
-      return removed;
+
+      return valuesToRemove;
     };
-    // a caller holding the asset's metadata lock passes its transaction (see `withAssetMetadataLock`)
-    return kysely ? execute(kysely) : this.db.transaction().execute(execute);
+
+    return kysely ? run(kysely) : this.db.transaction().execute(run);
   }
 
-  /**
-   * FL-667: deletes the owner's tags with these values that no asset carries and that hold no other
-   * tag; a tag still on any asset, or with a tag inside it, stays. Returns how many were deleted.
-   */
+  /** Deletes owner tags matching `values` that have neither tagged assets nor child tags. */
   async deleteUnusedTagValues(userId: string, values: string[]): Promise<number> {
     if (values.length === 0) {
       return 0;
     }
 
     return this.db.transaction().execute(async (tx) => {
-      // Lock the candidates first: a membership being added meanwhile holds a key-share lock on its tag,
-      // so this waits for it, and the check below (a new statement) then sees it and keeps the tag.
-      // Checking before the lock would let the delete cascade away a membership committed meanwhile.
-      const candidates = await tx
+      const lockedCandidates = await tx
         .selectFrom('tag')
         .select('tag.id')
         .where('tag.userId', '=', userId)
@@ -679,7 +490,8 @@ export class TagRepository {
         .orderBy('tag.id')
         .forUpdate()
         .execute();
-      if (candidates.length === 0) {
+
+      if (lockedCandidates.length === 0) {
         return 0;
       }
 
@@ -688,7 +500,7 @@ export class TagRepository {
         .where(
           'tag.id',
           'in',
-          candidates.map(({ id }) => id),
+          lockedCandidates.map(({ id }) => id),
         )
         .where(({ not, exists, selectFrom }) =>
           not(exists(selectFrom('tag_asset').select('tag_asset.tagId').whereRef('tag_asset.tagId', '=', 'tag.id'))),
@@ -697,13 +509,14 @@ export class TagRepository {
           not(exists(selectFrom('tag as child').select('child.id').whereRef('child.parentId', '=', 'tag.id'))),
         )
         .executeTakeFirst();
+
       return Number(result.numDeletedRows);
     });
   }
 
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   replaceAssetTags(assetId: string, tagIds: string[]) {
-    const execute = async (tx: Kysely<DB>) => {
+    const run = async (tx: Kysely<DB>) => {
       await tx.deleteFrom('tag_asset').where('assetId', '=', assetId).execute();
 
       if (tagIds.length === 0) {
@@ -718,11 +531,12 @@ export class TagRepository {
             .selectFrom(dummy)
             .select([asUuid(assetId).as('assetId'), sql<string>`unnest(${tagIds}::uuid[])`.as('tagId')]),
         )
-        .onConflict((oc) => oc.doNothing())
+        .onConflict((conflict) => conflict.doNothing())
         .returningAll()
         .execute();
     };
-    return this.db.isTransaction ? execute(this.db) : this.db.transaction().execute(execute);
+
+    return this.db.isTransaction ? run(this.db) : this.db.transaction().execute(run);
   }
 
   async deleteEmptyTags() {
@@ -739,9 +553,9 @@ export class TagRepository {
       )
       .executeTakeFirst();
 
-    const deletedRows = Number(result.numDeletedRows);
-    if (deletedRows > 0) {
-      this.logger.log(`Deleted ${deletedRows} empty tags`);
+    const deletedCount = Number(result.numDeletedRows);
+    if (deletedCount > 0) {
+      this.logger.log(`Deleted ${deletedCount} empty tags`);
     }
   }
 
@@ -763,10 +577,197 @@ export class TagRepository {
                   .select(['tag_closure.id_ancestor', 'created_tag.id as id_descendant']),
               ),
           )
-          .onConflict((oc) => oc.doNothing()),
+          .onConflict((conflict) => conflict.doNothing()),
       )
       .selectFrom('created_tag')
       .selectAll()
       .executeTakeFirstOrThrow();
+  }
+
+  private async lockOwnerTags(tx: Transaction<DB>, id: string) {
+    await tx
+      .selectFrom('tag')
+      .select('id')
+      .where('userId', '=', (eb) => eb.selectFrom('tag as moved').select('moved.userId').where('moved.id', '=', id))
+      .orderBy('id')
+      .forUpdate()
+      .execute();
+  }
+
+  private async applyMoveOrRename(tx: Transaction<DB>, id: string, { name, color, parentId }: TagUpdate) {
+    const current = await tx
+      .selectFrom('tag')
+      .select(['userId', 'value', 'parentId'])
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow(() => new NotFoundException(ERROR_TAG_NOT_FOUND));
+
+    const nextValue = await this.computeUpdatedTagValue(tx, id, current, name, parentId);
+    if (nextValue !== current.value) {
+      const conflict = await tx
+        .selectFrom('tag')
+        .select('id')
+        .where('userId', '=', current.userId)
+        .where('value', '=', nextValue)
+        .executeTakeFirst();
+      if (conflict) {
+        throw new BadRequestException(ERROR_TAG_EXISTS);
+      }
+    }
+
+    const updated = await tx
+      .updateTable('tag')
+      .set({ value: nextValue, color, ...(parentId !== undefined && { parentId }) })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    if (parentId !== undefined && parentId !== current.parentId) {
+      await this.rerootSubtreeClosures(tx, id, parentId);
+    }
+
+    if (nextValue !== current.value) {
+      await this.rewriteDescendantValues(tx, id, nextValue);
+    }
+
+    return updated;
+  }
+
+  private async computeUpdatedTagValue(
+    tx: Transaction<DB>,
+    id: string,
+    current: { userId: string; value: string },
+    name: string | undefined,
+    parentId: string | null | undefined,
+  ): Promise<string> {
+    const leaf = name || leafSegment(current.value);
+
+    if (parentId === undefined) {
+      const segments = current.value.split('/');
+      segments[segments.length - 1] = leaf;
+      return segments.join('/');
+    }
+
+    if (parentId === null) {
+      return leaf;
+    }
+
+    if (parentId === id || (await this.isAncestor(tx, id, parentId))) {
+      throw new BadRequestException('A tag cannot be moved under itself or one of its descendants');
+    }
+
+    const parent = await tx
+      .selectFrom('tag')
+      .select('value')
+      .where('id', '=', parentId)
+      .where('userId', '=', current.userId)
+      .executeTakeFirstOrThrow(() => new NotFoundException(ERROR_TAG_NOT_FOUND));
+
+    return `${parent.value}/${leaf}`;
+  }
+
+  private async rerootSubtreeClosures(tx: Transaction<DB>, id: string, parentId: string | null) {
+    const subtree = tx.selectFrom('tag_closure').select('id_descendant').where('id_ancestor', '=', id);
+    await tx
+      .deleteFrom('tag_closure')
+      .where('id_descendant', 'in', subtree)
+      .where('id_ancestor', 'not in', subtree)
+      .execute();
+
+    if (parentId !== null) {
+      await tx
+        .insertInto('tag_closure')
+        .columns(['id_ancestor', 'id_descendant'])
+        .expression((eb) =>
+          eb
+            .selectFrom('tag_closure as ancestor')
+            .innerJoin('tag_closure as descendant', (join) => join.on('descendant.id_ancestor', '=', id))
+            .where('ancestor.id_descendant', '=', parentId)
+            .select(['ancestor.id_ancestor', 'descendant.id_descendant']),
+        )
+        .onConflict((conflict) => conflict.doNothing())
+        .execute();
+    }
+  }
+
+  private async updateRulesForMergedTag(tx: Transaction<DB>, ownerId: string, sourceId: string, targetId: string) {
+    const rules = await tx
+      .selectFrom('classification_rule')
+      .select(['id', 'tagIds', 'tagId'])
+      .where('ownerId', '=', ownerId)
+      .where((eb) => eb.or([eb('tagId', '=', sourceId), sql<boolean>`"tagIds" @> ${toJsonbArray([sourceId])}`]))
+      .orderBy('id')
+      .forUpdate()
+      .execute();
+
+    for (const rule of rules) {
+      const nextTagIds = [...new Set(rule.tagIds.map((entry) => (entry === sourceId ? targetId : entry)))];
+      const redirectedTagId = rule.tagId === sourceId ? targetId : rule.tagId;
+      const nextTagId = redirectedTagId && nextTagIds.includes(redirectedTagId) ? null : redirectedTagId;
+
+      await tx
+        .updateTable('classification_rule')
+        .set({ tagIds: toJsonbArray(nextTagIds), tagId: nextTagId, updatedAt: sql`now()` })
+        .where('id', '=', rule.id)
+        .execute();
+
+      if (nextTagId !== rule.tagId) {
+        await tx
+          .updateTable('classification_match')
+          .set({ tagContributed: false, updatedAt: sql`now()` })
+          .where('ruleId', '=', rule.id)
+          .where('tagContributed', '=', true)
+          .execute();
+      }
+    }
+  }
+
+  private async rewriteDescendantValues(tx: Transaction<DB>, id: string, rootValue: string) {
+    await tx
+      .withRecursive('descendants(id, value)', (qb) => {
+        const directChildren = qb
+          .selectFrom('tag as child')
+          .select((eb) => [
+            'child.id as id',
+            eb
+              .fn<string>('concat', [
+                eb.cast<string>(eb.val(rootValue), 'text'),
+                eb.cast<string>(eb.val('/'), 'text'),
+                eb.fn<string>('regexp_replace', ['child.value', eb.val('^.*/'), eb.val('')]),
+              ])
+              .as('value'),
+          ])
+          .where('child.parentId', '=', id);
+
+        const nestedChildren = qb
+          .selectFrom('tag as child')
+          .innerJoin('descendants as parent', 'parent.id', 'child.parentId')
+          .select((eb) => [
+            'child.id as id',
+            eb
+              .fn<string>('concat', [
+                'parent.value',
+                eb.cast<string>(eb.val('/'), 'text'),
+                eb.fn<string>('regexp_replace', ['child.value', eb.val('^.*/'), eb.val('')]),
+              ])
+              .as('value'),
+          ]);
+
+        return directChildren.unionAll(nestedChildren);
+      })
+      .updateTable('tag')
+      .from('descendants')
+      .set((eb) => ({ value: eb.ref('descendants.value') }))
+      .whereRef('tag.id', '=', 'descendants.id')
+      .execute();
+  }
+
+  private async isAncestor(tx: Transaction<DB>, ancestorId: string, descendantId: string): Promise<boolean> {
+    const row = await tx
+      .selectFrom('tag_closure')
+      .select('id_ancestor')
+      .where('id_ancestor', '=', ancestorId)
+      .where('id_descendant', '=', descendantId)
+      .executeTakeFirst();
+    return Boolean(row);
   }
 }

@@ -1,80 +1,76 @@
-import { serverVersion } from 'src/constants.js';
-import { configureUserAgent } from 'src/utils/fetch.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { serverVersion as appVersion } from 'src/constants.js';
+import { configureUserAgent as installUserAgent } from 'src/utils/fetch.js';
 
-describe('fetch', () => {
+const dispatchWithAgent = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetchSpy = vi.fn().mockResolvedValue(new Response());
+  vi.stubGlobal('fetch', fetchSpy);
+  installUserAgent();
+  await fetch(input, init);
+  return fetchSpy;
+};
+
+describe('configureUserAgent', () => {
+  const expectedDefaultUA = `frameleaf-server/${appVersion}`;
+
   afterEach(() => vi.unstubAllGlobals());
 
-  it('should set the default user-agent header', async () => {
-    const spy = vi.fn().mockResolvedValue(new Response());
-    vi.stubGlobal('fetch', spy);
-
-    configureUserAgent();
-    await fetch('https://test.local');
-
-    const headers: Headers = spy.mock.calls[0][1].headers;
-    expect(headers.get('User-Agent')).toBe(`frameleaf-server/${serverVersion}`);
+  it('attaches the default Frameleaf user-agent header on plain URL requests', async () => {
+    const fetchSpy = await dispatchWithAgent('https://example.test');
+    const forwardedHeaders: Headers = fetchSpy.mock.calls[0][1].headers;
+    expect(forwardedHeaders.get('User-Agent')).toBe(expectedDefaultUA);
   });
 
   it.each([undefined, { headers: undefined }])(
-    'preserves Request headers without consuming its body: %s',
-    async (providedInit) => {
-      const spy = vi.fn().mockResolvedValue(new Response());
-      vi.stubGlobal('fetch', spy);
-      const request = new Request('https://test.local', {
+    'keeps existing Request headers intact without reading the body when init is %s',
+    async (initArg) => {
+      const outgoing = new Request('https://example.test', {
         method: 'POST',
         headers: { Authorization: 'Bearer fixture-only', 'Content-Type': 'text/plain' },
         body: 'fixture body',
       });
+      const fetchSpy = await dispatchWithAgent(outgoing, initArg);
 
-      configureUserAgent();
-      await fetch(request, providedInit);
-
-      const [input, init] = spy.mock.calls[0];
-      expect(input).toBe(request);
-      expect(init.headers.get('Authorization')).toBe('Bearer fixture-only');
-      expect(init.headers.get('Content-Type')).toBe('text/plain');
-      expect(init.headers.get('User-Agent')).toBe(`frameleaf-server/${serverVersion}`);
-      expect(request.headers.has('User-Agent')).toBe(false);
-      expect(request.bodyUsed).toBe(false);
-      expect(await request.text()).toBe('fixture body');
+      const [forwardedRequest, forwardedInit] = fetchSpy.mock.calls[0];
+      expect(forwardedRequest).toBe(outgoing);
+      expect(forwardedInit.headers.get('Authorization')).toBe('Bearer fixture-only');
+      expect(forwardedInit.headers.get('Content-Type')).toBe('text/plain');
+      expect(forwardedInit.headers.get('User-Agent')).toBe(expectedDefaultUA);
+      expect(outgoing.headers.has('User-Agent')).toBe(false);
+      expect(outgoing.bodyUsed).toBe(false);
+      expect(await outgoing.text()).toBe('fixture body');
     },
   );
 
-  it('preserves a user-agent supplied in a Request', async () => {
-    const spy = vi.fn().mockResolvedValue(new Response());
-    vi.stubGlobal('fetch', spy);
-    const request = new Request('https://test.local', { headers: { 'User-Agent': 'fixture-client' } });
-
-    configureUserAgent();
-    await fetch(request);
-
-    expect(spy.mock.calls[0][1].headers.get('User-Agent')).toBe('fixture-client');
+  it('keeps an explicit user-agent already present on a Request instance', async () => {
+    const outgoing = new Request('https://example.test', { headers: { 'User-Agent': 'fixture-client' } });
+    const fetchSpy = await dispatchWithAgent(outgoing);
+    expect(fetchSpy.mock.calls[0][1].headers.get('User-Agent')).toBe('fixture-client');
   });
 
   it.each<[HeadersInit]>([
     [{}],
     [{ Authorization: 'Bearer replacement-only' }],
     [new Headers({ 'User-Agent': 'fixture-override' })],
-  ])('replaces Request headers when explicit headers are supplied: %s', async (headers) => {
-    const spy = vi.fn().mockResolvedValue(new Response());
-    vi.stubGlobal('fetch', spy);
-    const request = new Request('https://test.local', {
+  ])('overrides Request headers when explicit init.headers are provided (%s)', async (overrideHeaders) => {
+    const outgoing = new Request('https://example.test', {
       headers: { Authorization: 'Bearer original-only', 'X-Request-Only': 'original' },
     });
-    const signal = new AbortController().signal;
+    const abortSignal = new AbortController().signal;
+    const fetchSpy = await dispatchWithAgent(outgoing, {
+      headers: overrideHeaders,
+      signal: abortSignal,
+      redirect: 'manual',
+    });
 
-    configureUserAgent();
-    await fetch(request, { headers, signal, redirect: 'manual' });
-
-    const init = spy.mock.calls[0][1];
-    expect(init.headers.get('X-Request-Only')).toBeNull();
-    expect(init.headers.get('Authorization')).toBe(new Headers(headers).get('Authorization'));
-    expect(init.headers.get('User-Agent')).toBe(
-      new Headers(headers).get('User-Agent') ?? `frameleaf-server/${serverVersion}`,
-    );
-    expect(init.signal).toBe(signal);
-    expect(init.redirect).toBe('manual');
-    expect(request.headers.get('Authorization')).toBe('Bearer original-only');
-    expect(new Headers(headers).has('User-Agent')).toBe(headers instanceof Headers);
+    const forwardedInit = fetchSpy.mock.calls[0][1];
+    const normalizedInput = new Headers(overrideHeaders);
+    expect(forwardedInit.headers.get('X-Request-Only')).toBeNull();
+    expect(forwardedInit.headers.get('Authorization')).toBe(normalizedInput.get('Authorization'));
+    expect(forwardedInit.headers.get('User-Agent')).toBe(normalizedInput.get('User-Agent') ?? expectedDefaultUA);
+    expect(forwardedInit.signal).toBe(abortSignal);
+    expect(forwardedInit.redirect).toBe('manual');
+    expect(outgoing.headers.get('Authorization')).toBe('Bearer original-only');
+    expect(normalizedInput.has('User-Agent')).toBe(overrideHeaders instanceof Headers);
   });
 });

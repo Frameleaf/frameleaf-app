@@ -1,33 +1,31 @@
-title: '[Feature] feature-name-goes-here'
-labels: ['feature']
-
-body:
-  - type: markdown
+# Frameleaf 1.4.0 feature request discussion template
+title: '[Feature] concise-feature-summary'
+labels:
+  - feature
+body: # structured feature proposal fields
+  - attributes:
+      value: >-
+        Submit a proposal for a single new Frameleaf capability using this form. Please keep each request focused on one
+        feature; bundled multi-feature requests may be closed.
+    type: markdown
+  - id: duplicate-check
     attributes:
-      value: |
-        Please use this form to request a new feature for Frameleaf.
-        Stick to only a single feature per request. If you list multiple different features at once, 
-        your request will be closed.
-
-  - type: checkboxes
-    attributes:
-      label: I have searched the existing feature requests, both open and closed, to make sure this is not a duplicate request.
+      label: Confirm you checked existing open and closed feature discussions to avoid duplicates.
       options:
-        - label: 'Yes'
-
-  - type: textarea
-    id: feature
+        - label: Confirmed
+    type: checkboxes
+  - id: proposal
+    validations: { required: true }
     attributes:
-      label: The feature
-    validations:
-      required: true
-
-  - type: checkboxes
-    validations:
-      required: true
+      label: Feature proposal
+      description: Explain the workflow, motivation, and expected behavior.
+    type: textarea
+  - id: platforms
+    validations: { required: true }
     attributes:
-      label: Platform
+      label: Affected platforms
       options:
-        - label: Server
-        - label: Web
-        - label: Mobile
+        - label: Frameleaf Server
+        - label: Frameleaf Web
+        - label: Frameleaf Mobile
+    type: checkboxes

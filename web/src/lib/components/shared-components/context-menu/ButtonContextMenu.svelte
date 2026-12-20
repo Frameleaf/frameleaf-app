@@ -17,26 +17,19 @@
   type Props = {
     icon: string;
     title: string;
-    /**
-     * The alignment of the context menu relative to the button.
-     */
+    /** Alignment of the popup relative to the trigger button. */
     align?: Align;
-    /**
-     * The direction in which the context menu should open.
-     */
-    // TODO change to start vs end
+    /** Horizontal growth direction of the popup menu. */
     direction?: 'left' | 'right';
     color?: Color;
     size?: Size | undefined;
     variant?: Variants | undefined;
-    /**
-     * Additional classes to apply to the button.
-     */
+    /** Extra classes forwarded to the trigger IconButton. */
     buttonClass?: string | undefined;
     hideContent?: boolean;
-    /** See ContextMenu: caps the menu at `window height - menuMaxHeightInset` pixels, scrolling inside. */
+    /** Caps menu height to `window height - menuMaxHeightInset`. */
     menuMaxHeightInset?: number;
-    /** See ContextMenu: keeps the menu's bottom edge this many pixels above the window's bottom. */
+    /** Keeps menu bottom edge at least this many pixels above the viewport bottom. */
     menuBottomInset?: number;
     children?: Snippet;
     offset?: {
@@ -45,7 +38,7 @@
     };
   } & HTMLAttributes<HTMLDivElement>;
 
-  let {
+  const {
     icon,
     title,
     align = 'top-left',
@@ -62,150 +55,141 @@
     ...restProps
   }: Props = $props();
 
-  let isOpen = $state(false);
-  let contextMenuPosition = $state({ x: 0, y: 0 });
-  let menuContainer: HTMLUListElement | undefined = $state();
-  let buttonContainer: HTMLDivElement | undefined = $state();
+  const uid = generateId();
+  const triggerId = `context-menu-button-${uid}`;
+  const popupId = `context-menu-${uid}`;
 
-  const id = generateId();
-  const buttonId = `context-menu-button-${id}`;
-  const menuId = `context-menu-${id}`;
+  let open = $state(false);
+  let anchorCoords = $state({ x: 0, y: 0 });
+  let listEl = $state<HTMLUListElement | undefined>();
+  let triggerWrap = $state<HTMLDivElement | undefined>();
 
-  const layoutAlign = $derived.by(() => {
-    let layoutAlign = align;
-    if (languageManager.rtl) {
-      if (align.includes('left')) {
-        layoutAlign = align.replace('left', 'right') as Align;
-      } else if (align.includes('right')) {
-        layoutAlign = align.replace('right', 'left') as Align;
-      }
+  const resolvedAlign = $derived.by((): Align => {
+    if (!languageManager.rtl) {
+      return align;
     }
-    return layoutAlign;
+    if (align.includes('left')) {
+      return align.replace('left', 'right') as Align;
+    }
+    if (align.includes('right')) {
+      return align.replace('right', 'left') as Align;
+    }
+    return align;
   });
 
-  $effect(() => {
-    if (isOpen && menuContainer) {
-      menuContainer.focus();
-    }
-  });
-
-  const openDropdown = (event: KeyboardEvent | MouseEvent) => {
-    contextMenuPosition = getContextMenuPositionFromEvent(event, layoutAlign);
-    isOpen = true;
+  const restoreTriggerFocus = () => {
+    triggerWrap?.querySelector<HTMLButtonElement>(`#${triggerId}`)?.focus();
   };
 
-  const handleClick = (event: MouseEvent) => {
-    if (isOpen) {
-      closeDropdown();
+  const closeMenu = () => {
+    if (!open) {
       return;
     }
-    openDropdown(event);
+    restoreTriggerFocus();
+    open = false;
+    $activeItemId = undefined;
   };
 
-  const onEscape = (event: KeyboardEvent) => {
-    if (isOpen) {
-      // if the dropdown is open, stop the event from propagating
+  const { selectedId: activeItemId } = createContextMenu(closeMenu);
+
+  const openMenu = (event: KeyboardEvent | MouseEvent) => {
+    anchorCoords = getContextMenuPositionFromEvent(event, resolvedAlign);
+    open = true;
+  };
+
+  const toggleMenu = (event: MouseEvent) => {
+    if (open) {
+      closeMenu();
+    } else {
+      openMenu(event);
+    }
+  };
+
+  const handleEscape = (event: KeyboardEvent) => {
+    if (open) {
       event.stopPropagation();
     }
-    closeDropdown();
+    closeMenu();
   };
 
-  const onResize = () => {
-    if (!isOpen || !buttonContainer) {
+  const repositionMenu = () => {
+    if (!open || !triggerWrap) {
       return;
     }
-
-    contextMenuPosition = getContextMenuPositionFromBoundingRect(buttonContainer.getBoundingClientRect(), layoutAlign);
+    anchorCoords = getContextMenuPositionFromBoundingRect(triggerWrap.getBoundingClientRect(), resolvedAlign);
   };
 
-  const closeDropdown = () => {
-    if (!isOpen) {
+  const handleOutsideDocumentClick = (event: MouseEvent) => {
+    if (!open) {
       return;
     }
-    focusButton();
-    isOpen = false;
-    $selectedIdStore = undefined;
-  };
-
-  const { selectedId: selectedIdStore } = createContextMenu(closeDropdown);
-
-  const handleDocumentClick = (event: MouseEvent) => {
-    if (!isOpen) {
-      return;
-    }
-
     const target = event.target as Node | null;
-    if (buttonContainer?.contains(target)) {
+    if (triggerWrap?.contains(target)) {
       return;
     }
-
-    closeDropdown();
+    closeMenu();
   };
 
-  const focusButton = () => {
-    const button = buttonContainer?.querySelector(`#${buttonId}`) as HTMLButtonElement | null;
-    button?.focus();
-  };
+  $effect(() => {
+    if (open && listEl) {
+      listEl.focus();
+    }
+  });
 </script>
 
-<svelte:window onresize={onResize} />
-<svelte:document onclick={handleDocumentClick} />
+<svelte:window onresize={repositionMenu} />
+<svelte:document onclick={handleOutsideDocumentClick} />
 
 <div
   use:contextMenuNavigation={{
-    closeDropdown,
-    container: menuContainer,
-    isOpen,
-    onEscape,
-    openDropdown,
-    selectedId: $selectedIdStore,
-    selectionChanged: (id) => ($selectedIdStore = id),
+    closeDropdown: closeMenu,
+    container: listEl,
+    isOpen: open,
+    onEscape: handleEscape,
+    openDropdown: openMenu,
+    selectedId: $activeItemId,
+    selectionChanged: (nextId) => {
+      $activeItemId = nextId;
+    },
   }}
-  onresize={onResize}
+  onresize={repositionMenu}
   {...restProps}
 >
-  <div bind:this={buttonContainer}>
+  <div bind:this={triggerWrap}>
     <IconButton
+      id={triggerId}
       {color}
       {icon}
       {size}
       shape="round"
       {variant}
       aria-label={title}
-      aria-controls={menuId}
-      aria-expanded={isOpen}
+      aria-controls={popupId}
+      aria-expanded={open}
       aria-haspopup={true}
       class={buttonClass}
-      id={buttonId}
-      onclick={handleClick}
+      onclick={toggleMenu}
     />
   </div>
-  {#if isOpen || !hideContent}
+
+  {#if open || !hideContent}
     <div
       use:shortcuts={[
-        {
-          shortcut: { key: 'Tab' },
-          onShortcut: closeDropdown,
-          preventDefault: false,
-        },
-        {
-          shortcut: { key: 'Tab', shift: true },
-          onShortcut: closeDropdown,
-          preventDefault: false,
-        },
+        { shortcut: { key: 'Tab' }, onShortcut: closeMenu, preventDefault: false },
+        { shortcut: { key: 'Tab', shift: true }, onShortcut: closeMenu, preventDefault: false },
       ]}
     >
       <ContextMenu
+        id={popupId}
         {direction}
-        ariaActiveDescendant={$selectedIdStore}
-        ariaLabelledBy={buttonId}
-        bind:menuElement={menuContainer}
-        id={menuId}
-        isVisible={isOpen}
+        ariaActiveDescendant={$activeItemId}
+        ariaLabelledBy={triggerId}
+        bind:menuElement={listEl}
+        isVisible={open}
         maxHeightInset={menuMaxHeightInset}
         bottomInset={menuBottomInset}
-        x={contextMenuPosition.x - (offset?.x ?? 0)}
-        y={contextMenuPosition.y + (offset?.y ?? 0)}
+        x={anchorCoords.x - (offset?.x ?? 0)}
+        y={anchorCoords.y + (offset?.y ?? 0)}
       >
         {@render children?.()}
       </ContextMenu>

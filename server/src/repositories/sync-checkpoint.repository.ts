@@ -6,6 +6,8 @@ import { SyncEntityType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.table.js';
 
+const ONE_MS_PAST_INTERVAL = "interval '-1 millisecond'";
+
 @Injectable()
 export class SyncCheckpointRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -19,12 +21,12 @@ export class SyncCheckpointRepository {
       .execute();
   }
 
-  upsertAll(items: Insertable<SessionSyncCheckpointTable>[]) {
+  upsertAll(checkpoints: Insertable<SessionSyncCheckpointTable>[]) {
     return this.db
       .insertInto('session_sync_checkpoint')
-      .values(items)
-      .onConflict((oc) =>
-        oc.columns(['sessionId', 'type']).doUpdateSet((eb) => ({
+      .values(checkpoints)
+      .onConflict((conflict) =>
+        conflict.columns(['sessionId', 'type']).doUpdateSet((eb) => ({
           ack: eb.ref('excluded.ack'),
         })),
       )
@@ -32,20 +34,18 @@ export class SyncCheckpointRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
-  deleteAll(sessionId: string, types?: SyncEntityType[]) {
+  deleteAll(sessionId: string, entityTypes?: SyncEntityType[]) {
     return this.db
       .deleteFrom('session_sync_checkpoint')
       .where('sessionId', '=', sessionId)
-      .$if(!!types, (qb) => qb.where('type', 'in', types!))
+      .$if(Boolean(entityTypes), (qb) => qb.where('type', 'in', entityTypes!))
       .execute();
   }
 
   @GenerateSql()
   getNow() {
     return this.db
-      .selectNoFrom((eb) => [
-        eb.fn<string>('immich_uuid_v7', [sql.raw<Date>("now() - interval '1 millisecond'")]).as('nowId'),
-      ])
+      .selectNoFrom((eb) => [eb.fn<string>('uuidv7', [sql.raw(ONE_MS_PAST_INTERVAL)]).as('nowId')])
       .executeTakeFirstOrThrow();
   }
 }

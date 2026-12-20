@@ -1,21 +1,18 @@
 # Maintenance Mode
 
-Maintenance mode is used to perform administrative tasks such as restoring backups to Frameleaf.
+Maintenance mode pauses normal library traffic so administrators can safely execute high-impact operations such as database restoration.
 
-You can enter maintenance mode by either:
+Enter maintenance mode using either method:
 
-- Selecting **Start maintenance** in **Settings → Maintenance → Maintenance mode**.
-- Running the enable maintenance mode [administration command](./server-commands.md).
+- Click **Start maintenance** under **Settings → Maintenance → Maintenance mode**.
+- Run the `enable-maintenance-mode` [server CLI command](./server-commands.md).
 
-## Logging in during maintenance
+## Signing In While Maintenance Mode Is Active {#logging-in-during-maintenance}
 
-Maintenance mode uses a separate login system which is handled automatically behind the scenes in most cases. Enabling maintenance mode in settings will automatically log you into maintenance mode when the server comes back up.
+Maintenance mode uses a dedicated token-based session. When activated from the web settings page, your browser signs in automatically once the server restarts into maintenance mode.
 
-If you find that you've been logged out, you can:
+If your maintenance session expires or you activated maintenance mode from the CLI, recover access in one of three ways:
 
-- Open the server logs and look for the 🚧 maintenance mode message followed by a login address
-
-The login address uses the server's Public server URL (**Settings → Frameleaf Cloud → Remote access**) or, on a server linked to Frameleaf Cloud, the address Frameleaf Cloud published for it. When the server has neither, it prints only the path (`/maintenance?token=…`); open that path on the address you normally use to reach Frameleaf.
-
-- Run the enable maintenance mode [administration command](./server-commands.md) again, this will give you a new URL to login with.
-- Run the disable maintenance mode [administration command](./server-commands.md) then re-enter through **Settings → Maintenance**.
+- Check the server container logs for the 🚧 maintenance login URL. Frameleaf builds this URL from your **Public server URL** (**Settings → Frameleaf Cloud → Remote access**) or your linked Frameleaf Cloud HTTPS address; if neither is configured, the log prints only the relative path (`/maintenance?token=…`), which you can append to your normal server address.
+- Re-run `enable-maintenance-mode` via the [server CLI](./server-commands.md) to mint a fresh login URL.
+- Run `disable-maintenance-mode` via the [server CLI](./server-commands.md) and restart maintenance mode from **Settings → Maintenance**.

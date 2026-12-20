@@ -3,122 +3,135 @@ import { SvelteMap } from 'svelte/reactivity';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 
-class FaceManager {
-  #data = $state<AssetFaceResponseDto[]>([]);
-  /** FL-38: faces the asset's owner hid; listed only for the owner, behind "Show hidden". */
+function createDeferredGate(): { promise: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+/**
+ * Reactive face metadata store for the active asset view, including owner-only hidden faces
+ * and generation-guarded concurrency control across asset switches and access-boundary changes.
+ */
+class FaceStore {
+  #visibleFaces = $state<AssetFaceResponseDto[]>([]);
   #hiddenFaces = $state<AssetFaceResponseDto[]>([]);
-  #hiddenRequest: AbortController | undefined;
-  #loading: Promise<void> | undefined;
-  #generation = 0;
+  #hiddenController: AbortController | undefined;
+  #inflightVisible: Promise<void> | undefined;
+  #epoch = 0;
 
   readonly people = $derived.by(() => {
-    const people = new Map<string, PersonResponseDto>();
-
-    for (const face of this.data) {
+    const uniqueById = new Map<string, PersonResponseDto>();
+    for (const face of this.#visibleFaces) {
       if (face.person) {
-        people.set(face.person.id, face.person);
+        uniqueById.set(face.person.id, face.person);
       }
     }
-
-    return Array.from(people.values());
+    return [...uniqueById.values()];
   });
 
   readonly facesByPersonId = $derived.by(() => {
-    const map = new SvelteMap<string, AssetFaceResponseDto[]>();
-    for (const face of this.data) {
-      if (!face.person) {
+    const grouped = new SvelteMap<string, AssetFaceResponseDto[]>();
+    for (const face of this.#visibleFaces) {
+      const personId = face.person?.id;
+      if (!personId) {
         continue;
       }
-      const existing = map.get(face.person.id);
-      if (existing) {
-        existing.push(face);
+      const bucket = grouped.get(personId);
+      if (bucket) {
+        bucket.push(face);
       } else {
-        map.set(face.person.id, [face]);
+        grouped.set(personId, [face]);
       }
     }
-    return map;
+    return grouped;
   });
 
-  get data() {
-    return this.#data;
+  constructor() {
+    onLibraryAccessChange(() => {
+      this.#discardHiddenFaces();
+    });
   }
 
-  get hiddenFaces() {
+  get data(): AssetFaceResponseDto[] {
+    return this.#visibleFaces;
+  }
+
+  get hiddenFaces(): AssetFaceResponseDto[] {
     return this.#hiddenFaces;
   }
 
-  constructor() {
-    // Hidden reads bypass the shared cache, so retire them at the same access boundaries.
-    onLibraryAccessChange(() => this.#clearHidden());
-  }
+  /** Fetches owner-hidden faces for an asset, aborting any superseded hidden-face request. */
+  async loadHiddenFaces(assetId: string): Promise<void> {
+    const prior = this.#hiddenController;
+    const controller = new AbortController();
+    this.#hiddenController = controller;
+    prior?.abort();
 
-  /** Owner only: the server refuses `withHidden` to anyone else. */
-  async loadHiddenFaces(assetId: string) {
-    const previous = this.#hiddenRequest;
-    const request = new AbortController();
-    this.#hiddenRequest = request;
-    previous?.abort();
+    if (this.#hiddenController !== controller) {
+      return;
+    }
+
     try {
-      if (this.#hiddenRequest !== request) {
-        return;
-      }
-      const faces = await getFaces({ id: assetId, withHidden: true }, { signal: request.signal });
-      if (this.#hiddenRequest === request && !request.signal.aborted) {
-        this.#hiddenFaces = faces.filter((face) => !!face.hiddenAt);
+      const allFaces = await getFaces({ id: assetId, withHidden: true }, { signal: controller.signal });
+      if (this.#hiddenController === controller && !controller.signal.aborted) {
+        this.#hiddenFaces = allFaces.filter((face) => Boolean(face.hiddenAt));
       }
     } catch {
-      if (this.#hiddenRequest === request && !request.signal.aborted) {
+      if (this.#hiddenController === controller && !controller.signal.aborted) {
         this.#hiddenFaces = [];
       }
     } finally {
-      if (this.#hiddenRequest === request) {
-        this.#hiddenRequest = undefined;
+      if (this.#hiddenController === controller) {
+        this.#hiddenController = undefined;
       }
     }
   }
 
-  async getAssetFaces(id: string) {
-    if (this.#loading) {
-      await this.#loading;
+  /** Loads visible faces for an asset once per clear cycle; concurrent callers share the active request. */
+  async getAssetFaces(id: string): Promise<void> {
+    if (this.#inflightVisible) {
+      await this.#inflightVisible;
       return;
     }
-    const generation = this.#generation;
-    let resolve!: () => void;
-    const pending = new Promise<void>((done) => {
-      resolve = done;
-    });
-    this.#loading = pending;
+
+    const requestEpoch = this.#epoch;
+    const gate = createDeferredGate();
+    this.#inflightVisible = gate.promise;
+
     try {
       const faces = await assetCacheManager.getAssetFaces(id);
-      if (generation === this.#generation && this.#loading === pending) {
-        this.#data = faces;
+      if (requestEpoch === this.#epoch && this.#inflightVisible === gate.promise) {
+        this.#visibleFaces = faces;
       }
     } catch {
-      if (generation === this.#generation && this.#loading === pending) {
-        this.#loading = undefined;
+      if (requestEpoch === this.#epoch && this.#inflightVisible === gate.promise) {
+        this.#inflightVisible = undefined;
       }
     } finally {
-      resolve();
+      gate.release();
     }
   }
 
-  /** `keepShown` leaves the faces on screen until the next read replaces them (same asset, updated). */
-  clear(keepShown = false) {
-    this.#generation++;
-    this.#loading = undefined;
+  /** Resets face request ownership and cache; `keepShown` keeps current faces rendered until replaced. */
+  clear(keepShown = false): void {
+    this.#epoch += 1;
+    this.#inflightVisible = undefined;
     assetCacheManager.clearFaceCache();
     if (!keepShown) {
-      this.#data = [];
+      this.#visibleFaces = [];
     }
-    this.#clearHidden();
+    this.#discardHiddenFaces();
   }
 
-  #clearHidden() {
-    const request = this.#hiddenRequest;
-    this.#hiddenRequest = undefined;
+  #discardHiddenFaces(): void {
+    const prior = this.#hiddenController;
+    this.#hiddenController = undefined;
     this.#hiddenFaces = [];
-    request?.abort();
+    prior?.abort();
   }
 }
 
-export const faceManager = new FaceManager();
+export const faceManager = new FaceStore();

@@ -78,15 +78,16 @@ function setup(isTrashed = true) {
       assetViewerManager.setAsset(asset);
     }
   });
+  const onRemove = (id: string) => {
+    const index = assets.findIndex((asset) => asset.id === id);
+    if (index !== -1) {
+      assets.splice(index, 1);
+    }
+    void view.rerender({ componentProps: { assets: [...assets], onRemove } });
+  };
   const view = renderWithTooltips(ResultsAssetViewer, {
     assets,
-    onRemove: (id: string) => {
-      const index = assets.findIndex((asset) => asset.id === id);
-      if (index !== -1) {
-        assets.splice(index, 1);
-      }
-      void view.rerender({ assets: [...assets] });
-    },
+    onRemove,
   });
   return { assets, view };
 }

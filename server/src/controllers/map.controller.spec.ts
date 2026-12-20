@@ -6,43 +6,46 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(MapController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(MapService);
+  const mapService = mockBaseService(MapService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
-    ctx = await controllerSetup(MapController, [{ provide: MapService, useValue: service }]);
+    ctx = await controllerSetup(MapController, [{ provide: MapService, useValue: mapService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    mapService.resetAllMocks();
     ctx.reset();
   });
 
-  describe('GET /map/clusters (FL-1214)', () => {
-    it('should require a zoom level', async () => {
-      const { status } = await request(ctx.getHttpServer()).get('/map/clusters');
+  describe('GET /map/clusters', () => {
+    it.each([
+      { label: 'missing zoom level', query: {} },
+      { label: 'out-of-bounds west longitude', query: { zoom: 3, west: -200, south: 0, east: 10, north: 10 } },
+    ])('rejects cluster query with $label', async ({ query }) => {
+      const res = await client().get('/map/clusters').query(query);
 
-      expect(status).toBe(400);
-      expect(service.getMapClusters).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(mapService.getMapClusters).not.toHaveBeenCalled();
     });
 
-    it('should refuse an edge outside the world', async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .get('/map/clusters')
-        .query({ zoom: 3, west: -200, south: 0, east: 10, north: 10 });
+    it('coerces bounding box coordinates, zoom, and boolean flags', async () => {
+      mapService.getMapClusters.mockResolvedValue({
+        complete: false,
+        total: 0,
+        bounds: null,
+        clusters: [],
+        markers: [],
+      });
 
-      expect(status).toBe(400);
-      expect(service.getMapClusters).not.toHaveBeenCalled();
-    });
-
-    it('should read the area and zoom as numbers', async () => {
-      service.getMapClusters.mockResolvedValue({ complete: false, total: 0, bounds: null, clusters: [], markers: [] });
-      const { status } = await request(ctx.getHttpServer())
+      const res = await client()
         .get('/map/clusters')
         .query({ zoom: 3, west: 170.5, south: -10, east: -170, north: 10, withSharedAlbums: true });
 
-      expect(status).toBe(200);
-      expect(service.getMapClusters).toHaveBeenCalledWith(undefined, {
+      expect(res.status).toBe(200);
+      expect(mapService.getMapClusters).toHaveBeenCalledWith(undefined, {
         zoom: 3,
         west: 170.5,
         south: -10,
@@ -53,58 +56,43 @@ describe(MapController.name, () => {
     });
   });
 
-  describe('GET /map/markers paging (FL-1214)', () => {
-    it('should refuse a page larger than 1000', async () => {
-      const { status } = await request(ctx.getHttpServer()).get('/map/markers').query({ take: 1001 });
+  describe('GET /map/markers', () => {
+    it('rejects take limits exceeding 1000', async () => {
+      const res = await client().get('/map/markers').query({ take: 1001 });
 
-      expect(status).toBe(400);
-      expect(service.getMapMarkers).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(mapService.getMapMarkers).not.toHaveBeenCalled();
     });
   });
 
   describe('GET /map/reverse-geocode', () => {
-    it('should require a lat', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/map/reverse-geocode').query({ lon: 123 });
+    it.each([
+      {
+        label: 'missing lat',
+        query: { lon: 123 },
+        expected: [{ path: ['lat'], message: 'Invalid input: expected number, received NaN' }],
+      },
+      {
+        label: 'non-numeric lat',
+        query: { lat: 'abc', lon: 123.456 },
+        expected: [{ path: ['lat'], message: 'Invalid input: expected number, received NaN' }],
+      },
+      {
+        label: 'lat exceeding 90',
+        query: { lat: 91, lon: 123.456 },
+        expected: [{ path: ['lat'], message: 'Too big: expected number to be <=90' }],
+      },
+      {
+        label: 'missing lon',
+        query: { lat: 75 },
+        expected: [{ path: ['lon'], message: 'Invalid input: expected number, received NaN' }],
+      },
+    ])('rejects reverse-geocode query with $label', async ({ query, expected }) => {
+      const res = await client().get('/map/reverse-geocode').query(query);
 
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['lat'], message: 'Invalid input: expected number, received NaN' }]),
-      );
-      expect(service.reverseGeocode).not.toHaveBeenCalled();
-    });
-
-    it('should require a lat that is a number', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/map/reverse-geocode')
-        .query({ lat: 'abc', lon: 123.456 });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['lat'], message: 'Invalid input: expected number, received NaN' }]),
-      );
-      expect(service.reverseGeocode).not.toHaveBeenCalled();
-    });
-
-    it('should require a lat that is in range', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get('/map/reverse-geocode')
-        .query({ lat: 91, lon: 123.456 });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['lat'], message: 'Too big: expected number to be <=90' }]),
-      );
-      expect(service.reverseGeocode).not.toHaveBeenCalled();
-    });
-
-    it('should require a lon', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).get('/map/reverse-geocode').query({ lat: 75 });
-
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        factory.responses.validationError([{ path: ['lon'], message: 'Invalid input: expected number, received NaN' }]),
-      );
-      expect(service.reverseGeocode).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(factory.responses.validationError(expected));
+      expect(mapService.reverseGeocode).not.toHaveBeenCalled();
     });
   });
 });

@@ -3,53 +3,82 @@ import { SystemMetadataController } from 'src/controllers/system-metadata.contro
 import { SystemMetadataService } from 'src/services/system-metadata.service.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(SystemMetadataController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(SystemMetadataService);
+function createSystemMetadataHarness() {
+  const metadataService = mockBaseService(SystemMetadataService);
+  let context: ControllerContext;
+
+  const init = async () => {
+    context = await controllerSetup(SystemMetadataController, [
+      { provide: SystemMetadataService, useValue: metadataService },
+    ]);
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    metadataService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+
+  return { client, dispose, init, metadataService, reset };
+}
+
+describe('SystemMetadataController', () => {
+  const harness = createSystemMetadataHarness();
 
   beforeAll(async () => {
-    ctx = await controllerSetup(SystemMetadataController, [{ provide: SystemMetadataService, useValue: service }]);
-    return () => ctx.close();
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
   describe('POST /system-metadata/admin-onboarding', () => {
-    it('should require isOnboarded', async () => {
-      const { status } = await request(ctx.getHttpServer()).post('/system-metadata/admin-onboarding').send({});
+    it('rejects payloads omitting isOnboarded without calling the service', async () => {
+      const response = await harness.client().post('/system-metadata/admin-onboarding').send({});
 
-      expect(status).toBe(400);
-      expect(service.updateAdminOnboarding).not.toHaveBeenCalled();
+      expect(response.status).toBe(400);
+      expect(harness.metadataService.updateAdminOnboarding).not.toHaveBeenCalled();
     });
   });
 
-  describe('PUT /system-metadata/frameleaf-setup (FL-176)', () => {
-    const progress = { version: 1, step: 'account', reached: 2, choices: { signIn: 'local', adminName: 'Ada' } };
+  describe('PUT /system-metadata/frameleaf-setup', () => {
+    const baseProgress = {
+      version: 1,
+      step: 'account',
+      reached: 2,
+      choices: { signIn: 'local', adminName: 'Ada' },
+    };
 
-    it('accepts password-free progress', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('accepts password-free setup progress payloads', async () => {
+      const response = await harness
+        .client()
         .put('/system-metadata/frameleaf-setup')
-        .send({ flow: 'new', progress });
-      expect(status).toBe(200);
-      expect(service.updateFrameleafSetup).toHaveBeenCalled();
+        .send({ flow: 'new', progress: baseProgress });
+
+      expect(response.status).toBe(200);
+      expect(harness.metadataService.updateFrameleafSetup).toHaveBeenCalled();
     });
 
-    it('rejects a password in the saved choices', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('rejects setup choices containing a password field', async () => {
+      const response = await harness
+        .client()
         .put('/system-metadata/frameleaf-setup')
-        .send({ progress: { ...progress, choices: { ...progress.choices, password: 'hunter22' } } });
-      expect(status).toBe(400);
-      expect(service.updateFrameleafSetup).not.toHaveBeenCalled();
+        .send({ progress: { ...baseProgress, choices: { ...baseProgress.choices, password: 'hunter22' } } });
+
+      expect(response.status).toBe(400);
+      expect(harness.metadataService.updateFrameleafSetup).not.toHaveBeenCalled();
     });
 
-    it('rejects extra top-level fields', async () => {
-      const { status } = await request(ctx.getHttpServer())
+    it('rejects unrecognized top-level fields on progress objects', async () => {
+      const response = await harness
+        .client()
         .put('/system-metadata/frameleaf-setup')
-        .send({ progress: { ...progress, password: 'hunter22' } });
-      expect(status).toBe(400);
+        .send({ progress: { ...baseProgress, password: 'hunter22' } });
+
+      expect(response.status).toBe(400);
     });
   });
 });

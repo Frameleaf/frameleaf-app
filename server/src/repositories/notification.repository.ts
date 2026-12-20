@@ -8,26 +8,30 @@ import { NotificationSearchDto } from 'src/dtos/notification.dto.js';
 import { DB } from 'src/schema/index.js';
 import { NotificationTable } from 'src/schema/tables/notification.table.js';
 
+const SOFT_DELETE_RETENTION_DAYS = 3;
+const READ_AFTER_GRACE_DAYS = 2;
+const READ_MIN_AGE_DAYS = 15;
+const UNREAD_RETENTION_DAYS = 30;
+
+const daysAgo = (days: number): Date => DateTime.now().minus({ days }).toJSDate();
+const dedupeKeyExpr = () => sql<string>`"data"->>'dedupeKey'`;
+
 export class NotificationRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   cleanup() {
+    const softDeletedBefore = daysAgo(SOFT_DELETE_RETENTION_DAYS);
+    const readBefore = daysAgo(READ_AFTER_GRACE_DAYS);
+    const readCreatedBefore = daysAgo(READ_MIN_AGE_DAYS);
+    const unreadCreatedBefore = daysAgo(UNREAD_RETENTION_DAYS);
+
     return this.db
       .deleteFrom('notification')
       .where((eb) =>
         eb.or([
-          // remove soft-deleted notifications
-          eb.and([eb('deletedAt', 'is not', null), eb('deletedAt', '<', DateTime.now().minus({ days: 3 }).toJSDate())]),
-
-          // FL-1603: read notifications, two days after they were read, once at least 15 days old (the old
-          // `readAt >` kept every notification read more than two days ago, forever)
-          eb.and([
-            eb('readAt', '<', DateTime.now().minus({ days: 2 }).toJSDate()),
-            eb('createdAt', '<', DateTime.now().minus({ days: 15 }).toJSDate()),
-          ]),
-
-          // unread notifications after 30 days (`= null` never matched, so they were kept forever)
-          eb.and([eb('readAt', 'is', null), eb('createdAt', '<', DateTime.now().minus({ days: 30 }).toJSDate())]),
+          eb.and([eb('deletedAt', 'is not', null), eb('deletedAt', '<', softDeletedBefore)]),
+          eb.and([eb('readAt', '<', readBefore), eb('createdAt', '<', readCreatedBefore)]),
+          eb.and([eb('readAt', 'is', null), eb('createdAt', '<', unreadCreatedBefore)]),
         ]),
       )
       .execute();
@@ -38,8 +42,8 @@ export class NotificationRepository {
     return this.db
       .selectFrom('notification')
       .select(columns.notification)
-      .where((qb) =>
-        qb.and({
+      .where((eb) =>
+        eb.and({
           userId,
           id: dto.id,
           level: dto.level,
@@ -53,31 +57,31 @@ export class NotificationRepository {
   }
 
   /**
-   * FL-155: whether `userId` already has a notification carrying `dedupeKey` (in `data`) created
-   * after `since`, read or not, so a repeating condition notifies once per window.
+   * Returns a matching notification id if `userId` already received one with `dedupeKey` after `since`,
+   * regardless of read state, so repeating alerts emit at most once per window.
    */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING, DummyValue.DATE] })
   async findRecentByDedupeKey(userId: string, dedupeKey: string, since: Date) {
-    const row = await this.db
+    const match = await this.db
       .selectFrom('notification')
       .select('id')
       .where('userId', '=', userId)
-      .where(sql<string>`"data"->>'dedupeKey'`, '=', dedupeKey)
+      .where(dedupeKeyExpr(), '=', dedupeKey)
       .where('createdAt', '>', since)
       .executeTakeFirst();
-    return row ?? null;
+
+    return match ?? null;
   }
 
   /**
-   * Soft-deletes `userId`'s notifications carrying `dedupeKey` (in `data`), so a condition keeps one
-   * current notice. Returns the notifications it removed.
+   * Soft-deletes all active notifications for `userId` matching `dedupeKey` and returns the removed rows.
    */
   deleteByDedupeKey(userId: string, dedupeKey: string) {
     return this.db
       .updateTable('notification')
       .set({ deletedAt: DateTime.now().toJSDate() })
       .where('userId', '=', userId)
-      .where(sql<string>`"data"->>'dedupeKey'`, '=', dedupeKey)
+      .where(dedupeKeyExpr(), '=', dedupeKey)
       .where('deletedAt', 'is', null)
       .returning(columns.notification)
       .execute();

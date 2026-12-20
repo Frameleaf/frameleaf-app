@@ -1,417 +1,367 @@
 import {
-  AssetMediaResponseDto,
+  type AssetMediaResponseDto,
   getAssetInfo,
-  LoginResponseDto,
+  type LoginResponseDto,
   SharedLinkType,
   updateMyPreferences,
 } from '@frameleaf/sdk';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { Socket } from 'socket.io-client';
 import { asBearerAuth, testAssetDir, utils } from 'src/utils.js';
 
-test.describe('Detail Panel', () => {
-  let admin: LoginResponseDto;
-  let asset: AssetMediaResponseDto;
-  let websocket: Socket;
+const infoButton = (page: Page) => page.getByRole('button', { name: 'Information', exact: true });
+const infoPanel = (page: Page) => page.locator('#detail-panel');
+
+const openViewerInfo = async (page: Page, path: string) => {
+  await page.goto(path);
+  await page.locator('#frameleaf-asset-viewer').waitFor();
+  await infoButton(page).click();
+};
+
+const failFirstLockRequest = async (page: Page) => {
+  let count = 0;
+  await page.route('**/api/auth/session/lock', async (route) => {
+    count++;
+    if (count === 1) {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"offline"}' });
+      return;
+    }
+    await route.continue();
+  });
+  return () => count;
+};
+
+test.describe('Asset viewer information panel', () => {
+  let owner: LoginResponseDto;
+  let primaryPhoto: AssetMediaResponseDto;
+  let socket: Socket;
 
   test.beforeAll(async () => {
     utils.initSdk();
     await utils.resetDatabase();
-    admin = await utils.adminSetup();
-    asset = await utils.createAsset(admin.accessToken);
-    websocket = await utils.connectWebsocket(admin.accessToken);
+    owner = await utils.adminSetup();
+    primaryPhoto = await utils.createAsset(owner.accessToken);
+    socket = await utils.connectWebsocket(owner.accessToken);
   });
 
   test.afterAll(() => {
-    utils.disconnectWebsocket(websocket);
+    utils.disconnectWebsocket(socket);
   });
 
-  test('can be opened for shared links', async ({ page }) => {
-    const sharedLink = await utils.createSharedLink(admin.accessToken, {
+  test('toggles open and closed with I on shared links that expose metadata', async ({ page }) => {
+    const share = await utils.createSharedLink(owner.accessToken, {
       type: SharedLinkType.Individual,
-      assetIds: [asset.id],
+      assetIds: [primaryPhoto.id],
     });
-    await page.goto(`/share/${sharedLink.key}/photos/${asset.id}`);
-    await page.waitForSelector('#immich-asset-viewer');
+    await page.goto(`/share/${share.key}/photos/${primaryPhoto.id}`);
+    await page.locator('#frameleaf-asset-viewer').waitFor();
 
-    await expect(page.getByRole('button', { name: 'Information', exact: true })).toBeVisible();
+    await expect(infoButton(page)).toBeVisible();
     await page.keyboard.press('i');
-    await expect(page.locator('#detail-panel')).toBeVisible();
+    await expect(infoPanel(page)).toBeVisible();
     await page.keyboard.press('i');
-    await expect(page.locator('#detail-panel')).toHaveCount(0);
+    await expect(infoPanel(page)).toHaveCount(0);
   });
 
-  // FL-36: a 340px floating glass card from 761px (apple-style.css:515-560); phones keep the bottom sheet.
-  test('floats as a card on wide screens and becomes a bottom sheet on phones', async ({ context, page }) => {
-    await utils.setAuthCookies(context, admin.accessToken);
+  test('renders as a 340px floating card on desktop and a bottom sheet on phones', async ({ context, page }) => {
+    await utils.setAuthCookies(context, owner.accessToken);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`/photos/${asset.id}`);
-    await page.waitForSelector('#immich-asset-viewer');
+    await page.goto(`/photos/${primaryPhoto.id}`);
+    await page.locator('#frameleaf-asset-viewer').waitFor();
     await page.keyboard.press('i');
-    const panel = page.locator('#detail-panel');
+
+    const panel = infoPanel(page);
     await expect(panel).toBeVisible();
-    const width = async () => {
-      const box = await panel.boundingBox();
-      return Math.round(box?.width ?? 0);
-    };
-    await expect.poll(width).toBe(340);
-    const card = (await panel.boundingBox())!;
-    expect(card.x + card.width).toBeLessThan(1280);
-    expect(card.y).toBeGreaterThan(60);
+    const measuredWidth = async () => Math.round((await panel.boundingBox())?.width ?? 0);
+
+    await expect.poll(measuredWidth).toBe(340);
+    const desktopRect = (await panel.boundingBox())!;
+    expect(desktopRect.x + desktopRect.width).toBeLessThan(1280);
+    expect(desktopRect.y).toBeGreaterThan(60);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(width).toBe(390);
-    // The sheet slides up 24px as it appears (fl-sheet-in), so wait for it to settle on the bottom edge.
+    await expect.poll(measuredWidth).toBe(390);
     await expect
       .poll(async () => {
-        const sheet = await panel.boundingBox();
-        return sheet ? Math.round(sheet.y + sheet.height) : 0;
+        const mobileRect = await panel.boundingBox();
+        return mobileRect ? Math.round(mobileRect.y + mobileRect.height) : 0;
       })
       .toBe(844);
   });
 
-  test('cannot be opened for shared links with hidden metadata', async ({ page }) => {
-    const sharedLink = await utils.createSharedLink(admin.accessToken, {
+  test('stays unavailable on shared links with hidden metadata', async ({ page }) => {
+    const share = await utils.createSharedLink(owner.accessToken, {
       type: SharedLinkType.Individual,
-      assetIds: [asset.id],
+      assetIds: [primaryPhoto.id],
       showMetadata: false,
     });
-    await page.goto(`/share/${sharedLink.key}/photos/${asset.id}`);
-    await page.waitForSelector('#immich-asset-viewer');
+    await page.goto(`/share/${share.key}/photos/${primaryPhoto.id}`);
+    await page.locator('#frameleaf-asset-viewer').waitFor();
 
-    await expect(page.getByRole('button', { name: 'Information', exact: true })).toHaveCount(0);
+    await expect(infoButton(page)).toHaveCount(0);
     await page.keyboard.press('i');
-    await expect(page.locator('#detail-panel')).toHaveCount(0);
+    await expect(infoPanel(page)).toHaveCount(0);
     await page.keyboard.press('i');
-    await expect(page.locator('#detail-panel')).toHaveCount(0);
+    await expect(infoPanel(page)).toHaveCount(0);
   });
 
-  test('description is visible for owner on shared links', async ({ context, page }) => {
-    const sharedLink = await utils.createSharedLink(admin.accessToken, {
+  test('allows the owner to edit the description while viewing a shared link', async ({ context, page }) => {
+    const share = await utils.createSharedLink(owner.accessToken, {
       type: SharedLinkType.Individual,
-      assetIds: [asset.id],
+      assetIds: [primaryPhoto.id],
     });
-    await utils.setAuthCookies(context, admin.accessToken);
-    await page.goto(`/share/${sharedLink.key}/photos/${asset.id}`);
+    await utils.setAuthCookies(context, owner.accessToken);
+    await openViewerInfo(page, `/share/${share.key}/photos/${primaryPhoto.id}`);
 
-    const textarea = page.getByRole('textbox', { name: 'Description', exact: true });
-    await page.getByRole('button', { name: 'Information', exact: true }).click();
-    await expect(textarea).toBeVisible();
-    await expect(textarea).not.toBeDisabled();
+    const descriptionInput = page.getByRole('textbox', { name: 'Description', exact: true });
+    await expect(descriptionInput).toBeVisible();
+    await expect(descriptionInput).not.toBeDisabled();
   });
 
-  test('description changes are visible after reopening', async ({ context, page }) => {
-    await utils.setAuthCookies(context, admin.accessToken);
-    await page.goto(`/photos/${asset.id}`);
-    await page.waitForSelector('#immich-asset-viewer');
+  test('persists description edits across panel close and reopen', async ({ context, page }) => {
+    await utils.setAuthCookies(context, owner.accessToken);
+    await openViewerInfo(page, `/photos/${primaryPhoto.id}`);
 
-    await page.getByRole('button', { name: 'Information', exact: true }).click();
-    const textarea = page.getByRole('textbox', { name: 'Description', exact: true });
-    await textarea.fill('new description');
-    await expect(textarea).toHaveValue('new description');
+    const descriptionInput = page.getByRole('textbox', { name: 'Description', exact: true });
+    await descriptionInput.fill('new description');
+    await expect(descriptionInput).toHaveValue('new description');
 
-    await page.getByRole('button', { name: 'Information', exact: true }).click();
-    await expect(textarea).not.toBeVisible();
-    await page.getByRole('button', { name: 'Information', exact: true }).click();
-    await expect(textarea).toBeVisible();
+    await infoButton(page).click();
+    await expect(descriptionInput).not.toBeVisible();
+    await infoButton(page).click();
+    await expect(descriptionInput).toBeVisible();
 
-    await utils.waitForWebsocketEvent({ event: 'assetUpdate', id: asset.id });
-    await expect(textarea).toHaveValue('new description');
+    await utils.waitForWebsocketEvent({ event: 'assetUpdate', id: primaryPhoto.id });
+    await expect(descriptionInput).toHaveValue('new description');
   });
 
-  // FL-36: the information panel's Details list. The path and the checksum are storage facts
-  // about the owner's own library, so they are absent for anyone else rather than shown empty.
-  // FL-1392: they sit under a "File details" line that is closed until asked for.
-  test.describe('Details', () => {
-    test('shows the file name, and the path and checksum under File details, to the owner', async ({
-      context,
-      page,
-    }) => {
-      await utils.setAuthCookies(context, admin.accessToken);
-      await page.goto(`/photos/${asset.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
+  test.describe('File details disclosure', () => {
+    test('exposes filename and collapsed path/checksum details to the owner', async ({ context, page }) => {
+      await utils.setAuthCookies(context, owner.accessToken);
+      await openViewerInfo(page, `/photos/${primaryPhoto.id}`);
 
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
-      // FL-1811: the file and camera facts fold away until asked for.
       await page.locator('details[data-fold="details"] > summary').click();
-      const details = page.getByTestId('frameleaf-info-details');
-      const fileDetails = page.getByTestId('frameleaf-info-file-details');
+      const detailsCard = page.getByTestId('frameleaf-info-details');
+      const fileFold = page.getByTestId('frameleaf-info-file-details');
 
-      await expect(details.getByText('Filename', { exact: true })).toBeVisible();
-      await expect(fileDetails.getByText('Filename', { exact: true })).toHaveCount(0);
-      await expect(fileDetails.getByText('Path', { exact: true })).toBeHidden();
-      await expect(fileDetails.getByText('Checksum', { exact: true })).toBeHidden();
+      await expect(detailsCard.getByText('Filename', { exact: true })).toBeVisible();
+      await expect(fileFold.getByText('Filename', { exact: true })).toHaveCount(0);
+      await expect(fileFold.getByText('Path', { exact: true })).toBeHidden();
+      await expect(fileFold.getByText('Checksum', { exact: true })).toBeHidden();
 
-      await fileDetails.getByText('File details', { exact: true }).click();
-      await expect(fileDetails.getByText('Path', { exact: true })).toBeVisible();
-      await expect(fileDetails.getByText('Checksum', { exact: true })).toBeVisible();
+      await fileFold.getByText('File details', { exact: true }).click();
+      await expect(fileFold.getByText('Path', { exact: true })).toBeVisible();
+      await expect(fileFold.getByText('Checksum', { exact: true })).toBeVisible();
     });
 
-    test('omits the path and the checksum for a shared-link visitor', async ({ page }) => {
-      const sharedLink = await utils.createSharedLink(admin.accessToken, {
+    test('hides storage path and checksum for shared-link visitors', async ({ page }) => {
+      const share = await utils.createSharedLink(owner.accessToken, {
         type: SharedLinkType.Individual,
-        assetIds: [asset.id],
+        assetIds: [primaryPhoto.id],
       });
-      await page.goto(`/share/${sharedLink.key}/photos/${asset.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
+      await openViewerInfo(page, `/share/${share.key}/photos/${primaryPhoto.id}`);
 
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
-      // FL-1811: the file and camera facts fold away until asked for.
       await page.locator('details[data-fold="details"] > summary').click();
-      const details = page.getByTestId('frameleaf-info-details');
-
-      await expect(details.getByText('Filename', { exact: true })).toBeVisible();
-      await expect(details.getByText('Path', { exact: true })).toHaveCount(0);
-      await expect(details.getByText('Checksum', { exact: true })).toHaveCount(0);
+      const detailsCard = page.getByTestId('frameleaf-info-details');
+      await expect(detailsCard.getByText('Filename', { exact: true })).toBeVisible();
+      await expect(detailsCard.getByText('Path', { exact: true })).toHaveCount(0);
+      await expect(detailsCard.getByText('Checksum', { exact: true })).toHaveCount(0);
     });
   });
 
-  // FL-36: the information panel's inline edits (V-24, V-25, V-27).
-  test.describe('Inline edits', () => {
-    test('names the place and moves the pin from the Edit location dialog', async ({ context, page }) => {
-      const located = await utils.createAsset(admin.accessToken);
-      await utils.setAuthCookies(context, admin.accessToken);
-      await page.goto(`/photos/${located.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
-      await page.getByTestId('frameleaf-info-location').getByRole('button').first().click();
+  test.describe('Inline metadata editors', () => {
+    test('updates city, country, and coordinates through the Edit location dialog', async ({ context, page }) => {
+      const item = await utils.createAsset(owner.accessToken);
+      await utils.setAuthCookies(context, owner.accessToken);
+      await openViewerInfo(page, `/photos/${item.id}`);
 
-      const dialog = page.getByRole('dialog', { name: 'Edit location' });
-      await dialog.getByLabel('City', { exact: true }).fill('Banff');
-      await dialog.getByLabel('Country', { exact: true }).fill('Canada');
-      await dialog.getByLabel('Latitude', { exact: true }).fill('51.1784');
-      await dialog.getByLabel('Longitude', { exact: true }).fill('-115.5708');
-      await dialog.getByRole('button', { name: 'Save' }).click();
-      await expect(dialog).toHaveCount(0);
+      await page.getByTestId('frameleaf-info-location').getByRole('button').first().click();
+      const locationModal = page.getByRole('dialog', { name: 'Edit location' });
+      await locationModal.getByLabel('City', { exact: true }).fill('Banff');
+      await locationModal.getByLabel('Country', { exact: true }).fill('Canada');
+      await locationModal.getByLabel('Latitude', { exact: true }).fill('51.1784');
+      await locationModal.getByLabel('Longitude', { exact: true }).fill('-115.5708');
+      await locationModal.getByRole('button', { name: 'Save' }).click();
+      await expect(locationModal).toHaveCount(0);
 
       await expect
-        .poll(async () => {
-          const info = await getAssetInfo({ id: located.id }, { headers: asBearerAuth(admin.accessToken) });
-          return info.exifInfo;
-        })
+        .poll(async () => (await getAssetInfo({ id: item.id }, { headers: asBearerAuth(owner.accessToken) })).exifInfo)
         .toMatchObject({ city: 'Banff', country: 'Canada', latitude: 51.1784, longitude: -115.5708 });
       await expect(page.getByTestId('frameleaf-info-location')).toContainText('Banff');
     });
 
-    test('adds, creates and removes tags in place, and T opens the tag box', async ({ context, page }) => {
-      const tagged = await utils.createAsset(admin.accessToken);
+    test('creates and removes tags inline after opening the tag input with T', async ({ context, page }) => {
+      const item = await utils.createAsset(owner.accessToken);
       await updateMyPreferences(
         { userPreferencesUpdateDto: { tags: { enabled: true } } },
-        { headers: asBearerAuth(admin.accessToken) },
+        { headers: asBearerAuth(owner.accessToken) },
       );
-      await utils.setAuthCookies(context, admin.accessToken);
-      await page.goto(`/photos/${tagged.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
+      await utils.setAuthCookies(context, owner.accessToken);
+      await page.goto(`/photos/${item.id}`);
+      await page.locator('#frameleaf-asset-viewer').waitFor();
 
       await page.keyboard.press('t');
-      const box = page.getByRole('combobox', { name: 'Add a tag' });
-      await expect(box).toBeFocused();
-      const section = page.getByTestId('detail-panel-tags');
-      await expect(section.getByText('No tags yet.')).toBeVisible();
+      const tagBox = page.getByRole('combobox', { name: 'Add a tag' });
+      await expect(tagBox).toBeFocused();
 
-      await box.fill('Trips');
+      const tagArea = page.getByTestId('detail-panel-tags');
+      await expect(tagArea.getByText('No tags yet.')).toBeVisible();
+
+      await tagBox.fill('Trips');
       await page.getByRole('option', { name: 'Create “Trips”' }).click();
-      await expect(section.getByRole('link', { name: 'Trips' })).toBeVisible();
+      await expect(tagArea.getByRole('link', { name: 'Trips' })).toBeVisible();
 
-      await section.getByRole('button', { name: 'Remove tag Trips' }).click();
-      await expect(section.getByText('No tags yet.')).toBeVisible();
+      await tagArea.getByRole('button', { name: 'Remove tag Trips' }).click();
+      await expect(tagArea.getByText('No tags yet.')).toBeVisible();
     });
 
-    // FL-326: a partner's item arrives as the viewer's own copy, which names the library it came from
-    test("names the library a partner's copy came from", async ({ context, page }) => {
+    test('displays source library provenance on a partner copy', async ({ context, page }) => {
       test.setTimeout(90_000);
-      const partner = await utils.userSetup(admin.accessToken, {
+      const partner = await utils.userSetup(owner.accessToken, {
         email: 'owner-line@example.com',
         name: 'Avery Partner',
         password: 'password',
       });
-      const partnerAsset = await utils.createAsset(partner.accessToken);
-      await utils.createPartner(partner.accessToken, admin.userId);
-      const copyId = await utils.waitForPartnerCopy(admin.userId, partnerAsset.id);
+      const partnerItem = await utils.createAsset(partner.accessToken);
+      await utils.createPartner(partner.accessToken, owner.userId);
+      const localCopyId = await utils.waitForPartnerCopy(owner.userId, partnerItem.id);
 
-      await utils.setAuthCookies(context, admin.accessToken);
-      await page.goto(`/photos/${copyId}`);
-      await page.waitForSelector('#immich-asset-viewer');
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
+      await utils.setAuthCookies(context, owner.accessToken);
+      await openViewerInfo(page, `/photos/${localCopyId}`);
       await expect(page.getByTestId('detail-panel-origin')).toHaveText("From Avery Partner's library");
       await expect(page.getByTestId('detail-panel-owner')).toHaveCount(0);
     });
   });
 
-  test.describe('Date editor', () => {
-    test('displays inferred asset timezone', async ({ context, page }) => {
-      const test = {
-        filepath: 'metadata/dates/datetimeoriginal-gps.jpg',
-        expected: {
-          day: '1',
-          month: '12',
-          year: '2025',
-          time: '11:30',
-          // Test with a timezone which is NOT the first among timezones with the same offset
-          // This is to check that the editor does not simply fall back to the first available timezone with that offset
-          // America/Denver (-07:00) is not the first among timezones with offset -07:00
-          timeZone: 'America/Denver',
-        },
-      };
-
-      const asset = await utils.createAsset(admin.accessToken, {
+  test.describe('Capture date editor and session lock recovery', () => {
+    test('populates GPS-inferred timezone and exact date fields', async ({ context, page }) => {
+      const relativeFixture = 'metadata/dates/datetimeoriginal-gps.jpg';
+      const gpsPhoto = await utils.createAsset(owner.accessToken, {
         assetData: {
-          bytes: await readFile(join(testAssetDir, test.filepath)),
-          filename: basename(test.filepath),
+          bytes: await readFile(join(testAssetDir, relativeFixture)),
+          filename: basename(relativeFixture),
         },
       });
+      await utils.waitForWebsocketEvent({ event: 'assetUpload', id: gpsPhoto.id });
 
-      await utils.waitForWebsocketEvent({ event: 'assetUpload', id: asset.id });
-
-      // asset viewer -> detail panel -> date editor
-      await utils.setAuthCookies(context, admin.accessToken);
-      await page.goto(`/photos/${asset.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
-
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
+      await utils.setAuthCookies(context, owner.accessToken);
+      await openViewerInfo(page, `/photos/${gpsPhoto.id}`);
       await page.getByTestId('detail-panel-edit-date-button').click();
 
-      // V-23: the template's "Edit date and time" dialog: date, time, and a time zone that keeps the current one.
-      // FL-1814: the date is the one date field, which asks how sure you are first; an exact date opens as its day,
-      // month and year with the time.
-      // It is a native <dialog> opened with showModal() (frameleaf/Dialog.svelte), so it has no role attribute.
-      const dialog = page.getByRole('dialog', { name: 'Edit date and time' });
-      await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole('combobox', { name: 'How sure are you?' })).toHaveValue('day');
-      await expect(dialog.getByRole('spinbutton', { name: 'Day' })).toHaveValue(test.expected.day);
-      await expect(dialog.getByRole('combobox', { name: 'Month' })).toHaveValue(test.expected.month);
-      await expect(dialog.getByRole('spinbutton', { name: 'Year' })).toHaveValue(test.expected.year);
-      await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue(test.expected.time);
-      // The <label> wraps the <select>, so the label's text also carries every option; match by role and name.
-      const timeZone = dialog.getByRole('combobox', { name: 'Time zone' });
-      await expect(timeZone).toHaveValue('');
-      await expect(timeZone.locator('option').first()).toHaveText('Keep the current time zone');
-      await expect(timeZone.locator(`option[value="${test.expected.timeZone}"]`)).toHaveCount(1);
-      await expect(dialog.getByText(/^Capture time becomes /)).toBeVisible();
+      const dateModal = page.getByRole('dialog', { name: 'Edit date and time' });
+      await expect(dateModal).toBeVisible();
+      await expect(dateModal.getByRole('combobox', { name: 'How sure are you?' })).toHaveValue('day');
+      await expect(dateModal.getByRole('spinbutton', { name: 'Day' })).toHaveValue('1');
+      await expect(dateModal.getByRole('combobox', { name: 'Month' })).toHaveValue('12');
+      await expect(dateModal.getByRole('spinbutton', { name: 'Year' })).toHaveValue('2025');
+      await expect(dateModal.getByLabel('Time', { exact: true })).toHaveValue('11:30');
+
+      const tzSelect = dateModal.getByRole('combobox', { name: 'Time zone' });
+      await expect(tzSelect).toHaveValue('');
+      await expect(tzSelect.locator('option').first()).toHaveText('Keep the current time zone');
+      await expect(tzSelect.locator('option[value="America/Denver"]')).toHaveCount(1);
+      await expect(dateModal.getByText(/^Capture time becomes /)).toBeVisible();
     });
 
-    test('saves a new capture time from the dialog', async ({ context, page }) => {
-      const asset = await utils.createAsset(admin.accessToken);
-      await utils.setAuthCookies(context, admin.accessToken);
-      await page.goto(`/photos/${asset.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
+    test('persists edited date, time, and UTC zone', async ({ context, page }) => {
+      const item = await utils.createAsset(owner.accessToken);
+      await utils.setAuthCookies(context, owner.accessToken);
+      await openViewerInfo(page, `/photos/${item.id}`);
       await page.getByTestId('detail-panel-edit-date-button').click();
 
-      const dialog = page.getByRole('dialog', { name: 'Edit date and time' });
-      // FL-1814: the one date field takes the day, month and year apart.
-      await dialog.getByRole('spinbutton', { name: 'Day' }).fill('5');
-      await dialog.getByRole('combobox', { name: 'Month' }).selectOption('March');
-      await dialog.getByRole('spinbutton', { name: 'Year' }).fill('2024');
-      await dialog.getByLabel('Time', { exact: true }).fill('09:15');
-      await dialog.getByRole('combobox', { name: 'Time zone' }).selectOption('UTC');
-      await dialog.getByRole('button', { name: 'Save' }).click();
-      await expect(dialog).toHaveCount(0);
+      const dateModal = page.getByRole('dialog', { name: 'Edit date and time' });
+      await dateModal.getByRole('spinbutton', { name: 'Day' }).fill('5');
+      await dateModal.getByRole('combobox', { name: 'Month' }).selectOption('March');
+      await dateModal.getByRole('spinbutton', { name: 'Year' }).fill('2024');
+      await dateModal.getByLabel('Time', { exact: true }).fill('09:15');
+      await dateModal.getByRole('combobox', { name: 'Time zone' }).selectOption('UTC');
+      await dateModal.getByRole('button', { name: 'Save' }).click();
+      await expect(dateModal).toHaveCount(0);
 
       await expect
-        .poll(async () => {
-          const info = await getAssetInfo({ id: asset.id }, { headers: asBearerAuth(admin.accessToken) });
-          return info.exifInfo?.dateTimeOriginal;
-        })
+        .poll(
+          async () =>
+            (await getAssetInfo({ id: item.id }, { headers: asBearerAuth(owner.accessToken) })).exifInfo
+              ?.dateTimeOriginal,
+        )
         .toMatch(/^2024-03-05T09:15:00/);
     });
 
-    // FL-83 (ported from abe5d9e470, b832bb19bd, 6b68cfbfe2): a failed lock keeps everything behind the
-    // root shield with Retry; a successful retry closes private editors and dialogs, then replaces the
-    // whole document (the PR131 boundary) before anything is revealed again.
-    test('retries a failed lock above native modality and closes private editors before revealing the app', async ({
+    test('keeps shield above native modals on lock failure and clears private editors on retry', async ({
       context,
       page,
     }) => {
-      await utils.setAuthCookies(context, admin.accessToken);
-      const pin = { pinCode: '123456' };
-      const pinSetup = await page.request.post('/api/auth/pin-code', { data: pin });
-      if (!pinSetup.ok()) {
-        expect(pinSetup.status()).toBe(400);
-        expect(await pinSetup.text()).toContain('User already has a PIN code');
+      await utils.setAuthCookies(context, owner.accessToken);
+      const pinBody = { pinCode: '123456' };
+      const pinRes = await page.request.post('/api/auth/pin-code', { data: pinBody });
+      if (!pinRes.ok()) {
+        expect(pinRes.status()).toBe(400);
+        expect(await pinRes.text()).toContain('User already has a PIN code');
       }
-      const unlocked = await page.request.post('/api/auth/session/unlock', { data: pin });
-      expect(unlocked.ok()).toBe(true);
-      await page.goto(`/photos/${asset.id}`);
-      await page.waitForSelector('#immich-asset-viewer');
-      await page.getByRole('button', { name: 'Information', exact: true }).click();
+      expect((await page.request.post('/api/auth/session/unlock', { data: pinBody })).ok()).toBe(true);
+
+      await openViewerInfo(page, `/photos/${primaryPhoto.id}`);
       await page.getByTestId('detail-panel-edit-date-button').click();
-      // The "Edit date and time" editor (FL-1814): its own time input, so no later check passes on a control that never was.
-      const privateEditor = page.locator('#fl-viewer-date-form input[type="time"]');
-      await expect(privateEditor).toBeVisible();
-      // The open date modal hides the rest of the page from the accessibility tree, top bar included.
-      const lock = page.getByRole('button', { name: 'Hide Locked content', includeHidden: true }).first();
-      await expect(lock).toBeAttached();
+
+      const timeField = page.locator('#fl-viewer-date-form input[type="time"]');
+      await expect(timeField).toBeVisible();
+
+      const lockBtn = page.getByRole('button', { name: 'Hide Locked content', includeHidden: true }).first();
+      await expect(lockBtn).toBeAttached();
 
       await page.evaluate(() => {
-        const dialog = document.createElement('dialog');
-        dialog.id = 'native-dialog-during-lock';
-        dialog.textContent = 'Private dialog draft';
-        document.body.append(dialog);
-        dialog.showModal();
+        const modal = document.createElement('dialog');
+        modal.id = 'native-dialog-during-lock';
+        modal.textContent = 'Private dialog draft';
+        document.body.append(modal);
+        modal.showModal();
       });
-      const nativeDialog = page.locator('#native-dialog-during-lock');
-      await expect(nativeDialog).toHaveJSProperty('open', true);
+      const injectedDialog = page.locator('#native-dialog-during-lock');
+      await expect(injectedDialog).toHaveJSProperty('open', true);
 
-      let attempts = 0;
-      const lockStatuses: number[] = [];
-      page.on('response', (response) => {
-        if (response.url().endsWith('/api/auth/session/lock')) {
-          lockStatuses.push(response.status());
+      const recordedStatuses: number[] = [];
+      page.on('response', (res) => {
+        if (res.url().endsWith('/api/auth/session/lock')) {
+          recordedStatuses.push(res.status());
         }
       });
-      await page.route('**/api/auth/session/lock', async (route) => {
-        attempts++;
-        if (attempts === 1) {
-          await route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"offline"}' });
-        } else {
-          await route.continue();
-        }
-      });
-      // The native dialog blocks ordinary controls, so trigger the same lock handler as tab hiding.
-      await lock.evaluate((button: HTMLButtonElement) => button.click());
-      const shield = page.locator('dialog.session-lock-shield[open]');
-      await expect(shield).toHaveCount(1);
-      await expect.poll(() => attempts).toBe(1);
-      await expect(privateEditor).toBeHidden();
+      const lockAttempts = await failFirstLockRequest(page);
+
+      await lockBtn.evaluate((btn: HTMLButtonElement) => btn.click());
+      const lockShield = page.locator('dialog.session-lock-shield[open]');
+      await expect(lockShield).toHaveCount(1);
+      await expect.poll(lockAttempts).toBe(1);
+      await expect(timeField).toBeHidden();
       await expect
         .poll(() => page.evaluate(() => sessionStorage.getItem('frameleaf:session-lock-pending')))
         .toBe('true');
 
       await page.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 3000 });
-      await expect.poll(() => attempts).toBe(2);
-      await expect.poll(() => lockStatuses).toContain(204);
+      await expect.poll(lockAttempts).toBe(2);
+      await expect.poll(() => recordedStatuses).toContain(204);
       await expect(page).toHaveURL(/\/photos(?:\?|$)/);
-      await expect(shield).toHaveCount(0);
-      await expect(privateEditor).toHaveCount(0);
-      await expect(nativeDialog).toHaveCount(0);
+      await expect(lockShield).toHaveCount(0);
+      await expect(timeField).toHaveCount(0);
+      await expect(injectedDialog).toHaveCount(0);
       await expect.poll(() => page.evaluate(() => sessionStorage.getItem('frameleaf:session-lock-pending'))).toBeNull();
     });
 
-    test('offers lock retry on the PIN prompt without a top bar', async ({ context, page }) => {
-      await utils.setAuthCookies(context, admin.accessToken);
+    test('renders lock retry shield on the PIN prompt page without a top navbar', async ({ context, page }) => {
+      await utils.setAuthCookies(context, owner.accessToken);
       await page.goto('/auth/pin-prompt');
       await page.evaluate(() => sessionStorage.setItem('frameleaf:session-lock-pending', 'true'));
-      let attempts = 0;
-      await page.route('**/api/auth/session/lock', async (route) => {
-        attempts++;
-        if (attempts === 1) {
-          await route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"offline"}' });
-        } else {
-          await route.continue();
-        }
-      });
+      const lockAttempts = await failFirstLockRequest(page);
+
       await page.reload();
-      await expect.poll(() => attempts).toBe(1);
+      await expect.poll(lockAttempts).toBe(1);
       await expect(page.locator('#dashboard-navbar')).toHaveCount(0);
       await expect(page.locator('dialog.session-lock-shield[open]')).toHaveCount(1);
 
       await page.getByRole('button', { name: 'Retry', exact: true }).click();
-      await expect.poll(() => attempts).toBe(2);
+      await expect.poll(lockAttempts).toBe(2);
       await expect(page.locator('dialog.session-lock-shield[open]')).toHaveCount(0);
-      // the PIN prompt is already a locked-only page: the lock settles in place, without a reload
       await expect(page).toHaveURL(/\/auth\/pin-prompt/);
       await expect.poll(() => page.evaluate(() => sessionStorage.getItem('frameleaf:session-lock-pending'))).toBeNull();
     });

@@ -1,28 +1,32 @@
-import { Column, CreateDateColumn, ForeignKeyColumn, Table, Unique } from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { PrimaryGeneratedUuidV7Column } from 'src/decorators.js';
+import * as sql from '@frameleaf/sql-tools';
+import * as schema from 'src/decorators.js';
 import { IntegrityReport } from 'src/enum.js';
 import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
-@Table('integrity_report')
-@Unique({ columns: ['type', 'path'] })
-export class IntegrityReportTable {
-  @PrimaryGeneratedUuidV7Column()
-  id!: Generated<string>;
+const TYPE_PATH_UNIQUE: sql.UniqueOptions = {
+  columns: ['type', 'path'],
+};
 
-  @Column()
+/** Frameleaf 1.4.0 storage integrity findings linking disk paths to asset or derived-file rows. */
+@sql.Table({ name: 'integrity_report' })
+@sql.Unique(TYPE_PATH_UNIQUE)
+export class IntegrityReportTable {
+  @schema.PrimaryGeneratedUuidV7Column()
+  id!: sql.Generated<string>;
+
+  @sql.Column({ type: 'character varying' })
   type!: IntegrityReport;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   path!: string;
 
-  @CreateDateColumn()
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: true })
+  @sql.ForeignKeyColumn(() => AssetTable, { nullable: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   assetId!: string | null;
 
-  @ForeignKeyColumn(() => AssetFileTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: true })
+  @sql.ForeignKeyColumn(() => AssetFileTable, { nullable: true, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
   fileAssetId!: string | null;
 }

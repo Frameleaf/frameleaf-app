@@ -8,35 +8,91 @@ import {
 } from '@frameleaf/sdk';
 import { Sync } from 'factory.ts';
 
-export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
+const buildNavigationPreferences = (): Pick<UserPreferencesResponseDto, 'sidebar' | 'topNav'> => ({
+  sidebar: {
+    allAlbums: true,
+    allShared: true,
+    albumsCount: 10,
+    archive: true,
+    automations: false,
+    create: true,
+    documents: true,
+    explore: true,
+    favorites: true,
+    feed: true,
+    libraryCare: false,
+    locked: true,
+    places: true,
+    recentAlbums: true,
+    recentAlbumsCount: 5,
+    sectionOrder: [SidebarSection.Shared, SidebarSection.Explore, SidebarSection.Albums],
+    sharedSpaces: true,
+    spacesCount: 5,
+    support: true,
+    tidy: true,
+    trash: true,
+  },
+  topNav: {
+    boards: true,
+    clients: false,
+    studio: true,
+  },
+});
+
+const buildLibraryPreferences = (): Pick<
+  UserPreferencesResponseDto,
+  'albums' | 'autoStack' | 'bestPhotos' | 'download' | 'folders' | 'ratings' | 'recentlyAdded' | 'tags' | 'trash'
+> => ({
   albums: {
-    defaultAssetOrder: AssetOrder.Desc,
-    showPartnerAlbums: true,
     cleanupBannerDismissed: false,
+    defaultAssetOrder: AssetOrder.Desc,
     pinned: [],
     pinnedCustomOrder: false,
+    showPartnerAlbums: true,
   },
-  cast: {
-    adminDisabled: false,
-    gCastEnabled: false,
+  autoStack: {
+    ask: false,
+    enabled: false,
+    filenameSuffixes: ['_edited', '-Edit', '-Enhanced-NR', '_HDR', '_PANO'],
+    preferSuffixOnTop: true,
+    rawJpeg: true,
+    rawJpegPrimary: 'jpeg',
+  },
+  bestPhotos: {
+    enabled: true,
+    sidebarWeb: true,
   },
   download: {
     archiveSize: 0,
     includeEmbeddedVideos: false,
     includeSidecar: true,
   },
-  emailNotifications: {
-    albumInvite: false,
-    albumUpdate: false,
-    enabled: false,
-  },
   folders: {
     enabled: false,
     sidebarWeb: false,
   },
-  memories: {
+  ratings: {
     enabled: false,
+  },
+  recentlyAdded: {
+    sidebarWeb: false,
+  },
+  tags: {
+    enabled: false,
+    sidebarWeb: false,
+  },
+  trash: {
+    reuploadUntil: '',
+  },
+});
+
+const buildDiscoveryPreferences = (): Pick<
+  UserPreferencesResponseDto,
+  'memories' | 'people' | 'pets' | 'privacy' | 'search' | 'sharedLinks'
+> => ({
+  memories: {
     duration: 5,
+    enabled: false,
     occasionRegion: 'auto',
     occasions: false,
     onThisDayPush: true,
@@ -47,17 +103,12 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
   },
   people: {
     enabled: false,
+    includeArchived: false,
     sidebarWeb: false,
     suggestInSpaces: false,
-    includeArchived: false,
   },
-  search: {
-    includeArchived: false,
-    classic: false,
-  },
-  display: {
-    dateFormat: DisplayDateFormat.Auto,
-    hourCycle: DisplayHourCycle.Auto,
+  pets: {
+    sidebarWeb: true,
   },
   privacy: {
     suppression: {
@@ -67,70 +118,46 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
       tagIds: [],
     },
   },
-  purchase: {
-    hideBuyButtonUntil: '',
-    showSupportBadge: false,
-  },
-  trash: {
-    reuploadUntil: '',
-  },
-  ratings: {
-    enabled: false,
-  },
-  autoStack: {
-    enabled: false,
-    ask: false,
-    rawJpeg: true,
-    rawJpegPrimary: 'jpeg',
-    filenameSuffixes: ['_edited', '-Edit', '-Enhanced-NR', '_HDR', '_PANO'],
-    preferSuffixOnTop: true,
+  search: {
+    classic: false,
+    includeArchived: false,
   },
   sharedLinks: {
     enabled: false,
     sidebarWeb: false,
   },
-  tags: {
+});
+
+const buildAccountPreferences = (): Pick<
+  UserPreferencesResponseDto,
+  'cast' | 'display' | 'emailNotifications' | 'lockedRulesRevealed' | 'purchase' | 'revision'
+> => ({
+  cast: {
+    adminDisabled: false,
+    gCastEnabled: false,
+  },
+  display: {
+    dateFormat: DisplayDateFormat.Auto,
+    hourCycle: DisplayHourCycle.Auto,
+  },
+  emailNotifications: {
+    albumInvite: false,
+    albumUpdate: false,
     enabled: false,
-    sidebarWeb: false,
   },
-  recentlyAdded: {
-    sidebarWeb: false,
-  },
-  pets: {
-    sidebarWeb: true,
-  },
-  bestPhotos: {
-    enabled: true,
-    sidebarWeb: true,
-  },
-  sidebar: {
-    favorites: true,
-    archive: true,
-    locked: true,
-    explore: true,
-    places: true,
-    documents: true,
-    libraryCare: false,
-    trash: true,
-    support: true,
-    allAlbums: true,
-    allShared: true,
-    sharedSpaces: true,
-    recentAlbums: true,
-    recentAlbumsCount: 5,
-    tidy: true,
-    create: true,
-    automations: false,
-    feed: true,
-    albumsCount: 10,
-    spacesCount: 5,
-    sectionOrder: [SidebarSection.Shared, SidebarSection.Explore, SidebarSection.Albums],
-  },
-  topNav: {
-    boards: true,
-    clients: false,
-    studio: true,
+  lockedRulesRevealed: true,
+  purchase: {
+    hideBuyButtonUntil: '',
+    showSupportBadge: false,
   },
   revision: 'revision-1',
-  lockedRulesRevealed: true,
 });
+
+const buildDefaultPreferences = (): UserPreferencesResponseDto => ({
+  ...buildLibraryPreferences(),
+  ...buildDiscoveryPreferences(),
+  ...buildNavigationPreferences(),
+  ...buildAccountPreferences(),
+});
+
+export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>(buildDefaultPreferences);

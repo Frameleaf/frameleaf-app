@@ -3,30 +3,26 @@ import { albumsSharedWith } from '$lib/frameleaf/album-directory';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
-import type { PageLoad } from './$types';
+import type { PageLoad as SharingRouteLoad } from './$types';
 
-export const load = (async ({ url, depends }) => {
-  await authenticate(url);
-  depends('spaces:data');
-  // Invitations are not memberships, so they are not in the tree: a shared
-  // space the recipient has not accepted is reachable only as a preview.
-  const [tree, partners, sharingWith, invitations] = await Promise.all([
+export const load: SharingRouteLoad = async (event) => {
+  await authenticate(event.url);
+  event.depends('spaces:data');
+
+  const [albumTree, incomingPartners, outgoingPartners, pendingInvites, translate] = await Promise.all([
     getAlbumTree({}),
     getPartners({ direction: PartnerDirection.SharedWith }),
-    // The other direction too: someone who only shares still sees their partner here (FL-1870).
     getPartners({ direction: PartnerDirection.SharedBy }),
     getSharedSpaceInvitations(),
+    getFormatter(),
   ]);
-  const $t = await getFormatter();
 
   return {
-    spaces: tree.spaces,
-    sharedAlbums: albumsSharedWith(tree, authManager.user.id),
-    partners,
-    sharingWith,
-    invitations,
-    meta: {
-      title: $t('frameleaf_spaces_title'),
-    },
+    spaces: albumTree.spaces,
+    sharedAlbums: albumsSharedWith(albumTree, authManager.user.id),
+    partners: incomingPartners,
+    sharingWith: outgoingPartners,
+    invitations: pendingInvites,
+    meta: { title: translate('frameleaf_spaces_title') },
   };
-}) satisfies PageLoad;
+};

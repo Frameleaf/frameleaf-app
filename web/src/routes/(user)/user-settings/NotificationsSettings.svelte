@@ -1,45 +1,36 @@
 <script lang="ts">
-  /**
-   * Notifications › Emails you receive (FL-368, after the approved prototype
-   * `settings-v2/server/notifications.jsx`; the preferences are FL-77's). One table, "Tell me about",
-   * with "In the app" (always: the bell cannot be turned off) and "By email" (the real switch).
-   *
-   * The fault this fixes: the switches used to read "Enabled" while this server's email was off,
-   * which is the default, so nothing was sent and the page did not say so. Now a notice says the
-   * server cannot send, the email switches are held (greyed, keeping the saved choice) and the way
-   * to set email up is offered to an administrator.
-   *
-   * Turning "Send me emails" off also turns the two kinds off, as before. Changes wait for the Save bar.
-   */
+  import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import Tell, { type TellRow } from '$lib/components/frameleaf/settings/kit/Tell.svelte';
-  import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
   import { SECTION_KEYS } from '$lib/frameleaf/account-preferences';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { t } from 'svelte-i18n';
 
-  const store = createOwnPreferencesDraft(SECTION_KEYS.notifications);
-  const draft = $derived(store.draft);
+  type EmailCategoryKey = `emailNotifications.${'albumInvite' | 'albumUpdate' | 'newSignIn'}`;
 
-  /** Whether this server sends email at all (the server's email delivery switch). */
-  const serverSends = $derived(featureFlagsManager.value.email);
-  const mine = $derived(draft['emailNotifications.enabled']);
-
-  const emailed = new Map<string, `emailNotifications.${'albumInvite' | 'albumUpdate' | 'newSignIn'}`>([
+  const EMAIL_PREF_BY_ROW = new Map<string, EmailCategoryKey>([
     ['shares', 'emailNotifications.albumInvite'],
     ['updates', 'emailNotifications.albumUpdate'],
     ['newSignIn', 'emailNotifications.newSignIn'],
   ]);
-  const rows = $derived<TellRow[]>([
+
+  const prefs = createOwnPreferencesDraft(SECTION_KEYS.notifications);
+  const current = $derived(prefs.draft);
+
+  const serverEmailEnabled = $derived(featureFlagsManager.value.email);
+  const userEmailEnabled = $derived(current['emailNotifications.enabled']);
+  const userHasEmailAddress = $derived(Boolean(authManager.user.email));
+
+  const notificationRows = $derived<TellRow[]>([
     { id: 'shares', label: $t('frameleaf_notify_yours_shares'), help: $t('frameleaf_notify_yours_shares_help') },
     { id: 'updates', label: $t('frameleaf_notify_yours_updates'), help: $t('frameleaf_notify_yours_updates_help') },
     {
@@ -52,9 +43,9 @@
   ]);
 </script>
 
-<OwnPreferencesForm {store}>
+<OwnPreferencesForm store={prefs}>
   <KitPage>
-    {#if !serverSends}
+    {#if !serverEmailEnabled}
       <Notice tone="warn" title={$t('frameleaf_notify_yours_cannot_send')}>
         {authManager.user.isAdmin
           ? $t('frameleaf_notify_yours_cannot_send_admin')
@@ -69,20 +60,19 @@
       </Notice>
     {/if}
 
-    {@const hasEmail = !!authManager.user.email}
     <Section title={$t('frameleaf_notify_yours_email')}>
       <Row
         label={$t('frameleaf_notify_yours_send')}
-        help={hasEmail
+        help={userHasEmailAddress
           ? $t('frameleaf_notify_yours_send_help', { values: { email: authManager.user.email } })
           : $t('frameleaf_notify_yours_no_email_help')}
         link={{ text: $t('frameleaf_notify_yours_change_address'), href: commandCenterUrl('preferences', 'account') }}
       >
         <Switch
           label={$t('frameleaf_notify_yours_send')}
-          checked={hasEmail && mine}
-          held={!serverSends || !hasEmail}
-          onChange={(value) => store.setEmailNotifications(value)}
+          checked={userHasEmailAddress && userEmailEnabled}
+          held={!serverEmailEnabled || !userHasEmailAddress}
+          onChange={(val) => prefs.setEmailNotifications(val)}
         />
       </Row>
     </Section>
@@ -91,18 +81,18 @@
       <Tell
         heading={$t('frameleaf_notify_yours_tell')}
         columns={[$t('frameleaf_notify_yours_in_app'), $t('frameleaf_notify_yours_by_email')]}
-        {rows}
+        rows={notificationRows}
       >
-        {#snippet cell(row, column)}
-          {@const key = emailed.get(row.id)}
-          {#if column === 0}
+        {#snippet cell(row, colIndex)}
+          {@const prefKey = EMAIL_PREF_BY_ROW.get(row.id)}
+          {#if colIndex === 0}
             {row.id === 'newSignIn' ? '—' : $t('frameleaf_notify_yours_always')}
-          {:else if key}
+          {:else if prefKey}
             <Switch
               label={$t('frameleaf_notify_yours_email_label', { values: { kind: row.label } })}
-              checked={draft[key]}
-              held={!serverSends || !mine}
-              onChange={(value) => store.set(key, value)}
+              checked={current[prefKey]}
+              held={!serverEmailEnabled || !userEmailEnabled}
+              onChange={(val) => prefs.set(prefKey, val)}
             />
           {:else}
             {$t('frameleaf_notify_yours_app_only')}

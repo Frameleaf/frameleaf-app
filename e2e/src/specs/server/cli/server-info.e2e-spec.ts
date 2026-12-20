@@ -1,16 +1,18 @@
 import { immichCli, utils } from 'src/utils.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-describe(`immich server-info`, () => {
+describe('CLI server-info', () => {
   beforeAll(async () => {
     await utils.resetDatabase();
-    const admin = await utils.adminSetup();
-    await utils.cliLogin(admin.accessToken);
+    const adminAccount = await utils.adminSetup();
+    await utils.cliLogin(adminAccount.accessToken);
   });
 
-  it('should return the server info', async () => {
-    const { stderr, stdout, exitCode } = await immichCli(['server-info']);
-    expect(stdout.split('\n')).toEqual([
+  it('prints server details, supported formats, and zeroed statistics', async () => {
+    const result = await immichCli(['server-info']);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout.split('\n')).toEqual([
       expect.stringContaining('Server Info (via admin@example.com'),
       '  Url: http://127.0.0.1:2285/api',
       expect.stringContaining('Version:'),
@@ -22,7 +24,5 @@ describe(`immich server-info`, () => {
       '    Videos: 0',
       '    Total: 0',
     ]);
-    expect(stderr).toBe('');
-    expect(exitCode).toBe(0);
   });
 });

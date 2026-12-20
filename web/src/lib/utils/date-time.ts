@@ -8,30 +8,25 @@ export function parseUtcDate(date: string) {
   return DateTime.fromISO(date, { zone: 'UTC' }).toUTC();
 }
 
-const getDateRange = (startTimestamp: string, endTimestamp: string, format: 'short' | 'long') => {
-  const userLocale = get(locale);
-  const startDate = DateTime.fromISO(startTimestamp).setZone('UTC');
-  const endDate = DateTime.fromISO(endTimestamp).setZone('UTC');
+const formatUtcDateSpan = (startIso: string, endIso: string, style: 'short' | 'long'): string => {
+  const activeLocale = get(locale);
+  const from = DateTime.fromISO(startIso).setZone('UTC');
+  const to = DateTime.fromISO(endIso).setZone('UTC');
 
-  if (startDate.year === endDate.year && startDate.month === endDate.month && format === 'short') {
-    return formatLuxon(endDate.setLocale(userLocale), { month: 'long', year: 'numeric' });
+  if (style === 'short' && from.year === to.year && from.month === to.month) {
+    return formatLuxon(to.setLocale(activeLocale), { month: 'long', year: 'numeric' });
   }
-  // FL-1805: the person's date order applies to a range that shows days.
-  return formatDateRange(
-    startDate.toJSDate(),
-    endDate.toJSDate(),
-    format === 'short' ? dateFormats.albumShort : dateFormats.album,
-    userLocale,
-  );
+
+  const formatOptions = style === 'short' ? dateFormats.albumShort : dateFormats.album;
+  return formatDateRange(from.toJSDate(), to.toJSDate(), formatOptions, activeLocale);
 };
 
 /**
- * Get localized date range in short format like 'Oct – Nov 2026', with full month if start and end are the same: 'October 2026'.
- * Timestamps are expected to be date-only in UTC.
+ * Formats a UTC date-only span compactly (e.g. 'Oct – Nov 2026', or 'October 2026' within one month).
  */
-export const getShortDateRange = (start: string, end: string) => getDateRange(start, end, 'short');
+export const getShortDateRange = (start: string, end: string): string => formatUtcDateSpan(start, end, 'short');
 
 /**
- * Get localized date range in long format. Timestamps are expected to be date-only in UTC.
+ * Formats a localized full UTC date-only span for album headers and cards.
  */
-export const getAlbumDateRange = (start: string, end: string) => getDateRange(start, end, 'long');
+export const getAlbumDateRange = (start: string, end: string): string => formatUtcDateSpan(start, end, 'long');

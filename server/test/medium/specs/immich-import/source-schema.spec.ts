@@ -12,7 +12,7 @@ describe('frozen Immich structural catalog on PostgreSQL', () => {
   let admin: ReturnType<typeof postgres>;
   let connection: ReturnType<typeof connectImportDatabase>;
   beforeAll(async () => {
-    const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     url.pathname = '/postgres';
     admin = postgres(url.href, { max: 1, onnotice: () => {} });
     await admin.unsafe(`CREATE DATABASE "${name}"`);

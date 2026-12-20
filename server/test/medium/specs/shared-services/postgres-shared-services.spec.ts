@@ -31,7 +31,7 @@ describe('PostgreSQL shared services', () => {
   let child: ChildProcess | undefined;
 
   beforeAll(async () => {
-    const template = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const template = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     const templateName = template.pathname.slice(1);
     // Identifiers are generated here; the template name comes from the fixed hosted test bootstrap.
     expect(templateName).toMatch(/^[a-zA-Z0-9_]+$/);

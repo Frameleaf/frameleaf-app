@@ -1,277 +1,162 @@
 import { getAssetOcr } from '@frameleaf/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
-import { ocrManager, type OcrBoundingBox } from '$lib/stores/ocr.svelte';
+import { assetCacheManager as ocrCache } from '$lib/managers/AssetCacheManager.svelte';
+import { ocrManager as store, type OcrBoundingBox } from '$lib/stores/ocr.svelte';
+import { deferredPromise } from '@test-data/deferred';
 
-// Mock the SDK
-vi.mock('@frameleaf/sdk', () => ({
-  getAssetInfo: vi.fn(),
-  getAssetOcr: vi.fn(),
-  getFaces: vi.fn(),
-}));
+vi.mock('@frameleaf/sdk', () => ({ getAssetInfo: vi.fn(), getAssetOcr: vi.fn(), getFaces: vi.fn() }));
 
-const createMockOcrData = (overrides?: Partial<OcrBoundingBox>): OcrBoundingBox[] => [
-  {
-    id: '1',
-    assetId: 'asset-123',
-    x1: 0,
-    y1: 0,
-    x2: 100,
-    y2: 0,
-    x3: 100,
-    y3: 50,
-    x4: 0,
-    y4: 50,
-    boxScore: 0.95,
-    textScore: 0.98,
-    text: 'Hello World',
-    ...overrides,
-  },
-];
+const sampleBox = (patch?: Partial<OcrBoundingBox>): OcrBoundingBox => ({
+  id: '1',
+  assetId: 'asset-123',
+  x1: 0,
+  y1: 0,
+  x2: 100,
+  y2: 0,
+  x3: 100,
+  y3: 50,
+  x4: 0,
+  y4: 50,
+  boxScore: 0.95,
+  textScore: 0.98,
+  text: 'Hello World',
+  ...patch,
+});
 
-describe('OcrManager', () => {
-  beforeEach(() => {
-    // Reset the singleton state before each test
-    ocrManager.clear();
-    assetCacheManager.clearOcrCache();
-    vi.clearAllMocks();
+const loadForAsset = async (assetId: string, boxes: OcrBoundingBox[]) => {
+  vi.mocked(getAssetOcr).mockResolvedValue(boxes);
+  await store.getAssetOcr(assetId);
+  return boxes;
+};
+
+const resetOcrState = () => {
+  vi.clearAllMocks();
+  ocrCache.clearOcrCache();
+  store.clear();
+};
+
+describe('ocrManager core behavior', () => {
+  beforeEach(resetOcrState);
+
+  it('starts empty with overlay disabled and hasOcrData false', () => {
+    expect(store.data).toEqual([]);
+    expect(store.showOverlay).toBe(false);
+    expect(store.hasOcrData).toBe(false);
   });
 
-  describe('initial state', () => {
-    it('should initialize with empty data', () => {
-      expect(ocrManager.data).toEqual([]);
-    });
-
-    it('should initialize with showOverlay as false', () => {
-      expect(ocrManager.showOverlay).toBe(false);
-    });
-
-    it('should initialize with hasOcrData as false', () => {
-      expect(ocrManager.hasOcrData).toBe(false);
-    });
+  it('loads bounding boxes from the API and marks hasOcrData true', async () => {
+    const boxes = await loadForAsset('asset-123', [sampleBox()]);
+    expect(getAssetOcr).toHaveBeenCalledWith({ id: 'asset-123' });
+    expect(store.data).toEqual(boxes);
+    expect(store.hasOcrData).toBe(true);
   });
 
-  describe('getAssetOcr', () => {
-    it('should load OCR data for an asset', async () => {
-      const mockData = createMockOcrData();
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-
-      await ocrManager.getAssetOcr('asset-123');
-
-      expect(getAssetOcr).toHaveBeenCalledWith({ id: 'asset-123' });
-      expect(ocrManager.data).toEqual(mockData);
-      expect(ocrManager.hasOcrData).toBe(true);
-    });
-
-    it('should handle empty OCR data', async () => {
-      vi.mocked(getAssetOcr).mockResolvedValue([]);
-
-      await ocrManager.getAssetOcr('asset-456');
-
-      expect(ocrManager.data).toEqual([]);
-      expect(ocrManager.hasOcrData).toBe(false);
-    });
-
-    it('should reset the loader when previously cleared', async () => {
-      const mockData = createMockOcrData();
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-
-      // First clear
-      ocrManager.clear();
-      expect(ocrManager.data).toEqual([]);
-
-      // Then load new data
-      await ocrManager.getAssetOcr('asset-789');
-
-      expect(ocrManager.data).toEqual(mockData);
-      expect(ocrManager.hasOcrData).toBe(true);
-    });
-
-    it('should handle concurrent requests safely', async () => {
-      const firstData = createMockOcrData({ id: '1', text: 'First' });
-      const secondData = createMockOcrData({ id: '2', text: 'Second' });
-
-      vi.mocked(getAssetOcr)
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              setTimeout(() => resolve(firstData), 100);
-            }),
-        )
-        .mockResolvedValueOnce(secondData);
-
-      // Start first request
-      const promise1 = ocrManager.getAssetOcr('asset-1');
-      // Start second request immediately (should wait for first to complete)
-      const promise2 = ocrManager.getAssetOcr('asset-2');
-
-      await Promise.all([promise1, promise2]);
-
-      // Concurrent reads share the first request until the store is cleared.
-      // The data should be from the first request that completed
-      expect(ocrManager.data).toEqual(firstData);
-    });
-
-    it('should handle errors gracefully', async () => {
-      const error = new Error('Network error');
-      vi.mocked(getAssetOcr).mockRejectedValue(error);
-
-      // OCR read errors are handled by the store.
-      await expect(ocrManager.getAssetOcr('asset-error')).resolves.not.toThrow();
-    });
+  it('keeps hasOcrData false when the API returns no boxes', async () => {
+    await loadForAsset('asset-456', []);
+    expect(store.data).toEqual([]);
+    expect(store.hasOcrData).toBe(false);
   });
 
-  describe('clear', () => {
-    it('should clear OCR data', async () => {
-      const mockData = createMockOcrData({ text: 'Test' });
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-      await ocrManager.getAssetOcr('asset-123');
-
-      ocrManager.clear();
-
-      expect(ocrManager.data).toEqual([]);
-      expect(ocrManager.hasOcrData).toBe(false);
-    });
-
-    it('should reset showOverlay to false', () => {
-      ocrManager.showOverlay = true;
-
-      ocrManager.clear();
-
-      expect(ocrManager.showOverlay).toBe(false);
-    });
-
-    it('should mark as cleared for next load', async () => {
-      const mockData = createMockOcrData({ text: 'Test' });
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-
-      ocrManager.clear();
-      await ocrManager.getAssetOcr('asset-123');
-
-      // Should successfully load after clear
-      expect(ocrManager.data).toEqual(mockData);
-    });
+  it('reloads cleanly after an explicit clear', async () => {
+    store.clear();
+    expect(store.data).toEqual([]);
+    const boxes = await loadForAsset('asset-789', [sampleBox()]);
+    expect(store.data).toEqual(boxes);
+    expect(store.hasOcrData).toBe(true);
   });
 
-  describe('toggleOcrBoundingBox', () => {
-    it('should toggle showOverlay from false to true', () => {
-      expect(ocrManager.showOverlay).toBe(false);
-
-      ocrManager.toggleOcrBoundingBox();
-
-      expect(ocrManager.showOverlay).toBe(true);
-    });
-
-    it('should toggle showOverlay from true to false', () => {
-      ocrManager.showOverlay = true;
-
-      ocrManager.toggleOcrBoundingBox();
-
-      expect(ocrManager.showOverlay).toBe(false);
-    });
-
-    it('should toggle multiple times', () => {
-      ocrManager.toggleOcrBoundingBox();
-      expect(ocrManager.showOverlay).toBe(true);
-
-      ocrManager.toggleOcrBoundingBox();
-      expect(ocrManager.showOverlay).toBe(false);
-
-      ocrManager.toggleOcrBoundingBox();
-      expect(ocrManager.showOverlay).toBe(true);
-    });
+  it('deduplicates concurrent loads to the in-flight request', async () => {
+    const firstBoxes = [sampleBox({ id: '1', text: 'First' })];
+    const secondBoxes = [sampleBox({ id: '2', text: 'Second' })];
+    const pending = deferredPromise<OcrBoundingBox[]>();
+    vi.mocked(getAssetOcr).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(secondBoxes);
+    const req1 = store.getAssetOcr('asset-1');
+    const req2 = store.getAssetOcr('asset-2');
+    pending.resolve(firstBoxes);
+    await Promise.all([req1, req2]);
+    // Concurrent reads share the first request until the store is cleared.
+    expect(store.data).toEqual(firstBoxes);
   });
 
-  describe('hasOcrData derived state', () => {
-    it('should be false when data is empty', () => {
-      expect(ocrManager.hasOcrData).toBe(false);
-    });
-
-    it('should be true when data is present', async () => {
-      const mockData = createMockOcrData({ text: 'Test' });
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-      await ocrManager.getAssetOcr('asset-123');
-
-      expect(ocrManager.hasOcrData).toBe(true);
-    });
-
-    it('should update when data is cleared', async () => {
-      const mockData = createMockOcrData({ text: 'Test' });
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-      await ocrManager.getAssetOcr('asset-123');
-      expect(ocrManager.hasOcrData).toBe(true);
-
-      ocrManager.clear();
-      expect(ocrManager.hasOcrData).toBe(false);
-    });
+  it('handles failed OCR reads without rejecting callers', async () => {
+    vi.mocked(getAssetOcr).mockRejectedValue(new Error('Network error'));
+    // OCR read errors are handled by the store.
+    await expect(store.getAssetOcr('asset-error')).resolves.toBeUndefined();
   });
 
-  describe('data immutability', () => {
-    it('should return the same reference when data does not change', () => {
-      const firstReference = ocrManager.data;
-      const secondReference = ocrManager.data;
-
-      expect(firstReference).toBe(secondReference);
-    });
-
-    it('should return a new reference when data changes', async () => {
-      const firstReference = ocrManager.data;
-      const mockData = createMockOcrData({ text: 'Test' });
-
-      vi.mocked(getAssetOcr).mockResolvedValue(mockData);
-      await ocrManager.getAssetOcr('asset-123');
-
-      const secondReference = ocrManager.data;
-
-      expect(firstReference).not.toBe(secondReference);
-    });
+  it('clears boxes, hides overlay, and permits subsequent loads', async () => {
+    const first = await loadForAsset('asset-123', [sampleBox({ text: 'Test' })]);
+    store.showOverlay = true;
+    expect(store.hasOcrData).toBe(true);
+    store.clear();
+    expect(store.data).toEqual([]);
+    expect(store.hasOcrData).toBe(false);
+    expect(store.showOverlay).toBe(false);
+    await loadForAsset('asset-123', first);
+    expect(store.data).toEqual(first);
   });
 
-  describe('document text (FL-63)', () => {
-    afterEach(() => {
-      ocrManager.setDocumentText(null);
-    });
+  it('toggles showOverlay repeatedly between false and true', () => {
+    expect(store.showOverlay).toBe(false);
+    for (const expected of [true, false, true]) {
+      store.toggleOcrBoundingBox();
+      expect(store.showOverlay).toBe(expected);
+    }
+  });
 
-    it('draws the owner’s corrections and leaves dismissed lines out', async () => {
-      vi.mocked(getAssetOcr).mockResolvedValue([
-        ...createMockOcrData({ id: 'corrected', text: 'T0TAL' }),
-        ...createMockOcrData({ id: 'dismissed', text: 'noise' }),
-        ...createMockOcrData({ id: 'untouched', text: 'Lake Agnes' }),
-      ]);
-      await ocrManager.getAssetOcr('asset-123');
+  it('preserves data reference identity until new data is loaded', async () => {
+    const before = store.data;
+    expect(store.data).toBe(before);
+    await loadForAsset('asset-123', [sampleBox({ text: 'Test' })]);
+    expect(store.data).not.toBe(before);
+  });
+});
 
-      ocrManager.setDocumentText({
-        assetId: 'asset-123',
-        overrides: new Map<string, string | null>([
-          ['corrected', 'TOTAL'],
-          ['dismissed', null],
-        ]),
-      });
+describe('document text (FL-63)', () => {
+  beforeEach(resetOcrState);
+  afterEach(() => {
+    store.setDocumentText(null);
+  });
 
-      expect(ocrManager.data.map((box) => [box.id, box.text])).toEqual([
+  it('draws the owner’s corrections and leaves dismissed lines out', async () => {
+    vi.mocked(getAssetOcr).mockResolvedValue([
+      sampleBox({ id: 'corrected', text: 'T0TAL' }),
+      sampleBox({ id: 'dismissed', text: 'noise' }),
+      sampleBox({ id: 'untouched', text: 'Lake Agnes' }),
+    ]);
+    await store.getAssetOcr('asset-123');
+
+    store.setDocumentText({
+      assetId: 'asset-123',
+      overrides: new Map<string, string | null>([
         ['corrected', 'TOTAL'],
-        ['untouched', 'Lake Agnes'],
-      ]);
-      expect(ocrManager.hasOcrData).toBe(true);
+        ['dismissed', null],
+      ]),
     });
 
-    it('never applies one photo’s decisions to another photo', async () => {
-      vi.mocked(getAssetOcr).mockResolvedValue(createMockOcrData({ id: 'line', text: 'Visible' }));
-      await ocrManager.getAssetOcr('asset-123');
+    expect(store.data.map((box) => [box.id, box.text])).toEqual([
+      ['corrected', 'TOTAL'],
+      ['untouched', 'Lake Agnes'],
+    ]);
+    expect(store.hasOcrData).toBe(true);
+  });
 
-      ocrManager.setDocumentText({ assetId: 'other-asset', overrides: new Map([['line', null]]) });
+  it('never applies one photo’s decisions to another photo', async () => {
+    vi.mocked(getAssetOcr).mockResolvedValue([sampleBox({ id: 'line', text: 'Visible' })]);
+    await store.getAssetOcr('asset-123');
 
-      expect(ocrManager.data.map((box) => box.text)).toEqual(['Visible']);
-    });
+    store.setDocumentText({ assetId: 'other-asset', overrides: new Map([['line', null]]) });
 
-    it('points at one region of one photo and forgets it when cleared', () => {
-      ocrManager.setHighlight('asset-123', { x1: 0.1, y1: 0.1, x2: 0.4, y2: 0.1, x3: 0.4, y3: 0.2, x4: 0.1, y4: 0.2 });
+    expect(store.data.map((box) => box.text)).toEqual(['Visible']);
+  });
 
-      expect(ocrManager.highlight).toMatchObject({ assetId: 'asset-123', x1: 0.1, y3: 0.2 });
+  it('points at one region of one photo and forgets it when cleared', () => {
+    store.setHighlight('asset-123', { x1: 0.1, y1: 0.1, x2: 0.4, y2: 0.1, x3: 0.4, y3: 0.2, x4: 0.1, y4: 0.2 });
 
-      ocrManager.clear();
+    expect(store.highlight).toMatchObject({ assetId: 'asset-123', x1: 0.1, y3: 0.2 });
 
-      expect(ocrManager.highlight).toBeNull();
-    });
+    store.clear();
+
+    expect(store.highlight).toBeNull();
   });
 });

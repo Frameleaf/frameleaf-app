@@ -2,8 +2,8 @@
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import AppCard from '$lib/components/frameleaf/AppCard.svelte';
-  import UploadCover from '$lib/components/frameleaf/DragDropUploadOverlay.svelte';
   import GetCloudHost from '$lib/components/frameleaf/cloud/GetCloudHost.svelte';
+  import DragDropUploadOverlay from '$lib/components/frameleaf/DragDropUploadOverlay.svelte';
   import { provideUserShell } from '$lib/components/layouts/user-shell.svelte';
   import UserShell from '$lib/components/layouts/UserShell.svelte';
   import { arrivedFromSetup, offerNextSteps } from '$lib/components/timeline/next-steps.svelte';
@@ -16,94 +16,80 @@
   import { toastManager } from '@frameleaf/ui';
   import { onMount, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
-  interface Props {
-    children?: Snippet;
+
+  const { children }: { children?: Snippet } = $props();
+
+  createDropUploadContext();
+  const userShell = provideUserShell();
+
+  function flushMissingItemNotice(): void {
+    if (!missingItemNotice.due) {
+      return;
+    }
+    missingItemNotice.due = false;
+    toastManager.warning($t('frameleaf_viewer_item_unavailable'));
   }
 
-  let { children }: Props = $props();
-  createDropUploadContext();
-  // FL-1796: the top bar and the library rail are drawn here, once, for whichever page asks for them.
-  const shell = provideUserShell();
+  onMount(() => {
+    flushMissingItemNotice();
+  });
 
-  const sayMissingItem = () => {
-    if (missingItemNotice.due) {
-      missingItemNotice.due = false;
-      toastManager.warning($t('frameleaf_viewer_item_unavailable'));
-    }
-  };
-  // A link opened in a new tab: the library rewrites its address as it starts, so `afterNavigate` may not run.
-  onMount(sayMissingItem);
+  afterNavigate((navigation) => {
+    flushMissingItemNotice();
 
-  // First-run setup hands off into the app: the administrator who arrives that way is offered the
-  // library's one-time "Next steps" card (LibraryNextSteps), wherever setup sent them first.
-  afterNavigate(({ from }) => {
-    sayMissingItem();
-    if (arrivedFromSetup(from) && authManager.authenticated && authManager.user.isAdmin) {
+    if (arrivedFromSetup(navigation.from) && authManager.authenticated && authManager.user.isAdmin) {
       offerNextSteps(authManager.user.id);
     }
-    // The rail used to be rebuilt with each page, which closed the phone menu; it still closes.
+
     if (sidebarStore.isOpen && !mediaQueryManager.isFullSidebar) {
       sidebarStore.reset();
     }
   });
 
-  // $page.data.asset is loaded by route specific +page.ts loaders if that
-  // route contains the assetId path.
-  //
-  // Without one, the viewer closes only when the navigation leaves the page or the asset its route
-  // loaded. A page that opens the viewer itself on the same route (Command Center utilities and Trash
-  // step through `?assetId=`) keeps it open: closing it on every step remounted the viewer, and a key
-  // pressed in between reached the page behind it instead (the duplicate review took an ArrowRight
-  // meant for the viewer as "next group").
-  let previous: { routeId: string | null; hadAsset: boolean } | undefined;
+  let lastViewerRoute: { routeId: string | null; hadRouteAsset: boolean } | undefined;
+
   $effect.pre(() => {
-    const routeId = page.route.id;
-    const routeAsset = page.data.asset;
-    if (routeAsset) {
-      assetViewerManager.setAsset(routeAsset);
-    } else if (!previous || previous.routeId !== routeId || previous.hadAsset) {
+    const activeRouteId = page.route.id;
+    const loadedAsset = page.data.asset;
+
+    if (loadedAsset) {
+      assetViewerManager.setAsset(loadedAsset);
+    } else if (!lastViewerRoute || lastViewerRoute.routeId !== activeRouteId || lastViewerRoute.hadRouteAsset) {
       assetViewerManager.showAssetViewer(false);
     }
-    previous = { routeId, hadAsset: !!routeAsset };
-    const asset = page.url.searchParams.get('at');
-    assetViewerManager.gridScrollTarget = { at: asset };
+
+    lastViewerRoute = { routeId: activeRouteId, hadRouteAsset: Boolean(loadedAsset) };
+    assetViewerManager.gridScrollTarget = { at: page.url.searchParams.get('at') };
   });
-  const isPublicShare = $derived(
-    page.route.id?.startsWith('/(user)/share/') || page.route.id?.startsWith('/(user)/s/'),
-  );
+
+  const isShareRoute = $derived.by(() => {
+    const id = page.route.id;
+    return Boolean(id && (id.startsWith('/(user)/share/') || id.startsWith('/(user)/s/')));
+  });
+
+  const viewerOpen = $derived(assetViewerManager.isViewing);
 </script>
 
-<div
-  class:viewer-hidden={assetViewerManager.isViewing}
-  inert={assetViewerManager.isViewing}
-  aria-hidden={assetViewerManager.isViewing || undefined}
->
-  <!-- FL-851: a waiting request from your legacy contact is said on every page until it is decided (never on public shared links). -->
-  {#if authManager.authenticated && !isPublicShare}
-    {#await import('$lib/components/frameleaf/LegacyClaimBanner.svelte') then { default: LegacyClaimBanner }}
-      <LegacyClaimBanner />
+<div class:shell-obscured={viewerOpen} inert={viewerOpen} aria-hidden={viewerOpen || undefined}>
+  {#if authManager.authenticated && !isShareRoute}
+    {#await import('$lib/components/frameleaf/LegacyClaimBanner.svelte') then module}
+      <module.default />
     {/await}
   {/if}
-  <UserShell page={shell.current}>
+  <UserShell page={userShell.current}>
     {@render children?.()}
   </UserShell>
 </div>
-<UploadCover />
-<!-- The phone "Get the app" sheet: it opens only on the Photos library (rules in app-card.ts). -->
+<DragDropUploadOverlay />
 <AppCard />
-<!-- FL-544: the Get Frameleaf Cloud sheet, opened from any cloud gate. -->
 <GetCloudHost />
 
 <style>
   :root {
     overscroll-behavior: none;
   }
-  /*
-   * Keep the underlying page's layout and scroll offsets intact while the viewer is open:
-   * `display: none` resets `scrollTop` to 0 on every inner scroll container and tears down
-   * virtualized grid geometry, breaking both scroll position and the return view transition.
-   */
-  .viewer-hidden {
+
+  .shell-obscured {
     visibility: hidden;
     pointer-events: none;
   }

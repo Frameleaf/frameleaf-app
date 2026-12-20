@@ -1,108 +1,85 @@
-from typing import Any
+"""Model factory and dependency lookup for Frameleaf ML tasks."""
+
+from __future__ import annotations
+
+import importlib
+from typing import Any, cast
 
 from frameleaf_ml.models.base import InferenceModel
 from frameleaf_ml.models.clip.textual import MClipTextualEncoder, OpenClipTextualEncoder
 from frameleaf_ml.models.clip.visual import OpenClipVisualEncoder
+from frameleaf_ml.models.constants import get_model_source
+from frameleaf_ml.models.facial_recognition.detection import FaceDetector
+from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker
+from frameleaf_ml.models.facial_recognition.recognition import FaceRecognizer
 from frameleaf_ml.models.image_description import ImageDescriptionModel
 from frameleaf_ml.models.nsfw_detection import NsfwDetectionModel
 from frameleaf_ml.models.ocr.detection import TextDetector
 from frameleaf_ml.models.ocr.recognition import TextRecognizer
 from frameleaf_ml.schemas import ModelSource, ModelTask, ModelType
 
-from .constants import get_model_source
-from .facial_recognition.detection import FaceDetector
-from .facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker
-from .facial_recognition.recognition import FaceRecognizer
+# Optional/heavy models are imported lazily so basic CPU/ONNX workers keep startup fast and lean.
+_LAZY_MODEL_ROUTES: dict[tuple[str, str], tuple[str, str]] = {
+    (ModelTask.SEMANTIC_MASK, ModelType.VISUAL): ("frameleaf_ml.models.semantic_mask", "SemanticMaskModel"),
+    (ModelTask.SEMANTIC_MASK, ModelType.SEGMENTATION): ("frameleaf_ml.models.semantic_mask", "SemanticMaskModel"),
+    (ModelTask.SUBJECT_MATTE, ModelType.VISUAL): ("frameleaf_ml.models.subject_matte", "SubjectMatteModel"),
+    (ModelTask.SUBJECT_MATTE, ModelType.SEGMENTATION): ("frameleaf_ml.models.subject_matte", "SubjectMatteModel"),
+    (ModelTask.INPAINT, ModelType.VISUAL): ("frameleaf_ml.models.inpaint", "InpaintModel"),
+    (ModelTask.GENERATIVE_EDIT, ModelType.VISUAL): ("frameleaf_ml.models.generative_edit", "GenerativeEditModel"),
+    (ModelTask.GENERATIVE_EDIT, ModelType.GENERATION): ("frameleaf_ml.models.generative_edit", "GenerativeEditModel"),
+    (ModelTask.SCAN_SPLIT, ModelType.VISUAL): ("frameleaf_ml.models.scan_split", "ScanSplitModel"),
+    (ModelTask.SCAN_SPLIT, ModelType.SPLIT): ("frameleaf_ml.models.scan_split", "ScanSplitModel"),
+    (ModelTask.PET_RECOGNITION, ModelType.DETECTION): ("frameleaf_ml.models.pet_recognition", "PetDetector"),
+    (ModelTask.ANIMAL_DETECT, ModelType.DETECTION): ("frameleaf_ml.models.pet_recognition", "PetDetector"),
+    (ModelTask.PET_RECOGNITION, ModelType.RECOGNITION): ("frameleaf_ml.models.pet_recognition", "PetEmbedder"),
+    (ModelTask.ANIMAL_EMBED, ModelType.EMBEDDING): ("frameleaf_ml.models.pet_recognition", "PetEmbedder"),
+    (ModelTask.ANIMAL_EMBED, ModelType.RECOGNITION): ("frameleaf_ml.models.pet_recognition", "PetEmbedder"),
+    (ModelTask.TRANSCRIBE, ModelType.AUDIO): ("frameleaf_ml.models.transcribe", "TranscribeModel"),
+    (ModelTask.SPEECH_TRANSCRIBE, ModelType.AUDIO): ("frameleaf_ml.models.transcribe", "TranscribeModel"),
+    (ModelTask.MUSIC, ModelType.AUDIO): ("frameleaf_ml.models.musicgen", "MusicGenModel"),
+    (ModelTask.MUSIC_GEN, ModelType.AUDIO): ("frameleaf_ml.models.musicgen", "MusicGenModel"),
+    (ModelTask.MUSIC_GEN, ModelType.GENERATION): ("frameleaf_ml.models.musicgen", "MusicGenModel"),
+    (ModelTask.VOICE_CLEANUP, ModelType.AUDIO): ("frameleaf_ml.models.voice_cleanup", "VoiceCleanupModel"),
+    (ModelTask.TRANSLATE, ModelType.TEXTUAL): ("frameleaf_ml.models.translate", "TranslateModel"),
+    (ModelTask.SPEECH_TRANSLATE, ModelType.TEXTUAL): ("frameleaf_ml.models.translate", "TranslateModel"),
+    (ModelTask.SPEECH_TRANSLATE, ModelType.TRANSLATION): ("frameleaf_ml.models.translate", "TranslateModel"),
+    (ModelTask.ASSISTANT_PLAN, ModelType.TEXTUAL): ("frameleaf_ml.models.assistant_planner", "AssistantPlannerModel"),
+    (ModelTask.ASSISTANT_PLAN, ModelType.PLANNING): ("frameleaf_ml.models.assistant_planner", "AssistantPlannerModel"),
+}
 
 
 def get_model_class(model_name: str, model_type: ModelType, model_task: ModelTask) -> type[InferenceModel]:
-    if (
-        model_task == ModelTask.FACIAL_RECOGNITION and model_type == ModelType.DETECTION and model_name == LANDMARK_REPO
-    ) or (model_task == ModelTask.FACE_EYE_SCORE and model_type == ModelType.DETECTION):
+    if model_type == ModelType.DETECTION and (
+        model_task == ModelTask.FACE_EYE_SCORE
+        or (model_task == ModelTask.FACIAL_RECOGNITION and model_name == LANDMARK_REPO)
+    ):
         return FaceLandmarker
-    if model_task == ModelTask.SEMANTIC_MASK and model_type in (ModelType.VISUAL, ModelType.SEGMENTATION):
-        from frameleaf_ml.models.semantic_mask import SemanticMaskModel
 
-        return SemanticMaskModel
-    if model_task == ModelTask.SUBJECT_MATTE and model_type in (ModelType.VISUAL, ModelType.SEGMENTATION):
-        from frameleaf_ml.models.subject_matte import SubjectMatteModel
+    if isinstance(model_task, str) and isinstance(model_type, str):
+        if (lazy_target := _LAZY_MODEL_ROUTES.get((model_task, model_type))) is not None:
+            module_name, class_name = lazy_target
+            return cast(type[InferenceModel], getattr(importlib.import_module(module_name), class_name))
 
-        return SubjectMatteModel
-    if model_task == ModelTask.INPAINT and model_type == ModelType.VISUAL:
-        from frameleaf_ml.models.inpaint import InpaintModel
-
-        return InpaintModel
-    if model_task == ModelTask.GENERATIVE_EDIT and model_type in (ModelType.VISUAL, ModelType.GENERATION):
-        from frameleaf_ml.models.generative_edit import GenerativeEditModel
-
-        return GenerativeEditModel
-    if model_task == ModelTask.SCAN_SPLIT and model_type in (ModelType.VISUAL, ModelType.SPLIT):
-        from frameleaf_ml.models.scan_split import ScanSplitModel
-
-        return ScanSplitModel
-    if model_task in (ModelTask.PET_RECOGNITION, ModelTask.ANIMAL_DETECT) and model_type == ModelType.DETECTION:
-        from frameleaf_ml.models.pet_recognition import PetDetector
-
-        return PetDetector
-    if (model_task == ModelTask.PET_RECOGNITION and model_type == ModelType.RECOGNITION) or (
-        model_task == ModelTask.ANIMAL_EMBED and model_type in (ModelType.EMBEDDING, ModelType.RECOGNITION)
-    ):
-        from frameleaf_ml.models.pet_recognition import PetEmbedder
-
-        return PetEmbedder
-    if model_task in (ModelTask.TRANSCRIBE, ModelTask.SPEECH_TRANSCRIBE) and model_type == ModelType.AUDIO:
-        from frameleaf_ml.models.transcribe import TranscribeModel
-
-        return TranscribeModel
-    if (model_task == ModelTask.MUSIC and model_type == ModelType.AUDIO) or (
-        model_task == ModelTask.MUSIC_GEN and model_type in (ModelType.AUDIO, ModelType.GENERATION)
-    ):
-        from frameleaf_ml.models.musicgen import MusicGenModel
-
-        return MusicGenModel
-    if model_task == ModelTask.VOICE_CLEANUP and model_type == ModelType.AUDIO:
-        from frameleaf_ml.models.voice_cleanup import VoiceCleanupModel
-
-        return VoiceCleanupModel
-    if (model_task == ModelTask.TRANSLATE and model_type == ModelType.TEXTUAL) or (
-        model_task == ModelTask.SPEECH_TRANSLATE and model_type in (ModelType.TEXTUAL, ModelType.TRANSLATION)
-    ):
-        from frameleaf_ml.models.translate import TranslateModel
-
-        return TranslateModel
-    if model_task == ModelTask.ASSISTANT_PLAN and model_type in (ModelType.TEXTUAL, ModelType.PLANNING):
-        from frameleaf_ml.models.assistant_planner import AssistantPlannerModel
-
-        return AssistantPlannerModel
     source = get_model_source(model_name)
     match source, model_type, model_task:
         case ModelSource.OPENCLIP | ModelSource.MCLIP, ModelType.VISUAL, ModelTask.SEARCH:
             return OpenClipVisualEncoder
-
         case ModelSource.OPENCLIP, ModelType.TEXTUAL, ModelTask.SEARCH:
             return OpenClipTextualEncoder
-
         case ModelSource.MCLIP, ModelType.TEXTUAL, ModelTask.SEARCH:
             return MClipTextualEncoder
-
         case ModelSource.INSIGHTFACE, ModelType.DETECTION, ModelTask.FACIAL_RECOGNITION:
             return FaceDetector
-
         case ModelSource.INSIGHTFACE, ModelType.RECOGNITION, ModelTask.FACIAL_RECOGNITION:
             return FaceRecognizer
-
         case ModelSource.PADDLE, ModelType.DETECTION, ModelTask.OCR:
             return TextDetector
-
         case ModelSource.PADDLE, ModelType.RECOGNITION, ModelTask.OCR:
             return TextRecognizer
-
         case _, ModelType.VISUAL, ModelTask.IMAGE_DESCRIPTION | ModelTask.VIDEO_MOMENT_CAPTIONS:
             return ImageDescriptionModel
-
         case _, ModelType.CLASSIFICATION | ModelType.VISUAL, ModelTask.NSFW_DETECTION:
             return NsfwDetectionModel
-
         case _:
             raise ValueError(f"Unknown model combination: {source}, {model_type}, {model_task}")
 

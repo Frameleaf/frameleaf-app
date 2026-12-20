@@ -12,7 +12,7 @@ import { getKyselyConfig } from 'src/utils/database.js';
 import { newMediumService } from 'test/medium.factory.js';
 
 describe('Connect upgrade from the supported baseline', () => {
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   const name = `frameleaf_connect_upgrade_${randomUUID().replaceAll('-', '')}`;
   let db: Kysely<any>;
   const admin = async (statement: string) => {

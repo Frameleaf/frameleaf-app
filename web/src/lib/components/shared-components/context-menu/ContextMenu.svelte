@@ -14,15 +14,9 @@
     ariaActiveDescendant?: string | undefined;
     menuScrollView?: HTMLDivElement | undefined;
     menuElement?: HTMLUListElement | undefined;
-    /**
-     * Keeps the menu at most `window height - maxHeightInset` pixels tall, scrolling inside, so it stays
-     * clear of chrome along the bottom edge (e.g. the viewer footer).
-     */
+    /** Maximum height inset relative to viewport height (`window.innerHeight - maxHeightInset`). */
     maxHeightInset?: number | undefined;
-    /**
-     * Keeps the menu's bottom edge at least this many pixels above the bottom of the window, whatever
-     * its height or where it opens (e.g. clear of a footer that paints over it).
-     */
+    /** Minimum clearance between the menu bottom edge and the viewport bottom. */
     bottomInset?: number | undefined;
     onClose?: (() => void) | undefined;
     children?: Snippet;
@@ -45,35 +39,41 @@
     children,
   }: Props = $props();
 
-  const swap = (direction: string) => (direction === 'left' ? 'right' : 'left');
+  const VIEWPORT_PADDING = 8;
 
-  const layoutDirection = $derived(languageManager.rtl ? swap(direction) : direction);
-  const position = $derived.by(() => {
+  let viewportWidth = $state(0);
+  let viewportHeight = $state(0);
+
+  const resolvedDirection = $derived<'left' | 'right'>(
+    languageManager.rtl ? (direction === 'left' ? 'right' : 'left') : direction,
+  );
+
+  const placement = $derived.by(() => {
     if (!menuScrollView || !menuElement) {
-      return { left: 0, top: 0 };
+      return { left: 0, top: 0, maxHeight: 0, scrollable: false };
     }
 
-    const rect = menuScrollView.getBoundingClientRect();
-    const directionWidth = layoutDirection === 'left' ? rect.width : 0;
+    const box = menuScrollView.getBoundingClientRect();
+    const horizontalShift = resolvedDirection === 'left' ? box.width : 0;
+    const heightLimit = maxHeightInset === undefined ? Infinity : Math.max(0, viewportHeight - maxHeightInset);
+    const bottomEdgeLimit = viewportHeight - (bottomInset ?? 0);
 
-    const margin = 8;
-    const heightCap = maxHeightInset === undefined ? Infinity : Math.max(0, windowInnerHeight - maxHeightInset);
-    // The lowest the menu may reach: the window's bottom, or `bottomInset` above it.
-    const bottomLimit = windowInnerHeight - (bottomInset ?? 0);
+    const left = Math.max(
+      VIEWPORT_PADDING,
+      Math.min(viewportWidth - box.width - VIEWPORT_PADDING, x - horizontalShift),
+    );
+    const effectiveHeight = Math.min(menuElement.clientHeight, heightLimit);
+    const top = Math.max(VIEWPORT_PADDING, Math.min(bottomEdgeLimit - effectiveHeight, y));
+    const maxHeight = Math.max(0, Math.min(bottomEdgeLimit - top - VIEWPORT_PADDING, heightLimit));
 
-    const left = Math.max(margin, Math.min(windowInnerWidth - rect.width - margin, x - directionWidth));
-    const top = Math.max(margin, Math.min(bottomLimit - Math.min(menuElement.clientHeight, heightCap), y));
-    const maxHeight = Math.max(0, Math.min(bottomLimit - top - margin, heightCap));
-
-    const needScrollBar = menuElement.clientHeight > maxHeight;
-
-    return { left, top, maxHeight, needScrollBar };
+    return {
+      left,
+      top,
+      maxHeight,
+      scrollable: menuElement.clientHeight > maxHeight,
+    };
   });
 
-  let windowInnerHeight: number = $state(0);
-  let windowInnerWidth: number = $state(0);
-
-  // The menu stays mounted while it is closed, so each opening starts again from its first entry.
   $effect(() => {
     if (isVisible && menuScrollView) {
       menuScrollView.scrollTop = 0;
@@ -81,42 +81,36 @@
   });
 </script>
 
-<svelte:window bind:innerWidth={windowInnerWidth} bind:innerHeight={windowInnerHeight} />
+<svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
 <div
   bind:this={menuScrollView}
-  class={[
-    'fl-context-menu fixed z-70 immich-scrollbar',
-    isVisible && 'open',
-    // FL-139: a closed menu (max-height 0) must not be an empty scrollable region (axe scrollable-region-focusable).
-    isVisible && position.needScrollBar ? 'overflow-auto' : 'overflow-hidden',
-  ]}
-  style:left="{position.left}px"
-  style:top="{position.top}px"
-  style:max-height={isVisible ? `${position.maxHeight}px` : '0px'}
-  use:clickOutside={{ onOutclick: onClose }}
   tabindex="-1"
+  class={[
+    'fl-context-menu fixed z-70 fl-scrollbar',
+    isVisible && 'open',
+    isVisible && placement.scrollable ? 'overflow-auto' : 'overflow-hidden',
+  ]}
+  style:left="{placement.left}px"
+  style:top="{placement.top}px"
+  style:max-height={isVisible ? `${placement.maxHeight}px` : '0px'}
+  use:clickOutside={{ onOutclick: onClose }}
 >
   <ul
     {id}
+    bind:this={menuElement}
+    role="menu"
+    tabindex="-1"
     aria-activedescendant={ariaActiveDescendant ?? ''}
     aria-label={ariaLabel}
     aria-labelledby={ariaLabelledBy}
-    bind:this={menuElement}
     class="flex flex-col outline-none"
-    role="menu"
-    tabindex="-1"
   >
     {@render children?.()}
   </ul>
 </div>
 
 <style>
-  /*
-   * The viewer's menu (.mv-menu, media-viewer.css:130-148): a raised dark card in both themes, like
-   * the rest of the viewer, which is the only place this menu opens. The edge and the shadow are
-   * drawn without a border so the box measures the same open and closed.
-   */
   .fl-context-menu {
     width: max-content;
     min-width: 248px;
@@ -126,7 +120,6 @@
     scrollbar-color: color-mix(in srgb, var(--fl-viewer-text) 28%, transparent) transparent;
   }
 
-  /* A closed menu is an empty box of no height: it draws nothing until it opens. */
   .fl-context-menu.open {
     background: var(--fl-viewer-raised);
     box-shadow:

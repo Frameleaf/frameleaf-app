@@ -1,556 +1,452 @@
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { expect, suite, test } from 'vitest';
 import { AssetType } from 'src/enum.js';
-import { mimeTypes } from 'src/utils/mime-types.js';
+import { mimeTypes as mimeRegistry } from 'src/utils/mime-types.js';
 
-// Offered before the format matrix existed (FL-1354); new extensions need a fixture.
-const LEGACY_STILLS = new Set(
+const LEGACY_UNPROVEN_STILLS = new Set(
   '.hdr .heic .heics .heif .hif .insp .jxl .mpo .pbm .pfm .pgm .pnm .ppm .svg .tiff'.split(' '),
 );
 
-describe('mimeTypes', () => {
-  it('classifies supported extensions consistently across filename forms', () => {
-    const animated = new Set(['.apng', '.avif', '.avifs', '.gif', '.heic', '.heics', '.heif', '.jxl', '.png', '.webp']);
-    const heif = new Set(['.avif', '.avifs', '.heic', '.heics', '.heif', '.hif']);
-    for (const extension of [...mimeTypes.getSupportedFileExtensions(), '.xmp', '.unknown']) {
-      for (const filename of [extension, `photo${extension.toUpperCase()}`, `/media.with.dots/photo${extension}`]) {
-        expect(mimeTypes.isAsset(filename)).toBe(
-          Object.hasOwn(mimeTypes.image, extension) || Object.hasOwn(mimeTypes.video, extension),
+const assertLowercaseRegistry = (registry: Record<string, string[]>) => {
+  const extensions = Object.keys(registry);
+  expect(extensions).toEqual(extensions.map((ext) => ext.toLowerCase()));
+  const values = Object.values(registry).flat();
+  expect(values).toEqual(values.map((mime) => mime.toLowerCase()));
+};
+
+const assertSortedRegistryKeys = (registry: Record<string, string[]>) => {
+  const extensions = Object.keys(registry);
+  expect(extensions).toStrictEqual(extensions.toSorted());
+};
+
+const EXPECTED_EXTENSION_MIMES: Array<[string, string]> = [
+  ['.3fr', 'image/3fr'],
+  ['.ari', 'image/ari'],
+  ['.apng', 'image/apng'],
+  ['.arw', 'image/arw'],
+  ['.avif', 'image/avif'],
+  ['.avifs', 'image/avif'],
+  ['.bmp', 'image/bmp'],
+  ['.cap', 'image/cap'],
+  ['.cin', 'image/cin'],
+  ['.cr2', 'image/cr2'],
+  ['.cr3', 'image/cr3'],
+  ['.crw', 'image/crw'],
+  ['.dcr', 'image/dcr'],
+  ['.dng', 'image/dng'],
+  ['.erf', 'image/erf'],
+  ['.fff', 'image/fff'],
+  ['.gif', 'image/gif'],
+  ['.gpr', 'image/gpr'],
+  ['.heic', 'image/heic'],
+  ['.heics', 'image/heic-sequence'],
+  ['.heif', 'image/heif'],
+  ['.hif', 'image/hif'],
+  ['.iiq', 'image/iiq'],
+  ['.jp2', 'image/jp2'],
+  ['.jpe', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.jfif', 'image/jpeg'],
+  ['.jpg', 'image/jpeg'],
+  ['.mpo', 'image/jpeg'],
+  ['.pjp', 'image/jpeg'],
+  ['.pjpeg', 'image/jpeg'],
+  ['.jxl', 'image/jxl'],
+  ['.k25', 'image/k25'],
+  ['.kdc', 'image/kdc'],
+  ['.mef', 'image/mef'],
+  ['.mos', 'image/mos'],
+  ['.mrw', 'image/mrw'],
+  ['.nef', 'image/nef'],
+  ['.nrw', 'image/nrw'],
+  ['.orf', 'image/orf'],
+  ['.ori', 'image/ori'],
+  ['.pef', 'image/pef'],
+  ['.png', 'image/png'],
+  ['.psd', 'image/psd'],
+  ['.raf', 'image/raf'],
+  ['.raw', 'image/raw'],
+  ['.rwl', 'image/rwl'],
+  ['.sr2', 'image/sr2'],
+  ['.srf', 'image/srf'],
+  ['.srw', 'image/srw'],
+  ['.svg', 'image/svg'],
+  ['.tif', 'image/tiff'],
+  ['.tiff', 'image/tiff'],
+  ['.hdr', 'image/vnd.radiance'],
+  ['.webp', 'image/webp'],
+  ['.psd', 'image/vnd.adobe.photoshop'],
+  ['.dng', 'image/x-adobe-dng'],
+  ['.ari', 'image/x-arriflex-ari'],
+  ['.cr2', 'image/x-canon-cr2'],
+  ['.cr3', 'image/x-canon-cr3'],
+  ['.crw', 'image/x-canon-crw'],
+  ['.erf', 'image/x-epson-erf'],
+  ['.raf', 'image/x-fuji-raf'],
+  ['.gpr', 'image/x-gopro-gpr'],
+  ['.3fr', 'image/x-hasselblad-3fr'],
+  ['.fff', 'image/x-hasselblad-fff'],
+  ['.dcr', 'image/x-kodak-dcr'],
+  ['.k25', 'image/x-kodak-k25'],
+  ['.kdc', 'image/x-kodak-kdc'],
+  ['.mos', 'image/x-leaf-mos'],
+  ['.rwl', 'image/x-leica-rwl'],
+  ['.mef', 'image/x-mamiya-mef'],
+  ['.mrw', 'image/x-minolta-mrw'],
+  ['.nef', 'image/x-nikon-nef'],
+  ['.orf', 'image/x-olympus-orf'],
+  ['.ori', 'image/x-olympus-ori'],
+  ['.raw', 'image/x-panasonic-raw'],
+  ['.pef', 'image/x-pentax-pef'],
+  ['.cap', 'image/x-phaseone-cap'],
+  ['.iiq', 'image/x-phaseone-iiq'],
+  ['.pnm', 'image/x-portable-anymap'],
+  ['.pbm', 'image/x-portable-bitmap'],
+  ['.pfm', 'image/x-portable-floatmap'],
+  ['.pgm', 'image/x-portable-graymap'],
+  ['.ppm', 'image/x-portable-pixmap'],
+  ['.srw', 'image/x-samsung-srw'],
+  ['.x3f', 'image/x-sigma-x3f'],
+  ['.arw', 'image/x-sony-arw'],
+  ['.sr2', 'image/x-sony-sr2'],
+  ['.srf', 'image/x-sony-srf'],
+  ['.x3f', 'image/x3f'],
+  ['.mxf', 'application/mxf'],
+  ['.3gp', 'video/3gpp'],
+  ['.3gpp', 'video/3gpp'],
+  ['.3g2', 'video/3gpp2'],
+  ['.avi', 'video/avi'],
+  ['.divx', 'video/divx'],
+  ['.dv', 'video/dv'],
+  ['.m2t', 'video/mp2t'],
+  ['.m2ts', 'video/mp2t'],
+  ['.mts', 'video/mp2t'],
+  ['.tod', 'video/mp2t'],
+  ['.ts', 'video/mp2t'],
+  ['.360', 'video/mp4'],
+  ['.f4v', 'video/mp4'],
+  ['.insv', 'video/mp4'],
+  ['.mp4', 'video/mp4'],
+  ['.osv', 'video/mp4'],
+  ['.mod', 'video/mpeg'],
+  ['.mpe', 'video/mpeg'],
+  ['.mpeg', 'video/mpeg'],
+  ['.mpg', 'video/mpeg'],
+  ['.avi', 'video/msvideo'],
+  ['.ogv', 'video/ogg'],
+  ['.mov', 'video/quicktime'],
+  ['.qt', 'video/quicktime'],
+  ['.rm', 'video/vnd.rn-realvideo'],
+  ['.rmvb', 'video/vnd.rn-realvideo'],
+  ['.avi', 'video/vnd.avi'],
+  ['.webm', 'video/webm'],
+  ['.dv', 'video/x-dv'],
+  ['.f4v', 'video/x-f4v'],
+  ['.flv', 'video/x-flv'],
+  ['.mk3d', 'video/x-matroska'],
+  ['.mkv', 'video/x-matroska'],
+  ['.asf', 'video/x-ms-asf'],
+  ['.wmv', 'video/x-ms-wmv'],
+  ['.avi', 'video/x-msvideo'],
+  ['.vob', 'video/mpeg'],
+  ['.vro', 'video/mpeg'],
+];
+
+suite('mimeTypes registry', () => {
+  test('classifies extensions consistently regardless of casing or directory dots', () => {
+    const animatedSet = new Set('.apng .avif .avifs .gif .heic .heics .heif .jxl .png .webp'.split(' '));
+    const heifSet = new Set('.avif .avifs .heic .heics .heif .hif'.split(' '));
+
+    for (const ext of [...mimeRegistry.getSupportedFileExtensions(), '.xmp', '.unknown']) {
+      for (const candidate of [ext, `photo${ext.toUpperCase()}`, `/media.with.dots/photo${ext}`]) {
+        expect(mimeRegistry.isAsset(candidate)).toBe(
+          Object.hasOwn(mimeRegistry.image, ext) || Object.hasOwn(mimeRegistry.video, ext),
         );
-        expect(mimeTypes.isPossiblyAnimatedImage(filename)).toBe(animated.has(extension));
-        expect(mimeTypes.isHeifImage(filename)).toBe(heif.has(extension));
+        expect(mimeRegistry.isPossiblyAnimatedImage(candidate)).toBe(animatedSet.has(ext));
+        expect(mimeRegistry.isHeifImage(candidate)).toBe(heifSet.has(ext));
       }
     }
-    for (const filename of ['', 'photo', 'photo.', '/media.jpg/photo', '/media.jpg/.hidden']) {
-      expect(mimeTypes.isAsset(filename)).toBe(false);
-      expect(mimeTypes.isPossiblyAnimatedImage(filename)).toBe(false);
-      expect(mimeTypes.isHeifImage(filename)).toBe(false);
+
+    for (const nonAsset of ['', 'photo', 'photo.', '/media.jpg/photo', '/media.jpg/.hidden']) {
+      expect(mimeRegistry.isAsset(nonAsset)).toBe(false);
+      expect(mimeRegistry.isPossiblyAnimatedImage(nonAsset)).toBe(false);
+      expect(mimeRegistry.isHeifImage(nonAsset)).toBe(false);
     }
   });
 
-  it('keeps asset checks live while metadata categories remain fixed', () => {
-    mimeTypes.image['.frameleaf-test-image'] = ['image/frameleaf-test'];
-    mimeTypes.video['.frameleaf-test-video'] = ['video/frameleaf-test'];
+  test('reflects live mutations in isAsset while keeping animated/HEIF classification sets static', () => {
+    mimeRegistry.image['.frameleaf-test-image'] = ['image/frameleaf-test'];
+    mimeRegistry.video['.frameleaf-test-video'] = ['video/frameleaf-test'];
     try {
-      expect(mimeTypes.isAsset('photo.FRAMELEAF-TEST-IMAGE')).toBe(true);
-      expect(mimeTypes.isAsset('movie.FRAMELEAF-TEST-VIDEO')).toBe(true);
-      expect(mimeTypes.isPossiblyAnimatedImage('photo.frameleaf-test-image')).toBe(false);
-      expect(mimeTypes.isHeifImage('photo.frameleaf-test-image')).toBe(false);
+      expect(mimeRegistry.isAsset('photo.FRAMELEAF-TEST-IMAGE')).toBe(true);
+      expect(mimeRegistry.isAsset('movie.FRAMELEAF-TEST-VIDEO')).toBe(true);
+      expect(mimeRegistry.isPossiblyAnimatedImage('photo.frameleaf-test-image')).toBe(false);
+      expect(mimeRegistry.isHeifImage('photo.frameleaf-test-image')).toBe(false);
     } finally {
-      delete mimeTypes.image['.frameleaf-test-image'];
-      delete mimeTypes.video['.frameleaf-test-video'];
+      delete mimeRegistry.image['.frameleaf-test-image'];
+      delete mimeRegistry.video['.frameleaf-test-video'];
     }
   });
 
-  for (const { mimetype, extension } of [
-    // Please ensure this list is sorted.
-    { mimetype: 'image/3fr', extension: '.3fr' },
-    { mimetype: 'image/ari', extension: '.ari' },
-    { mimetype: 'image/apng', extension: '.apng' },
-    { mimetype: 'image/arw', extension: '.arw' },
-    { mimetype: 'image/avif', extension: '.avif' },
-    { mimetype: 'image/avif', extension: '.avifs' },
-    { mimetype: 'image/bmp', extension: '.bmp' },
-    { mimetype: 'image/cap', extension: '.cap' },
-    { mimetype: 'image/cin', extension: '.cin' },
-    { mimetype: 'image/cr2', extension: '.cr2' },
-    { mimetype: 'image/cr3', extension: '.cr3' },
-    { mimetype: 'image/crw', extension: '.crw' },
-    { mimetype: 'image/dcr', extension: '.dcr' },
-    { mimetype: 'image/dng', extension: '.dng' },
-    { mimetype: 'image/erf', extension: '.erf' },
-    { mimetype: 'image/fff', extension: '.fff' },
-    { mimetype: 'image/gif', extension: '.gif' },
-    { mimetype: 'image/gpr', extension: '.gpr' },
-    { mimetype: 'image/heic', extension: '.heic' },
-    { mimetype: 'image/heic-sequence', extension: '.heics' },
-    { mimetype: 'image/heif', extension: '.heif' },
-    { mimetype: 'image/hif', extension: '.hif' },
-    { mimetype: 'image/iiq', extension: '.iiq' },
-    { mimetype: 'image/jp2', extension: '.jp2' },
-    { mimetype: 'image/jpeg', extension: '.jpe' },
-    { mimetype: 'image/jpeg', extension: '.jpeg' },
-    { mimetype: 'image/jpeg', extension: '.jfif' },
-    { mimetype: 'image/jpeg', extension: '.jpg' },
-    { mimetype: 'image/jpeg', extension: '.mpo' },
-    { mimetype: 'image/jpeg', extension: '.pjp' },
-    { mimetype: 'image/jpeg', extension: '.pjpeg' },
-    { mimetype: 'image/jxl', extension: '.jxl' },
-    { mimetype: 'image/k25', extension: '.k25' },
-    { mimetype: 'image/kdc', extension: '.kdc' },
-    { mimetype: 'image/mef', extension: '.mef' },
-    { mimetype: 'image/mos', extension: '.mos' },
-    { mimetype: 'image/mrw', extension: '.mrw' },
-    { mimetype: 'image/nef', extension: '.nef' },
-    { mimetype: 'image/nrw', extension: '.nrw' },
-    { mimetype: 'image/orf', extension: '.orf' },
-    { mimetype: 'image/ori', extension: '.ori' },
-    { mimetype: 'image/pef', extension: '.pef' },
-    { mimetype: 'image/png', extension: '.png' },
-    { mimetype: 'image/psd', extension: '.psd' },
-    { mimetype: 'image/raf', extension: '.raf' },
-    { mimetype: 'image/raw', extension: '.raw' },
-    { mimetype: 'image/rwl', extension: '.rwl' },
-    { mimetype: 'image/sr2', extension: '.sr2' },
-    { mimetype: 'image/srf', extension: '.srf' },
-    { mimetype: 'image/srw', extension: '.srw' },
-    { mimetype: 'image/svg', extension: '.svg' },
-    { mimetype: 'image/tiff', extension: '.tif' },
-    { mimetype: 'image/tiff', extension: '.tiff' },
-    { mimetype: 'image/vnd.radiance', extension: '.hdr' },
-    { mimetype: 'image/webp', extension: '.webp' },
-    { mimetype: 'image/vnd.adobe.photoshop', extension: '.psd' },
-    { mimetype: 'image/x-adobe-dng', extension: '.dng' },
-    { mimetype: 'image/x-arriflex-ari', extension: '.ari' },
-    { mimetype: 'image/x-canon-cr2', extension: '.cr2' },
-    { mimetype: 'image/x-canon-cr3', extension: '.cr3' },
-    { mimetype: 'image/x-canon-crw', extension: '.crw' },
-    { mimetype: 'image/x-epson-erf', extension: '.erf' },
-    { mimetype: 'image/x-fuji-raf', extension: '.raf' },
-    { mimetype: 'image/x-gopro-gpr', extension: '.gpr' },
-    { mimetype: 'image/x-hasselblad-3fr', extension: '.3fr' },
-    { mimetype: 'image/x-hasselblad-fff', extension: '.fff' },
-    { mimetype: 'image/x-kodak-dcr', extension: '.dcr' },
-    { mimetype: 'image/x-kodak-k25', extension: '.k25' },
-    { mimetype: 'image/x-kodak-kdc', extension: '.kdc' },
-    { mimetype: 'image/x-leaf-mos', extension: '.mos' },
-    { mimetype: 'image/x-leica-rwl', extension: '.rwl' },
-    { mimetype: 'image/x-mamiya-mef', extension: '.mef' },
-    { mimetype: 'image/x-minolta-mrw', extension: '.mrw' },
-    { mimetype: 'image/x-nikon-nef', extension: '.nef' },
-    { mimetype: 'image/x-olympus-orf', extension: '.orf' },
-    { mimetype: 'image/x-olympus-ori', extension: '.ori' },
-    { mimetype: 'image/x-panasonic-raw', extension: '.raw' },
-    { mimetype: 'image/x-pentax-pef', extension: '.pef' },
-    { mimetype: 'image/x-phaseone-cap', extension: '.cap' },
-    { mimetype: 'image/x-phaseone-iiq', extension: '.iiq' },
-    { mimetype: 'image/x-portable-anymap', extension: '.pnm' },
-    { mimetype: 'image/x-portable-bitmap', extension: '.pbm' },
-    { mimetype: 'image/x-portable-floatmap', extension: '.pfm' },
-    { mimetype: 'image/x-portable-graymap', extension: '.pgm' },
-    { mimetype: 'image/x-portable-pixmap', extension: '.ppm' },
-    { mimetype: 'image/x-samsung-srw', extension: '.srw' },
-    { mimetype: 'image/x-sigma-x3f', extension: '.x3f' },
-    { mimetype: 'image/x-sony-arw', extension: '.arw' },
-    { mimetype: 'image/x-sony-sr2', extension: '.sr2' },
-    { mimetype: 'image/x-sony-srf', extension: '.srf' },
-    { mimetype: 'image/x3f', extension: '.x3f' },
-    { mimetype: 'application/mxf', extension: '.mxf' },
-    { mimetype: 'video/3gpp', extension: '.3gp' },
-    { mimetype: 'video/3gpp', extension: '.3gpp' },
-    { mimetype: 'video/3gpp2', extension: '.3g2' },
-    { mimetype: 'video/avi', extension: '.avi' },
-    { mimetype: 'video/divx', extension: '.divx' },
-    { mimetype: 'video/dv', extension: '.dv' },
-    { mimetype: 'video/mp2t', extension: '.m2t' },
-    { mimetype: 'video/mp2t', extension: '.m2ts' },
-    { mimetype: 'video/mp2t', extension: '.mts' },
-    { mimetype: 'video/mp2t', extension: '.tod' },
-    { mimetype: 'video/mp2t', extension: '.ts' },
-    { mimetype: 'video/mp4', extension: '.360' },
-    { mimetype: 'video/mp4', extension: '.f4v' },
-    { mimetype: 'video/mp4', extension: '.insv' },
-    { mimetype: 'video/mp4', extension: '.mp4' },
-    { mimetype: 'video/mp4', extension: '.osv' },
-    { mimetype: 'video/mpeg', extension: '.mod' },
-    { mimetype: 'video/mpeg', extension: '.mpe' },
-    { mimetype: 'video/mpeg', extension: '.mpeg' },
-    { mimetype: 'video/mpeg', extension: '.mpg' },
-    { mimetype: 'video/msvideo', extension: '.avi' },
-    { mimetype: 'video/ogg', extension: '.ogv' },
-    { mimetype: 'video/quicktime', extension: '.mov' },
-    { mimetype: 'video/quicktime', extension: '.qt' },
-    { mimetype: 'video/vnd.rn-realvideo', extension: '.rm' },
-    { mimetype: 'video/vnd.rn-realvideo', extension: '.rmvb' },
-    { mimetype: 'video/vnd.avi', extension: '.avi' },
-    { mimetype: 'video/webm', extension: '.webm' },
-    { mimetype: 'video/x-dv', extension: '.dv' },
-    { mimetype: 'video/x-f4v', extension: '.f4v' },
-    { mimetype: 'video/x-flv', extension: '.flv' },
-    { mimetype: 'video/x-matroska', extension: '.mk3d' },
-    { mimetype: 'video/x-matroska', extension: '.mkv' },
-    { mimetype: 'video/x-ms-asf', extension: '.asf' },
-    { mimetype: 'video/x-ms-wmv', extension: '.wmv' },
-    { mimetype: 'video/x-msvideo', extension: '.avi' },
-    { mimetype: 'video/mpeg', extension: '.vob' },
-    { mimetype: 'video/mpeg', extension: '.vro' },
-  ]) {
-    it(`should map ${extension} to ${mimetype}`, () => {
-      expect({ ...mimeTypes.image, ...mimeTypes.video }[extension]).toContain(mimetype);
-    });
-  }
-
-  describe('profile', () => {
-    it('should contain only lowercase mime types', () => {
-      const keys = Object.keys(mimeTypes.profile);
-      expect(keys).toEqual(keys.map((mimeType) => mimeType.toLowerCase()));
-
-      const values = Object.values(mimeTypes.profile).flat();
-      expect(values).toEqual(values.map((mimeType) => mimeType.toLowerCase()));
-    });
-
-    for (const [extension, v] of Object.entries(mimeTypes.profile)) {
-      it(`should lookup ${extension}`, () => {
-        expect(mimeTypes.lookup(`test.${extension}`)).toEqual(v[0]);
-      });
-    }
+  test.each(EXPECTED_EXTENSION_MIMES)('associates extension %s with MIME type %s', (ext, expectedMime) => {
+    const combined = { ...mimeRegistry.image, ...mimeRegistry.video };
+    expect(combined[ext]).toContain(expectedMime);
   });
 
-  describe('image', () => {
-    it('should contain only lowercase mime types', () => {
-      const keys = Object.keys(mimeTypes.image);
-      expect(keys).toEqual(keys.map((mimeType) => mimeType.toLowerCase()));
-
-      const values = Object.values(mimeTypes.image).flat();
-      expect(values).toEqual(values.map((mimeType) => mimeType.toLowerCase()));
-    });
-
-    it('should contain only image mime types', () => {
-      // Design files keep their own types (a PDF is "application/pdf"); every other image is "image/…".
-      const values = Object.entries(mimeTypes.image)
-        .filter(([extension]) => !mimeTypes.isDesign(`file${extension}`))
-        .flatMap(([, types]) => types);
-      expect(values).toEqual(values.filter((mimeType) => mimeType.startsWith('image/')));
-    });
-
-    for (const [extension, v] of Object.entries(mimeTypes.image)) {
-      it(`should lookup ${extension}`, () => {
-        expect(mimeTypes.lookup(`test.${extension}`)).toEqual(v[0]);
-      });
-    }
+  suite('profile map', () => {
+    test('stores lowercase keys and values', () => assertLowercaseRegistry(mimeRegistry.profile));
+    test.each(Object.entries(mimeRegistry.profile))(
+      'resolves primary MIME type for profile extension %s',
+      (ext, mimes) => expect(mimeRegistry.lookup(`test.${ext}`)).toBe(mimes[0]),
+    );
   });
 
-  describe('canBeTransparent', () => {
-    for (const img of [
-      'a.apng',
-      'a.avif',
-      'a.avifs',
-      'a.bmp',
-      'a.gif',
-      'a.heic',
-      'a.heics',
-      'a.heif',
-      'a.hif',
-      'a.jxl',
-      'a.png',
-      'a.svg',
-      'a.svgz',
-      'a.cur',
-      'a.ico',
-      'a.qoi',
-      'a.tga',
-      'a.tif',
-      'a.tiff',
-      'a.webp',
-    ]) {
-      it(`should return true for ${img}`, () => {
-        expect(mimeTypes.canBeTransparent(img)).toBe(true);
-      });
-    }
-
-    for (const img of [
-      'a.jpg',
-      'a.jpeg',
-      'a.jpe',
-      'a.jfif',
-      'a.insp',
-      'a.jp2',
-      'a.hdr',
-      'a.pfm',
-      'a.cr3',
-      'a.dng',
-      'a.mef',
-      'a.mos',
-      'a.nef',
-      'a.arw',
-    ]) {
-      it(`should return false for ${img}`, () => {
-        expect(mimeTypes.canBeTransparent(img)).toBe(false);
-      });
-    }
+  suite('image map', () => {
+    test('stores lowercase keys and values', () => assertLowercaseRegistry(mimeRegistry.image));
+    test('uses image/* MIME types for all non-design image extensions', () => {
+      const nonDesignMimes = Object.entries(mimeRegistry.image)
+        .filter(([ext]) => !mimeRegistry.isDesign(`file${ext}`))
+        .flatMap(([, mimes]) => mimes);
+      expect(nonDesignMimes).toEqual(nonDesignMimes.filter((m) => m.startsWith('image/')));
+    });
+    test.each(Object.entries(mimeRegistry.image))('resolves primary MIME type for image extension %s', (ext, mimes) =>
+      expect(mimeRegistry.lookup(`test.${ext}`)).toBe(mimes[0]),
+    );
   });
 
-  describe('animated image', () => {
-    for (const img of ['a.apng', 'a.avif', 'a.avifs', 'a.gif', 'a.heics', 'a.webp']) {
-      it('should identify animated image mime types as such', () => {
-        expect(mimeTypes.isPossiblyAnimatedImage(img)).toBeTruthy();
-      });
-    }
-
-    for (const img of ['a.cr3', 'a.hdr', 'a.jfif', 'a.jpg', 'a.pbm', 'a.tiff']) {
-      it('should identify static image mime types as such', () => {
-        expect(mimeTypes.isPossiblyAnimatedImage(img)).toBeFalsy();
-      });
-    }
-
-    for (const extension of Object.keys(mimeTypes.video)) {
-      it('should not identify video mime types as animated', () => {
-        expect(mimeTypes.isPossiblyAnimatedImage(extension)).toBeFalsy();
-      });
-    }
-  });
-
-  describe('video', () => {
-    it('should contain only lowercase mime types', () => {
-      const keys = Object.keys(mimeTypes.video);
-      expect(keys).toEqual(keys.map((mimeType) => mimeType.toLowerCase()));
-
-      const values = Object.values(mimeTypes.video).flat();
-      expect(values).toEqual(values.map((mimeType) => mimeType.toLowerCase()));
-    });
-
-    it('should be a sorted list', () => {
-      const keys = Object.keys(mimeTypes.video);
-      expect(keys).toEqual(keys.toSorted());
-    });
-
-    it('should contain only video mime types', () => {
-      const values = Object.values(mimeTypes.video).flat();
-      expect(values).toEqual(
-        values.filter((mimeType) => mimeType.startsWith('video/') || mimeType === 'application/mxf'),
+  suite('transparency detection (canBeTransparent)', () => {
+    const alphaCapable =
+      's.apng s.avif s.avifs s.bmp s.gif s.heic s.heics s.heif s.hif s.jxl s.png s.svg s.svgz s.cur s.ico s.qoi s.tga s.tif s.tiff s.webp'.split(
+        ' ',
       );
-    });
+    const opaqueOnly = 's.jpg s.jpeg s.jpe s.jfif s.insp s.jp2 s.hdr s.pfm s.cr3 s.dng s.mef s.mos s.nef s.arw'.split(
+      ' ',
+    );
 
-    for (const [extension, v] of Object.entries(mimeTypes.video)) {
-      it(`should lookup ${extension}`, () => {
-        expect(mimeTypes.lookup(`test.${extension}`)).toEqual(v[0]);
-      });
-    }
+    test.each(alphaCapable)('returns true for alpha-capable format %s', (name) =>
+      expect(mimeRegistry.canBeTransparent(name)).toBe(true),
+    );
+    test.each(opaqueOnly)('returns false for opaque format %s', (name) =>
+      expect(mimeRegistry.canBeTransparent(name)).toBe(false),
+    );
   });
 
-  describe('360° cameras (FL-968)', () => {
-    for (const filename of ['VID_20250101_120000_00_001.insv', 'CAM_20250801120000_0001_D.OSV', 'GS010001.360']) {
-      it(`should treat ${filename} as an MP4 video`, () => {
-        expect(mimeTypes.isVideo(filename)).toBe(true);
-        expect(mimeTypes.isAsset(filename)).toBe(true);
-        expect(mimeTypes.lookup(filename)).toBe('video/mp4');
-        expect(mimeTypes.assetType(filename)).toBe(AssetType.Video);
-      });
-    }
-
-    // Proxies and telemetry the cameras write next to the real recording must never import as assets.
-    for (const filename of ['DJI_0001.LRF', 'GL010001.LRV', 'GS010001.THM', 'GX010001.thm', 'DJI_0001.SRT']) {
-      it(`should not import ${filename}`, () => {
-        expect(mimeTypes.isAsset(filename)).toBe(false);
-        expect(mimeTypes.isSidecar(filename)).toBe(false);
-        expect(mimeTypes.assetType(filename)).toBe(AssetType.Other);
-        expect(mimeTypes.getSupportedFileExtensions()).not.toContain(filename.slice(-4).toLowerCase());
-      });
-    }
+  suite('isPossiblyAnimatedImage', () => {
+    test.each('s.apng s.avif s.avifs s.gif s.heics s.webp'.split(' '))(
+      'flags potentially animated image %s as truthy',
+      (name) => expect(mimeRegistry.isPossiblyAnimatedImage(name)).toBe(true),
+    );
+    test.each('s.cr3 s.hdr s.jfif s.jpg s.pbm s.tiff'.split(' '))('flags static image %s as falsy', (name) =>
+      expect(mimeRegistry.isPossiblyAnimatedImage(name)).toBe(false),
+    );
+    test.each(Object.keys(mimeRegistry.video))('never flags video extension %s as animated image', (ext) =>
+      expect(mimeRegistry.isPossiblyAnimatedImage(ext)).toBe(false),
+    );
   });
 
-  describe('video breadth (FL-1357)', () => {
-    for (const filename of [
-      'clip.mjpeg',
-      'clip.mjpg',
-      'clip.m1v',
-      'clip.m2v',
-      'clip.m2p',
-      'clip.tp',
-      'clip.trp',
-      'clip.ogm',
-      'clip.wtv',
-      'clip.DVR-MS',
-      'clip.nut',
-      'clip.gxf',
-      'clip.mj2',
-      'clip.ivf',
-      'clip.h264',
-      'clip.h265',
-      'clip.hevc',
-      'clip.y4m',
-      'clip.dif',
-      'clip.evo',
-      'clip.apv',
-      'clip.cine',
-      'M19-0333.MLV',
-      'clip.vc1',
-    ]) {
-      it(`should import ${filename} as a video`, () => {
-        expect(mimeTypes.isVideo(filename)).toBe(true);
-        expect(mimeTypes.assetType(filename)).toBe(AssetType.Video);
-        expect(mimeTypes.isCinemaRaw(filename)).toBe(false);
-      });
-    }
-
-    // Cinema RAW has no open decoder: kept safe as a video, never promised to play.
-    for (const filename of ['A001_C001.braw', 'A001_C001_0101AB_001.R3D', 'A001C001.crm', 'DSC_0001.NEV', 'A001.arx']) {
-      it(`should keep cinema RAW ${filename} as a video`, () => {
-        expect(mimeTypes.isVideo(filename)).toBe(true);
-        expect(mimeTypes.assetType(filename)).toBe(AssetType.Video);
-        expect(mimeTypes.isCinemaRaw(filename)).toBe(true);
-      });
-    }
-
-    it('should leave ARRIRAW .ari frames with the RAW photos', () => {
-      expect(mimeTypes.isRaw('A001C001.ari')).toBe(true);
-      expect(mimeTypes.isCinemaRaw('A001C001.ari')).toBe(false);
+  suite('video map', () => {
+    test('stores lowercase keys and values', () => assertLowercaseRegistry(mimeRegistry.video));
+    test('keeps video extension keys sorted alphabetically', () => assertSortedRegistryKeys(mimeRegistry.video));
+    test('contains only video/* or application/mxf MIME types', () => {
+      const allVideoMimes = Object.values(mimeRegistry.video).flat();
+      expect(allVideoMimes).toEqual(allVideoMimes.filter((m) => m.startsWith('video/') || m === 'application/mxf'));
     });
-
-    it('should not call an ordinary video cinema RAW', () => {
-      expect(mimeTypes.isCinemaRaw('clip.mov')).toBe(false);
-    });
+    test.each(Object.entries(mimeRegistry.video))('resolves primary MIME type for video extension %s', (ext, mimes) =>
+      expect(mimeRegistry.lookup(`test.${ext}`)).toBe(mimes[0]),
+    );
   });
 
-  describe('sidecar', () => {
-    it('should contain only lowercase mime types', () => {
-      const keys = Object.keys(mimeTypes.sidecar);
-      expect(keys).toEqual(keys.map((mimeType) => mimeType.toLowerCase()));
+  suite('360-degree camera formats (FL-968)', () => {
+    test.each(['VID_20250101_120000_00_001.insv', 'CAM_20250801120000_0001_D.OSV', 'GS010001.360'])(
+      'imports %s as an MP4 video asset',
+      (file) => {
+        expect(mimeRegistry.isVideo(file)).toBe(true);
+        expect(mimeRegistry.isAsset(file)).toBe(true);
+        expect(mimeRegistry.lookup(file)).toBe('video/mp4');
+        expect(mimeRegistry.assetType(file)).toBe(AssetType.Video);
+      },
+    );
 
-      const values = Object.values(mimeTypes.sidecar).flat();
-      expect(values).toEqual(values.map((mimeType) => mimeType.toLowerCase()));
-    });
-
-    it('should be a sorted list', () => {
-      const keys = Object.keys(mimeTypes.sidecar);
-      expect(keys).toEqual(keys.toSorted());
-    });
-
-    it('should contain only xml mime types', () => {
-      expect(Object.values(mimeTypes.sidecar).flat()).toEqual(['application/xml', 'text/xml']);
-    });
-
-    for (const [extension, v] of Object.entries(mimeTypes.sidecar)) {
-      it(`should lookup ${extension}`, () => {
-        expect(mimeTypes.lookup(`it.${extension}`)).toEqual(v[0]);
-      });
-    }
+    test.each(['DJI_0001.LRF', 'GL010001.LRV', 'GS010001.THM', 'GX010001.thm', 'DJI_0001.SRT'])(
+      'ignores camera proxy and telemetry file %s',
+      (file) => {
+        expect(mimeRegistry.isAsset(file)).toBe(false);
+        expect(mimeRegistry.isSidecar(file)).toBe(false);
+        expect(mimeRegistry.assetType(file)).toBe(AssetType.Other);
+        expect(mimeRegistry.getSupportedFileExtensions()).not.toContain(file.slice(-4).toLowerCase());
+      },
+    );
   });
 
-  describe('FL-1286 formats', () => {
-    it('serves JPEG, APNG and AVIF sequence originals to the browser', () => {
-      for (const filename of ['a.jfif', 'a.pjpeg', 'a.pjp', 'a.apng', 'a.avifs']) {
-        expect(mimeTypes.isWebSupportedImage(filename)).toBe(true);
-        expect(mimeTypes.assetType(filename)).toBe(AssetType.Image);
+  suite('extended video containers and cinema RAW (FL-1357)', () => {
+    const standardVideos =
+      'clip.mjpeg clip.mjpg clip.m1v clip.m2v clip.m2p clip.tp clip.trp clip.ogm clip.wtv clip.DVR-MS clip.nut clip.gxf clip.mj2 clip.ivf clip.h264 clip.h265 clip.hevc clip.y4m clip.dif clip.evo clip.apv clip.cine M19-0333.MLV clip.vc1'.split(
+        ' ',
+      );
+
+    test.each(standardVideos)('classifies %s as a non-cinema-RAW video', (file) => {
+      expect(mimeRegistry.isVideo(file)).toBe(true);
+      expect(mimeRegistry.assetType(file)).toBe(AssetType.Video);
+      expect(mimeRegistry.isCinemaRaw(file)).toBe(false);
+    });
+
+    test.each(['A001_C001.braw', 'A001_C001_0101AB_001.R3D', 'A001C001.crm', 'DSC_0001.NEV', 'A001.arx'])(
+      'classifies %s as a cinema RAW video',
+      (file) => {
+        expect(mimeRegistry.isVideo(file)).toBe(true);
+        expect(mimeRegistry.assetType(file)).toBe(AssetType.Video);
+        expect(mimeRegistry.isCinemaRaw(file)).toBe(true);
+      },
+    );
+
+    test('keeps ARRIRAW .ari categorized as still RAW rather than cinema RAW', () => {
+      expect(mimeRegistry.isRaw('A001C001.ari')).toBe(true);
+      expect(mimeRegistry.isCinemaRaw('A001C001.ari')).toBe(false);
+    });
+
+    test('returns false from isCinemaRaw for ordinary QuickTime clips', () =>
+      expect(mimeRegistry.isCinemaRaw('clip.mov')).toBe(false));
+  });
+
+  suite('sidecar map', () => {
+    test('stores lowercase keys and values', () => assertLowercaseRegistry(mimeRegistry.sidecar));
+    test('keeps sidecar extension keys sorted alphabetically', () => assertSortedRegistryKeys(mimeRegistry.sidecar));
+    test('contains only XML MIME types', () => {
+      const sidecarMimes = Object.values(mimeRegistry.sidecar).flat();
+      expect(sidecarMimes).toStrictEqual(['application/xml', 'text/xml']);
+    });
+    test.each(Object.entries(mimeRegistry.sidecar))(
+      'resolves primary MIME type for sidecar extension %s',
+      (ext, mimes) => expect(mimeRegistry.lookup(`it.${ext}`)).toBe(mimes[0]),
+    );
+  });
+
+  suite('FL-1286 format coverage', () => {
+    test('marks JFIF, PJPEG, PJP, APNG, and AVIFS as browser-supported images', () => {
+      for (const file of ['a.jfif', 'a.pjpeg', 'a.pjp', 'a.apng', 'a.avifs']) {
+        expect(mimeRegistry.isWebSupportedImage(file)).toBe(true);
+        expect(mimeRegistry.assetType(file)).toBe(AssetType.Image);
       }
     });
 
-    it('shows Radiance, portable anymap and HEIF sequence photos through a preview', () => {
-      for (const filename of ['a.hdr', 'a.heics', 'a.pbm', 'a.pfm', 'a.pgm', 'a.pnm', 'a.ppm']) {
-        expect(mimeTypes.isImage(filename)).toBe(true);
-        expect(mimeTypes.isWebSupportedImage(filename)).toBe(false);
-        expect(Object.hasOwn(mimeTypes.webUnsupportedImage, filename.slice(1))).toBe(true);
-        expect(mimeTypes.isRaw(filename)).toBe(false);
+    test('routes Radiance, Netpbm, and HEIF sequence stills through preview transcoding', () => {
+      for (const file of ['a.hdr', 'a.heics', 'a.pbm', 'a.pfm', 'a.pgm', 'a.pnm', 'a.ppm']) {
+        expect(mimeRegistry.isImage(file)).toBe(true);
+        expect(mimeRegistry.isWebSupportedImage(file)).toBe(false);
+        expect(Object.hasOwn(mimeRegistry.webUnsupportedImage, file.slice(1))).toBe(true);
+        expect(mimeRegistry.isRaw(file)).toBe(false);
       }
-      expect(mimeTypes.isHeic('a.heics')).toBe(true);
+      expect(mimeRegistry.isHeic('a.heics')).toBe(true);
     });
 
-    it('reads Mamiya and Leaf files as RAW', () => {
-      for (const filename of ['a.mef', 'a.MOS']) {
-        expect(mimeTypes.isRaw(filename)).toBe(true);
-        expect(mimeTypes.assetType(filename)).toBe(AssetType.Image);
+    test('recognizes Mamiya (.mef) and Leaf (.mos) files as RAW stills', () => {
+      for (const file of ['a.mef', 'a.MOS']) {
+        expect(mimeRegistry.isRaw(file)).toBe(true);
+        expect(mimeRegistry.assetType(file)).toBe(AssetType.Image);
       }
     });
 
-    it('imports camcorder, disc and older video containers as videos', () => {
-      for (const extension of ['.3g2', '.asf', '.divx', '.dv', '.f4v', '.mk3d', '.mod', '.ogv', '.qt', '.rm']) {
-        expect(mimeTypes.assetType(`clip${extension}`)).toBe(AssetType.Video);
-        expect(mimeTypes.isVideo(`clip${extension.toUpperCase()}`)).toBe(true);
+    test('recognizes camcorder, disc, and legacy video containers', () => {
+      for (const ext of ['.3g2', '.asf', '.divx', '.dv', '.f4v', '.mk3d', '.mod', '.ogv', '.qt', '.rm']) {
+        expect(mimeRegistry.assetType(`clip${ext}`)).toBe(AssetType.Video);
+        expect(mimeRegistry.isVideo(`clip${ext.toUpperCase()}`)).toBe(true);
       }
-      for (const extension of ['.rmvb', '.tod', '.vro']) {
-        expect(mimeTypes.assetType(`clip${extension}`)).toBe(AssetType.Video);
+      for (const ext of ['.rmvb', '.tod', '.vro']) {
+        expect(mimeRegistry.assetType(`clip${ext}`)).toBe(AssetType.Video);
       }
-      expect(mimeTypes.getSupportedFileExtensions()).toEqual(
+      expect(mimeRegistry.getSupportedFileExtensions()).toEqual(
         expect.arrayContaining(['.mod', '.tod', '.heics', '.mos']),
       );
     });
 
-    // Not decodable by the bundled libvips/ImageMagick/ExifTool/ffmpeg, so not offered (see the FL-1286 PR).
-    it.each(['a.ogg'])('does not accept %s', (filename) => {
-      expect(mimeTypes.isAsset(filename)).toBe(false);
-      expect(mimeTypes.assetType(filename)).toBe(AssetType.Other);
+    test.each(['a.ogg'])('excludes unsupported container %s from asset intake', (file) => {
+      expect(mimeRegistry.isAsset(file)).toBe(false);
+      expect(mimeRegistry.assetType(file)).toBe(AssetType.Other);
     });
   });
 
-  describe('design (FL-1358)', () => {
-    it.each(Object.keys(mimeTypes.design))('takes %s as an image that is not sensor data', (extension) => {
-      const name = `board${extension.toUpperCase()}`;
-      expect(mimeTypes.isDesign(name)).toBe(true);
-      expect(mimeTypes.isAsset(name)).toBe(true);
-      expect(mimeTypes.isImage(name)).toBe(true);
-      expect(mimeTypes.isRaw(name)).toBe(false);
-      expect(mimeTypes.isWebSupportedImage(name)).toBe(false);
-      expect(mimeTypes.assetType(name)).toBe(AssetType.Image);
-    });
+  suite('design formats (FL-1358)', () => {
+    test.each(Object.keys(mimeRegistry.design))(
+      'treats design extension %s as a non-RAW, non-web image asset',
+      (ext) => {
+        const file = `board${ext.toUpperCase()}`;
+        expect(mimeRegistry.isDesign(file)).toBe(true);
+        expect(mimeRegistry.isAsset(file)).toBe(true);
+        expect(mimeRegistry.isImage(file)).toBe(true);
+        expect(mimeRegistry.isRaw(file)).toBe(false);
+        expect(mimeRegistry.isWebSupportedImage(file)).toBe(false);
+        expect(mimeRegistry.assetType(file)).toBe(AssetType.Image);
+      },
+    );
 
-    it('lists an extension only with a fixture that proves it', () => {
-      const fixtures = new Set(
+    test('backs every registered design extension with a fixture file', () => {
+      const fixtureExts = new Set(
         readdirSync('test/fixtures/formats/design').map((name) => name.slice(name.lastIndexOf('.'))),
       );
-      expect(Object.keys(mimeTypes.design).filter((extension) => !fixtures.has(extension))).toEqual([]);
+      expect(Object.keys(mimeRegistry.design).filter((ext) => !fixtureExts.has(ext))).toEqual([]);
     });
 
-    it('keeps Photoshop out of the RAW list', () => {
-      expect(Object.keys(mimeTypes.raw)).not.toContain('.psd');
-      expect(mimeTypes.lookup('layers.psd')).toBe('image/psd');
+    test('keeps .psd outside the RAW registry while resolving image/psd', () => {
+      expect(Object.keys(mimeRegistry.raw)).not.toContain('.psd');
+      expect(mimeRegistry.lookup('layers.psd')).toBe('image/psd');
     });
 
-    it('leaves design files out of the folders Frameleaf walks, except Photoshop as before', () => {
-      const walked = mimeTypes.getSupportedFileExtensions();
-      expect(walked).toContain('.psd');
-      expect(walked).toContain('.jpg');
-      expect(walked.filter((extension) => extension !== '.psd' && mimeTypes.isDesign(`file${extension}`))).toEqual([]);
+    test('excludes design formats other than .psd from default folder crawl extensions', () => {
+      const crawledExts = mimeRegistry.getSupportedFileExtensions();
+      expect(crawledExts).toContain('.psd');
+      expect(crawledExts).toContain('.jpg');
+      expect(crawledExts.filter((ext) => ext !== '.psd' && mimeRegistry.isDesign(`file${ext}`))).toEqual([]);
     });
   });
 
-  describe('FL-1356 still formats', () => {
-    it('serves every JPEG name to the browser as it is', () => {
-      for (const filename of ['a.jpe', 'a.jfi', 'a.JIF']) {
-        expect(mimeTypes.isWebSupportedImage(filename)).toBe(true);
-        expect(mimeTypes.lookup(filename)).toBe('image/jpeg');
+  suite('extended still formats (FL-1356)', () => {
+    test('serves JPEG extension aliases directly to browsers', () => {
+      for (const file of ['a.jpe', 'a.jfi', 'a.JIF']) {
+        expect(mimeRegistry.isWebSupportedImage(file)).toBe(true);
+        expect(mimeRegistry.lookup(file)).toBe('image/jpeg');
       }
     });
 
-    it('reads a Cineon scan as a picture, not as sensor data', () => {
-      expect(mimeTypes.isRaw('scan.cin')).toBe(false);
-      expect(mimeTypes.isImage('scan.CIN')).toBe(true);
+    test('classifies Cineon (.cin) as a non-RAW image', () => {
+      expect(mimeRegistry.isRaw('scan.cin')).toBe(false);
+      expect(mimeRegistry.isImage('scan.CIN')).toBe(true);
     });
 
-    it.each(
+    const previewOnlyStills =
       '.jps .j2k .j2c .jpc .jpf .jpx .jxr .wdp .hdp .exr .tga .ico .cur .pcx .dds .dpx .cin .sgi .pict .pct .fits .qoi .pam .btf .svgz'.split(
         ' ',
-      ),
-    )('shows %s through a preview', (extension) => {
-      expect(mimeTypes.assetType(`a${extension}`)).toBe(AssetType.Image);
-      expect(mimeTypes.isWebSupportedImage(`a${extension}`)).toBe(false);
-      expect(mimeTypes.isRaw(`a${extension}`)).toBe(false);
+      );
+
+    test.each(previewOnlyStills)('routes %s through preview rendering as a non-RAW image', (ext) => {
+      expect(mimeRegistry.assetType(`a${ext}`)).toBe(AssetType.Image);
+      expect(mimeRegistry.isWebSupportedImage(`a${ext}`)).toBe(false);
+      expect(mimeRegistry.isRaw(`a${ext}`)).toBe(false);
     });
 
-    // FL-968: a camera's .thm sits beside its video and must not become a photo of its own.
-    // AVC-coded HEIF needs an H.264 decoder in libheif, which the image does not have.
-    it.each(['a.thm', 'a.avci', 'a.avcs'])('does not accept %s', (filename) => {
-      expect(mimeTypes.isAsset(filename)).toBe(false);
-    });
+    test.each(['a.thm', 'a.avci', 'a.avcs'])('rejects unsupported still file %s', (file) =>
+      expect(mimeRegistry.isAsset(file)).toBe(false),
+    );
 
-    it('offers no extension without a fixture that proves it', async () => {
-      const { readFileSync } = await import('node:fs');
+    test('verifies every non-legacy preview-only still extension has a passing format fixture', () => {
       const manifest = JSON.parse(
         readFileSync(new URL('../../test/fixtures/formats/manifest.json', import.meta.url), 'utf8'),
       ) as { fixtures: { file: string; expectedFailure?: string }[] };
-      const proven = new Set(
+      const provenExts = new Set(
         manifest.fixtures
-          .filter((fixture) => !fixture.expectedFailure)
+          .filter((entry) => !entry.expectedFailure)
           .map(({ file }) => file.slice(file.lastIndexOf('.')).toLowerCase()),
       );
-      const added = Object.keys(mimeTypes.webUnsupportedImage).filter(
-        (extension) => !mimeTypes.isRaw(`a${extension}`) && !LEGACY_STILLS.has(extension),
+      const addedExts = Object.keys(mimeRegistry.webUnsupportedImage).filter(
+        (ext) => !mimeRegistry.isRaw(`a${ext}`) && !LEGACY_UNPROVEN_STILLS.has(ext),
       );
-      expect(added.filter((extension) => !proven.has(extension))).toEqual([]);
+      expect(addedExts.filter((ext) => !provenExts.has(ext))).toEqual([]);
     });
   });
 
-  describe('raw', () => {
-    it('should contain only lowercase mime types', () => {
-      const keys = Object.keys(mimeTypes.raw);
-      expect(keys).toEqual(keys.map((mimeType) => mimeType.toLowerCase()));
-
-      const values = Object.values(mimeTypes.raw).flat();
-      expect(values).toEqual(values.map((mimeType) => mimeType.toLowerCase()));
-    });
-
-    for (const [extension, v] of Object.entries(mimeTypes.raw)) {
-      it(`should lookup ${extension}`, () => {
-        expect(mimeTypes.lookup(`test.${extension}`)).toEqual(v[0]);
-      });
-    }
+  suite('raw map', () => {
+    test('stores lowercase keys and values', () => assertLowercaseRegistry(mimeRegistry.raw));
+    test.each(Object.entries(mimeRegistry.raw))('resolves primary MIME type for RAW extension %s', (ext, mimes) =>
+      expect(mimeRegistry.lookup(`test.${ext}`)).toBe(mimes[0]),
+    );
   });
 });

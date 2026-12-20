@@ -13,93 +13,100 @@ import { BaseService } from 'src/services/base.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { findOrFail } from 'src/utils/misc.js';
 
+const KEY_SECRET_BYTES = 32;
+const DEFAULT_KEY_LABEL = 'API Key';
+const SIGNED_IN_KEY_IMMUTABLE_MSG = 'Save to Frameleaf’s access can only be removed. Sign in again from the extension.';
+
+const toApiKeyResponse = (
+  record: ApiKey,
+  lastUsedById: Record<string, string>,
+  signedInById: Record<string, string>,
+): ApiKeyResponseDto => ({
+  id: record.id,
+  name: record.name,
+  createdAt: record.createdAt,
+  updatedAt: record.updatedAt,
+  ...splitApiKeyPermissions(record.permissions as Permission[]),
+  lastUsedAt: lastUsedById[record.id] ?? null,
+  signedInFrom: signedInById[record.id] ?? null,
+});
+
 @Injectable()
 export class ApiKeyService extends BaseService {
   async create(auth: AuthDto, dto: ApiKeyCreateDto): Promise<ApiKeyCreateResponseDto> {
-    const token = this.cryptoRepository.randomBytesAsText(32);
-    const hashed = this.cryptoRepository.hashSha256(token);
+    this.ensurePermissionSubset(auth, dto.permissions, 'Cannot grant permissions you do not have');
 
-    if (auth.apiKey && !isGranted({ requested: dto.permissions, current: auth.apiKey.permissions })) {
-      throw new BadRequestException('Cannot grant permissions you do not have');
-    }
-
-    const entity = await this.apiKeyRepository.create({
-      key: hashed,
-      name: dto.name || 'API Key',
+    const { plaintext, digest } = this.issueSecret();
+    const record = await this.apiKeyRepository.create({
+      key: digest,
+      name: dto.name || DEFAULT_KEY_LABEL,
       userId: auth.user.id,
       permissions: dto.permissions,
     });
-    const apiKey = this.map(entity, {}, {});
-    // FL-808: the key's name only, never its secret
+
     await this.recordAccountEvent({
       userId: auth.user.id,
       sessionId: auth.session?.id ?? null,
       action: AccountEventAction.ApiKeyCreated,
-      subject: entity.name,
+      subject: record.name,
     });
 
-    return { ...apiKey, secret: token, apiKey };
+    const response = toApiKeyResponse(record, {}, {});
+    return { ...response, secret: plaintext, apiKey: response };
   }
 
   async update(auth: AuthDto, id: string, dto: ApiKeyUpdateDto): Promise<ApiKeyResponseDto> {
-    const exists = await this.apiKeyRepository.getById(auth.user.id, id);
-    if (!exists) {
-      throw new BadRequestException('API Key not found');
-    }
+    await this.requireOwnedKey(auth.user.id, id);
 
-    if (
-      auth.apiKey &&
-      dto.permissions &&
-      !isGranted({ requested: dto.permissions, current: auth.apiKey.permissions })
-    ) {
-      throw new BadRequestException('Cannot grant permissions you do not have');
-    }
-
-    await this.refuseSignedIn(auth, id);
-
-    const key = await this.apiKeyRepository.update(auth.user.id, id, { name: dto.name, permissions: dto.permissions });
     if (dto.permissions) {
-      // a socket keeps what its handshake was allowed: it connects again under the new permissions
+      this.ensurePermissionSubset(auth, dto.permissions, 'Cannot grant permissions you do not have');
+    }
+
+    await this.rejectSignedInExtensionKey(auth, id);
+
+    const updated = await this.apiKeyRepository.update(auth.user.id, id, {
+      name: dto.name,
+      permissions: dto.permissions,
+    });
+
+    if (dto.permissions) {
       this.websocketRepository.clientDisconnect(id);
     }
 
-    return this.map(key, await this.lastUsed(), {});
+    const lastUsed = await this.readLastUsedIndex();
+    return toApiKeyResponse(updated, lastUsed, {});
   }
 
   async rotate(auth: AuthDto, id: string): Promise<ApiKeyCreateResponseDto> {
     const existing = await findOrFail(() => this.apiKeyRepository.getById(auth.user.id, id), 'API Key');
 
-    if (
-      auth.apiKey &&
-      !isGranted({ requested: existing.permissions as Permission[], current: auth.apiKey.permissions })
-    ) {
-      throw new BadRequestException('Cannot rotate an API Key with permissions you do not have');
-    }
+    this.ensurePermissionSubset(
+      auth,
+      existing.permissions as Permission[],
+      'Cannot rotate an API Key with permissions you do not have',
+    );
 
-    await this.refuseSignedIn(auth, id);
+    await this.rejectSignedInExtensionKey(auth, id);
 
-    const token = this.cryptoRepository.randomBytesAsText(32);
-    const hashed = this.cryptoRepository.hashSha256(token);
-    const newKey = await this.apiKeyRepository.update(auth.user.id, id, { key: hashed });
+    const { plaintext, digest } = this.issueSecret();
+    const rotated = await this.apiKeyRepository.update(auth.user.id, id, { key: digest });
     this.websocketRepository.clientDisconnect(id);
-    const apiKey = this.map(newKey, await this.lastUsed(), {});
 
-    return { ...apiKey, secret: token, apiKey };
+    const response = toApiKeyResponse(rotated, await this.readLastUsedIndex(), {});
+    return { ...response, secret: plaintext, apiKey: response };
   }
 
   async delete(auth: AuthDto, id: string): Promise<void> {
-    const exists = await this.apiKeyRepository.getById(auth.user.id, id);
-    if (!exists) {
-      throw new BadRequestException('API Key not found');
-    }
+    const existing = await this.requireOwnedKey(auth.user.id, id);
 
     await this.apiKeyRepository.delete(auth.user.id, id);
     this.websocketRepository.clientDisconnect(id);
+
     await this.recordAccountEvent({
       userId: auth.user.id,
       sessionId: auth.session?.id ?? null,
       action: AccountEventAction.ApiKeyDeleted,
-      subject: exists.name,
+      subject: existing.name,
     });
   }
 
@@ -108,59 +115,53 @@ export class ApiKeyService extends BaseService {
       throw new ForbiddenException('Not authenticated with an API Key');
     }
 
-    const key = await this.apiKeyRepository.getById(auth.user.id, auth.apiKey.id);
-    if (!key) {
-      throw new BadRequestException('API Key not found');
-    }
-
-    return this.map(key, await this.lastUsed(), await this.signedIn(auth));
+    return this.getById(auth, auth.apiKey.id);
   }
 
   async getById(auth: AuthDto, id: string): Promise<ApiKeyResponseDto> {
-    const key = await this.apiKeyRepository.getById(auth.user.id, id);
-    if (!key) {
-      throw new BadRequestException('API Key not found');
-    }
-    return this.map(key, await this.lastUsed(), await this.signedIn(auth));
+    const record = await this.requireOwnedKey(auth.user.id, id);
+    const [lastUsed, signedIn] = await Promise.all([this.readLastUsedIndex(), this.readSignedInClients(auth)]);
+    return toApiKeyResponse(record, lastUsed, signedIn);
   }
 
   async getAll(auth: AuthDto): Promise<ApiKeyResponseDto[]> {
-    const keys = await this.apiKeyRepository.getByUserId(auth.user.id);
-    const [used, signedIn] = await Promise.all([this.lastUsed(), this.signedIn(auth)]);
-    return keys.map((key) => this.map(key, used, signedIn));
+    const records = await this.apiKeyRepository.getByUserId(auth.user.id);
+    const [lastUsed, signedIn] = await Promise.all([this.readLastUsedIndex(), this.readSignedInClients(auth)]);
+    return records.map((record) => toApiKeyResponse(record, lastUsed, signedIn));
   }
 
-  /** FL-655: the keys Save to Frameleaf added by signing in, by key id. */
-  private signedIn(auth: AuthDto): Promise<Record<string, string>> {
-    return this.apiKeyRepository.getSignedInClients(auth.user.id);
+  private issueSecret(): { plaintext: string; digest: Buffer } {
+    const plaintext = this.cryptoRepository.randomBytesAsText(KEY_SECRET_BYTES);
+    const digest = this.cryptoRepository.hashSha256(plaintext);
+    return { plaintext, digest };
   }
 
-  /**
-   * FL-655: an access added by signing in has no value to show or replace and no permissions to
-   * change; it can only be removed (and Save to Frameleaf signs in again to get a new one).
-   */
-  private async refuseSignedIn(auth: AuthDto, id: string) {
-    if ((await this.signedIn(auth))[id]) {
-      throw new BadRequestException(
-        'Save to Frameleaf’s access can only be removed. Sign in again from the extension.',
-      );
+  private ensurePermissionSubset(auth: AuthDto, requested: Permission[], message: string): void {
+    if (auth.apiKey && !isGranted({ requested, current: auth.apiKey.permissions })) {
+      throw new BadRequestException(message);
     }
   }
 
-  /** FL-367: when each key was last used, as `AuthService` records it. */
-  private async lastUsed(): Promise<Record<string, string>> {
-    return (await this.systemMetadataRepository.get(SystemMetadataKey.ApiKeyLastUsed)) ?? {};
+  private async requireOwnedKey(userId: string, id: string): Promise<ApiKey> {
+    const record = await this.apiKeyRepository.getById(userId, id);
+    if (!record) {
+      throw new BadRequestException('API Key not found');
+    }
+    return record;
   }
 
-  private map(entity: ApiKey, used: Record<string, string>, signedIn: Record<string, string>): ApiKeyResponseDto {
-    return {
-      id: entity.id,
-      name: entity.name,
-      createdAt: entity.createdAt,
-      updatedAt: entity.updatedAt,
-      ...splitApiKeyPermissions(entity.permissions as Permission[]),
-      lastUsedAt: used[entity.id] ?? null,
-      signedInFrom: signedIn[entity.id] ?? null,
-    };
+  private readSignedInClients(auth: AuthDto): Promise<Record<string, string>> {
+    return this.apiKeyRepository.getSignedInClients(auth.user.id);
+  }
+
+  private async rejectSignedInExtensionKey(auth: AuthDto, id: string): Promise<void> {
+    const signedInClients = await this.readSignedInClients(auth);
+    if (signedInClients[id]) {
+      throw new BadRequestException(SIGNED_IN_KEY_IMMUTABLE_MSG);
+    }
+  }
+
+  private async readLastUsedIndex(): Promise<Record<string, string>> {
+    return (await this.systemMetadataRepository.get(SystemMetadataKey.ApiKeyLastUsed)) ?? {};
   }
 }

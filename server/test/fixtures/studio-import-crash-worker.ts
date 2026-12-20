@@ -20,7 +20,7 @@ export async function runCrashWorker(task: CrashTask) {
   assert.equal((await readFile('/proc/self/cgroup', 'utf8')).trim(), `0::${task.controlGroup}`);
   assert.ok(['publish', 'recover'].includes(task.mode));
   assert.ok(/^[a-z0-9_]+$/.test(task.databaseName) && task.databaseName.startsWith('frameleaf_'));
-  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  const url = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
   assert.ok(['localhost', '127.0.0.1'].includes(url.hostname));
   url.pathname = `/${task.databaseName}`;
 

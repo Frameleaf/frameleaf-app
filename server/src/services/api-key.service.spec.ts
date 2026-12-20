@@ -1,362 +1,31 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { Permission } from 'src/enum.js';
-import { ApiKeyService } from 'src/services/api-key.service.js';
-import { ApiKeyFactory } from 'test/factories/api-key.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { SessionFactory } from 'test/factories/session.factory.js';
-import { newUuid } from 'test/small.factory.js';
-import { ServiceMocks, expectNoSecretsInAccountEvents, newTestService } from 'test/utils.js';
+import * as nestCommon from '@nestjs/common';
+import * as enumMod from 'src/enum.js';
+import * as apiKeyServiceMod from 'src/services/api-key.service.js';
+import * as apiKeyFactoryMod from 'test/factories/api-key.factory.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as sessionFactoryMod from 'test/factories/session.factory.js';
+import * as smallFactoryMod from 'test/small.factory.js';
+import { type ServiceMocks, expectNoSecretsInAccountEvents, newTestService } from 'test/utils.js';
 
-describe(ApiKeyService.name, () => {
-  let sut: ApiKeyService;
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(ApiKeyService));
+const { BadRequestException, ForbiddenException } = nestCommon;
+const { Permission } = enumMod;
+const { ApiKeyService } = apiKeyServiceMod;
+const { ApiKeyFactory } = apiKeyFactoryMod;
+const { AuthFactory } = authFactoryMod;
+const { SessionFactory } = sessionFactoryMod;
+const { newUuid } = smallFactoryMod;
+describe('ApiKeyService', runApiKeyServiceSpecs);
+function runApiKeyServiceSpecs() {
+  let sut!: InstanceType<typeof ApiKeyService>;
+  let mocks!: ServiceMocks;
+  beforeEach(resetApiKeyMocks);
+  function resetApiKeyMocks() {
+    const harness = newTestService(ApiKeyService);
+    sut = harness.sut;
+    mocks = harness.mocks;
     mocks.apiKey.getSignedInClients.mockResolvedValue({});
-  });
-
-  describe('create', () => {
-    it('should create a new key', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id, permissions: [Permission.All] });
-      const key = 'super-secret';
-
-      mocks.crypto.randomBytesAsText.mockReturnValue(key);
-      mocks.apiKey.create.mockResolvedValue(apiKey);
-
-      await sut.create(auth, { name: apiKey.name, permissions: apiKey.permissions });
-
-      expect(mocks.apiKey.create).toHaveBeenCalledWith({
-        key: Buffer.from('super-secret (hashed)'),
-        name: apiKey.name,
-        permissions: apiKey.permissions,
-        userId: apiKey.userId,
-      });
-      expect(mocks.crypto.randomBytesAsText).toHaveBeenCalled();
-      expect(mocks.crypto.hashSha256).toHaveBeenCalled();
-      // FL-808: the key's name, never its secret
-      expect(mocks.accountEvent.create).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: auth.user.id, action: 'api-key-created', subject: apiKey.name }),
-      );
-      expectNoSecretsInAccountEvents(mocks.accountEvent.create, ['super-secret']);
-    });
-
-    it('should not require a name', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-      const key = 'super-secret';
-
-      mocks.crypto.randomBytesAsText.mockReturnValue(key);
-      mocks.apiKey.create.mockResolvedValue(apiKey);
-
-      await sut.create(auth, { permissions: [Permission.All] });
-
-      expect(mocks.apiKey.create).toHaveBeenCalledWith({
-        key: Buffer.from('super-secret (hashed)'),
-        name: 'API Key',
-        permissions: [Permission.All],
-        userId: auth.user.id,
-      });
-      expect(mocks.crypto.randomBytesAsText).toHaveBeenCalled();
-      expect(mocks.crypto.hashSha256).toHaveBeenCalled();
-    });
-
-    it('should throw an error if the api key does not have sufficient permissions', async () => {
-      const auth = AuthFactory.from()
-        .apiKey({ permissions: [Permission.AssetRead] })
-        .build();
-
-      await expect(sut.create(auth, { permissions: [Permission.AssetUpdate] })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-    });
-  });
-
-  describe('update', () => {
-    it('should throw an error if the key is not found', async () => {
-      const id = newUuid();
-      const auth = AuthFactory.create();
-
-      mocks.apiKey.getById.mockResolvedValue(void 0);
-
-      await expect(sut.update(auth, id, { name: 'New Name', permissions: [Permission.All] })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-
-      expect(mocks.apiKey.update).not.toHaveBeenCalledWith(id);
-    });
-
-    it('should update a key', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-      const newName = 'New name';
-
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-      mocks.apiKey.update.mockResolvedValue(apiKey);
-
-      await sut.update(auth, apiKey.id, { name: newName, permissions: [Permission.All] });
-
-      expect(mocks.apiKey.update).toHaveBeenCalledWith(auth.user.id, apiKey.id, {
-        name: newName,
-        permissions: [Permission.All],
-      });
-    });
-
-    it('should update permissions', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-      const newPermissions = [Permission.ActivityCreate, Permission.ActivityRead, Permission.ActivityUpdate];
-
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-      mocks.apiKey.update.mockResolvedValue(apiKey);
-
-      await sut.update(auth, apiKey.id, { name: apiKey.name, permissions: newPermissions });
-
-      expect(mocks.apiKey.update).toHaveBeenCalledWith(auth.user.id, apiKey.id, {
-        name: apiKey.name,
-        permissions: newPermissions,
-      });
-    });
-
-    describe('api key auth', () => {
-      it('should prevent adding Permission.all', async () => {
-        const permissions = [Permission.ApiKeyCreate, Permission.ApiKeyUpdate, Permission.AssetRead];
-        const auth = AuthFactory.from().apiKey({ permissions }).build();
-        const apiKey = ApiKeyFactory.create({ userId: auth.user.id, permissions });
-
-        mocks.apiKey.getById.mockResolvedValue(apiKey);
-
-        await expect(sut.update(auth, apiKey.id, { permissions: [Permission.All] })).rejects.toThrow(
-          'Cannot grant permissions you do not have',
-        );
-
-        expect(mocks.apiKey.update).not.toHaveBeenCalled();
-      });
-
-      it('should prevent adding a new permission', async () => {
-        const permissions = [Permission.ApiKeyCreate, Permission.ApiKeyUpdate, Permission.AssetRead];
-        const auth = AuthFactory.from().apiKey({ permissions }).build();
-        const apiKey = ApiKeyFactory.create({ userId: auth.user.id, permissions });
-
-        mocks.apiKey.getById.mockResolvedValue(apiKey);
-
-        await expect(sut.update(auth, apiKey.id, { permissions: [Permission.AssetCopy] })).rejects.toThrow(
-          'Cannot grant permissions you do not have',
-        );
-
-        expect(mocks.apiKey.update).not.toHaveBeenCalled();
-      });
-
-      it('should allow removing permissions', async () => {
-        const auth = AuthFactory.from()
-          .apiKey({ permissions: [Permission.ApiKeyUpdate, Permission.AssetRead] })
-          .build();
-        const apiKey = ApiKeyFactory.create({
-          userId: auth.user.id,
-          permissions: [Permission.AssetRead, Permission.AssetDelete],
-        });
-
-        mocks.apiKey.getById.mockResolvedValue(apiKey);
-        mocks.apiKey.update.mockResolvedValue(apiKey);
-
-        // remove Permission.AssetDelete
-        await sut.update(auth, apiKey.id, { permissions: [Permission.AssetRead] });
-
-        expect(mocks.apiKey.update).toHaveBeenCalledWith(
-          auth.user.id,
-          apiKey.id,
-          expect.objectContaining({ permissions: [Permission.AssetRead] }),
-        );
-      });
-
-      it('should allow adding new permissions', async () => {
-        const auth = AuthFactory.from()
-          .apiKey({ permissions: [Permission.ApiKeyUpdate, Permission.AssetRead, Permission.AssetUpdate] })
-          .build();
-        const apiKey = ApiKeyFactory.create({ userId: auth.user.id, permissions: [Permission.AssetRead] });
-
-        mocks.apiKey.getById.mockResolvedValue(apiKey);
-        mocks.apiKey.update.mockResolvedValue(apiKey);
-
-        // add Permission.AssetUpdate
-        await sut.update(auth, apiKey.id, {
-          name: apiKey.name,
-          permissions: [Permission.AssetRead, Permission.AssetUpdate],
-        });
-
-        expect(mocks.apiKey.update).toHaveBeenCalledWith(
-          auth.user.id,
-          apiKey.id,
-          expect.objectContaining({ permissions: [Permission.AssetRead, Permission.AssetUpdate] }),
-        );
-      });
-    });
-  });
-
-  describe('rotate', () => {
-    it('should throw an error if the key is not found', async () => {
-      const auth = AuthFactory.create();
-      const id = newUuid();
-
-      mocks.apiKey.getById.mockResolvedValue(void 0);
-
-      await expect(sut.rotate(auth, id)).rejects.toBeInstanceOf(BadRequestException);
-      await expect(sut.rotate(auth, id)).rejects.toThrow(/^API Key not found$/);
-
-      expect(mocks.apiKey.update).not.toHaveBeenCalled();
-    });
-
-    it('should replace the secret of a key', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-
-      mocks.crypto.randomBytesAsText.mockReturnValue('super-secret');
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-      mocks.apiKey.update.mockResolvedValue(apiKey);
-
-      await expect(sut.rotate(auth, apiKey.id)).resolves.toEqual(
-        expect.objectContaining({ secret: 'super-secret', apiKey: expect.objectContaining({ id: apiKey.id }) }),
-      );
-
-      expect(mocks.apiKey.update).toHaveBeenCalledWith(auth.user.id, apiKey.id, {
-        key: Buffer.from('super-secret (hashed)'),
-      });
-    });
-
-    it('should not rotate a key with permissions the caller does not have', async () => {
-      const auth = AuthFactory.from()
-        .apiKey({ permissions: [Permission.ApiKeyRotate] })
-        .build();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id, permissions: [Permission.All] });
-
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-
-      await expect(sut.rotate(auth, apiKey.id)).rejects.toThrow(
-        'Cannot rotate an API Key with permissions you do not have',
-      );
-
-      expect(mocks.apiKey.update).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('delete', () => {
-    it('should throw an error if the key is not found', async () => {
-      const auth = AuthFactory.create();
-      const id = newUuid();
-
-      mocks.apiKey.getById.mockResolvedValue(void 0);
-
-      await expect(sut.delete(auth, id)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.apiKey.delete).not.toHaveBeenCalledWith(id);
-    });
-
-    it('should delete a key', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-      mocks.apiKey.delete.mockResolvedValue();
-
-      await sut.delete(auth, apiKey.id);
-
-      expect(mocks.apiKey.delete).toHaveBeenCalledWith(auth.user.id, apiKey.id);
-      expect(mocks.websocket.clientDisconnect).toHaveBeenCalledWith(apiKey.id);
-      expect(mocks.accountEvent.create).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'api-key-deleted', subject: apiKey.name }),
-      );
-    });
-  });
-
-  describe('getMine', () => {
-    it('should not work with a session token', async () => {
-      const session = SessionFactory.create();
-      const auth = AuthFactory.from().session(session).build();
-
-      mocks.apiKey.getById.mockResolvedValue(void 0);
-
-      await expect(sut.getMine(auth)).rejects.toBeInstanceOf(ForbiddenException);
-
-      expect(mocks.apiKey.getById).not.toHaveBeenCalled();
-    });
-
-    it('should throw an error if the key is not found', async () => {
-      const apiKey = ApiKeyFactory.create();
-      const auth = AuthFactory.from().apiKey(apiKey).build();
-
-      mocks.apiKey.getById.mockResolvedValue(void 0);
-
-      await expect(sut.getMine(auth)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.apiKey.getById).toHaveBeenCalledWith(auth.user.id, apiKey.id);
-    });
-
-    it('should get a key by id', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-
-      await sut.getById(auth, apiKey.id);
-
-      expect(mocks.apiKey.getById).toHaveBeenCalledWith(auth.user.id, apiKey.id);
-    });
-  });
-
-  describe('design permissions', () => {
-    it('reports newer permissions apart from the strictly decoded permissions list', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({
-        userId: auth.user.id,
-        permissions: [Permission.CaptureCreate, Permission.AssetRead, Permission.CaptureCatalogRead],
-      });
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-
-      await expect(sut.getById(auth, apiKey.id)).resolves.toMatchObject({
-        permissions: [Permission.AssetRead],
-        designPermissions: [Permission.CaptureCreate, Permission.CaptureCatalogRead],
-        mediaPermissions: [],
-      });
-    });
-  });
-
-  describe('getById', () => {
-    it('should throw an error if the key is not found', async () => {
-      const auth = AuthFactory.create();
-      const id = newUuid();
-
-      mocks.apiKey.getById.mockResolvedValue(void 0);
-
-      await expect(sut.getById(auth, id)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.apiKey.getById).toHaveBeenCalledWith(auth.user.id, id);
-    });
-
-    it('should get a key by id', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-
-      mocks.apiKey.getById.mockResolvedValue(apiKey);
-
-      await sut.getById(auth, apiKey.id);
-
-      expect(mocks.apiKey.getById).toHaveBeenCalledWith(auth.user.id, apiKey.id);
-    });
-  });
-
-  describe('getAll', () => {
-    it('should return all the keys for a user', async () => {
-      const auth = AuthFactory.create();
-      const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
-
-      mocks.apiKey.getByUserId.mockResolvedValue([apiKey]);
-
-      await expect(sut.getAll(auth)).resolves.toHaveLength(1);
-
-      expect(mocks.apiKey.getByUserId).toHaveBeenCalledWith(auth.user.id);
-    });
-
+  }
+  describe('getAll (usage & sign-in metadata)', () => {
     it('says when each key was last used (FL-367)', async () => {
       const auth = AuthFactory.create();
       const used = ApiKeyFactory.create({ userId: auth.user.id });
@@ -383,7 +52,8 @@ describe(ApiKeyService.name, () => {
     });
   });
 
-  describe('an access added by signing in (FL-655)', () => {
+  describe('an access added by signing in (FL-655)', runSignedInClientSpecs);
+  function runSignedInClientSpecs() {
     it('has no value to replace', async () => {
       const auth = AuthFactory.create();
       const apiKey = ApiKeyFactory.create({ userId: auth.user.id });
@@ -417,5 +87,376 @@ describe(ApiKeyService.name, () => {
 
       expect(mocks.apiKey.delete).toHaveBeenCalledWith(auth.user.id, apiKey.id);
     });
-  });
-});
+  }
+
+  const ctx = () => ({ service: sut, deps: mocks });
+  registerApiKeyGroup('create', buildApiKeyCreateCases(ctx));
+  registerApiKeyGroup('update', buildApiKeyUpdateCases(ctx));
+  registerApiKeyGroup('rotate', buildApiKeyRotateCases(ctx));
+  registerApiKeyGroup('delete', buildApiKeyDeleteCases(ctx));
+  registerApiKeyGroup('getMine', buildApiKeyGetMineCases(ctx));
+  registerApiKeyGroup('design permissions', buildApiKeyDesignCases(ctx));
+  registerApiKeyGroup('getById and getAll', buildApiKeyLookupCases(ctx));
+}
+
+type ApiKeyCtx = () => { service: InstanceType<typeof ApiKeyService>; deps: ServiceMocks };
+type SpecEntry = [string, () => unknown];
+
+function registerApiKeyGroup(title: string, entries: SpecEntry[]) {
+  describe(title, registerEntries);
+  function registerEntries() {
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+  }
+}
+
+function buildApiKeyCreateCases(ctx: ApiKeyCtx): SpecEntry[] {
+  return [
+    [
+      'hashes the generated secret, stores the key, and logs a secret-free account event',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id, permissions: [Permission.All] });
+        const rawSecret = 'generated-token-value';
+        deps.crypto.randomBytesAsText.mockReturnValue(rawSecret);
+        deps.apiKey.create.mockResolvedValue(record);
+        await service.create(principal, { name: record.name, permissions: record.permissions });
+        expect(deps.apiKey.create).toHaveBeenCalledWith({
+          key: Buffer.from(`${rawSecret} (hashed)`),
+          name: record.name,
+          permissions: record.permissions,
+          userId: record.userId,
+        });
+        expect(deps.crypto.randomBytesAsText).toHaveBeenCalled();
+        expect(deps.crypto.hashSha256).toHaveBeenCalled();
+        expect(deps.accountEvent.create).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: principal.user.id, action: 'api-key-created', subject: record.name }),
+        );
+        expectNoSecretsInAccountEvents(deps.accountEvent.create, [rawSecret]);
+      },
+    ],
+    [
+      'falls back to a default label when name is omitted',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        const rawSecret = 'unnamed-token-value';
+        deps.crypto.randomBytesAsText.mockReturnValue(rawSecret);
+        deps.apiKey.create.mockResolvedValue(record);
+        await service.create(principal, { permissions: [Permission.All] });
+        expect(deps.apiKey.create).toHaveBeenCalledWith({
+          key: Buffer.from(`${rawSecret} (hashed)`),
+          name: 'API Key',
+          permissions: [Permission.All],
+          userId: principal.user.id,
+        });
+        expect(deps.crypto.randomBytesAsText).toHaveBeenCalled();
+        expect(deps.crypto.hashSha256).toHaveBeenCalled();
+      },
+    ],
+    [
+      'rejects creation when the calling API key lacks requested scopes',
+      async () => {
+        const { service } = ctx();
+        const principal = AuthFactory.from()
+          .apiKey({ permissions: [Permission.AssetRead] })
+          .build();
+        await expect(service.create(principal, { permissions: [Permission.AssetUpdate] })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      },
+    ],
+  ];
+}
+
+function buildApiKeyUpdateCases(ctx: ApiKeyCtx): SpecEntry[] {
+  const escalations = [
+    { label: 'Permission.All', requested: [Permission.All] },
+    { label: 'an unheld permission', requested: [Permission.AssetCopy] },
+  ];
+  return [
+    [
+      'fails with BadRequestException when target key does not exist',
+      async () => {
+        const { service, deps } = ctx();
+        const missingId = newUuid();
+        const principal = AuthFactory.create();
+        deps.apiKey.getById.mockResolvedValue(undefined);
+        await expect(
+          service.update(principal, missingId, { name: 'Renamed', permissions: [Permission.All] }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.apiKey.update).not.toHaveBeenCalledWith(missingId);
+      },
+    ],
+    [
+      'updates the key name and permission set',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        const updatedName = 'Backup automation';
+        deps.apiKey.getById.mockResolvedValue(record);
+        deps.apiKey.update.mockResolvedValue(record);
+        await service.update(principal, record.id, { name: updatedName, permissions: [Permission.All] });
+        expect(deps.apiKey.update).toHaveBeenCalledWith(principal.user.id, record.id, {
+          name: updatedName,
+          permissions: [Permission.All],
+        });
+      },
+    ],
+    [
+      'replaces permissions with the requested subset',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        const scopes = [Permission.ActivityCreate, Permission.ActivityRead, Permission.ActivityUpdate];
+        deps.apiKey.getById.mockResolvedValue(record);
+        deps.apiKey.update.mockResolvedValue(record);
+        await service.update(principal, record.id, { name: record.name, permissions: scopes });
+        expect(deps.apiKey.update).toHaveBeenCalledWith(principal.user.id, record.id, {
+          name: record.name,
+          permissions: scopes,
+        });
+      },
+    ],
+    ...escalations.map(({ label, requested }): SpecEntry => [
+      `blocks API-key callers from escalating to ${label}`,
+      async () => {
+        const { service, deps } = ctx();
+        const heldScopes = [Permission.ApiKeyCreate, Permission.ApiKeyUpdate, Permission.AssetRead];
+        const principal = AuthFactory.from().apiKey({ permissions: heldScopes }).build();
+        const record = ApiKeyFactory.create({ userId: principal.user.id, permissions: heldScopes });
+        deps.apiKey.getById.mockResolvedValue(record);
+        await expect(service.update(principal, record.id, { permissions: requested })).rejects.toThrow(
+          'Cannot grant permissions you do not have',
+        );
+        expect(deps.apiKey.update).not.toHaveBeenCalled();
+      },
+    ]),
+    [
+      'permits API-key callers to narrow existing permissions',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.from()
+          .apiKey({ permissions: [Permission.ApiKeyUpdate, Permission.AssetRead] })
+          .build();
+        const record = ApiKeyFactory.create({
+          userId: principal.user.id,
+          permissions: [Permission.AssetRead, Permission.AssetDelete],
+        });
+        deps.apiKey.getById.mockResolvedValue(record);
+        deps.apiKey.update.mockResolvedValue(record);
+        await service.update(principal, record.id, { permissions: [Permission.AssetRead] });
+        expect(deps.apiKey.update).toHaveBeenCalledWith(
+          principal.user.id,
+          record.id,
+          expect.objectContaining({ permissions: [Permission.AssetRead] }),
+        );
+      },
+    ],
+    [
+      'permits API-key callers to add scopes that the caller already possesses',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.from()
+          .apiKey({ permissions: [Permission.ApiKeyUpdate, Permission.AssetRead, Permission.AssetUpdate] })
+          .build();
+        const record = ApiKeyFactory.create({ userId: principal.user.id, permissions: [Permission.AssetRead] });
+        deps.apiKey.getById.mockResolvedValue(record);
+        deps.apiKey.update.mockResolvedValue(record);
+        await service.update(principal, record.id, {
+          name: record.name,
+          permissions: [Permission.AssetRead, Permission.AssetUpdate],
+        });
+        expect(deps.apiKey.update).toHaveBeenCalledWith(
+          principal.user.id,
+          record.id,
+          expect.objectContaining({ permissions: [Permission.AssetRead, Permission.AssetUpdate] }),
+        );
+      },
+    ],
+  ];
+}
+
+function buildApiKeyRotateCases(ctx: ApiKeyCtx): SpecEntry[] {
+  return [
+    [
+      'rejects rotation when the target key is absent',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const missingId = newUuid();
+        deps.apiKey.getById.mockResolvedValue(undefined);
+        await expect(service.rotate(principal, missingId)).rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.rotate(principal, missingId)).rejects.toThrow(/^API Key not found$/);
+        expect(deps.apiKey.update).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'issues and persists a fresh hashed secret',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        const rotatedSecret = 'rotated-token-value';
+        deps.crypto.randomBytesAsText.mockReturnValue(rotatedSecret);
+        deps.apiKey.getById.mockResolvedValue(record);
+        deps.apiKey.update.mockResolvedValue(record);
+        await expect(service.rotate(principal, record.id)).resolves.toEqual(
+          expect.objectContaining({ secret: rotatedSecret, apiKey: expect.objectContaining({ id: record.id }) }),
+        );
+        expect(deps.apiKey.update).toHaveBeenCalledWith(principal.user.id, record.id, {
+          key: Buffer.from(`${rotatedSecret} (hashed)`),
+        });
+      },
+    ],
+    [
+      'forbids rotating a key whose scopes exceed the caller scopes',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.from()
+          .apiKey({ permissions: [Permission.ApiKeyRotate] })
+          .build();
+        const record = ApiKeyFactory.create({ userId: principal.user.id, permissions: [Permission.All] });
+        deps.apiKey.getById.mockResolvedValue(record);
+        await expect(service.rotate(principal, record.id)).rejects.toThrow(
+          'Cannot rotate an API Key with permissions you do not have',
+        );
+        expect(deps.apiKey.update).not.toHaveBeenCalled();
+      },
+    ],
+  ];
+}
+
+function buildApiKeyDeleteCases(ctx: ApiKeyCtx): SpecEntry[] {
+  return [
+    [
+      'fails with BadRequestException when target key is missing',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const missingId = newUuid();
+        deps.apiKey.getById.mockResolvedValue(undefined);
+        await expect(service.delete(principal, missingId)).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.apiKey.delete).not.toHaveBeenCalledWith(missingId);
+      },
+    ],
+    [
+      'removes the key, disconnects active sockets, and records an audit event',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        deps.apiKey.getById.mockResolvedValue(record);
+        deps.apiKey.delete.mockResolvedValue();
+        await service.delete(principal, record.id);
+        expect(deps.apiKey.delete).toHaveBeenCalledWith(principal.user.id, record.id);
+        expect(deps.websocket.clientDisconnect).toHaveBeenCalledWith(record.id);
+        expect(deps.accountEvent.create).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'api-key-deleted', subject: record.name }),
+        );
+      },
+    ],
+  ];
+}
+
+function buildApiKeyGetMineCases(ctx: ApiKeyCtx): SpecEntry[] {
+  return [
+    [
+      'rejects session-authenticated requests with ForbiddenException',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.from().session(SessionFactory.create()).build();
+        deps.apiKey.getById.mockResolvedValue(undefined);
+        await expect(service.getMine(principal)).rejects.toBeInstanceOf(ForbiddenException);
+        expect(deps.apiKey.getById).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'rejects when the authenticated API key record no longer exists',
+      async () => {
+        const { service, deps } = ctx();
+        const record = ApiKeyFactory.create();
+        const principal = AuthFactory.from().apiKey(record).build();
+        deps.apiKey.getById.mockResolvedValue(undefined);
+        await expect(service.getMine(principal)).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.apiKey.getById).toHaveBeenCalledWith(principal.user.id, record.id);
+      },
+    ],
+    [
+      'loads the key record by user and key identifier',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        deps.apiKey.getById.mockResolvedValue(record);
+        await service.getById(principal, record.id);
+        expect(deps.apiKey.getById).toHaveBeenCalledWith(principal.user.id, record.id);
+      },
+    ],
+  ];
+}
+
+function buildApiKeyDesignCases(ctx: ApiKeyCtx): SpecEntry[] {
+  return [
+    [
+      'separates newer design scopes from the core permissions list',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({
+          userId: principal.user.id,
+          permissions: [Permission.CaptureCreate, Permission.AssetRead, Permission.CaptureCatalogRead],
+        });
+        deps.apiKey.getById.mockResolvedValue(record);
+        await expect(service.getById(principal, record.id)).resolves.toMatchObject({
+          permissions: [Permission.AssetRead],
+          designPermissions: [Permission.CaptureCreate, Permission.CaptureCatalogRead],
+          mediaPermissions: [],
+        });
+      },
+    ],
+  ];
+}
+
+function buildApiKeyLookupCases(ctx: ApiKeyCtx): SpecEntry[] {
+  return [
+    [
+      'rejects getById with BadRequestException when key does not exist',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const missingId = newUuid();
+        deps.apiKey.getById.mockResolvedValue(undefined);
+        await expect(service.getById(principal, missingId)).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.apiKey.getById).toHaveBeenCalledWith(principal.user.id, missingId);
+      },
+    ],
+    [
+      'returns the requested key for its owner',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        deps.apiKey.getById.mockResolvedValue(record);
+        await service.getById(principal, record.id);
+        expect(deps.apiKey.getById).toHaveBeenCalledWith(principal.user.id, record.id);
+      },
+    ],
+    [
+      'lists every key belonging to the user',
+      async () => {
+        const { service, deps } = ctx();
+        const principal = AuthFactory.create();
+        const record = ApiKeyFactory.create({ userId: principal.user.id });
+        deps.apiKey.getByUserId.mockResolvedValue([record]);
+        await expect(service.getAll(principal)).resolves.toHaveLength(1);
+        expect(deps.apiKey.getByUserId).toHaveBeenCalledWith(principal.user.id);
+      },
+    ],
+  ];
+}

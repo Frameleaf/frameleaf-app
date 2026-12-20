@@ -1,213 +1,264 @@
-import {
-  AfterDeleteTrigger,
-  BeforeUpdateTrigger,
-  Check,
-  Column,
-  CreateDateColumn,
-  DeleteDateColumn,
-  ForeignKeyColumn,
-  Index,
-  PrimaryGeneratedColumn,
-  Table,
-  Trigger,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import type { DateAccuracy, DateDetail } from 'src/utils/date.js';
-import { TimelineChangeTrigger, UpdateIdColumn } from 'src/decorators.js';
+import * as schema from 'src/decorators.js';
 import { AssetStatus, AssetType, AssetVisibility, ChecksumAlgorithm, LibraryScope } from 'src/enum.js';
-import {
-  asset_checksum_algorithm_enum,
-  asset_visibility_enum,
-  assets_status_enum,
-  library_scope_enum,
-} from 'src/schema/enums.js';
-import {
-  asset_backup_deletion_capture,
-  asset_delete_audit,
-  asset_library_scope_refresh,
-  media_import_asset_removed,
-  updated_at,
-  updated_at_if_changed,
-} from 'src/schema/functions.js';
+import * as enums from 'src/schema/enums.js';
+import * as fn from 'src/schema/functions.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
 import { PhysicalFileTable } from 'src/schema/tables/physical-file.table.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
 
-@Table('asset')
-@Check({
+const DATE_ACCURACY_CHECK: sql.CheckOptions = {
   name: 'asset_dateAccuracy_check',
   expression: `"dateAccuracy" = ANY (ARRAY['year'::text, 'decade'::text])`,
-})
-@Check({
+};
+
+const DATE_DETAIL_CHECK: sql.CheckOptions = {
   name: 'asset_dateDetail_check',
   expression: `"dateDetail" = ANY (ARRAY['month'::text, 'about'::text])`,
-})
-@Trigger({
+};
+
+const LIBRARY_SCOPE_REFRESH_TRIGGER: sql.TriggerOptions = {
   name: 'asset_library_scope_refresh_trigger',
   timing: 'after',
   actions: ['update'],
   scope: 'row',
-  functionName: asset_library_scope_refresh.name,
-})
-@Trigger({
+  functionName: fn.asset_library_scope_refresh.name,
+};
+
+const BACKUP_DELETION_CAPTURE_TRIGGER: sql.TriggerOptions = {
   name: 'asset_backup_deletion_capture_trigger',
   timing: 'before',
   actions: ['delete'],
   scope: 'row',
-  functionName: asset_backup_deletion_capture.name,
-})
-@Trigger({
+  functionName: fn.asset_backup_deletion_capture.name,
+};
+
+const MEDIA_IMPORT_DELETED_TRIGGER: sql.TriggerOptions = {
   name: 'media_import_asset_deleted',
   timing: 'after',
   actions: ['delete'],
   scope: 'row',
-  functionName: media_import_asset_removed.name,
-})
-// Migration 1794390000000 fires this on `UPDATE OF "deletedAt"` so other asset updates skip it; the
-// generator cannot express the column list. The function itself checks that the row moved to Trash:
-// the schema reader cannot read back a WHEN that names both OLD and NEW.
-@Trigger({
+  functionName: fn.media_import_asset_removed.name,
+};
+
+/** Scoped in migration to `UPDATE OF "deletedAt"`; the trigger function validates transitions into Trash. */
+const MEDIA_IMPORT_TRASHED_TRIGGER: sql.TriggerOptions = {
   name: 'media_import_asset_trashed',
   timing: 'after',
   actions: ['update'],
   scope: 'row',
-  functionName: media_import_asset_removed.name,
-})
-@BeforeUpdateTrigger({ name: 'asset_updatedAt', scope: 'row', function: updated_at_if_changed })
-// Migration 1796125000000 scopes this trigger to `BEFORE UPDATE OF "updatedAt"` so explicit touch updates
-// (`SET "updatedAt" = ...`) always advance `updatedAt` and `updateId` while no-op data updates stay HOT.
-@BeforeUpdateTrigger({ name: 'asset_updatedAt_touch', scope: 'row', function: updated_at })
-@AfterDeleteTrigger({
+  functionName: fn.media_import_asset_removed.name,
+};
+
+const UPDATED_AT_IF_CHANGED_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  name: 'asset_updatedAt',
+  scope: 'row',
+  function: fn.updated_at_if_changed,
+};
+
+/** Scoped in migration to `BEFORE UPDATE OF "updatedAt"` so explicit touches advance timestamps while no-ops stay HOT. */
+const UPDATED_AT_TOUCH_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  name: 'asset_updatedAt_touch',
+  scope: 'row',
+  function: fn.updated_at,
+};
+
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: asset_delete_audit,
+  function: fn.asset_delete_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
-// Checksums must be unique per user and library
-@Index({
+};
+
+/** Enforces unique checksums per user for managed uploads (`libraryId IS NULL`). */
+const MANAGED_CHECKSUM_INDEX: sql.IndexOptions = {
   name: ASSET_CHECKSUM_CONSTRAINT,
   columns: ['ownerId', 'checksum'],
   unique: true,
   where: '"libraryId" IS NULL',
-})
-@Index({
+};
+
+/** Enforces unique checksums per user and external library (`libraryId IS NOT NULL`). */
+const EXTERNAL_CHECKSUM_INDEX: sql.IndexOptions = {
   columns: ['ownerId', 'libraryId', 'checksum'],
   unique: true,
   where: '"libraryId" IS NOT NULL',
-})
-@Index({
+};
+
+const LOCAL_DATE_INDEX: sql.IndexOptions = {
   name: 'asset_localDateTime_idx',
   expression: `(("localDateTime" at time zone 'UTC')::date)`,
-})
-@Index({
+};
+
+const LOCAL_MONTH_INDEX: sql.IndexOptions = {
   name: 'asset_localDateTime_month_idx',
   expression: `(date_trunc('MONTH'::text, ("localDateTime" AT TIME ZONE 'UTC'::text)) AT TIME ZONE 'UTC'::text)`,
-})
-@Index({
+};
+
+const OWNER_FILENAME_ORDER_INDEX: sql.IndexOptions = {
   name: 'asset_owner_filename_order_idx',
   expression: '"ownerId", "originalFileName" COLLATE "und-x-icu", "fileCreatedAt" DESC, id',
-})
-@Index({
+};
+
+const OWNER_TAKEN_PAGE_INDEX: sql.IndexOptions = {
   name: 'asset_owner_taken_page_idx',
   expression: `"ownerId", (date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
     (("localDateTime" AT TIME ZONE 'UTC')::date), "fileCreatedAt", "originalFileName", id`,
-})
-@Index({
+};
+
+const OWNER_ADDED_PAGE_INDEX: sql.IndexOptions = {
   name: 'asset_owner_added_page_idx',
   expression: `"ownerId", (date_trunc('MONTH', "createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
     (("createdAt" AT TIME ZONE 'UTC')::date), "createdAt", "originalFileName", id`,
-})
-@Index({ name: 'asset_owner_scope_idx', columns: ['ownerId', 'libraryScope'] })
-// FL-1907: one folder's files (`ViewRepository.getAssetsByOriginalPath`) as a range of the owner's paths
-@Index({
+};
+
+const OWNER_SCOPE_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_scope_idx',
+  columns: ['ownerId', 'libraryScope'],
+};
+
+/** Range index backing per-folder path queries via `COALESCE("libraryPath", "originalPath")` (FL-1907). */
+const OWNER_DISPLAY_PATH_INDEX: sql.IndexOptions = {
   name: 'asset_owner_display_path_idx',
   expression: '"ownerId", (COALESCE("libraryPath", "originalPath")) text_pattern_ops',
-})
-// FL-1907: one page of the duplicate review picks its groups' ids before building their JSON
-@Index({
+};
+
+/** Partial index supporting paginated duplicate-group review per owner (FL-1907). */
+const OWNER_DUPLICATE_INDEX: sql.IndexOptions = {
   name: 'asset_owner_duplicate_idx',
   columns: ['ownerId', 'duplicateId'],
   where: '"duplicateId" IS NOT NULL',
-})
-@Index({ columns: ['originalPath', 'libraryId'] })
-@Index({ columns: ['id', 'stackId'] })
-@Index({
+};
+
+const ORIGINAL_PATH_LIBRARY_INDEX: sql.IndexOptions = {
+  columns: ['originalPath', 'libraryId'],
+};
+
+const ID_STACK_INDEX: sql.IndexOptions = {
+  columns: ['id', 'stackId'],
+};
+
+const FILENAME_TRIGRAM_INDEX: sql.IndexOptions = {
   name: 'asset_originalFilename_trigram_idx',
   using: 'gin',
   expression: 'f_unaccent("originalFileName") gin_trgm_ops',
-})
-@Index({
+};
+
+const TIMELINE_ACTIVE_INDEX: sql.IndexOptions = {
   name: 'asset_id_timeline_notDeleted_idx',
   columns: ['id'],
   where: `visibility = 'timeline' AND "deletedAt" IS NULL`,
-})
-// Partial index backing the privacy-gate NSFW probe (migration 2100000000010).
-@Index({
+};
+
+/** Partial index accelerating privacy-gate NSFW probes. */
+const NSFW_PARTIAL_INDEX: sql.IndexOptions = {
   name: 'idx_asset_is_nsfw',
   columns: ['is_nsfw'],
   where: 'is_nsfw = true',
-})
-// Partial indexes backing Trash queries and non-active status lookups (migration 1796124000000).
-@Index({
+};
+
+const OWNER_DELETED_AT_INDEX: sql.IndexOptions = {
   name: 'asset_owner_deleted_at_idx',
   columns: ['ownerId', 'deletedAt', 'id'],
   where: '"deletedAt" IS NOT NULL',
-})
-@Index({
+};
+
+const STATUS_NON_ACTIVE_INDEX: sql.IndexOptions = {
   name: 'asset_status_non_active_idx',
   columns: ['status', 'ownerId', 'id'],
   where: `status <> 'active'::assets_status_enum`,
-})
-@Index({
+};
+
+const DUPLICATE_ID_INDEX: sql.IndexOptions = {
   name: 'asset_duplicateId_idx',
   columns: ['duplicateId'],
   where: '"duplicateId" IS NOT NULL',
-})
-@Index({
+};
+
+const STACK_ID_INDEX: sql.IndexOptions = {
   name: 'asset_stackId_idx',
   columns: ['stackId'],
   where: '"stackId" IS NOT NULL',
-})
-@Index({
+};
+
+const LIVE_PHOTO_VIDEO_INDEX: sql.IndexOptions = {
   name: 'asset_livePhotoVideoId_idx',
   columns: ['livePhotoVideoId'],
   where: '"livePhotoVideoId" IS NOT NULL',
-})
-@Index({
+};
+
+const PHYSICAL_ORIGINAL_FILE_INDEX: sql.IndexOptions = {
   name: 'asset_physicalOriginalFileId_idx',
   columns: ['physicalOriginalFileId'],
   where: '"physicalOriginalFileId" IS NOT NULL',
-})
-// For all assets, each originalpath must be unique per user and library
-@TimelineChangeTrigger('asset_timeline_change')
+};
+
+/** Frameleaf 1.4.0 primary media asset table covering photos, videos, audio, and live-photo pairs. */
+@sql.Table({ name: 'asset' })
+@sql.Check(DATE_ACCURACY_CHECK)
+@sql.Check(DATE_DETAIL_CHECK)
+@sql.Trigger(LIBRARY_SCOPE_REFRESH_TRIGGER)
+@sql.Trigger(BACKUP_DELETION_CAPTURE_TRIGGER)
+@sql.Trigger(MEDIA_IMPORT_DELETED_TRIGGER)
+@sql.Trigger(MEDIA_IMPORT_TRASHED_TRIGGER)
+@sql.BeforeUpdateTrigger(UPDATED_AT_IF_CHANGED_TRIGGER)
+@sql.BeforeUpdateTrigger(UPDATED_AT_TOUCH_TRIGGER)
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@sql.Index(MANAGED_CHECKSUM_INDEX)
+@sql.Index(EXTERNAL_CHECKSUM_INDEX)
+@sql.Index(LOCAL_DATE_INDEX)
+@sql.Index(LOCAL_MONTH_INDEX)
+@sql.Index(OWNER_FILENAME_ORDER_INDEX)
+@sql.Index(OWNER_TAKEN_PAGE_INDEX)
+@sql.Index(OWNER_ADDED_PAGE_INDEX)
+@sql.Index(OWNER_SCOPE_INDEX)
+@sql.Index(OWNER_DISPLAY_PATH_INDEX)
+@sql.Index(OWNER_DUPLICATE_INDEX)
+@sql.Index(ORIGINAL_PATH_LIBRARY_INDEX)
+@sql.Index(ID_STACK_INDEX)
+@sql.Index(FILENAME_TRIGRAM_INDEX)
+@sql.Index(TIMELINE_ACTIVE_INDEX)
+@sql.Index(NSFW_PARTIAL_INDEX)
+@sql.Index(OWNER_DELETED_AT_INDEX)
+@sql.Index(STATUS_NON_ACTIVE_INDEX)
+@sql.Index(DUPLICATE_ID_INDEX)
+@sql.Index(STACK_ID_INDEX)
+@sql.Index(LIVE_PHOTO_VIDEO_INDEX)
+@sql.Index(PHYSICAL_ORIGINAL_FILE_INDEX)
+@schema.TimelineChangeTrigger('asset_timeline_change')
 export class AssetTable {
-  @Column({ enum: library_scope_enum, default: LibraryScope.Personal })
-  libraryScope!: Generated<LibraryScope>;
+  @sql.Column({ enum: enums.library_scope_enum, default: LibraryScope.Personal })
+  libraryScope!: sql.Generated<LibraryScope>;
 
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
+  @sql.PrimaryGeneratedColumn({ strategy: 'uuid' })
+  id!: sql.Generated<string>;
 
-  // Covered by unconditional asset_owner_scope_idx ("ownerId", "libraryScope") (migration 1796124000000)
-  @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false, index: false })
+  /** Covered by `asset_owner_scope_idx` (`ownerId`, `libraryScope`); separate FK index suppressed. */
+  @sql.ForeignKeyColumn(() => UserTable, {
+    nullable: false,
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+    index: false,
+  })
   ownerId!: string;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   type!: AssetType;
 
-  @Column()
+  @sql.Column({ type: 'character varying' })
   originalPath!: string;
 
   /**
-   * FL-417: the photo's own path in its owner's library, shown and browsed instead of `originalPath`
-   * while the photo shares a stored file kept in another folder. Null when `originalPath` is its own.
+   * Owner-visible library path shown instead of `originalPath` when the asset shares a physical
+   * stored file residing in another folder (FL-417).
    */
-  @Column({ nullable: true })
+  @sql.Column({ type: 'character varying', nullable: true })
   libraryPath!: string | null;
 
-  @ForeignKeyColumn(() => PhysicalFileTable, {
+  @sql.ForeignKeyColumn(() => PhysicalFileTable, {
     nullable: true,
     onDelete: 'SET NULL',
     onUpdate: 'CASCADE',
@@ -215,98 +266,108 @@ export class AssetTable {
   })
   physicalOriginalFileId!: string | null;
 
-  @Column({ type: 'timestamp with time zone', index: true })
-  fileCreatedAt!: Timestamp;
+  @sql.Column({ type: 'timestamp with time zone', index: true })
+  fileCreatedAt!: sql.Timestamp;
 
-  @Column({ type: 'timestamp with time zone' })
-  fileModifiedAt!: Timestamp;
+  @sql.Column({ type: 'timestamp with time zone' })
+  fileModifiedAt!: sql.Timestamp;
 
-  @Column({ type: 'boolean', default: false })
-  isFavorite!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isFavorite!: sql.Generated<boolean>;
 
-  @Column({ type: 'integer', nullable: true })
+  @sql.Column({ type: 'integer', nullable: true })
   duration!: number | null;
 
-  @Column({ type: 'bytea', index: true })
-  checksum!: Buffer; // SHA-256 for new uploads (32 bytes), SHA-1 for legacy rows (20 bytes); see `checksumAlgorithm`
+  /** Content digest bytes (32-byte SHA-256 for new uploads; see `checksumAlgorithm`). */
+  @sql.Column({ type: 'bytea', index: true })
+  checksum!: Buffer;
 
-  @Column({ enum: asset_checksum_algorithm_enum })
+  @sql.Column({ enum: enums.asset_checksum_algorithm_enum })
   checksumAlgorithm!: ChecksumAlgorithm;
 
-  @ForeignKeyColumn(() => AssetTable, { nullable: true, onUpdate: 'CASCADE', onDelete: 'SET NULL', index: false })
+  @sql.ForeignKeyColumn(() => AssetTable, {
+    nullable: true,
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE',
+    index: false,
+  })
   livePhotoVideoId!: string | null;
 
-  @UpdateDateColumn()
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 
-  @CreateDateColumn({ index: true })
-  createdAt!: Generated<Timestamp>;
+  @sql.Column({ type: 'timestamp with time zone', default: () => 'now()', index: true })
+  createdAt!: sql.Generated<sql.Timestamp>;
 
-  @Column({ index: true })
+  @sql.Column({ type: 'character varying', index: true })
   originalFileName!: string;
 
-  @Column({ type: 'bytea', nullable: true })
+  @sql.Column({ type: 'bytea', nullable: true })
   thumbhash!: Buffer | null;
 
-  @Column({ type: 'boolean', default: false })
-  isOffline!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isOffline!: sql.Generated<boolean>;
 
-  @ForeignKeyColumn(() => LibraryTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: true })
+  @sql.ForeignKeyColumn(() => LibraryTable, {
+    nullable: true,
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+  })
   libraryId!: string | null;
 
-  @Column({ type: 'boolean', default: false })
-  isExternal!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isExternal!: sql.Generated<boolean>;
 
-  @DeleteDateColumn()
-  deletedAt!: Timestamp | null;
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  deletedAt!: sql.Timestamp | null;
 
-  @Column({ type: 'timestamp with time zone' })
-  localDateTime!: Timestamp;
+  @sql.Column({ type: 'timestamp with time zone' })
+  localDateTime!: sql.Timestamp;
 
   /**
-   * FL-936: how exact the capture date is. Null is an exact date; for `year` and `decade` the date above is the
-   * start of that period (1 January, midnight, UTC), so everything that sorts or groups by date needs no change.
+   * Capture date precision indicator (FL-936). Null denotes an exact timestamp; `year` and `decade`
+   * store the UTC start of the period in `localDateTime`.
    */
-  @Column({ type: 'text', nullable: true })
+  @sql.Column({ type: 'text', nullable: true })
   dateAccuracy!: DateAccuracy | null;
 
-  /**
-   * FL-1814: with a `year` accuracy, `month` (the date is the 1st of that month) or `about` (the year is a guess).
-   * Read only beside `dateAccuracy = 'year'`; anything else ignores it.
-   */
-  @Column({ type: 'text', nullable: true })
+  /** Qualifier paired with `dateAccuracy = 'year'` (`month` or `about`) (FL-1814). */
+  @sql.Column({ type: 'text', nullable: true })
   dateDetail!: DateDetail | null;
 
-  @ForeignKeyColumn(() => StackTable, { nullable: true, onDelete: 'SET NULL', onUpdate: 'CASCADE', index: false })
+  @sql.ForeignKeyColumn(() => StackTable, {
+    nullable: true,
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE',
+    index: false,
+  })
   stackId!: string | null;
 
-  @Column({ type: 'uuid', nullable: true })
+  @sql.Column({ type: 'uuid', nullable: true })
   duplicateId!: string | null;
 
-  @Column({ enum: assets_status_enum, default: AssetStatus.Active })
-  status!: Generated<AssetStatus>;
+  @sql.Column({ enum: enums.assets_status_enum, default: AssetStatus.Active })
+  status!: sql.Generated<AssetStatus>;
 
-  @UpdateIdColumn({ index: true })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ index: true })
+  updateId!: sql.Generated<string>;
 
-  @Column({ enum: asset_visibility_enum, default: AssetVisibility.Timeline })
-  visibility!: Generated<AssetVisibility>;
+  @sql.Column({ enum: enums.asset_visibility_enum, default: AssetVisibility.Timeline })
+  visibility!: sql.Generated<AssetVisibility>;
 
-  @Column({ type: 'integer', nullable: true })
+  @sql.Column({ type: 'integer', nullable: true })
   width!: number | null;
 
-  @Column({ type: 'integer', nullable: true })
+  @sql.Column({ type: 'integer', nullable: true })
   height!: number | null;
 
-  @Column({ type: 'boolean', default: false })
-  isEdited!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  isEdited!: sql.Generated<boolean>;
 
   /**
-   * Denormalized NSFW flag. Owned by ImageEnrichmentService — updated inside
-   * the per-asset advisory lock whenever the asset_metadata blob is written.
-   * See migration `2100000000010-AddAssetIsNsfwIndex.ts`. Index is partial on
-   * `is_nsfw = true` so the privacy-filter probe is a single index scan.
+   * Denormalized NSFW flag maintained by `ImageEnrichmentService` under per-asset advisory locking
+   * alongside `asset_metadata` writes, indexed partially on `is_nsfw = true`.
    */
-  @Column({ type: 'boolean', default: false })
-  is_nsfw!: Generated<boolean>;
+  @sql.Column({ type: 'boolean', default: false })
+  is_nsfw!: sql.Generated<boolean>;
 }

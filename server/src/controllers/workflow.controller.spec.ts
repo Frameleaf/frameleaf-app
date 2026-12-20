@@ -13,177 +13,210 @@ import { UUIDParamDto } from 'src/validation.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, automock, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(WorkflowController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(WorkflowService);
+function createWorkflowHarness() {
+  const workflowService = mockBaseService(WorkflowService);
+  let context: ControllerContext;
 
-  beforeAll(async () => {
-    ctx = await controllerSetup(WorkflowController, [
-      { provide: WorkflowService, useValue: service },
+  const init = async () => {
+    context = await controllerSetup(WorkflowController, [
+      { provide: WorkflowService, useValue: workflowService },
       { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
     ]);
-    return () => ctx.close();
-  });
+  };
 
-  beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
-  });
+  const dispose = () => context.close();
+  const reset = () => {
+    workflowService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
 
-  it.each([
-    ['/workflows/automation/discovery', 'discovery'],
-    ['/workflows/automation/capabilities', 'capabilities'],
-  ] as const)('serves %s outside the legacy workflow-ID route', async (path, operation) => {
-    service[operation].mockResolvedValue({} as never);
-    const { status } = await request(ctx.getHttpServer()).get(path).set('Authorization', 'Bearer token');
-    expect(status).toBe(200);
-    expect(service[operation]).toHaveBeenCalledOnce();
-  });
-
-  describe('POST /workflows', () => {
-    it(`should require a trigger`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post(`/workflows`)
-        .send({})
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['trigger'], message: expect.stringContaining('expected string') }]),
-      );
-    });
-
-    it(`should pass an unavailable trigger to the service, which keeps it paused`, async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/workflows`)
-        .send({ trigger: 'Schedule', enabled: false })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(201);
-      expect(service.create).toHaveBeenCalledWith(undefined, expect.objectContaining({ trigger: 'Schedule' }));
-    });
-
-    it(`should refuse more than 100 steps`, async () => {
-      const steps = Array.from({ length: 101 }, () => ({ method: 'plugin#method', config: null }));
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/workflows`)
-        .send({ trigger: WorkflowTrigger.AssetCreate, steps })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(service.create).not.toHaveBeenCalled();
-    });
-
-    it(`should require a valid enabled value`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .post(`/workflows`)
-        .send({ enabled: 'invalid' })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(
-        errorDto.validationError([{ path: ['enabled'], message: 'Invalid input: expected boolean, received string' }]),
-      );
-    });
-
-    it(`should not require a name`, async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/workflows`)
-        .send({ trigger: WorkflowTrigger.AssetCreate })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(201);
-      expect(service.create).toHaveBeenCalled();
-    });
-  });
-
-  describe('POST /workflows/:id/runs/:runId/retry', () => {
-    it(`should require uuids`, async () => {
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/workflows/00000000-0000-4000-8000-000000000000/runs/invalid/retry`)
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(service.retryRun).not.toHaveBeenCalled();
-    });
-
-    it(`should retry a run`, async () => {
-      const id = '00000000-0000-4000-8000-000000000001';
-      const runId = '00000000-0000-4000-8000-000000000002';
-      const { status } = await request(ctx.getHttpServer())
-        .post(`/workflows/${id}/runs/${runId}/retry`)
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(204);
-      expect(service.retryRun).toHaveBeenCalledWith(undefined, id, runId);
-    });
-  });
-
-  describe('GET /workflows', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get(`/workflows`)
-        .query({ id: 'invalid' })
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
-
-  describe('GET /workflows/:id', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .get(`/workflows/invalid`)
-        .set('Authorization', `Bearer token`);
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
-
-  describe('PATCH /workflows/:id', () => {
-    it(`should require id to be a uuid`, async () => {
-      const { status, body } = await request(ctx.getHttpServer())
-        .patch(`/workflows/invalid`)
-        .set('Authorization', `Bearer token`)
-        .send({});
-      expect(status).toBe(400);
-      expect(body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
-    });
-  });
-});
+  return { client, dispose, init, reset, workflowService };
+}
 
 @Controller('workflows')
-class LegacyWorkflowController {
+class SingleSegmentWorkflowController {
   @Get(':id')
   @Authenticated({ permission: false })
-  getWorkflow(@Param() params: UUIDParamDto) {
+  getById(@Param() params: UUIDParamDto) {
     return params.id;
   }
 }
 
-it('lets older servers return not-found for new discovery instead of invalid workflow-ID errors', async () => {
-  const ctx = await controllerSetup(LegacyWorkflowController, [
-    { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
-  ]);
-  try {
-    expect((await request(ctx.getHttpServer()).get('/workflows/discovery')).status).toBe(400);
-    for (const path of ['/workflows/automation/discovery', '/workflows/automation/capabilities']) {
-      expect((await request(ctx.getHttpServer()).get(path)).status).toBe(404);
-    }
-  } finally {
-    await ctx.close();
-  }
-});
+describe('WorkflowController', () => {
+  const harness = createWorkflowHarness();
+  const authHeader = 'Bearer token';
 
-it('requires plugin-read permission for discovery containing plugin templates', () => {
-  expect(getAuthenticatedOptions(new Reflector(), WorkflowController.prototype.getWorkflowDiscovery)).toMatchObject({
-    permission: Permission.PluginRead,
+  beforeAll(async () => {
+    await harness.init();
+    return () => harness.dispose();
   });
-});
 
-it.each(['AssetChanged', 'Schedule'])('retains closed legacy response schemas for %s', (trigger) => {
-  expect(LegacyWorkflowTriggerResponseDto.schema.safeParse({ trigger, types: ['AssetV1'] }).success).toBe(false);
-  expect(
-    LegacyPluginTemplateResponseDto.schema.safeParse({
-      key: 'sample#rule',
-      title: 'Rule',
-      description: '',
-      trigger,
-      steps: [],
-      uiHints: [],
-    }).success,
-  ).toBe(false);
+  beforeEach(() => {
+    harness.reset();
+  });
+
+  describe('automation discovery routes', () => {
+    it.each([
+      ['/workflows/automation/discovery', 'discovery'],
+      ['/workflows/automation/capabilities', 'capabilities'],
+    ] as const)('routes GET %s directly without colliding with :id', async (routePath, method) => {
+      harness.workflowService[method].mockResolvedValue({} as never);
+
+      const response = await harness.client().get(routePath).set('Authorization', authHeader);
+
+      expect(response.status).toBe(200);
+      expect(harness.workflowService[method]).toHaveBeenCalledOnce();
+    });
+
+    it('enforces PluginRead permission on getWorkflowDiscovery', () => {
+      const metadata = getAuthenticatedOptions(new Reflector(), WorkflowController.prototype.getWorkflowDiscovery);
+
+      expect(metadata).toMatchObject({ permission: Permission.PluginRead });
+    });
+
+    it('returns 404 on two-segment automation routes when hosted by an older single-segment controller', async () => {
+      const fallbackContext = await controllerSetup(SingleSegmentWorkflowController, [
+        { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
+      ]);
+      try {
+        const legacyClient = request(fallbackContext.getHttpServer());
+        expect((await legacyClient.get('/workflows/discovery')).status).toBe(400);
+        expect((await legacyClient.get('/workflows/automation/discovery')).status).toBe(404);
+        expect((await legacyClient.get('/workflows/automation/capabilities')).status).toBe(404);
+      } finally {
+        await fallbackContext.close();
+      }
+    });
+  });
+
+  describe('POST /workflows', () => {
+    it('requires a trigger field', async () => {
+      const response = await harness.client().post('/workflows').send({}).set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
+        errorDto.validationError([{ path: ['trigger'], message: expect.stringContaining('expected string') }]),
+      );
+    });
+
+    it('forwards unavailable triggers so the service can persist them paused', async () => {
+      const response = await harness
+        .client()
+        .post('/workflows')
+        .send({ trigger: 'Schedule', enabled: false })
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(201);
+      expect(harness.workflowService.create).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ trigger: 'Schedule' }),
+      );
+    });
+
+    it('rejects workflows with more than 100 steps', async () => {
+      const steps = Array.from({ length: 101 }, () => ({ method: 'plugin#method', config: null }));
+      const response = await harness
+        .client()
+        .post('/workflows')
+        .send({ trigger: WorkflowTrigger.AssetCreate, steps })
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(harness.workflowService.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-boolean enabled flag', async () => {
+      const response = await harness
+        .client()
+        .post('/workflows')
+        .send({ enabled: 'invalid' })
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
+        errorDto.validationError([{ path: ['enabled'], message: 'Invalid input: expected boolean, received string' }]),
+      );
+    });
+
+    it('creates a workflow without requiring a name', async () => {
+      const response = await harness
+        .client()
+        .post('/workflows')
+        .send({ trigger: WorkflowTrigger.AssetCreate })
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(201);
+      expect(harness.workflowService.create).toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /workflows/:id/runs/:runId/retry', () => {
+    it('rejects malformed runId UUID without invoking retryRun', async () => {
+      const response = await harness
+        .client()
+        .post('/workflows/00000000-0000-4000-8000-000000000000/runs/invalid/retry')
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(harness.workflowService.retryRun).not.toHaveBeenCalled();
+    });
+
+    it('forwards workflowId and runId to retryRun and responds with 204', async () => {
+      const workflowId = '00000000-0000-4000-8000-000000000001';
+      const runId = '00000000-0000-4000-8000-000000000002';
+
+      const response = await harness
+        .client()
+        .post(`/workflows/${workflowId}/runs/${runId}/retry`)
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(204);
+      expect(harness.workflowService.retryRun).toHaveBeenCalledWith(undefined, workflowId, runId);
+    });
+  });
+
+  describe('workflow UUID validation', () => {
+    it('rejects non-UUID id query on GET /workflows', async () => {
+      const response = await harness
+        .client()
+        .get('/workflows')
+        .query({ id: 'invalid' })
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    });
+
+    it('rejects non-UUID id path on GET /workflows/:id', async () => {
+      const response = await harness.client().get('/workflows/invalid').set('Authorization', authHeader);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    });
+
+    it('rejects non-UUID id path on PATCH /workflows/:id', async () => {
+      const response = await harness.client().patch('/workflows/invalid').set('Authorization', authHeader).send({});
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(errorDto.validationError([{ path: ['id'], message: 'Invalid UUID' }]));
+    });
+  });
+
+  describe('legacy trigger response schemas', () => {
+    it.each(['AssetChanged', 'Schedule'])('rejects extended trigger "%s" in closed legacy schemas', (trigger) => {
+      const triggerParse = LegacyWorkflowTriggerResponseDto.schema.safeParse({ trigger, types: ['AssetV1'] });
+      const templateParse = LegacyPluginTemplateResponseDto.schema.safeParse({
+        key: 'sample#rule',
+        title: 'Rule',
+        description: '',
+        trigger,
+        steps: [],
+        uiHints: [],
+      });
+
+      expect(triggerParse.success).toBe(false);
+      expect(templateParse.success).toBe(false);
+    });
+  });
 });

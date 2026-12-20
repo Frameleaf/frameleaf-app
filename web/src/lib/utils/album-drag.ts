@@ -3,7 +3,7 @@
  * dedicated type means our drop targets only react to album drags — other
  * drag sources (files, text, browser tabs) are ignored automatically.
  */
-export const ALBUM_DRAG_MIME = 'application/x-immich-album-id';
+export const ALBUM_DRAG_MIME = 'application/x-frameleaf-album-id';
 
 export function setAlbumDragData(event: DragEvent, albumId: string) {
   if (!event.dataTransfer) {

@@ -1,79 +1,88 @@
 <script lang="ts" module>
-  // The browser shares one request between <img> elements with the same URL, so cancelling it for a
-  // destroyed element also fails every other element still loading it, including one that replaces
-  // it in the same update. Only the last one may cancel. loadImage() loads are not counted here.
-  const mounted = new Map<string, number>();
-  const cancelling = new Set<string>();
+  // Browsers coalesce duplicate image URL fetches across mounted <img> elements.
+  // Track active mount counts so an in-flight request is only cancelled once the last consumer detaches.
+  const activeUrlCounts = new Map<string, number>();
+  const scheduledCancels = new Set<string>();
 </script>
 
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import type { HTMLImgAttributes } from 'svelte/elements';
   import { isFirefox } from '$lib/utils/asset-utils';
   import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
   import { cancelImageUrl } from '$lib/utils/sw-messaging';
-  import { onDestroy, untrack } from 'svelte';
-  import type { HTMLImgAttributes } from 'svelte/elements';
 
-  type Props = Omit<HTMLImgAttributes, 'onload' | 'onerror'> & {
+  type ImageProps = Omit<HTMLImgAttributes, 'onload' | 'onerror'> & {
     src: string | undefined;
     onStart?: () => void;
     onLoad?: () => void;
     onError?: (error: Error) => void;
-    /** FL-980: the server is still making this picture. Without it, that counts as an error. */
+    /** FL-980: invoked when the server returns a pending placeholder instead of a ready image. */
     onPending?: () => void;
     ref?: HTMLImageElement;
   };
 
-  let { src, onStart, onLoad, onError, onPending, ref = $bindable(), ...rest }: Props = $props();
+  let { src, onStart, onLoad, onError, onPending, ref = $bindable(), ...imgAttrs }: ImageProps = $props();
 
-  let capturedSource: string | undefined = $state();
-  let loaded = $state(false);
-  let destroyed = false;
+  let activeSrc = $state<string | undefined>();
+  let isReady = $state(false);
+  let isUnmounted = false;
 
   $effect(() => {
-    const source = src;
-    capturedSource = source;
-    loaded = false;
-    if (source === undefined) {
+    const nextUrl = src;
+    activeSrc = nextUrl;
+    isReady = false;
+
+    if (nextUrl === undefined) {
       return;
     }
 
     untrack(() => {
       onStart?.();
     });
-    if (destroyed) {
+
+    if (isUnmounted) {
       return;
     }
-    mounted.set(source, (mounted.get(source) ?? 0) + 1);
+
+    activeUrlCounts.set(nextUrl, (activeUrlCounts.get(nextUrl) ?? 0) + 1);
+
     return () => {
-      const remaining = (mounted.get(source) ?? 1) - 1;
-      if (remaining > 0) {
-        mounted.set(source, remaining);
+      const nextCount = (activeUrlCounts.get(nextUrl) ?? 1) - 1;
+      if (nextCount > 0) {
+        activeUrlCounts.set(nextUrl, nextCount);
         return;
       }
-      mounted.delete(source);
-      if (cancelling.has(source)) {
+
+      activeUrlCounts.delete(nextUrl);
+      if (scheduledCancels.has(nextUrl)) {
         return;
       }
-      cancelling.add(source);
-      // A replacement in the same update may still need this shared request.
+
+      scheduledCancels.add(nextUrl);
+      // Defer cancellation by one macrotask so a replacement element mounting in the same update retains the request.
       setTimeout(() => {
-        cancelling.delete(source);
-        if (!mounted.has(source)) {
-          cancelImageUrl(source);
+        scheduledCancels.delete(nextUrl);
+        if (!activeUrlCounts.has(nextUrl)) {
+          cancelImageUrl(nextUrl);
         }
       }, 0);
     };
   });
 
   onDestroy(() => {
-    destroyed = true;
+    isUnmounted = true;
   });
 
-  const completeLoad = (image: HTMLImageElement) => {
-    if (destroyed || image !== ref || src !== capturedSource || image.getAttribute('src') !== capturedSource) {
+  const isCurrentElement = (target: HTMLImageElement, expectedSrc: string | undefined) =>
+    !isUnmounted && Boolean(expectedSrc) && target === ref && target.getAttribute('src') === expectedSrc;
+
+  const finalizeImageLoad = (target: HTMLImageElement) => {
+    if (src !== activeSrc || !isCurrentElement(target, activeSrc)) {
       return;
     }
-    if (isPendingPlaceholder(image)) {
+
+    if (isPendingPlaceholder(target)) {
       if (onPending) {
         onPending();
       } else {
@@ -81,43 +90,45 @@
       }
       return;
     }
-    loaded = true;
+
+    isReady = true;
     onLoad?.();
   };
 
-  const handleLoad = (event: Event) => {
-    const image = event.currentTarget as HTMLImageElement;
-    if (destroyed || !src || image !== ref || image.getAttribute('src') !== src) {
+  const onImgLoad = (event: Event) => {
+    const target = event.currentTarget as HTMLImageElement;
+    if (!isCurrentElement(target, src)) {
       return;
     }
 
     if (isFirefox) {
-      const complete = () => completeLoad(image);
-      image.decode().then(complete).catch(complete);
+      const done = () => finalizeImageLoad(target);
+      void target.decode().then(done).catch(done);
       return;
     }
 
-    completeLoad(image);
+    finalizeImageLoad(target);
   };
 
-  const handleError = (event: Event) => {
-    const image = event.currentTarget as HTMLImageElement;
-    if (destroyed || !src || image !== ref || image.getAttribute('src') !== src) {
+  const onImgError = (event: Event) => {
+    const target = event.currentTarget as HTMLImageElement;
+    if (!isCurrentElement(target, src)) {
       return;
     }
+
     onError?.(new Error(`Failed to load image: ${src}`));
   };
 </script>
 
-{#if capturedSource}
-  {#key capturedSource}
+{#if activeSrc}
+  {#key activeSrc}
     <img
       bind:this={ref}
-      src={capturedSource}
-      {...rest}
-      style:visibility={isFirefox && !loaded ? 'hidden' : undefined}
-      onload={handleLoad}
-      onerror={handleError}
+      src={activeSrc}
+      {...imgAttrs}
+      style:visibility={isFirefox && !isReady ? 'hidden' : undefined}
+      onload={onImgLoad}
+      onerror={onImgError}
     />
   {/key}
 {/if}

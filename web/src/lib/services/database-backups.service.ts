@@ -12,17 +12,22 @@ import { openFilePicker } from '$lib/utils/file-uploader';
 import { handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
+const emitBackupDeletionState = (filenames: string[], isDeleting: boolean) => {
+  for (const filename of filenames) {
+    eventManager.emit('BackupDeleteStatus', { filename, isDeleting });
+  }
+};
+
 /**
- * Restores a database backup without prompting first. The caller owns the confirmation
- * step: `MaintenanceRestoreConfirmDialog.svelte` requires the administrator to type
- * RESTORE before this runs. It calls `setMaintenanceMode` with
- * `MaintenanceAction.RestoreDatabase`.
+ * Trigger a database restore in maintenance mode. Callers are responsible for
+ * collecting explicit administrator confirmation prior to invoking this action.
  */
 export const restoreDatabaseBackup = async (
   filename: string,
   { keepSafetyBackup }: { keepSafetyBackup?: boolean } = {},
-) => {
+): Promise<void> => {
   const $t = await getFormatter();
+
   try {
     await setMaintenanceMode({
       setMaintenanceModeDto: {
@@ -36,66 +41,56 @@ export const restoreDatabaseBackup = async (
   }
 };
 
-/**
- * Deletes backups after the prototype's "Delete this backup?" confirmation
- * (`design/frameleaf/template/src/Maintenance.jsx:610-640`); `date` names the backup in the prompt.
- */
-export const handleDeleteDatabaseBackup = async ({ date }: { date: string }, ...filenames: string[]) => {
+/** Prompt for confirmation and delete one or more stored database backups. */
+export const handleDeleteDatabaseBackup = async ({ date }: { date: string }, ...filenames: string[]): Promise<void> => {
   const $t = await getFormatter();
-  const confirm = await confirmFrameleaf({
+  const confirmed = await confirmFrameleaf({
     title: $t('admin.frameleaf_maintenance_backup_delete_title'),
     prompt: $t('admin.frameleaf_maintenance_backup_delete_body', { values: { date } }),
     confirmText: $t('admin.frameleaf_maintenance_backup_delete_action'),
     danger: true,
   });
 
-  if (!confirm) {
+  if (!confirmed) {
     return;
   }
 
+  emitBackupDeletionState(filenames, true);
   try {
-    for (const filename of filenames) {
-      eventManager.emit('BackupDeleteStatus', { filename, isDeleting: true });
-    }
-
-    await deleteDatabaseBackup({
-      databaseBackupDeleteDto: {
-        backups: filenames,
-      },
-    });
-
+    await deleteDatabaseBackup({ databaseBackupDeleteDto: { backups: filenames } });
     for (const filename of filenames) {
       eventManager.emit('BackupDeleted', { filename });
     }
   } catch (error) {
     handleError(error, $t('admin.maintenance_delete_error'));
-
-    for (const filename of filenames) {
-      eventManager.emit('BackupDeleteStatus', { filename, isDeleting: false });
-    }
+    emitBackupDeletionState(filenames, false);
   }
 };
 
-export const handleDownloadDatabaseBackup = (filename: string) => {
-  location.assign(getBaseUrl() + '/admin/database-backups/' + filename);
+export const handleDownloadDatabaseBackup = (filename: string): void => {
+  location.assign(`${getBaseUrl()}/admin/database-backups/${filename}`);
 };
 
-export const handleUploadDatabaseBackup = async () => {
+export const handleUploadDatabaseBackup = async (): Promise<void> => {
   const $t = await getFormatter();
 
   try {
-    const [file] = await openFilePicker({ multiple: false });
-    if (!file) {
+    const [selectedFile] = await openFilePicker({ multiple: false });
+    if (!selectedFile) {
       return;
     }
-    const formData = new FormData();
-    formData.append('file', file);
+
+    const payload = new FormData();
+    payload.append('file', selectedFile);
 
     await uploadRequest<DatabaseBackupUploadDto>({
-      url: getBaseUrl() + '/admin/database-backups/upload',
-      data: formData,
-      onUploadProgress(event) {
-        eventManager.emit('BackupUpload', { progress: event.loaded / event.total, isComplete: false });
+      url: `${getBaseUrl()}/admin/database-backups/upload`,
+      data: payload,
+      onUploadProgress(progressEvent) {
+        eventManager.emit('BackupUpload', {
+          progress: progressEvent.loaded / progressEvent.total,
+          isComplete: false,
+        });
       },
     });
 

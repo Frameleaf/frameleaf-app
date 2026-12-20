@@ -1,35 +1,35 @@
-# Server Commands
+# Server Administration CLI
 
-The `ghcr.io/frameleaf/frameleaf-server` container image comes preinstalled with an administrative CLI (`frameleaf-admin`) that supports the following commands:
+The `ghcr.io/frameleaf/frameleaf-server` image bundles the `frameleaf-admin` command-line tool for out-of-band server management:
 
-| Command                    | Description                                                   |
-| -------------------------- | ------------------------------------------------------------- |
-| `help`                     | Display help                                                  |
-| `reset-admin-password`     | Reset the password for the admin user                         |
-| `disable-password-login`   | Disable password login                                        |
-| `enable-password-login`    | Enable password login                                         |
-| `disable-maintenance-mode` | Disable maintenance mode                                      |
-| `enable-maintenance-mode`  | Enable maintenance mode                                       |
-| `enable-oauth-login`       | Enable OAuth login                                            |
-| `disable-oauth-login`      | Disable OAuth login                                           |
-| `list-users`               | List Frameleaf users                                          |
-| `grant-admin`              | Grant admin privileges to a user (by email)                   |
-| `revoke-admin`             | Revoke admin privileges from a user (by email)                |
-| `version`                  | Print Frameleaf version                                       |
-| `change-media-location`    | Change database file paths to align with a new media location |
-| `schema-check`             | Verify database migrations and check for schema drift         |
-| `import-immich`            | One-time offline import of an existing library (see below)    |
-| `cloud-backup restore`     | Restore this server from its Frameleaf Cloud backup bucket    |
+| Subcommand                 | Purpose                                                          |
+| -------------------------- | ---------------------------------------------------------------- |
+| `help`                     | Show CLI usage and available commands                            |
+| `reset-admin-password`     | Reset the administrator account password                         |
+| `disable-password-login`   | Turn off local email/password sign-in                            |
+| `enable-password-login`    | Turn on local email/password sign-in                             |
+| `disable-maintenance-mode` | Exit maintenance mode and resume normal traffic                  |
+| `enable-maintenance-mode`  | Enter maintenance mode and print a maintenance sign-in URL       |
+| `enable-oauth-login`       | Turn on OAuth/OIDC sign-in                                       |
+| `disable-oauth-login`      | Turn off OAuth/OIDC sign-in                                      |
+| `list-users`               | Print registered Frameleaf accounts                              |
+| `grant-admin`              | Promote a user (by email) to administrator                       |
+| `revoke-admin`             | Remove administrator privileges from a user (by email)           |
+| `version`                  | Output the installed Frameleaf server version                    |
+| `change-media-location`    | Rewrite stored database asset paths after moving media root      |
+| `schema-check`             | Confirm database migrations are current and detect schema drift  |
+| `import-immich`            | Run one-time offline import from a supported library (see below) |
+| `cloud-backup restore`     | Export or restore a Frameleaf Cloud encrypted backup snapshot    |
 
-## How to run a command
+## Running `frameleaf-admin` {#how-to-run-a-command}
 
-From your Compose directory, run `docker compose exec frameleaf-server frameleaf-admin <command>`. For an interactive shell, use `docker compose exec frameleaf-server bash`, then run `frameleaf-admin <command>`. The Compose service is `frameleaf-server`; the displayed container name is `frameleaf_server`. The old command names `immich-admin`, `immich` and `immich-healthcheck` still work as deprecated aliases of `frameleaf-admin`, `frameleaf` and `frameleaf-healthcheck`. They keep working for the whole of the current major version and stop working in the next major release of Frameleaf; no date is set for that release.
+Execute commands from your Compose directory with `docker compose exec frameleaf-server frameleaf-admin <subcommand>`. To run multiple commands interactively, open a shell with `docker compose exec frameleaf-server bash` first. The Compose service name is `frameleaf-server` (container name `frameleaf_server`).
 
-## Examples
+## Command Walkthroughs {#examples}
 
-### Export a managed backup for offline recovery
+### Export and Restore a Managed Cloud Backup Offline {#export-a-managed-backup-for-offline-recovery}
 
-Frameleaf 1.1.12 and later can export a managed backup from its linked source server. Use the complete current recovery key file on [private storage](private-backup-storage.md). The command obtains read-only access and renews it during the export:
+Frameleaf 1.1.12 and newer can export a self-contained offline archive directly from a linked source server using your current recovery key stored on [private storage](private-backup-storage.md). Temporary read-only bucket access is acquired and renewed automatically during export:
 
 ```bash
 frameleaf-admin cloud-backup restore --managed \
@@ -37,9 +37,9 @@ frameleaf-admin cloud-backup restore --managed \
   --export-directory /private/backup-export
 ```
 
-The destination must be a new directory with an existing parent. The export contains the complete selected snapshot, its encrypted objects and a key file with trusted snapshot history. Add `--manifest <key>` to select a specific trusted snapshot. Keep the complete export privately on another device.
+Point `--export-directory` at a fresh folder name whose parent directory already exists. The exported bundle holds the complete snapshot, encrypted objects, and an updated key file containing trusted snapshot history (pass `--manifest <key>` to target a specific snapshot). Store the exported directory securely off the source machine.
 
-On a replacement server, restore from that copy without storage credentials or a working Cloud account:
+To rebuild onto a replacement server with no cloud login or S3 credentials required:
 
 ```bash
 frameleaf-admin cloud-backup restore \
@@ -48,46 +48,37 @@ frameleaf-admin cloud-backup restore \
   --scope library --restore-database
 ```
 
-Stop the replacement server's API and job writers before restoring its database. This replaces that database and restores the snapshot's files; use a matching server/database version. `--managed` is an export option on the linked source server; use `--offline-directory` on the replacement server.
+Ensure API and background job writers are stopped on the target server before running `--restore-database`, and match server and PostgreSQL versions. Use `--managed` only when exporting from the linked source server; use `--offline-directory` when restoring onto a replacement host.
 
-Reset Admin Password
+### Reset Administrator Password
 
-```
+```text
 frameleaf-admin reset-admin-password
 Found Admin:
-- ID=e65e6f88-2a30-4dbe-8dd9-1885f4889b53
+- ID=a41c8b70-9c3d-4e52-91f0-672a1c44b891
 - OAuth ID=
 - Email=admin@example.com
 - Name=Frameleaf Admin
-? Please choose a new password (optional) frameleaf-is-cool
+? Please choose a new password (optional) <new-secret>
 ? Invalidate existing sessions? Yes
 The admin password has been updated.
 ```
 
-Disable Password Login
+### Toggle Password Sign-In
 
-```
+```text
 frameleaf-admin disable-password-login
 Password login has been disabled.
 ```
 
-Enable Password Login
-
-```
+```text
 frameleaf-admin enable-password-login
 Password login has been enabled.
 ```
 
-Disable Maintenance Mode
+### Toggle Maintenance Mode
 
-```
-frameleaf-admin disable-maintenance-mode
-Maintenance mode has been disabled.
-```
-
-Enable Maintenance Mode
-
-```
+```text
 frameleaf-admin enable-maintenance-mode
 Maintenance mode has been enabled.
 
@@ -95,86 +86,86 @@ Log in using the following URL:
 https://photos.example.com/maintenance?token=<token>
 ```
 
-Enable OAuth login
-
+```text
+frameleaf-admin disable-maintenance-mode
+Maintenance mode has been disabled.
 ```
+
+### Toggle OAuth Sign-In
+
+```text
 frameleaf-admin enable-oauth-login
 OAuth login has been enabled.
 ```
 
-Disable OAuth login
-
-```
+```text
 frameleaf-admin disable-oauth-login
 OAuth login has been disabled.
 ```
 
-List Users
+### Inspect User Accounts
 
-```
+```text
 frameleaf-admin list-users
 [
   {
-    id: 'e65e6f88-2a30-4dbe-8dd9-1885f4889b53',
+    id: 'a41c8b70-9c3d-4e52-91f0-672a1c44b891',
     email: 'admin@example.com',
     name: 'Frameleaf Admin',
     storageLabel: 'admin',
     externalPath: null,
-    profileImagePath: 'upload/profile/e65e6f88-2a30-4dbe-8dd9-1885f4889b53/e65e6f88-2a30-4dbe-8dd9-1885f4889b53.jpg',
-    shouldChangePassword: true,
+    profileImagePath: 'upload/profile/a41c8b70-9c3d-4e52-91f0-672a1c44b891/a41c8b70-9c3d-4e52-91f0-672a1c44b891.jpg',
+    shouldChangePassword: false,
     isAdmin: true,
-    createdAt: 2023-07-11T20:12:20.602Z,
+    createdAt: 2026-03-14T10:20:00.000Z,
     deletedAt: null,
-    updatedAt: 2023-09-21T15:42:28.129Z,
+    updatedAt: 2026-04-02T14:05:11.000Z,
     oauthId: '',
   }
 ]
 ```
 
-Grant Admin
+### Grant or Revoke Administrator Role
 
-```
+```text
 frameleaf-admin grant-admin
-? Please enter the user email:  user@example.com
-Admin access has been granted to user@example.com
+? Please enter the user email: member@example.com
+Admin access has been granted to member@example.com
 ```
 
-Revoke Admin
-
-```
+```text
 frameleaf-admin revoke-admin
-? Please enter the user email:  user@example.com
-Admin access has been revoked from user@example.com
+? Please enter the user email: member@example.com
+Admin access has been revoked from member@example.com
 ```
 
-Print Frameleaf Version
+### Check Server Version
 
-```
+```text
 frameleaf-admin version
-v1.0.0
+v1.4.0
 ```
 
-Change media location
+### Update Database Media Paths
 
-```
+```text
 frameleaf-admin change-media-location
 ? Enter the previous value of FRAMELEAF_MEDIA_LOCATION: /data
-? Enter the new value of FRAMELEAF_MEDIA_LOCATION: /my-data
+? Enter the new value of FRAMELEAF_MEDIA_LOCATION: /media-library
 ...
   Previous value: /data
-  Current value:  /my-data
+  Current value:  /media-library
 
-  Changing database paths from "/data/*" to "/my-data/*"
+  Changing database paths from "/data/*" to "/media-library/*"
 
 ? Do you want to proceed? [Y/n] y
 
-Database file paths updated successfully! 🎉
-...
+Database file paths updated successfully!
 ```
 
-Schema Check
+### Verify Database Schema
 
-```
+```text
 frameleaf-admin schema-check
 Migrations are up to date
 
@@ -183,4 +174,4 @@ No schema drift detected
 
 ## Offline Immich import
 
-`frameleaf-admin import-immich` (also available through the current `immich-admin` alias) supports `preflight`, `run`, `status`, `resume`, `verify` and `abandon` with `--config /path/config.json`. Use a fresh destination, a stopped read-only supported source and distinct media copies. Follow the [offline import runbook](./import-immich.md) before starting; ordinary API-based server migration is a separate feature.
+`frameleaf-admin import-immich` provides `preflight`, `run`, `status`, `resume`, `verify`, and `abandon` stages driven by `--config /path/config.json`. Target an empty Frameleaf PostgreSQL 19 destination alongside a stopped, read-only source and independent copied media. Read the full [offline import runbook](./import-immich.md) before starting; standard Frameleaf-to-Frameleaf API migration is documented separately.

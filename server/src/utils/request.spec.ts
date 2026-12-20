@@ -1,114 +1,113 @@
 import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
 import { fromChecksum, getAppVersionFromUA, getUserAgentDetails } from 'src/utils/request.js';
 
-describe(fromChecksum.name, () => {
-  const sha1Buffer = createHash('sha1').update('hello').digest();
-  const sha256Buffer = createHash('sha256').update('hello').digest();
+describe('request utilities', () => {
+  describe('fromChecksum', () => {
+    const digestSha1 = createHash('sha1').update('hello').digest();
+    const digestSha256 = createHash('sha256').update('hello').digest();
 
-  it('decodes a SHA-1 hex string (40 chars) into a 20-byte buffer', () => {
-    const result = fromChecksum(sha1Buffer.toString('hex'));
-    expect(result.equals(sha1Buffer)).toBe(true);
-    expect(result.length).toBe(20);
-  });
+    const decodingCases: Array<{
+      label: string;
+      encoded: string;
+      expected: Buffer;
+      byteLength: number;
+    }> = [
+      { label: 'SHA-1 hex (40 chars)', encoded: digestSha1.toString('hex'), expected: digestSha1, byteLength: 20 },
+      {
+        label: 'SHA-1 base64 (28 chars)',
+        encoded: digestSha1.toString('base64'),
+        expected: digestSha1,
+        byteLength: 20,
+      },
+      {
+        label: 'SHA-256 hex (64 chars)',
+        encoded: digestSha256.toString('hex'),
+        expected: digestSha256,
+        byteLength: 32,
+      },
+      {
+        label: 'SHA-256 base64 (44 chars)',
+        encoded: digestSha256.toString('base64'),
+        expected: digestSha256,
+        byteLength: 32,
+      },
+    ];
 
-  it('decodes a SHA-1 base64 string (28 chars) into a 20-byte buffer', () => {
-    const result = fromChecksum(sha1Buffer.toString('base64'));
-    expect(result.equals(sha1Buffer)).toBe(true);
-    expect(result.length).toBe(20);
-  });
-
-  it('decodes a SHA-256 hex string (64 chars) into a 32-byte buffer', () => {
-    const result = fromChecksum(sha256Buffer.toString('hex'));
-    expect(result.equals(sha256Buffer)).toBe(true);
-    expect(result.length).toBe(32);
-  });
-
-  it('decodes a SHA-256 base64 string (44 chars) into a 32-byte buffer', () => {
-    const result = fromChecksum(sha256Buffer.toString('base64'));
-    expect(result.equals(sha256Buffer)).toBe(true);
-    expect(result.length).toBe(32);
-  });
-
-  it('does not confuse SHA-1 and SHA-256 digests', () => {
-    expect(fromChecksum(sha1Buffer.toString('hex')).equals(sha256Buffer)).toBe(false);
-    expect(fromChecksum(sha256Buffer.toString('hex')).equals(sha1Buffer)).toBe(false);
-  });
-});
-
-describe(getAppVersionFromUA.name, () => {
-  it.each(['android', 'ios', 'unknown'])('gets the Frameleaf %s app version', (platform) => {
-    expect(getAppVersionFromUA(`frameleaf-${platform}/3.2.0`)).toBe('3.2.0');
-  });
-
-  it.each([
-    '',
-    'frameleaf-ios/',
-    'frameleaf-desktop/3.2.0',
-    'Frameleaf-ios/3.2.0',
-    'frameleaf-iOS/3.2.0',
-    'prefix frameleaf-ios/3.2.0',
-    'frameleaf-ios/3.2.0\nextra',
-    'immich-ios/',
-    'immich-iOS/3.2.0',
-    'Immich_ios_3.2.0',
-  ])('rejects unsupported or incomplete user agents: %j', (userAgent) => {
-    expect(getAppVersionFromUA(userAgent)).toBeNull();
-  });
-
-  it('should get the app version for android', () => {
-    expect(getAppVersionFromUA('immich-android/1.123.4')).toEqual('1.123.4');
-  });
-
-  it('should get the app version for ios', () => {
-    expect(getAppVersionFromUA('immich-ios/1.123.4')).toEqual('1.123.4');
-  });
-
-  it('should get the app version for unknown', () => {
-    expect(getAppVersionFromUA('immich-unknown/1.123.4')).toEqual('1.123.4');
-  });
-
-  describe('legacy format', () => {
-    it('should get the app version from the old android format', () => {
-      expect(getAppVersionFromUA('Immich_Android_1.123.4')).toEqual('1.123.4');
+    it.each(decodingCases)('decodes $label into a $byteLength-byte buffer', ({ encoded, expected, byteLength }) => {
+      const decoded = fromChecksum(encoded);
+      expect(decoded.equals(expected)).toBe(true);
+      expect(decoded.length).toBe(byteLength);
     });
 
-    it('should get the app version from the old ios format', () => {
-      expect(getAppVersionFromUA('Immich_iOS_1.123.4')).toEqual('1.123.4');
-    });
-
-    it('should get the app version from the old unknown format', () => {
-      expect(getAppVersionFromUA('Immich_Unknown_1.123.4')).toEqual('1.123.4');
-    });
-  });
-});
-
-describe(getUserAgentDetails.name, () => {
-  it('includes the Frameleaf version and retains fallback device headers', () => {
-    expect(
-      getUserAgentDetails({ 'user-agent': 'frameleaf-ios/3.2.0', devicemodel: 'phone', devicetype: 'iOS' }),
-    ).toEqual({
-      deviceType: 'phone',
-      deviceOS: 'iOS',
-      appVersion: '3.2.0',
-      browserFamily: undefined,
-      deviceOSFamily: 'iOS',
+    it('keeps SHA-1 and SHA-256 digests distinct', () => {
+      expect(fromChecksum(digestSha1.toString('hex')).equals(digestSha256)).toBe(false);
+      expect(fromChecksum(digestSha256.toString('hex')).equals(digestSha1)).toBe(false);
     });
   });
 
-  it.each([
-    ['immich-ios/1.123.4', 'iOS'],
-    ['immich-android/1.123.4', 'Android'],
-  ])('recognizes the operating system in %s', (agent, family) => {
-    expect(getUserAgentDetails({ 'user-agent': agent }).deviceOSFamily).toBe(family);
+  describe('getAppVersionFromUA', () => {
+    it.each(['android', 'ios', 'unknown'])('extracts the Frameleaf version for %s', (platform) => {
+      expect(getAppVersionFromUA(`frameleaf-${platform}/3.2.0`)).toBe('3.2.0');
+    });
+
+    const rejectedAgents = [
+      '',
+      'frameleaf-ios/',
+      'frameleaf-desktop/3.2.0',
+      'Frameleaf-ios/3.2.0',
+      'frameleaf-iOS/3.2.0',
+      'prefix frameleaf-ios/3.2.0',
+      'frameleaf-ios/3.2.0\nextra',
+      'immich-ios/',
+      'immich-iOS/3.2.0',
+      'Immich_ios_3.2.0',
+    ];
+
+    it.each(rejectedAgents)('returns null for unsupported user agent %j', (ua) => {
+      expect(getAppVersionFromUA(ua)).toBeNull();
+    });
+
+    it.each(['android', 'ios', 'unknown'])('extracts version from slash-delimited compat UA for %s', (platform) => {
+      expect(getAppVersionFromUA(`immich-${platform}/1.123.4`)).toBe('1.123.4');
+    });
+
+    it.each(['Android', 'iOS', 'Unknown'])(
+      'extracts version from underscore-delimited legacy UA for %s',
+      (platform) => {
+        expect(getAppVersionFromUA(`Immich_${platform}_1.123.4`)).toBe('1.123.4');
+      },
+    );
   });
 
-  it('retains empty details when user-agent and device headers are absent', () => {
-    expect(getUserAgentDetails({})).toEqual({
-      deviceType: '',
-      deviceOS: '',
-      appVersion: null,
-      browserFamily: undefined,
-      deviceOSFamily: undefined,
+  describe('getUserAgentDetails', () => {
+    it('parses Frameleaf user-agent version alongside fallback device headers', () => {
+      expect(
+        getUserAgentDetails({ 'user-agent': 'frameleaf-ios/3.2.0', devicemodel: 'phone', devicetype: 'iOS' }),
+      ).toEqual({
+        deviceType: 'phone',
+        deviceOS: 'iOS',
+        appVersion: '3.2.0',
+        browserFamily: undefined,
+        deviceOSFamily: 'iOS',
+      });
+    });
+
+    it.each([
+      ['immich-ios/1.123.4', 'iOS'],
+      ['immich-android/1.123.4', 'Android'],
+    ])('detects OS family for %s', (ua, expectedFamily) => {
+      expect(getUserAgentDetails({ 'user-agent': ua }).deviceOSFamily).toBe(expectedFamily);
+    });
+
+    it('returns empty device fields when headers are omitted', () => {
+      expect(getUserAgentDetails({})).toEqual({
+        deviceType: '',
+        deviceOS: '',
+        appVersion: null,
+        browserFamily: undefined,
+        deviceOSFamily: undefined,
+      });
     });
   });
 });

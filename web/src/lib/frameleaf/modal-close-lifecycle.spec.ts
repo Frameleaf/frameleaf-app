@@ -3,7 +3,7 @@ import type { Component } from 'svelte';
 const svelte = vi.hoisted(() => ({ mount: vi.fn(), unmount: vi.fn() }));
 vi.mock('svelte', async (original) => ({ ...(await original<object>()), ...svelte }));
 
-type ModalManager = typeof import('../../../../packages/ui/dist/services/modal-manager.svelte.js').modalManager;
+type ModalManager = typeof import('@frameleaf/ui').modalManager;
 type ModalProps = { label?: string; onClose: (value: string) => void };
 const Component: Component<ModalProps> = () => ({});
 let manager: ModalManager;
@@ -18,7 +18,7 @@ beforeEach(async () => {
   vi.resetModules();
   svelte.mount.mockReset().mockImplementation(() => ({}));
   svelte.unmount.mockReset().mockResolvedValue(undefined);
-  manager = (await import('../../../../packages/ui/dist/services/modal-manager.svelte.js')).modalManager;
+  manager = (await import('@frameleaf/ui')).modalManager;
 });
 
 it('runs teardown once when UI and session callbacks close concurrently', async () => {

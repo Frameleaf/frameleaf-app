@@ -5,8 +5,8 @@ import type { LibraryRemovalCounts } from 'src/repositories/library.repository.j
 import type { WatchEvents } from 'src/repositories/storage.repository.js';
 import type { ILibraryFileJob } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
-import { mapLibrary } from 'src/dtos/library.dto.js';
+import { type SystemConfig, defaults } from 'src/dtos/config.dto.js';
+import * as libraryDtoMod from 'src/dtos/library.dto.js';
 import {
   AdminAuditAction,
   AssetType,
@@ -18,16 +18,22 @@ import {
   LibraryThumbnailMode,
   UserStatus,
 } from 'src/enum.js';
-import { LibraryService } from 'src/services/library.service.js';
+import * as libraryServiceMod from 'src/services/library.service.js';
 import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
-import { AssetFactory } from 'test/factories/asset.factory.js';
+import * as assetFactoryMod from 'test/factories/asset.factory.js';
 import { UserFactory } from 'test/factories/user.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
-import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
-import { makeMockWatcher } from 'test/repositories/storage.repository.mock.js';
+import * as authStubMod from 'test/fixtures/auth.stub.js';
+import * as systemConfigStubMod from 'test/fixtures/system-config.stub.js';
+import * as storageMockMod from 'test/repositories/storage.repository.mock.js';
 import { factory, newUuid } from 'test/small.factory.js';
-import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
+import { type ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
+const { mapLibrary } = libraryDtoMod;
+const { LibraryService } = libraryServiceMod;
+const { AssetFactory } = assetFactoryMod;
+const { authStub } = authStubMod;
+const { systemConfigStub } = systemConfigStubMod;
+const { makeMockWatcher } = storageMockMod;
 const removalCounts = (counts: Partial<LibraryRemovalCounts> = {}): LibraryRemovalCounts => ({
   photos: 0,
   videos: 0,
@@ -39,93 +45,21 @@ const removalCounts = (counts: Partial<LibraryRemovalCounts> = {}): LibraryRemov
   all: 0,
   ...counts,
 });
-
-describe(LibraryService.name, () => {
-  let sut: LibraryService;
-
-  let mocks: ServiceMocks;
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(LibraryService));
-
-    mocks.database.tryLock.mockResolvedValue(true);
-    mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
-    mocks.library.getAssetCounts.mockResolvedValue(new Map());
-    // FL-78: libraries belong to a live account unless a test says otherwise
-    mocks.user.get.mockResolvedValue(UserFactory.create());
-    mocks.library.getAll.mockResolvedValue([]);
-    mocks.library.getRemovalCounts.mockResolvedValue(removalCounts());
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  describe('onConfigInit', () => {
-    it('should init cron job and handle config changes', async () => {
-      mocks.cron.create.mockResolvedValue();
-      mocks.cron.update.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: defaults });
-
-      expect(mocks.cron.create).toHaveBeenCalled();
-
-      await sut.onConfigUpdate({
-        oldConfig: defaults,
-        newConfig: {
-          library: {
-            scan: {
-              enabled: true,
-              cronExpression: '0 1 * * *',
-            },
-            watch: { enabled: false },
-          },
-        } as SystemConfig,
-      });
-
-      expect(mocks.cron.update).toHaveBeenCalledWith({
-        name: CronJob.LibraryScan,
-        expression: '0 1 * * *',
-        // FL-363: the overnight schedule checks added folders
-        start: false,
-      });
-    });
-
-    it('should initialize watcher for all external libraries', async () => {
-      const library1 = factory.library({ importPaths: ['/foo', '/bar'] });
-      const library2 = factory.library({ importPaths: ['/xyz', '/asdf'] });
-
-      mocks.library.getAll.mockResolvedValue([library1, library2]);
-
-      mocks.library.get.mockImplementation((id) =>
-        Promise.resolve([library1, library2].find((library) => library.id === id)),
-      );
-      mocks.cron.create.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-
-      expect(mocks.storage.watch).toHaveBeenCalledTimes(2);
-      for (const library of [library1, library2]) {
-        expect(mocks.storage.watch).toHaveBeenCalledWith(library.importPaths, expect.anything(), expect.anything());
-      }
-    });
-
-    it('should not initialize watcher when watching is disabled', async () => {
-      mocks.cron.create.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchDisabled as SystemConfig });
-
-      expect(mocks.storage.watch).not.toHaveBeenCalled();
-    });
-
-    it('should not initialize watcher when lock is taken', async () => {
-      mocks.database.tryLock.mockResolvedValue(false);
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-
-      expect(mocks.storage.watch).not.toHaveBeenCalled();
-    });
-
+describe('LibraryService', runLibraryServiceSpecs);
+function runLibraryServiceSpecs() {
+  let sut!: InstanceType<typeof LibraryService>;
+  let mocks!: ServiceMocks;
+  beforeEach(resetLibraryMocks);
+  function resetLibraryMocks() {
+    const harness = createLibraryHarness();
+    sut = harness.sut;
+    mocks = harness.mocks;
+  }
+  function getCtx() {
+    return { service: sut, deps: mocks };
+  }
+  describe('configuration bootstrap (onConfigInit)', runConfigInitWall);
+  function runConfigInitWall() {
     it('takes the schedule over when its lock is free, and works only while it holds it', async () => {
       vi.useFakeTimers();
       mocks.cron.create.mockReturnValue();
@@ -172,125 +106,13 @@ describe(LibraryService.name, () => {
         vi.useRealTimers();
       }
     });
-
-    it('should not initialize library scan cron job when lock is taken', async () => {
-      mocks.database.tryLock.mockResolvedValue(false);
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-
-      expect(mocks.cron.create).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('onConfigUpdateEvent', () => {
-    beforeEach(async () => {
-      mocks.database.tryLock.mockResolvedValue(true);
-      mocks.cron.create.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: defaults });
-    });
-
-    it('should do nothing if instance does not have the watch lock', async () => {
-      mocks.database.tryLock.mockResolvedValue(false);
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-      await sut.onConfigUpdate({ newConfig: systemConfigStub.libraryScan as SystemConfig, oldConfig: defaults });
-      expect(mocks.cron.update).not.toHaveBeenCalled();
-    });
-
-    it('skips acquiring the watch lock when folder watching is disabled (FL-2206)', async () => {
-      mocks.database.tryLock.mockClear();
-      await sut.onConfigInit({ newConfig: defaults });
-      expect(mocks.database.tryLock).not.toHaveBeenCalled();
-    });
-
-    it('should update cron job and enable watching', async () => {
-      mocks.library.getAll.mockResolvedValue([]);
-      mocks.cron.create.mockResolvedValue();
-      mocks.cron.update.mockResolvedValue();
-
-      await sut.onConfigUpdate({
-        newConfig: systemConfigStub.libraryScanAndWatch as SystemConfig,
-        oldConfig: defaults,
-      });
-
-      expect(mocks.cron.update).toHaveBeenCalledWith({
-        name: CronJob.LibraryScan,
-        expression: systemConfigStub.libraryScan.library.scan.cronExpression,
-        start: false,
-      });
-    });
-
-    it('should update cron job and disable watching', async () => {
-      mocks.library.getAll.mockResolvedValue([]);
-      mocks.cron.create.mockResolvedValue();
-      mocks.cron.update.mockResolvedValue();
-
-      await sut.onConfigUpdate({
-        newConfig: systemConfigStub.libraryScanAndWatch as SystemConfig,
-        oldConfig: defaults,
-      });
-      await sut.onConfigUpdate({
-        newConfig: systemConfigStub.libraryScan as SystemConfig,
-        oldConfig: defaults,
-      });
-
-      expect(mocks.cron.update).toHaveBeenCalledWith({
-        name: CronJob.LibraryScan,
-        expression: systemConfigStub.libraryScan.library.scan.cronExpression,
-        start: false,
-      });
-    });
-  });
-
-  describe('handleSyncFiles', () => {
-    beforeEach(() => {
-      mocks.storage.stat.mockResolvedValue({
-        size: 100,
-        mtime: new Date('2023-01-01'),
-        ctime: new Date('2023-01-01'),
-      } as Stats);
-    });
-
-    it('should import a new asset', async () => {
-      const library = factory.library();
-      const asset = AssetFactory.create();
-
-      const mockLibraryJob: ILibraryFileJob = {
-        libraryId: library.id,
-        paths: ['/mnt/user1/photo.jpg'],
-      };
-
-      mocks.asset.createAll.mockResolvedValue([asset.id]);
-      mocks.library.get.mockResolvedValue(library);
-
-      await expect(sut.handleSyncFiles(mockLibraryJob)).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.asset.createAll).toHaveBeenCalledWith([
-        expect.objectContaining({
-          ownerId: library.ownerId,
-          libraryId: library.id,
-          originalPath: '/mnt/user1/photo.jpg',
-          type: AssetType.Image,
-          originalFileName: 'photo.jpg',
-          isExternal: true,
-        }),
-      ]);
-
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetCreate', {
-        asset: { id: asset.id, ownerId: library.ownerId },
-      });
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        {
-          name: JobName.SidecarCheck,
-          data: {
-            id: asset.id,
-            source: 'upload',
-          },
-        },
-      ]);
-    });
-
+  }
+  describe('file ingestion (handleSyncFiles)', runSyncFilesWall);
+  function runSyncFilesWall() {
+    beforeEach(prepareStatMock);
+    function prepareStatMock() {
+      mocks.storage.stat.mockResolvedValue(sampleFileStat());
+    }
     it('should not import a file whose real path is in the media storage (FL-78)', async () => {
       const library = factory.library();
       mocks.library.get.mockResolvedValue(library);
@@ -323,139 +145,14 @@ describe(LibraryService.name, () => {
       );
       expect(mocks.asset.createAll).not.toHaveBeenCalled();
     });
-
-    it('should not import an asset to a soft deleted library', async () => {
-      const library = factory.library({ deletedAt: new Date() });
-
-      const mockLibraryJob: ILibraryFileJob = {
-        libraryId: library.id,
-        paths: ['/data/user1/photo.jpg'],
-      };
-
-      mocks.library.get.mockResolvedValue(library);
-
-      await expect(sut.handleSyncFiles(mockLibraryJob)).resolves.toBe(JobStatus.Skipped);
-
-      expect(mocks.asset.createAll.mock.calls).toEqual([]);
-    });
-
     it('skips, rather than fails, a library deleted after the job was queued', async () => {
       mocks.library.get.mockResolvedValue(void 0);
-
       await expect(sut.handleSyncFiles({ libraryId: 'gone', paths: ['/data/user1/photo.jpg'] })).resolves.toBe(
         JobStatus.Skipped,
       );
-
       expect(mocks.asset.createAll).not.toHaveBeenCalled();
     });
-  });
-
-  describe('delete', () => {
-    it('should delete a library', async () => {
-      const library = factory.library();
-
-      mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
-      mocks.library.get.mockResolvedValue(library);
-
-      mocks.library.getRemovalCounts.mockResolvedValue(removalCounts({ all: 3 }));
-      await sut.delete(library.id);
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LibraryDelete, data: { id: library.id } });
-      expect(mocks.library.softDelete).toHaveBeenCalledWith(library.id);
-      expect(mocks.event.emit).toHaveBeenCalledWith('LibraryScanStop', {
-        libraryId: library.id,
-        reason: 'library_removed',
-      });
-    });
-
-    it('should allow an external library to be deleted', async () => {
-      const library = factory.library();
-
-      mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
-      mocks.library.get.mockResolvedValue(library);
-
-      await sut.delete(library.id);
-
-      expect(mocks.job.queue).toHaveBeenCalledWith({
-        name: JobName.LibraryDelete,
-        data: { id: library.id },
-      });
-
-      expect(mocks.library.softDelete).toHaveBeenCalledWith(library.id);
-    });
-
-    it('should unwatch an external library when deleted', async () => {
-      const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-      mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
-      mocks.library.get.mockResolvedValue(library);
-      mocks.library.getAll.mockResolvedValue([library]);
-
-      const mockClose = vitest.fn();
-      mocks.storage.watch.mockImplementation(makeMockWatcher({ close: mockClose }));
-      mocks.cron.create.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-      // once soft deleted, the library no longer reads back
-      mocks.library.softDelete.mockImplementation(() => {
-        mocks.library.get.mockResolvedValue(undefined);
-        return Promise.resolve();
-      });
-      await sut.delete(library.id);
-
-      expect(mockClose).toHaveBeenCalled();
-    });
-  });
-
-  describe('get', () => {
-    it('should return a library', async () => {
-      const library = factory.library();
-
-      mocks.library.get.mockResolvedValue(library);
-
-      await expect(sut.get(library.id)).resolves.toEqual(
-        expect.objectContaining({
-          id: library.id,
-          name: library.name,
-          ownerId: library.ownerId,
-        }),
-      );
-
-      expect(mocks.library.get).toHaveBeenCalledWith(library.id);
-    });
-
-    it('should throw an error when a library is not found', async () => {
-      const library = factory.library();
-
-      await expect(sut.get(library.id)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.library.get).toHaveBeenCalledWith(library.id);
-    });
-  });
-
-  describe('getStatistics', () => {
-    it('should return library statistics', async () => {
-      const library = factory.library();
-
-      mocks.library.getStatistics.mockResolvedValue({
-        photos: 10,
-        videos: 0,
-        total: 10,
-        usage: 1337,
-        usagePhysical: 1337,
-      });
-      await expect(sut.getStatistics(library.id)).resolves.toEqual({
-        photos: 10,
-        videos: 0,
-        total: 10,
-        usage: 1337,
-        usagePhysical: 1337,
-      });
-
-      expect(mocks.library.getStatistics).toHaveBeenCalledWith(library.id);
-    });
-  });
-
+  }
   describe('getManagedUploads', () => {
     it("returns each account's uploads with when the newest was added", async () => {
       const lastAddedAt = new Date('2026-11-05T07:00:00.000Z');
@@ -597,8 +294,10 @@ describe(LibraryService.name, () => {
     });
   });
 
-  describe('create', () => {
-    describe('external library', () => {
+  describe('library creation (create)', runCreateWall);
+  function runCreateWall() {
+    describe('external libraries', runExternalCreateWall);
+    function runExternalCreateWall() {
       it('persists and reports the explicit read-only policy', async () => {
         const library = { ...factory.library(), readOnly: true };
         mocks.library.create.mockResolvedValue(library);
@@ -631,114 +330,6 @@ describe(LibraryService.name, () => {
         await sut.create({ ownerId: authStub.admin.user.id, folderAlbums: true });
         expect(mocks.library.create).toHaveBeenLastCalledWith(expect.objectContaining({ folderAlbums: true }));
       });
-
-      it('should create with default settings', async () => {
-        const library = factory.library();
-
-        mocks.library.create.mockResolvedValue(library);
-        await expect(sut.create({ ownerId: authStub.admin.user.id })).resolves.toEqual(
-          expect.objectContaining({
-            id: library.id,
-            name: library.name,
-            ownerId: library.ownerId,
-            assetCount: 0,
-            importPaths: [],
-            exclusionPatterns: [],
-            createdAt: library.createdAt,
-            updatedAt: library.updatedAt,
-            refreshedAt: null,
-          }),
-        );
-
-        expect(mocks.library.create).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: expect.any(String),
-            importPaths: [],
-            exclusionPatterns: expect.any(Array),
-          }),
-        );
-      });
-
-      it('should create with name', async () => {
-        const library = factory.library();
-
-        mocks.library.create.mockResolvedValue(library);
-
-        await expect(sut.create({ ownerId: authStub.admin.user.id, name: 'My Awesome Library' })).resolves.toEqual(
-          expect.objectContaining({
-            id: library.id,
-            name: library.name,
-            ownerId: library.ownerId,
-            assetCount: 0,
-            importPaths: [],
-            exclusionPatterns: [],
-            createdAt: library.createdAt,
-            updatedAt: library.updatedAt,
-            refreshedAt: null,
-          }),
-        );
-
-        expect(mocks.library.create).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: 'My Awesome Library',
-            importPaths: [],
-            exclusionPatterns: expect.any(Array),
-          }),
-        );
-      });
-
-      it('should create with import paths', async () => {
-        const library = factory.library();
-
-        mocks.library.create.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([]);
-        mocks.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
-        mocks.storage.checkFileExists.mockResolvedValue(true);
-        await expect(
-          sut.create({
-            ownerId: authStub.admin.user.id,
-            importPaths: ['/mnt/images/', '/mnt/videos'],
-          }),
-        ).resolves.toEqual(
-          expect.objectContaining({
-            id: library.id,
-            name: library.name,
-            ownerId: library.ownerId,
-            assetCount: 0,
-            importPaths: [],
-            exclusionPatterns: [],
-            createdAt: library.createdAt,
-            updatedAt: library.updatedAt,
-            refreshedAt: null,
-          }),
-        );
-
-        expect(mocks.library.create).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: expect.any(String),
-            importPaths: ['/mnt/images', '/mnt/videos'],
-            exclusionPatterns: expect.any(Array),
-          }),
-        );
-      });
-
-      it('should create watched with import paths', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.create.mockResolvedValue(library);
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([]);
-        mocks.cron.create.mockResolvedValue();
-
-        mocks.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
-        mocks.storage.checkFileExists.mockResolvedValue(true);
-
-        await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-        await sut.create({ ownerId: authStub.admin.user.id, importPaths: library.importPaths });
-
-        expect(mocks.storage.watch).toHaveBeenCalledWith(library.importPaths, expect.anything(), expect.anything());
-      });
-
       it('should refuse an owner account that is deleted (FL-78)', async () => {
         mocks.user.get.mockResolvedValue(UserFactory.create({ deletedAt: new Date(), status: UserStatus.Deleted }));
 
@@ -748,13 +339,12 @@ describe(LibraryService.name, () => {
         expect(mocks.library.create).not.toHaveBeenCalled();
       });
 
-      it('should refuse an owner account that does not exist (FL-78)', async () => {
+      it('should refuse an owner account that does not exist (FL-78)', testMissingOwner);
+      async function testMissingOwner() {
         mocks.user.get.mockResolvedValue(undefined);
-
         await expect(sut.create({ ownerId: newUuid() })).rejects.toBeInstanceOf(BadRequestException);
         expect(mocks.library.create).not.toHaveBeenCalled();
-      });
-
+      }
       it('should refuse a folder that does not exist (FL-78)', async () => {
         mocks.library.getAll.mockResolvedValue([]);
         mocks.storage.stat.mockRejectedValue({ code: 'ENOENT' });
@@ -794,112 +384,17 @@ describe(LibraryService.name, () => {
           sut.create({ ownerId: authStub.admin.user.id, importPaths: ['/mnt/photos', '/mnt/photos/'] }),
         ).rejects.toThrow('Invalid import path: Import path is listed more than once');
       });
-
-      it('should create with exclusion patterns', async () => {
-        const library = factory.library();
-
-        mocks.library.create.mockResolvedValue(library);
-        await expect(
-          sut.create({
-            ownerId: authStub.admin.user.id,
-            exclusionPatterns: ['*.tmp', '*.bak'],
-          }),
-        ).resolves.toEqual(
-          expect.objectContaining({
-            id: library.id,
-            name: library.name,
-            ownerId: library.ownerId,
-            assetCount: 0,
-            importPaths: [],
-            exclusionPatterns: [],
-            createdAt: library.createdAt,
-            updatedAt: library.updatedAt,
-            refreshedAt: null,
-          }),
-        );
-
-        expect(mocks.library.create).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: expect.any(String),
-            importPaths: [],
-            exclusionPatterns: ['*.tmp', '*.bak'],
-          }),
-        );
-      });
-    });
-  });
-
-  describe('getAll', () => {
-    it('should get all libraries', async () => {
-      const library = factory.library();
-
-      mocks.library.getAll.mockResolvedValue([library]);
-
-      await expect(sut.getAll()).resolves.toEqual([expect.objectContaining({ id: library.id })]);
-    });
-
+    }
+  }
+  describe('listing libraries (getAll)', runGetAllWall);
+  function runGetAllWall() {
     it('reports the item count the repository counted', async () => {
       const library = factory.library();
-
       mocks.library.getAll.mockResolvedValue([library]);
       mocks.library.getAssetCounts.mockResolvedValue(new Map([[library.id, 21]]));
-
       await expect(sut.getAll()).resolves.toEqual([expect.objectContaining({ id: library.id, assetCount: 21 })]);
     });
-  });
-
-  describe('handleQueueCleanup', () => {
-    it('should queue cleanup jobs', async () => {
-      const library1 = factory.library({ deletedAt: new Date() });
-      const library2 = factory.library({ deletedAt: new Date() });
-
-      mocks.library.getAllDeleted.mockResolvedValue([library1, library2]);
-      await expect(sut.handleQueueCleanup()).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.LibraryDelete, data: { id: library1.id } },
-        { name: JobName.LibraryDelete, data: { id: library2.id } },
-      ]);
-    });
-  });
-
-  describe('update', () => {
-    beforeEach(async () => {
-      mocks.library.getAll.mockResolvedValue([]);
-      mocks.cron.create.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-    });
-
-    it('should throw an error if an import path is invalid', async () => {
-      const library = factory.library();
-
-      mocks.library.update.mockResolvedValue(library);
-      mocks.library.get.mockResolvedValue(library);
-
-      await expect(sut.update('library-id', { importPaths: ['foo/bar'] })).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.library.update).not.toHaveBeenCalled();
-    });
-
-    it('should update library', async () => {
-      const library = factory.library();
-
-      mocks.library.update.mockResolvedValue(library);
-      mocks.library.get.mockResolvedValue(library);
-      mocks.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
-      mocks.storage.checkFileExists.mockResolvedValue(true);
-
-      const cwd = process.cwd();
-
-      await expect(sut.update('library-id', { importPaths: [`${cwd}/foo/bar`] })).resolves.toEqual(mapLibrary(library));
-      expect(mocks.library.update).toHaveBeenCalledWith(
-        'library-id',
-        expect.objectContaining({ importPaths: [`${cwd}/foo/bar`] }),
-      );
-    });
-  });
-
+  }
   describe('update (FL-78)', () => {
     beforeEach(() => {
       mocks.library.getAll.mockResolvedValue([]);
@@ -1100,11 +595,8 @@ describe(LibraryService.name, () => {
     }
   });
 
-  describe('onShutdown', () => {
-    it('should do nothing if instance does not have the watch lock', async () => {
-      await sut.onShutdown();
-    });
-
+  describe('shutdown behavior (onShutdown)', runShutdownWall);
+  function runShutdownWall() {
     it('ends while a folder is still getting ready to be watched', async () => {
       const library = factory.library({ importPaths: ['/foo'] });
       mocks.library.getAll.mockResolvedValue([library]);
@@ -1120,39 +612,15 @@ describe(LibraryService.name, () => {
       await started;
       expect(close).toHaveBeenCalled();
     });
-  });
-
-  describe('watchAll', () => {
-    it('should return false if instance does not have the watch lock', async () => {
-      await expect(sut.watchAll()).resolves.toBe(false);
-    });
-
-    describe('watching disabled', () => {
-      beforeEach(async () => {
-        mocks.cron.create.mockResolvedValue();
-
-        await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchDisabled as SystemConfig });
-      });
-
-      it('should not watch library', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.getAll.mockResolvedValue([library]);
-
-        await sut.watchAll();
-
-        expect(mocks.storage.watch).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('watching enabled', () => {
-      beforeEach(async () => {
-        mocks.library.getAll.mockResolvedValue([]);
-        mocks.cron.create.mockResolvedValue();
-
-        await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-      });
-
+  }
+  describe('watcher orchestration (watchAll)', runWatchAllWall);
+  function runWatchAllWall() {
+    describe('when folder watching is enabled', runWatchEnabledWall);
+    function runWatchEnabledWall() {
+      beforeEach(enableWatchConfig);
+      async function enableWatchConfig() {
+        await initWatchEnabled(getCtx());
+      }
       it('ignores callbacks after a watcher closes', async () => {
         const library = factory.library({ importPaths: ['/foo'] });
         mocks.library.get.mockResolvedValue(library);
@@ -1285,166 +753,8 @@ describe(LibraryService.name, () => {
         await pending;
         expect(mocks.storage.watch).not.toHaveBeenCalled();
       });
-
-      it('should watch library', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-
-        await sut.watchAll();
-
-        expect(mocks.storage.watch).toHaveBeenCalledWith(library.importPaths, expect.anything(), expect.anything());
-      });
-
-      it('should watch and unwatch library', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.library.get.mockResolvedValue(library);
-        const mockClose = vitest.fn();
-        mocks.storage.watch.mockImplementation(makeMockWatcher({ close: mockClose }));
-
-        await sut.watchAll();
-        await sut.unwatch(library.id);
-
-        expect(mockClose).toHaveBeenCalled();
-      });
-
-      it('should not watch library without import paths', async () => {
-        const library = factory.library();
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-
-        await sut.watchAll();
-
-        expect(mocks.storage.watch).not.toHaveBeenCalled();
-      });
-
-      it('should handle a new file event', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
-        mocks.storage.watch.mockImplementation(makeMockWatcher({ items: [{ event: 'add', value: '/foo/photo.jpg' }] }));
-
-        await sut.watchAll();
-
-        expect(mocks.job.queue).toHaveBeenCalledWith({
-          name: JobName.LibrarySyncFiles,
-          data: {
-            libraryId: library.id,
-            paths: ['/foo/photo.jpg'],
-          },
-        });
-      });
-
-      it('should handle a file change event', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
-        mocks.storage.watch.mockImplementation(
-          makeMockWatcher({ items: [{ event: 'change', value: '/foo/photo.jpg' }] }),
-        );
-
-        await sut.watchAll();
-
-        expect(mocks.job.queue).toHaveBeenCalledWith({
-          name: JobName.LibrarySyncFiles,
-          data: {
-            libraryId: library.id,
-            paths: ['/foo/photo.jpg'],
-          },
-        });
-      });
-
-      it('should handle a file unlink event', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-        const asset = AssetFactory.create();
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(asset);
-        mocks.storage.watch.mockImplementation(
-          makeMockWatcher({ items: [{ event: 'unlink', value: asset.originalPath }] }),
-        );
-
-        await sut.watchAll();
-
-        expect(mocks.job.queue).toHaveBeenCalledWith({
-          name: JobName.LibraryRemoveAsset,
-          data: {
-            libraryId: library.id,
-            paths: [asset.originalPath],
-          },
-        });
-      });
-
-      it('should handle an error event', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-        const asset = AssetFactory.create({ libraryId: library.id, isExternal: true });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(asset);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.storage.watch.mockImplementation(
-          makeMockWatcher({
-            items: [{ event: 'error', value: 'Error!' }],
-          }),
-        );
-
-        await expect(sut.watchAll()).resolves.toBeUndefined();
-      });
-
-      it('should not import a file with unknown extension', async () => {
-        const library = factory.library({ importPaths: ['/foo', '/bar'] });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.storage.watch.mockImplementation(makeMockWatcher({ items: [{ event: 'add', value: '/foo/photo.xyz' }] }));
-
-        await sut.watchAll();
-
-        expect(mocks.job.queue).not.toHaveBeenCalled();
-      });
-
-      it('should ignore excluded paths', async () => {
-        const library = factory.library({ importPaths: ['/xyz', '/asdf'], exclusionPatterns: ['**/dir1/**'] });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.storage.watch.mockImplementation(
-          makeMockWatcher({ items: [{ event: 'add', value: '/xyz/dir1/photo.jpg' }] }),
-        );
-
-        await sut.watchAll();
-
-        expect(mocks.job.queue).not.toHaveBeenCalled();
-      });
-
-      it('should ignore excluded paths without case sensitivity', async () => {
-        const library = factory.library({
-          importPaths: ['/xyz', '/asdf'],
-          exclusionPatterns: ['**/dir1/**'],
-        });
-
-        mocks.library.get.mockResolvedValue(library);
-        mocks.library.getAll.mockResolvedValue([library]);
-        mocks.storage.watch.mockImplementation(
-          makeMockWatcher({ items: [{ event: 'add', value: '/xyz/DIR1/photo.jpg' }] }),
-        );
-
-        await sut.watchAll();
-
-        expect(mocks.job.queue).not.toHaveBeenCalled();
-      });
-    });
-  });
-
+    }
+  }
   describe('handleAssetRemoval (FL-78 watcher)', () => {
     const library = factory.library({ importPaths: ['/mnt/photos'] });
 
@@ -1538,52 +848,11 @@ describe(LibraryService.name, () => {
     });
   });
 
-  describe('teardown', () => {
-    it('should tear down all watchers', async () => {
-      const library1 = factory.library({ importPaths: ['/foo', '/bar'] });
-      const library2 = factory.library({ importPaths: ['/xyz', '/asdf'] });
-
-      mocks.library.getAll.mockResolvedValue([library1, library2]);
-      mocks.library.get.mockImplementation((id) =>
-        Promise.resolve([library1, library2].find((library) => library.id === id)),
-      );
-
-      const mockClose = vitest.fn();
-      mocks.storage.watch.mockImplementation(makeMockWatcher({ close: mockClose }));
-      mocks.cron.create.mockResolvedValue();
-
-      await sut.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
-      await sut.onShutdown();
-
-      expect(mockClose).toHaveBeenCalledTimes(2);
-    });
-
+  describe('background deletion handler (handleDeleteLibrary)', runDeleteLibraryWall);
+  function runDeleteLibraryWall() {
     it('never calls an inherited method for a library id that names one', async () => {
       await expect(sut['stopWatcher']('hasOwnProperty')).resolves.toBeUndefined();
     });
-  });
-
-  describe('handleDeleteLibrary', () => {
-    it('should delete an empty library', async () => {
-      const library = factory.library();
-
-      mocks.library.get.mockResolvedValue(library);
-      mocks.library.streamAssetIds.mockReturnValue(makeStream([]));
-
-      await expect(sut.handleDeleteLibrary({ id: library.id })).resolves.toBe(JobStatus.Success);
-
-      expect(mocks.library.deleteIfRemovedAndEmpty).toHaveBeenCalledWith(library.id);
-    });
-
-    it('should delete all assets in a library', async () => {
-      const library = factory.library();
-
-      mocks.library.get.mockResolvedValue(library);
-      mocks.library.streamAssetIds.mockReturnValue(makeStream([AssetFactory.create()]));
-
-      await expect(sut.handleDeleteLibrary({ id: library.id })).resolves.toBe(JobStatus.Success);
-    });
-
     it('leaves a library with items to be finished by its last removal (FL-2057)', async () => {
       const library = factory.library();
       mocks.library.streamAssetIds.mockReturnValue(makeStream([AssetFactory.create()]));
@@ -1610,149 +879,7 @@ describe(LibraryService.name, () => {
         { name: JobName.AssetDelete, data: { id: asset.id, deleteOnDisk: false } },
       ]);
     });
-  });
-
-  describe('validate', () => {
-    it('should not require import paths', async () => {
-      await expect(sut.validate('library-id', {})).resolves.toEqual({ importPaths: [] });
-    });
-
-    it('should validate directory', async () => {
-      mocks.storage.stat.mockResolvedValue({
-        isDirectory: () => true,
-      } as Stats);
-
-      mocks.storage.checkFileExists.mockResolvedValue(true);
-
-      await expect(sut.validate('library-id', { importPaths: ['/external/user1/'] })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: '/external/user1/',
-            isValid: true,
-            reason: LibraryImportPathReason.Valid,
-          },
-        ],
-      });
-    });
-
-    it('should detect when path does not exist', async () => {
-      mocks.storage.stat.mockImplementation(() => {
-        const error = { code: 'ENOENT' } as any;
-        throw error;
-      });
-
-      await expect(sut.validate('library-id', { importPaths: ['/external/user1/'] })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: '/external/user1/',
-            isValid: false,
-            reason: LibraryImportPathReason.NotFound,
-            message: 'Path does not exist (ENOENT)',
-          },
-        ],
-      });
-    });
-
-    it('should detect when path is not a directory', async () => {
-      mocks.storage.stat.mockResolvedValue({
-        isDirectory: () => false,
-      } as Stats);
-
-      await expect(sut.validate('library-id', { importPaths: ['/external/user1/file'] })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: '/external/user1/file',
-            isValid: false,
-            reason: LibraryImportPathReason.NotDirectory,
-            message: 'Not a directory',
-          },
-        ],
-      });
-    });
-
-    it('should return an unknown exception from stat', async () => {
-      mocks.storage.stat.mockImplementation(() => {
-        throw new Error('Unknown error');
-      });
-
-      await expect(sut.validate('library-id', { importPaths: ['/external/user1/'] })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: '/external/user1/',
-            isValid: false,
-            reason: LibraryImportPathReason.Unavailable,
-            message: 'Error: Unknown error',
-          },
-        ],
-      });
-    });
-
-    it('should detect when access rights are missing', async () => {
-      mocks.storage.stat.mockResolvedValue({
-        isDirectory: () => true,
-      } as Stats);
-
-      mocks.storage.checkFileExists.mockResolvedValue(false);
-
-      await expect(sut.validate('library-id', { importPaths: ['/external/user1/'] })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: '/external/user1/',
-            isValid: false,
-            reason: LibraryImportPathReason.NotReadable,
-            message: 'Lacking read permission for folder',
-          },
-        ],
-      });
-    });
-
-    it('should detect when import path is not absolute', async () => {
-      const cwd = process.cwd();
-
-      await expect(sut.validate('library-id', { importPaths: ['relative/path'] })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: 'relative/path',
-            isValid: false,
-            reason: LibraryImportPathReason.NotAbsolute,
-            message: `Import path must be absolute, try ${cwd}/relative/path`,
-          },
-        ],
-      });
-    });
-
-    it('should detect when import path is in immich media folder', async () => {
-      const importPaths = ['/data/thumbs', `${process.cwd()}/xyz`, '/data/library'];
-      const library = factory.library({ importPaths });
-
-      mocks.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
-
-      mocks.storage.checkFileExists.mockImplementation((importPath) => Promise.resolve(importPath === importPaths[1]));
-
-      await expect(sut.validate(library.id, { importPaths })).resolves.toEqual({
-        importPaths: [
-          {
-            importPath: importPaths[0],
-            isValid: false,
-            reason: LibraryImportPathReason.UploadFolder,
-            message: 'Cannot use media upload folder for external libraries',
-          },
-          {
-            importPath: importPaths[1],
-            isValid: true,
-            reason: LibraryImportPathReason.Valid,
-          },
-          {
-            importPath: importPaths[2],
-            isValid: false,
-            reason: LibraryImportPathReason.UploadFolder,
-            message: 'Cannot use media upload folder for external libraries',
-          },
-        ],
-      });
-    });
-  });
-
+  }
   describe('administrator history (FL-76)', () => {
     const entry = (library: { id: string; name: string; ownerId: string }, action: AdminAuditAction) => ({
       userId: library.ownerId,
@@ -1801,4 +928,799 @@ describe(LibraryService.name, () => {
       expect(mocks.adminAudit.create).not.toHaveBeenCalled();
     });
   });
-});
+  registerLibraryGroup('config init and update core', buildLibraryConfigCases(getCtx));
+  registerLibraryGroup('file ingestion and lifecycle core', buildLibraryLifecycleCases(getCtx));
+  registerLibraryGroup('library creation, listing, and update core', buildLibraryCrudCases(getCtx));
+  registerLibraryGroup('watcher orchestration core', buildLibraryWatchCases(getCtx));
+  registerLibraryGroup('import path validation core', buildLibraryValidationCases(getCtx));
+}
+
+type LibraryCtx = () => { service: InstanceType<typeof LibraryService>; deps: ServiceMocks };
+type SpecEntry = [string, () => unknown];
+
+const createLibraryHarness = () => {
+  const { sut, mocks } = newTestService(LibraryService);
+  mocks.database.tryLock.mockResolvedValue(true);
+  mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
+  mocks.library.getAssetCounts.mockResolvedValue(new Map());
+  mocks.user.get.mockResolvedValue(UserFactory.create());
+  mocks.library.getAll.mockResolvedValue([]);
+  mocks.library.getRemovalCounts.mockResolvedValue(removalCounts());
+  return { sut, mocks };
+};
+
+const sampleFileStat = () =>
+  ({
+    size: 100,
+    mtime: new Date('2023-01-01'),
+    ctime: new Date('2023-01-01'),
+  }) as Stats;
+
+const expectedLibraryShape = (lib: ReturnType<typeof factory.library>) =>
+  expect.objectContaining({
+    id: lib.id,
+    name: lib.name,
+    ownerId: lib.ownerId,
+    assetCount: 0,
+    importPaths: [],
+    exclusionPatterns: [],
+    createdAt: lib.createdAt,
+    updatedAt: lib.updatedAt,
+    refreshedAt: null,
+  });
+
+const initWatchEnabled = async ({ service, deps }: ReturnType<LibraryCtx>) => {
+  deps.library.getAll.mockResolvedValue([]);
+  deps.cron.create.mockResolvedValue();
+  await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+};
+
+function registerLibraryGroup(title: string, entries: SpecEntry[]) {
+  describe(title, registerEntries);
+  function registerEntries() {
+    for (const [label, fn] of entries) {
+      it(label, fn);
+    }
+  }
+}
+
+function buildLibraryConfigCases(ctx: LibraryCtx): SpecEntry[] {
+  const initDefaultConfig = async () => {
+    const { service, deps } = ctx();
+    deps.database.tryLock.mockResolvedValue(true);
+    deps.cron.create.mockResolvedValue();
+    await service.onConfigInit({ newConfig: defaults });
+    return { service, deps };
+  };
+  return [
+    [
+      'constructs the service',
+      () => {
+        expect(ctx().service).toBeDefined();
+      },
+    ],
+    [
+      'registers the scan cron job and propagates subsequent schedule updates',
+      async () => {
+        const { service, deps } = ctx();
+        deps.cron.create.mockResolvedValue();
+        deps.cron.update.mockResolvedValue();
+        await service.onConfigInit({ newConfig: defaults });
+        expect(deps.cron.create).toHaveBeenCalled();
+        await service.onConfigUpdate({
+          oldConfig: defaults,
+          newConfig: {
+            library: {
+              scan: { enabled: true, cronExpression: '0 1 * * *' },
+              watch: { enabled: false },
+            },
+          } as SystemConfig,
+        });
+        expect(deps.cron.update).toHaveBeenCalledWith({
+          name: CronJob.LibraryScan,
+          expression: '0 1 * * *',
+          start: false,
+        });
+      },
+    ],
+    [
+      'attaches file watchers for every configured external library when watching is enabled',
+      async () => {
+        const { service, deps } = ctx();
+        const firstLib = factory.library({ importPaths: ['/foo', '/bar'] });
+        const secondLib = factory.library({ importPaths: ['/xyz', '/asdf'] });
+        deps.library.getAll.mockResolvedValue([firstLib, secondLib]);
+        deps.library.get.mockImplementation((id) =>
+          Promise.resolve([firstLib, secondLib].find((item) => item.id === id)),
+        );
+        deps.cron.create.mockResolvedValue();
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        expect(deps.storage.watch).toHaveBeenCalledTimes(2);
+        for (const lib of [firstLib, secondLib]) {
+          expect(deps.storage.watch).toHaveBeenCalledWith(lib.importPaths, expect.anything(), expect.anything());
+        }
+      },
+    ],
+    [
+      'skips starting file watchers when watching is turned off',
+      async () => {
+        const { service, deps } = ctx();
+        deps.cron.create.mockResolvedValue();
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchDisabled as SystemConfig });
+        expect(deps.storage.watch).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'skips starting file watchers when another instance holds the lock',
+      async () => {
+        const { service, deps } = ctx();
+        deps.database.tryLock.mockResolvedValue(false);
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        expect(deps.storage.watch).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'skips creating the library scan cron job when the lock is unavailable',
+      async () => {
+        const { service, deps } = ctx();
+        deps.database.tryLock.mockResolvedValue(false);
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        expect(deps.cron.create).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'ignores config updates when this node does not hold the watch lock',
+      async () => {
+        const { service, deps } = await initDefaultConfig();
+        deps.database.tryLock.mockResolvedValue(false);
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        await service.onConfigUpdate({ newConfig: systemConfigStub.libraryScan as SystemConfig, oldConfig: defaults });
+        expect(deps.cron.update).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'skips acquiring the watch lock when folder watching is disabled (FL-2206)',
+      async () => {
+        const { service, deps } = await initDefaultConfig();
+        deps.database.tryLock.mockClear();
+        await service.onConfigInit({ newConfig: defaults });
+        expect(deps.database.tryLock).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'updates cron schedule when enabling folder watching',
+      async () => {
+        const { service, deps } = await initDefaultConfig();
+        deps.library.getAll.mockResolvedValue([]);
+        deps.cron.create.mockResolvedValue();
+        deps.cron.update.mockResolvedValue();
+        await service.onConfigUpdate({
+          newConfig: systemConfigStub.libraryScanAndWatch as SystemConfig,
+          oldConfig: defaults,
+        });
+        expect(deps.cron.update).toHaveBeenCalledWith({
+          name: CronJob.LibraryScan,
+          expression: systemConfigStub.libraryScan.library.scan.cronExpression,
+          start: false,
+        });
+      },
+    ],
+    [
+      'updates cron schedule when disabling folder watching',
+      async () => {
+        const { service, deps } = await initDefaultConfig();
+        deps.library.getAll.mockResolvedValue([]);
+        deps.cron.create.mockResolvedValue();
+        deps.cron.update.mockResolvedValue();
+        await service.onConfigUpdate({
+          newConfig: systemConfigStub.libraryScanAndWatch as SystemConfig,
+          oldConfig: defaults,
+        });
+        await service.onConfigUpdate({
+          newConfig: systemConfigStub.libraryScan as SystemConfig,
+          oldConfig: defaults,
+        });
+        expect(deps.cron.update).toHaveBeenCalledWith({
+          name: CronJob.LibraryScan,
+          expression: systemConfigStub.libraryScan.library.scan.cronExpression,
+          start: false,
+        });
+      },
+    ],
+  ];
+}
+
+function buildLibraryLifecycleCases(ctx: LibraryCtx): SpecEntry[] {
+  return [
+    [
+      'creates an external asset record, emits AssetCreate, and queues SidecarCheck',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.stat.mockResolvedValue(sampleFileStat());
+        const targetLib = factory.library();
+        const created = AssetFactory.create();
+        const jobPayload: ILibraryFileJob = { libraryId: targetLib.id, paths: ['/mnt/user1/photo.jpg'] };
+        deps.asset.createAll.mockResolvedValue([created.id]);
+        deps.library.get.mockResolvedValue(targetLib);
+        await expect(service.handleSyncFiles(jobPayload)).resolves.toBe(JobStatus.Success);
+        expect(deps.asset.createAll).toHaveBeenCalledWith([
+          expect.objectContaining({
+            ownerId: targetLib.ownerId,
+            libraryId: targetLib.id,
+            originalPath: '/mnt/user1/photo.jpg',
+            type: AssetType.Image,
+            originalFileName: 'photo.jpg',
+            isExternal: true,
+          }),
+        ]);
+        expect(deps.event.emit).toHaveBeenCalledWith('AssetCreate', {
+          asset: { id: created.id, ownerId: targetLib.ownerId },
+        });
+        expect(deps.job.queueAll).toHaveBeenCalledWith([
+          { name: JobName.SidecarCheck, data: { id: created.id, source: 'upload' } },
+        ]);
+      },
+    ],
+    [
+      'skips importing into a soft-deleted library',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.stat.mockResolvedValue(sampleFileStat());
+        const deletedLib = factory.library({ deletedAt: new Date() });
+        deps.library.get.mockResolvedValue(deletedLib);
+        await expect(
+          service.handleSyncFiles({ libraryId: deletedLib.id, paths: ['/data/user1/photo.jpg'] }),
+        ).resolves.toBe(JobStatus.Skipped);
+        expect(deps.asset.createAll).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'soft-deletes a library, stops active scans, and queues LibraryDelete',
+      async () => {
+        const { service, deps } = ctx();
+        const targetLib = factory.library();
+        deps.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        deps.library.get.mockResolvedValue(targetLib);
+        deps.library.getRemovalCounts.mockResolvedValue(removalCounts({ all: 3 }));
+        await service.delete(targetLib.id);
+        expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.LibraryDelete, data: { id: targetLib.id } });
+        expect(deps.library.softDelete).toHaveBeenCalledWith(targetLib.id);
+        expect(deps.event.emit).toHaveBeenCalledWith('LibraryScanStop', {
+          libraryId: targetLib.id,
+          reason: 'library_removed',
+        });
+      },
+    ],
+    [
+      'queues deletion and soft-deletes an external library with empty removal counts',
+      async () => {
+        const { service, deps } = ctx();
+        const targetLib = factory.library();
+        deps.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        deps.library.get.mockResolvedValue(targetLib);
+        await service.delete(targetLib.id);
+        expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.LibraryDelete, data: { id: targetLib.id } });
+        expect(deps.library.softDelete).toHaveBeenCalledWith(targetLib.id);
+      },
+    ],
+    [
+      'closes the active file watcher when deleting a watched library',
+      async () => {
+        const { service, deps } = ctx();
+        const targetLib = factory.library({ importPaths: ['/foo', '/bar'] });
+        const closeWatcher = vitest.fn();
+        deps.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        deps.library.get.mockResolvedValue(targetLib);
+        deps.library.getAll.mockResolvedValue([targetLib]);
+        deps.storage.watch.mockImplementation(makeMockWatcher({ close: closeWatcher }));
+        deps.cron.create.mockResolvedValue();
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        deps.library.softDelete.mockImplementation(() => {
+          deps.library.get.mockResolvedValue(undefined);
+          return Promise.resolve();
+        });
+        await service.delete(targetLib.id);
+        expect(closeWatcher).toHaveBeenCalled();
+      },
+    ],
+    [
+      'returns the mapped library when present',
+      async () => {
+        const { service, deps } = ctx();
+        const targetLib = factory.library();
+        deps.library.get.mockResolvedValue(targetLib);
+        await expect(service.get(targetLib.id)).resolves.toEqual(
+          expect.objectContaining({ id: targetLib.id, name: targetLib.name, ownerId: targetLib.ownerId }),
+        );
+        expect(deps.library.get).toHaveBeenCalledWith(targetLib.id);
+      },
+    ],
+    [
+      'throws BadRequestException when the library id does not exist',
+      async () => {
+        const { service, deps } = ctx();
+        const missingLib = factory.library();
+        await expect(service.get(missingLib.id)).rejects.toBeInstanceOf(BadRequestException);
+        expect(deps.library.get).toHaveBeenCalledWith(missingLib.id);
+      },
+    ],
+    [
+      'forwards repository statistics for the requested library',
+      async () => {
+        const { service, deps } = ctx();
+        const targetLib = factory.library();
+        const stats = { photos: 10, videos: 0, total: 10, usage: 1337, usagePhysical: 1337 };
+        deps.library.getStatistics.mockResolvedValue(stats);
+        await expect(service.getStatistics(targetLib.id)).resolves.toEqual(stats);
+        expect(deps.library.getStatistics).toHaveBeenCalledWith(targetLib.id);
+      },
+    ],
+    [
+      'enqueues LibraryDelete for each soft-deleted library',
+      async () => {
+        const { service, deps } = ctx();
+        const first = factory.library({ deletedAt: new Date() });
+        const second = factory.library({ deletedAt: new Date() });
+        deps.library.getAllDeleted.mockResolvedValue([first, second]);
+        await expect(service.handleQueueCleanup()).resolves.toBe(JobStatus.Success);
+        expect(deps.job.queueAll).toHaveBeenCalledWith([
+          { name: JobName.LibraryDelete, data: { id: first.id } },
+          { name: JobName.LibraryDelete, data: { id: second.id } },
+        ]);
+      },
+    ],
+    [
+      'removes an empty soft-deleted library immediately',
+      async () => {
+        const { service, deps } = ctx();
+        const emptyLib = factory.library();
+        deps.library.get.mockResolvedValue(emptyLib);
+        deps.library.streamAssetIds.mockReturnValue(makeStream([]));
+        await expect(service.handleDeleteLibrary({ id: emptyLib.id })).resolves.toBe(JobStatus.Success);
+        expect(deps.library.deleteIfRemovedAndEmpty).toHaveBeenCalledWith(emptyLib.id);
+      },
+    ],
+    [
+      'succeeds when streaming assets out of a non-empty library',
+      async () => {
+        const { service, deps } = ctx();
+        const populatedLib = factory.library();
+        deps.library.get.mockResolvedValue(populatedLib);
+        deps.library.streamAssetIds.mockReturnValue(makeStream([AssetFactory.create()]));
+        await expect(service.handleDeleteLibrary({ id: populatedLib.id })).resolves.toBe(JobStatus.Success);
+      },
+    ],
+  ];
+}
+
+function buildLibraryCrudCases(ctx: LibraryCtx): SpecEntry[] {
+  return [
+    [
+      'creates a library with default settings when optional fields are omitted',
+      async () => {
+        const { service, deps } = ctx();
+        const created = factory.library();
+        deps.library.create.mockResolvedValue(created);
+        await expect(service.create({ ownerId: authStub.admin.user.id })).resolves.toEqual(
+          expectedLibraryShape(created),
+        );
+        expect(deps.library.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: expect.any(String),
+            importPaths: [],
+            exclusionPatterns: expect.any(Array),
+          }),
+        );
+      },
+    ],
+    [
+      'creates a library with a custom display name',
+      async () => {
+        const { service, deps } = ctx();
+        const created = factory.library();
+        deps.library.create.mockResolvedValue(created);
+        await expect(service.create({ ownerId: authStub.admin.user.id, name: 'My Awesome Library' })).resolves.toEqual(
+          expectedLibraryShape(created),
+        );
+        expect(deps.library.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'My Awesome Library',
+            importPaths: [],
+            exclusionPatterns: expect.any(Array),
+          }),
+        );
+      },
+    ],
+    [
+      'normalizes trailing slashes on importPaths during creation',
+      async () => {
+        const { service, deps } = ctx();
+        const created = factory.library();
+        deps.library.create.mockResolvedValue(created);
+        deps.library.getAll.mockResolvedValue([]);
+        deps.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+        deps.storage.checkFileExists.mockResolvedValue(true);
+        await expect(
+          service.create({ ownerId: authStub.admin.user.id, importPaths: ['/mnt/images/', '/mnt/videos'] }),
+        ).resolves.toEqual(expectedLibraryShape(created));
+        expect(deps.library.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: expect.any(String),
+            importPaths: ['/mnt/images', '/mnt/videos'],
+            exclusionPatterns: expect.any(Array),
+          }),
+        );
+      },
+    ],
+    [
+      'starts watching newly created importPaths when watch mode is active',
+      async () => {
+        const { service, deps } = ctx();
+        const created = factory.library({ importPaths: ['/foo', '/bar'] });
+        deps.library.create.mockResolvedValue(created);
+        deps.library.get.mockResolvedValue(created);
+        deps.library.getAll.mockResolvedValue([]);
+        deps.cron.create.mockResolvedValue();
+        deps.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+        deps.storage.checkFileExists.mockResolvedValue(true);
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        await service.create({ ownerId: authStub.admin.user.id, importPaths: created.importPaths });
+        expect(deps.storage.watch).toHaveBeenCalledWith(created.importPaths, expect.anything(), expect.anything());
+      },
+    ],
+    [
+      'creates a library with custom exclusionPatterns',
+      async () => {
+        const { service, deps } = ctx();
+        const created = factory.library();
+        deps.library.create.mockResolvedValue(created);
+        await expect(
+          service.create({ ownerId: authStub.admin.user.id, exclusionPatterns: ['*.tmp', '*.bak'] }),
+        ).resolves.toEqual(expectedLibraryShape(created));
+        expect(deps.library.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: expect.any(String),
+            importPaths: [],
+            exclusionPatterns: ['*.tmp', '*.bak'],
+          }),
+        );
+      },
+    ],
+    [
+      'maps every returned library record in getAll',
+      async () => {
+        const { service, deps } = ctx();
+        const lib = factory.library();
+        deps.library.getAll.mockResolvedValue([lib]);
+        await expect(service.getAll()).resolves.toEqual([expect.objectContaining({ id: lib.id })]);
+      },
+    ],
+    [
+      'rejects relative or invalid importPaths without persisting changes on update',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const existing = factory.library();
+        current.deps.library.update.mockResolvedValue(existing);
+        current.deps.library.get.mockResolvedValue(existing);
+        await expect(current.service.update('library-id', { importPaths: ['foo/bar'] })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect(current.deps.library.update).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'persists valid absolute importPaths and returns the mapped library on update',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const existing = factory.library();
+        const targetPath = `${process.cwd()}/foo/bar`;
+        current.deps.library.update.mockResolvedValue(existing);
+        current.deps.library.get.mockResolvedValue(existing);
+        current.deps.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+        current.deps.storage.checkFileExists.mockResolvedValue(true);
+        await expect(current.service.update('library-id', { importPaths: [targetPath] })).resolves.toEqual(
+          mapLibrary(existing),
+        );
+        expect(current.deps.library.update).toHaveBeenCalledWith(
+          'library-id',
+          expect.objectContaining({ importPaths: [targetPath] }),
+        );
+      },
+    ],
+  ];
+}
+
+function buildLibraryWatchCases(ctx: LibraryCtx): SpecEntry[] {
+  const syncEvents = ['add', 'change'] as const;
+  const skippedFiles = [
+    { label: 'unsupported file extensions', importPaths: ['/foo', '/bar'], exclusions: [], file: '/foo/photo.xyz' },
+    {
+      label: 'paths matching an exclusion glob',
+      importPaths: ['/xyz', '/asdf'],
+      exclusions: ['**/dir1/**'],
+      file: '/xyz/dir1/photo.jpg',
+    },
+    {
+      label: 'paths matching an exclusion glob case-insensitively',
+      importPaths: ['/xyz', '/asdf'],
+      exclusions: ['**/dir1/**'],
+      file: '/xyz/DIR1/photo.jpg',
+    },
+  ];
+  return [
+    [
+      'resolves onShutdown cleanly when the watch lock was never acquired',
+      async () => {
+        await expect(ctx().service.onShutdown()).resolves.toBeUndefined();
+      },
+    ],
+    [
+      'returns false when watchAll runs without holding the lock',
+      async () => {
+        await expect(ctx().service.watchAll()).resolves.toBe(false);
+      },
+    ],
+    [
+      'does not attach watchers to any library when folder watching is disabled',
+      async () => {
+        const { service, deps } = ctx();
+        deps.cron.create.mockResolvedValue();
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchDisabled as SystemConfig });
+        deps.library.getAll.mockResolvedValue([factory.library({ importPaths: ['/foo', '/bar'] })]);
+        await service.watchAll();
+        expect(deps.storage.watch).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      'starts watching a library that declares import paths',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const target = factory.library({ importPaths: ['/foo', '/bar'] });
+        current.deps.library.get.mockResolvedValue(target);
+        current.deps.library.getAll.mockResolvedValue([target]);
+        await current.service.watchAll();
+        expect(current.deps.storage.watch).toHaveBeenCalledWith(
+          target.importPaths,
+          expect.anything(),
+          expect.anything(),
+        );
+      },
+    ],
+    [
+      'closes the watcher handle when unwatch is called',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const target = factory.library({ importPaths: ['/foo', '/bar'] });
+        const closeHandle = vitest.fn();
+        current.deps.library.getAll.mockResolvedValue([target]);
+        current.deps.library.get.mockResolvedValue(target);
+        current.deps.storage.watch.mockImplementation(makeMockWatcher({ close: closeHandle }));
+        await current.service.watchAll();
+        await current.service.unwatch(target.id);
+        expect(closeHandle).toHaveBeenCalled();
+      },
+    ],
+    [
+      'skips watching libraries with no import paths',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const emptyLib = factory.library();
+        current.deps.library.get.mockResolvedValue(emptyLib);
+        current.deps.library.getAll.mockResolvedValue([emptyLib]);
+        await current.service.watchAll();
+        expect(current.deps.storage.watch).not.toHaveBeenCalled();
+      },
+    ],
+    ...syncEvents.map((eventType): SpecEntry => [
+      `queues LibrarySyncFiles on a watcher ${eventType} event`,
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const target = factory.library({ importPaths: ['/foo', '/bar'] });
+        current.deps.library.get.mockResolvedValue(target);
+        current.deps.library.getAll.mockResolvedValue([target]);
+        current.deps.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(AssetFactory.create());
+        current.deps.storage.watch.mockImplementation(
+          makeMockWatcher({ items: [{ event: eventType, value: '/foo/photo.jpg' }] }),
+        );
+        await current.service.watchAll();
+        expect(current.deps.job.queue).toHaveBeenCalledWith({
+          name: JobName.LibrarySyncFiles,
+          data: { libraryId: target.id, paths: ['/foo/photo.jpg'] },
+        });
+      },
+    ]),
+    [
+      'queues LibraryRemoveAsset when a watched file is unlinked',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const target = factory.library({ importPaths: ['/foo', '/bar'] });
+        const trackedAsset = AssetFactory.create();
+        current.deps.library.get.mockResolvedValue(target);
+        current.deps.library.getAll.mockResolvedValue([target]);
+        current.deps.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(trackedAsset);
+        current.deps.storage.watch.mockImplementation(
+          makeMockWatcher({ items: [{ event: 'unlink', value: trackedAsset.originalPath }] }),
+        );
+        await current.service.watchAll();
+        expect(current.deps.job.queue).toHaveBeenCalledWith({
+          name: JobName.LibraryRemoveAsset,
+          data: { libraryId: target.id, paths: [trackedAsset.originalPath] },
+        });
+      },
+    ],
+    [
+      'absorbs watcher error events without rejecting watchAll',
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const target = factory.library({ importPaths: ['/foo', '/bar'] });
+        const externalAsset = AssetFactory.create({ libraryId: target.id, isExternal: true });
+        current.deps.library.get.mockResolvedValue(target);
+        current.deps.asset.getByLibraryIdAndOriginalPath.mockResolvedValue(externalAsset);
+        current.deps.library.getAll.mockResolvedValue([target]);
+        current.deps.storage.watch.mockImplementation(
+          makeMockWatcher({ items: [{ event: 'error', value: 'Error!' }] }),
+        );
+        await expect(current.service.watchAll()).resolves.toBeUndefined();
+      },
+    ],
+    ...skippedFiles.map(({ label, importPaths, exclusions, file }): SpecEntry => [
+      `does not enqueue sync jobs for ${label}`,
+      async () => {
+        const current = ctx();
+        await initWatchEnabled(current);
+        const target = factory.library({ importPaths, exclusionPatterns: exclusions });
+        current.deps.library.get.mockResolvedValue(target);
+        current.deps.library.getAll.mockResolvedValue([target]);
+        current.deps.storage.watch.mockImplementation(makeMockWatcher({ items: [{ event: 'add', value: file }] }));
+        await current.service.watchAll();
+        expect(current.deps.job.queue).not.toHaveBeenCalled();
+      },
+    ]),
+    [
+      'closes all active library watchers on shutdown',
+      async () => {
+        const { service, deps } = ctx();
+        const first = factory.library({ importPaths: ['/foo', '/bar'] });
+        const second = factory.library({ importPaths: ['/xyz', '/asdf'] });
+        const closeHandle = vitest.fn();
+        deps.library.getAll.mockResolvedValue([first, second]);
+        deps.library.get.mockImplementation((id) => Promise.resolve([first, second].find((item) => item.id === id)));
+        deps.storage.watch.mockImplementation(makeMockWatcher({ close: closeHandle }));
+        deps.cron.create.mockResolvedValue();
+        await service.onConfigInit({ newConfig: systemConfigStub.libraryWatchEnabled as SystemConfig });
+        await service.onShutdown();
+        expect(closeHandle).toHaveBeenCalledTimes(2);
+      },
+    ],
+  ];
+}
+
+function buildLibraryValidationCases(ctx: LibraryCtx): SpecEntry[] {
+  const invalidPaths = [
+    {
+      label: 'non-existent path (ENOENT)',
+      inputPath: '/external/user1/',
+      prepare: (deps: ServiceMocks) => {
+        deps.storage.stat.mockImplementation(() => {
+          throw { code: 'ENOENT' };
+        });
+      },
+      reason: LibraryImportPathReason.NotFound,
+      message: 'Path does not exist (ENOENT)',
+    },
+    {
+      label: 'regular file instead of directory',
+      inputPath: '/external/user1/file',
+      prepare: (deps: ServiceMocks) => {
+        deps.storage.stat.mockResolvedValue({ isDirectory: () => false } as Stats);
+      },
+      reason: LibraryImportPathReason.NotDirectory,
+      message: 'Not a directory',
+    },
+    {
+      label: 'unexpected stat exception',
+      inputPath: '/external/user1/',
+      prepare: (deps: ServiceMocks) => {
+        deps.storage.stat.mockImplementation(() => {
+          throw new Error('Unknown error');
+        });
+      },
+      reason: LibraryImportPathReason.Unavailable,
+      message: 'Error: Unknown error',
+    },
+    {
+      label: 'unreadable directory permissions',
+      inputPath: '/external/user1/',
+      prepare: (deps: ServiceMocks) => {
+        deps.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+        deps.storage.checkFileExists.mockResolvedValue(false);
+      },
+      reason: LibraryImportPathReason.NotReadable,
+      message: 'Lacking read permission for folder',
+    },
+  ];
+  return [
+    [
+      'returns an empty list when no importPaths are provided',
+      async () => {
+        await expect(ctx().service.validate('library-id', {})).resolves.toEqual({ importPaths: [] });
+      },
+    ],
+    [
+      'marks an existing readable directory as Valid',
+      async () => {
+        const { service, deps } = ctx();
+        deps.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+        deps.storage.checkFileExists.mockResolvedValue(true);
+        await expect(service.validate('library-id', { importPaths: ['/external/user1/'] })).resolves.toEqual({
+          importPaths: [{ importPath: '/external/user1/', isValid: true, reason: LibraryImportPathReason.Valid }],
+        });
+      },
+    ],
+    ...invalidPaths.map(({ label, inputPath, prepare, reason, message }): SpecEntry => [
+      `reports invalid status for ${label}`,
+      async () => {
+        const { service, deps } = ctx();
+        prepare(deps);
+        await expect(service.validate('library-id', { importPaths: [inputPath] })).resolves.toEqual({
+          importPaths: [{ importPath: inputPath, isValid: false, reason, message }],
+        });
+      },
+    ]),
+    [
+      'rejects a relative importPath and suggests an absolute path',
+      async () => {
+        const cwd = process.cwd();
+        await expect(ctx().service.validate('library-id', { importPaths: ['relative/path'] })).resolves.toEqual({
+          importPaths: [
+            {
+              importPath: 'relative/path',
+              isValid: false,
+              reason: LibraryImportPathReason.NotAbsolute,
+              message: `Import path must be absolute, try ${cwd}/relative/path`,
+            },
+          ],
+        });
+      },
+    ],
+    [
+      'rejects import paths located inside the managed media storage folder',
+      async () => {
+        const { service, deps } = ctx();
+        const candidates = ['/data/thumbs', `${process.cwd()}/xyz`, '/data/library'];
+        const target = factory.library({ importPaths: candidates });
+        deps.storage.stat.mockResolvedValue({ isDirectory: () => true } as Stats);
+        deps.storage.checkFileExists.mockImplementation((candidate) => Promise.resolve(candidate === candidates[1]));
+        await expect(service.validate(target.id, { importPaths: candidates })).resolves.toEqual({
+          importPaths: [
+            {
+              importPath: candidates[0],
+              isValid: false,
+              reason: LibraryImportPathReason.UploadFolder,
+              message: 'Cannot use media upload folder for external libraries',
+            },
+            {
+              importPath: candidates[1],
+              isValid: true,
+              reason: LibraryImportPathReason.Valid,
+            },
+            {
+              importPath: candidates[2],
+              isValid: false,
+              reason: LibraryImportPathReason.UploadFolder,
+              message: 'Cannot use media upload folder for external libraries',
+            },
+          ],
+        });
+      },
+    ],
+  ];
+}

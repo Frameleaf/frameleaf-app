@@ -32,39 +32,113 @@ import { isHdrTransfer } from 'src/utils/log-video.js';
 import { AudioChannelPolicy, getDeliveryAudioChannelArgs } from 'src/utils/media-policy.js';
 import { STITCHED_VIDEO_LABEL, VideoStitchGraph, toFilterComplex } from 'src/utils/video-360.js';
 
-/** A LUT path that needs no escaping inside an ffmpeg filter graph. */
-export const isSafeFilterPath = (path: string) => /^[\w./-]+$/.test(path);
+interface ColorTarget {
+  primaries: string;
+  transfer: string;
+  matrix: string;
+}
+
+const BT709_TARGET: ColorTarget = {
+  primaries: 'bt709',
+  transfer: 'bt709',
+  matrix: 'bt709',
+};
+
+const ENCODER_PRESET_LADDER = [
+  'veryslow',
+  'slower',
+  'slow',
+  'medium',
+  'fast',
+  'faster',
+  'veryfast',
+  'superfast',
+  'ultrafast',
+] as const;
+
+const DEFAULT_HW_GOP_SIZE = 256;
+const DEFAULT_QSV_BFRAMES = 7;
+const DEFAULT_QSV_REFS = 5;
+const VOD_TARGET_BITRATE_RATIO = 1.45;
+const SAFE_FILTER_PATH_PATTERN = /^[\w./-]+$/;
+
+const THUMBNAIL_SCENE_FILTERS = [
+  'fps=12:start_time=0:eof_action=pass:round=down',
+  'thumbnail=12',
+  String.raw`select=gt(scene\,0.1)-eq(prev_selected_n\,n)+isnan(prev_selected_n)+gt(n\,20)`,
+  'trim=end_frame=2',
+  'reverse',
+] as const;
+
+/** A LUT path that requires no escaping inside an FFmpeg filter graph. */
+export const isSafeFilterPath = (path: string): boolean => SAFE_FILTER_PATH_PATTERN.test(path);
 
 export const isVideoRotated = (videoStream: VideoStreamInfo): boolean => Math.abs(videoStream.rotation) === 90;
 
 export const isVideoVertical = (videoStream: VideoStreamInfo): boolean =>
   videoStream.height > videoStream.width || isVideoRotated(videoStream);
 
-export const getOutputSize = (videoStream: VideoStreamInfo, targetRes: number) => {
-  const factor = Math.max(videoStream.height, videoStream.width) / Math.min(videoStream.height, videoStream.width);
-  let larger = Math.round(targetRes * factor);
-  if (larger % 2 !== 0) {
-    larger -= 1;
-  }
-  return isVideoVertical(videoStream) ? { width: targetRes, height: larger } : { width: larger, height: targetRes };
+const roundDownToEven = (value: number): number => (value % 2 === 0 ? value : value - 1);
+
+const targetsVideo = (target: TranscodeTarget): boolean =>
+  target === TranscodeTarget.All || target === TranscodeTarget.Video;
+
+const targetsAudio = (target: TranscodeTarget): boolean =>
+  target === TranscodeTarget.All || target === TranscodeTarget.Audio;
+
+const needsYuv420Conversion = (videoStream: VideoStreamInfo): boolean => !videoStream.pixelFormat.endsWith('420p');
+
+const buildOpenClTonemapChain = (
+  toneMapping: ToneMapping,
+  colors: ColorTarget,
+  targetDevice: 'qsv' | 'vaapi',
+): string[] => {
+  const params = [
+    'desat=0',
+    'format=nv12',
+    `matrix=${colors.matrix}`,
+    `primaries=${colors.primaries}`,
+    `transfer=${colors.transfer}`,
+    'range=pc',
+    `tonemap=${toneMapping}`,
+    'tonemap_mode=lum',
+    'peak=100',
+  ];
+  return [
+    'hwmap=derive_device=opencl',
+    `tonemap_opencl=${params.join(':')}`,
+    `hwmap=derive_device=${targetDevice}:reverse=1,format=${targetDevice}`,
+  ];
 };
 
-const pickLevel = (levels: CodecLevel[], frame: number, rate: number) =>
-  levels.find((level) => frame <= level.maxFrame && rate <= level.maxRate) ?? levels.at(-1)!;
+const pickCodecLevel = (levels: CodecLevel[], frameUnits: number, rateUnits: number): CodecLevel =>
+  levels.find((level) => frameUnits <= level.maxFrame && rateUnits <= level.maxRate) ?? levels.at(-1)!;
+
+export const getOutputSize = (videoStream: VideoStreamInfo, targetRes: number): { width: number; height: number } => {
+  const shortSide = Math.min(videoStream.height, videoStream.width);
+  const longSide = Math.max(videoStream.height, videoStream.width);
+  const scaledLongSide = roundDownToEven(Math.round(targetRes * (longSide / shortSide)));
+  return isVideoVertical(videoStream)
+    ? { width: targetRes, height: scaledLongSide }
+    : { width: scaledLongSide, height: targetRes };
+};
 
 export const getCodecString = (codec: VideoCodec, width: number, height: number, fps: number): string => {
   switch (codec) {
     case VideoCodec.H264: {
       const macroblocks = Math.ceil(width / 16) * Math.ceil(height / 16);
-      return `avc1.6400${pickLevel(H264_LEVELS, macroblocks, macroblocks * fps).token}`;
+      const level = pickCodecLevel(H264_LEVELS, macroblocks, macroblocks * fps);
+      return `avc1.6400${level.token}`;
     }
     case VideoCodec.Hevc: {
-      const samples = width * height;
-      return `hvc1.1.6.${pickLevel(HEVC_LEVELS, samples, samples * fps).token}.B0`;
+      const pixels = width * height;
+      const level = pickCodecLevel(HEVC_LEVELS, pixels, pixels * fps);
+      return `hvc1.1.6.${level.token}.B0`;
     }
     case VideoCodec.Av1: {
-      const samples = width * height;
-      return `av01.0.${pickLevel(AV1_LEVELS, samples, samples * fps).token}.08`;
+      const pixels = width * height;
+      const level = pickCodecLevel(AV1_LEVELS, pixels, pixels * fps);
+      return `av01.0.${level.token}.08`;
     }
     default: {
       throw new Error(`Codec '${codec}' does not support HLS codec strings`);
@@ -73,8 +147,8 @@ export const getCodecString = (codec: VideoCodec, width: number, height: number,
 };
 
 export class BaseConfig implements VideoCodecSWConfig {
-  readonly presets = ['veryslow', 'slower', 'slow', 'medium', 'fast', 'faster', 'veryfast', 'superfast', 'ultrafast'];
-  /** FL-968: a 360° original stitched to equirectangular on the way in (see utils/video-360.ts). */
+  readonly presets: string[] = [...ENCODER_PRESET_LADDER];
+  /** Optional 360-degree stitch graph applied to equirectangular playback copies and thumbnails. */
   protected stitch?: VideoStitchGraph;
 
   protected constructor(
@@ -82,28 +156,29 @@ export class BaseConfig implements VideoCodecSWConfig {
     protected tune: VideoTuning = { strictGop: false, lowLatency: false },
   ) {}
 
-  static create(config: ConfigFFmpegDto, interfaces: VideoInterfaces, tune?: VideoTuning) {
+  static create(config: ConfigFFmpegDto, interfaces: VideoInterfaces, tune?: VideoTuning): VideoCodecSWConfig {
     if (config.accel === TranscodeHardwareAcceleration.Disabled) {
-      return BaseConfig.getSWCodecConfig(config, tune);
+      return BaseConfig.createSoftwareBuilder(config, tune);
     }
-    return BaseConfig.getHWCodecConfig(config, interfaces, tune);
+    return BaseConfig.createHardwareBuilder(config, interfaces, tune);
   }
 
   /**
-   * FL-968: an encoder for a 360° original that is stitched to equirectangular. `v360` is a software
-   * filter, so decoding and encoding stay in software too; the stream passed to `getCommand` describes
-   * the stitched picture, not the original's first track.
+   * Builds a software transcode configuration for a 360-degree original stitched via `v360`.
+   * The stream passed to `getCommand` describes the stitched frame rather than the raw input track.
    */
   static createStitched(config: ConfigFFmpegDto, stitch: VideoStitchGraph, tune?: VideoTuning): VideoCodecSWConfig {
-    const handler = BaseConfig.getSWCodecConfig(
-      { ...config, accel: TranscodeHardwareAcceleration.Disabled, accelDecode: false },
-      tune,
-    ) as BaseConfig;
-    handler.stitch = stitch;
-    return handler;
+    const swConfig: ConfigFFmpegDto = {
+      ...config,
+      accel: TranscodeHardwareAcceleration.Disabled,
+      accelDecode: false,
+    };
+    const builder = BaseConfig.createSoftwareBuilder(swConfig, tune);
+    builder.stitch = stitch;
+    return builder;
   }
 
-  private static getSWCodecConfig(config: ConfigFFmpegDto, tune?: VideoTuning): VideoCodecSWConfig {
+  private static createSoftwareBuilder(config: ConfigFFmpegDto, tune?: VideoTuning): BaseConfig {
     switch (config.targetVideoCodec) {
       case VideoCodec.H264: {
         return new H264Config(config, tune);
@@ -123,82 +198,88 @@ export class BaseConfig implements VideoCodecSWConfig {
     }
   }
 
-  private static getHWCodecConfig(config: ConfigFFmpegDto, interfaces: VideoInterfaces, tune?: VideoTuning) {
-    if (!SUPPORTED_HWA_CODECS[config.accel].includes(config.targetVideoCodec)) {
+  private static createHardwareBuilder(
+    config: ConfigFFmpegDto,
+    interfaces: VideoInterfaces,
+    tune?: VideoTuning,
+  ): VideoCodecSWConfig {
+    const supportedCodecs = SUPPORTED_HWA_CODECS[config.accel];
+    if (!supportedCodecs.includes(config.targetVideoCodec)) {
       throw new Error(
-        `${config.accel.toUpperCase()} acceleration does not support codec '${config.targetVideoCodec.toUpperCase()}'. Supported codecs: ${SUPPORTED_HWA_CODECS[config.accel]}`,
+        `${config.accel.toUpperCase()} acceleration does not support codec '${config.targetVideoCodec.toUpperCase()}'. Supported codecs: ${supportedCodecs}`,
       );
     }
 
-    let handler: VideoCodecSWConfig;
     switch (config.accel) {
       case TranscodeHardwareAcceleration.Nvenc: {
-        handler = config.accelDecode
+        return config.accelDecode
           ? new NvencHwDecodeConfig(config, interfaces, tune)
           : new NvencSwDecodeConfig(config, interfaces, tune);
-        break;
       }
       case TranscodeHardwareAcceleration.Qsv: {
-        handler = config.accelDecode
+        return config.accelDecode
           ? new QsvHwDecodeConfig(config, interfaces, tune)
           : new QsvSwDecodeConfig(config, interfaces, tune);
-        break;
       }
       case TranscodeHardwareAcceleration.Vaapi: {
-        handler = config.accelDecode
+        return config.accelDecode
           ? new VaapiHwDecodeConfig(config, interfaces, tune)
           : new VaapiSwDecodeConfig(config, interfaces, tune);
-        break;
       }
       case TranscodeHardwareAcceleration.Rkmpp: {
-        handler = config.accelDecode
+        return config.accelDecode
           ? new RkmppHwDecodeConfig(config, interfaces, tune)
           : new RkmppSwDecodeConfig(config, interfaces, tune);
-        break;
       }
       default: {
         throw new Error(`${config.accel.toUpperCase()} acceleration is unsupported`);
       }
     }
-
-    return handler;
   }
 
-  getCommand(target: TranscodeTarget, video: VideoStreamInfo, audio?: AudioStreamInfo, format?: VideoFormat) {
-    const options = {
-      inputOptions: this.getBaseInputOptions(video, format),
-      outputOptions: [
-        ...this.getBaseOutputOptions(target, video, audio),
-        ...this.getPresetOptions(),
-        ...this.getBitrateOptions(),
-        ...this.getEncoderOptions(),
-        '-movflags',
-        'faststart',
-        '-fps_mode',
-        'passthrough',
-        '-v',
-        'verbose',
-      ],
-      twoPass: this.eligibleForTwoPass(),
-      progress: { frameCount: video.frameCount, percentInterval: 5 },
-    } as TranscodeCommand;
-    if ([TranscodeTarget.All, TranscodeTarget.Video].includes(target)) {
+  getCommand(
+    target: TranscodeTarget,
+    video: VideoStreamInfo,
+    audio?: AudioStreamInfo,
+    format?: VideoFormat,
+  ): TranscodeCommand {
+    const outputOptions: string[] = [
+      ...this.getBaseOutputOptions(target, video, audio),
+      ...this.getPresetOptions(),
+      ...this.getBitrateOptions(),
+      ...this.getEncoderOptions(),
+      '-movflags',
+      'faststart',
+      '-fps_mode',
+      'passthrough',
+      '-v',
+      'verbose',
+    ];
+
+    if (targetsVideo(target)) {
       const filters = this.getFilterOptions(video);
       if (this.stitch) {
-        options.outputOptions.push('-filter_complex', toFilterComplex(this.stitch, filters));
+        outputOptions.push('-filter_complex', toFilterComplex(this.stitch, filters));
       } else if (filters.length > 0) {
-        options.outputOptions.push('-vf', filters.join(','));
+        outputOptions.push('-vf', filters.join(','));
       }
     }
 
-    return options;
+    return {
+      inputOptions: this.getBaseInputOptions(video, format),
+      outputOptions,
+      twoPass: this.eligibleForTwoPass(),
+      progress: { frameCount: video.frameCount, percentInterval: 5 },
+    };
   }
 
-  getHlsCommand(options: HlsCommandOptions, video: VideoStreamInfo, audio?: AudioStreamInfo) {
-    const args: string[] = this.getBaseInputOptions(video);
+  getHlsCommand(options: HlsCommandOptions, video: VideoStreamInfo, audio?: AudioStreamInfo): string[] {
+    const args: string[] = [...this.getBaseInputOptions(video)];
     if (options.seekSeconds) {
       args.push('-ss', String(options.seekSeconds));
     }
+
+    const frameRate = `${options.packetCount * options.timeBase}/${options.totalDuration}`;
     args.push(
       '-nostdin',
       '-nostats',
@@ -210,7 +291,7 @@ export class BaseConfig implements VideoCodecSWConfig {
       ...this.getEncoderOptions(),
       '-copyts',
       '-r',
-      `${options.packetCount * options.timeBase}/${options.totalDuration}`,
+      frameRate,
       '-avoid_negative_ts',
       'disabled',
       '-f',
@@ -233,12 +314,13 @@ export class BaseConfig implements VideoCodecSWConfig {
       String(options.startSegment),
     );
 
-    if ([TranscodeTarget.All, TranscodeTarget.Video].includes(options.target)) {
+    if (targetsVideo(options.target)) {
       const filters = this.getFilterOptions(video);
       if (filters.length > 0) {
         args.push('-vf', filters.join(','));
       }
     }
+
     args.push(options.playlistFilename);
     return args;
   }
@@ -248,47 +330,50 @@ export class BaseConfig implements VideoCodecSWConfig {
     return this.getInputThreadOptions();
   }
 
-  getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo) {
-    const videoCodec = [TranscodeTarget.All, TranscodeTarget.Video].includes(target) ? this.getVideoCodec() : 'copy';
-    const audioCodec = [TranscodeTarget.All, TranscodeTarget.Audio].includes(target) ? this.getAudioEncoder() : 'copy';
-
+  getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo): string[] {
+    const encodeVideo = targetsVideo(target);
+    const encodeAudio = targetsAudio(target);
+    const videoCodec = encodeVideo ? this.getVideoCodec() : 'copy';
+    const audioCodec = encodeAudio ? this.getAudioEncoder() : 'copy';
     const videoMap = this.stitch && videoCodec !== 'copy' ? STITCHED_VIDEO_LABEL : `0:${videoStream.index}`;
-    const options = ['-c:v', videoCodec, '-c:a', audioCodec, '-map', videoMap, '-map_metadata', '-1'];
+
+    const args: string[] = ['-c:v', videoCodec, '-c:a', audioCodec, '-map', videoMap, '-map_metadata', '-1'];
+
     if (audioStream) {
-      options.push('-map', `0:${audioStream.index}`);
-      // FL-102: the channel count, layout and sample rate are now probed and persisted, so a
-      // downmix is a choice a target makes rather than the only safe option. The default here
-      // stays a stereo downmix because this class builds playback proxies and HLS renditions,
-      // which are allowed to be stereo; the edited-master paths ask for Preserve instead.
-      if ([TranscodeTarget.All, TranscodeTarget.Audio].includes(target)) {
-        options.push(...getDeliveryAudioChannelArgs(audioStream, this.getAudioChannelPolicy()));
+      args.push('-map', `0:${audioStream.index}`);
+      if (encodeAudio) {
+        args.push(...getDeliveryAudioChannelArgs(audioStream, this.getAudioChannelPolicy()));
       }
-    }
-    if (this.getBFrames() > -1) {
-      options.push('-bf', String(this.getBFrames()));
-    }
-    if (this.getRefs() > 0) {
-      options.push('-refs', String(this.getRefs()));
-    }
-    if (this.getGopSize() > 0) {
-      options.push('-g', String(this.getGopSize()));
-      if (this.tune.strictGop) {
-        options.push('-keyint_min', String(this.getGopSize()));
-      }
-    }
-    const isHvc =
-      this.config.targetVideoCodec === VideoCodec.Hevc && (videoCodec !== 'copy' || videoStream.codecName === 'hevc');
-    if (isHvc) {
-      options.push('-tag:v', 'hvc1');
     }
 
-    return options;
+    const bframes = this.getBFrames();
+    if (bframes > -1) {
+      args.push('-bf', String(bframes));
+    }
+
+    const refs = this.getRefs();
+    if (refs > 0) {
+      args.push('-refs', String(refs));
+    }
+
+    const gopSize = this.getGopSize();
+    if (gopSize > 0) {
+      args.push('-g', String(gopSize));
+      if (this.tune.strictGop) {
+        args.push('-keyint_min', String(gopSize));
+      }
+    }
+
+    const isHevcOutput =
+      this.config.targetVideoCodec === VideoCodec.Hevc && (videoCodec !== 'copy' || videoStream.codecName === 'hevc');
+    if (isHevcOutput) {
+      args.push('-tag:v', 'hvc1');
+    }
+
+    return args;
   }
 
-  /**
-   * FL-102: what this target asks of the source's channel layout. A playback proxy or an HLS
-   * rendition folds to stereo; a master overrides this with {@link AudioChannelPolicy.Preserve}.
-   */
+  /** Channel layout policy for delivery proxies and HLS renditions; masters override with Preserve. */
   getAudioChannelPolicy(): AudioChannelPolicy {
     return AudioChannelPolicy.DownmixStereo;
   }
@@ -297,38 +382,38 @@ export class BaseConfig implements VideoCodecSWConfig {
     return [];
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const options = [];
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const filters: string[] = [];
     if (this.stitch) {
-      options.push(this.stitch.projection);
+      filters.push(this.stitch.projection);
     }
 
-    // FL-1285: the Log conversion stands in for the scale and tone-map/format steps below.
-    const logOptions = this.getLogConversion(videoStream);
-    if (logOptions.length > 0) {
-      options.push(...logOptions);
-      return options;
+    // Log LUT conversion incorporates scaling, gamut/curve conversion, and output pixel formatting.
+    const logChain = this.getLogConversion(videoStream);
+    if (logChain.length > 0) {
+      filters.push(...logChain);
+      return filters;
     }
 
     if (this.shouldScale(videoStream)) {
-      options.push(`scale=${this.getScaling(videoStream)}`);
+      filters.push(`scale=${this.getScaling(videoStream)}`);
     }
 
-    const tonemapOptions = this.getToneMapping(videoStream);
-    if (tonemapOptions.length > 0) {
-      options.push(...tonemapOptions);
-    } else if (!videoStream.pixelFormat.endsWith('420p')) {
-      options.push('format=yuv420p');
+    const tonemapChain = this.getToneMapping(videoStream);
+    if (tonemapChain.length > 0) {
+      filters.push(...tonemapChain);
+    } else if (needsYuv420Conversion(videoStream)) {
+      filters.push('format=yuv420p');
     }
 
-    return options;
+    return filters;
   }
 
-  getPresetOptions() {
+  getPresetOptions(): string[] {
     return ['-preset', this.config.preset];
   }
 
-  getBitrateOptions() {
+  getBitrateOptions(): string[] {
     const bitrates = this.getBitrateDistribution();
     if (this.eligibleForTwoPass()) {
       return [
@@ -340,109 +425,96 @@ export class BaseConfig implements VideoCodecSWConfig {
         `${bitrates.max}${bitrates.unit}`,
       ];
     }
+
+    const qualityFlag = this.useCQP() ? '-q:v' : '-crf';
+    const qualityArgs = [qualityFlag, String(this.config.crf)];
     if (bitrates.max > 0) {
-      // -bufsize is the peak possible bitrate at any moment, while -maxrate is the max rolling average bitrate
       return [
-        `-${this.useCQP() ? 'q:v' : 'crf'}`,
-        String(this.config.crf),
+        ...qualityArgs,
         '-maxrate',
         `${bitrates.max}${bitrates.unit}`,
         '-bufsize',
         `${bitrates.max * 2}${bitrates.unit}`,
       ];
     }
-    return [`-${this.useCQP() ? 'q:v' : 'crf'}`, String(this.config.crf)];
+    return qualityArgs;
   }
 
-  getInputThreadOptions(): Array<string> {
+  getInputThreadOptions(): string[] {
     return [];
   }
 
-  getOutputThreadOptions(): Array<string> {
-    if (this.config.threads <= 0) {
-      return [];
-    }
-    return ['-threads', String(this.config.threads)];
+  getOutputThreadOptions(): string[] {
+    return this.config.threads > 0 ? ['-threads', String(this.config.threads)] : [];
   }
 
-  eligibleForTwoPass() {
-    if (!this.config.twoPass || this.config.accel !== TranscodeHardwareAcceleration.Disabled) {
-      return false;
-    }
-
-    return this.isBitrateConstrained();
-  }
-
-  getBitrateDistribution() {
-    const max = this.getMaxBitrateValue();
-    const target = Math.ceil(max / 1.45); // recommended by https://developers.google.com/media/vp9/settings/vod
-    const min = target / 2;
-    const unit = this.getBitrateUnit();
-
-    return { max, target, min, unit } as BitrateDistribution;
-  }
-
-  getTargetResolution(videoStream: VideoStreamInfo) {
-    let target;
-    target =
-      this.config.targetResolution === 'original'
-        ? Math.min(videoStream.height, videoStream.width)
-        : Number.parseInt(this.config.targetResolution);
-
-    if (target % 2 !== 0) {
-      target -= 1;
-    }
-
-    return target;
-  }
-
-  shouldScale(videoStream: VideoStreamInfo) {
-    const isOddDimensions = videoStream.height % 2 !== 0 || videoStream.width % 2 !== 0;
-    const isLargerThanTarget = Math.min(videoStream.height, videoStream.width) > this.getTargetResolution(videoStream);
-    return isOddDimensions || isLargerThanTarget;
-  }
-
-  shouldToneMap(videoStream: VideoStreamInfo) {
+  eligibleForTwoPass(): boolean {
     return (
-      this.config.tonemap !== ToneMapping.Disabled &&
-      (videoStream.colorTransfer === ColorTransfer.Smpte2084 || videoStream.colorTransfer === ColorTransfer.AribStdB67)
+      this.config.twoPass && this.config.accel === TranscodeHardwareAcceleration.Disabled && this.isBitrateConstrained()
     );
   }
 
-  getScaling(videoStream: VideoStreamInfo, mult = 2) {
-    const targetResolution = this.getTargetResolution(videoStream);
-    return isVideoVertical(videoStream) ? `${targetResolution}:-${mult}` : `-${mult}:${targetResolution}`;
+  getBitrateDistribution(): BitrateDistribution {
+    const max = this.getMaxBitrateValue();
+    const target = Math.ceil(max / VOD_TARGET_BITRATE_RATIO);
+    const min = target / 2;
+    const unit = this.getBitrateUnit();
+    return { max, target, min, unit };
   }
 
-  isBitrateConstrained() {
+  getTargetResolution(videoStream: VideoStreamInfo): number {
+    const rawTarget =
+      this.config.targetResolution === 'original'
+        ? Math.min(videoStream.height, videoStream.width)
+        : Number.parseInt(this.config.targetResolution);
+    return roundDownToEven(rawTarget);
+  }
+
+  shouldScale(videoStream: VideoStreamInfo): boolean {
+    const hasOddSide = videoStream.height % 2 !== 0 || videoStream.width % 2 !== 0;
+    const exceedsTarget = Math.min(videoStream.height, videoStream.width) > this.getTargetResolution(videoStream);
+    return hasOddSide || exceedsTarget;
+  }
+
+  shouldToneMap(videoStream: VideoStreamInfo): boolean {
+    if (this.config.tonemap === ToneMapping.Disabled) {
+      return false;
+    }
+    return (
+      videoStream.colorTransfer === ColorTransfer.Smpte2084 || videoStream.colorTransfer === ColorTransfer.AribStdB67
+    );
+  }
+
+  getScaling(videoStream: VideoStreamInfo, mult = 2): string {
+    const targetRes = this.getTargetResolution(videoStream);
+    return isVideoVertical(videoStream) ? `${targetRes}:-${mult}` : `-${mult}:${targetRes}`;
+  }
+
+  isBitrateConstrained(): boolean {
     return this.getMaxBitrateValue() > 0;
   }
 
-  getBitrateUnit() {
+  getBitrateUnit(): string {
     const maxBitrate = this.getMaxBitrateValue();
-    return this.config.maxBitrate.trim().slice(maxBitrate.toString().length) || 'k'; // use inputted unit if provided, else default to kbps
+    return this.config.maxBitrate.trim().slice(String(maxBitrate).length) || 'k';
   }
 
-  getMaxBitrateValue() {
+  getMaxBitrateValue(): number {
     return Number.parseInt(this.config.maxBitrate) || 0;
   }
 
-  getPresetIndex() {
+  getPresetIndex(): number {
     return this.presets.indexOf(this.config.preset);
   }
 
-  getColors() {
-    return {
-      primaries: 'bt709',
-      transfer: 'bt709',
-      matrix: 'bt709',
-    };
+  getColors(): ColorTarget {
+    return { ...BT709_TARGET };
   }
 
-  getToneMapping(videoStream: VideoStreamInfo) {
+  getToneMapping(videoStream: VideoStreamInfo): string[] {
     const { primaries, transfer, matrix } = this.getColors();
     if (videoStream.dolbyVisionReshape && this.config.tonemap !== ToneMapping.Disabled) {
-      // FL-1357: profile 5 pictures are IPT-PQ-C2; only libplacebo undoes that, so it also does the tone mapping
+      // Profile 5 IPT-PQ-C2 streams require libplacebo reshaping alongside tone mapping.
       return [
         `libplacebo=apply_dolbyvision=true:tonemapping=${this.config.tonemap}:colorspace=${matrix}:color_primaries=${primaries}:color_trc=${transfer}:range=pc:format=yuv420p`,
       ];
@@ -451,24 +523,19 @@ export class BaseConfig implements VideoCodecSWConfig {
       return [];
     }
 
-    const options = `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`;
-    return [options];
+    return [
+      `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`,
+    ];
   }
 
-  /** FL-1285: the range a Log conversion writes; playback copies are limited range. */
+  /** Color range for Log-to-Rec.709 playback output; stills override with full range (`pc`). */
   getLogOutputRange(): 'tv' | 'pc' {
     return 'tv';
   }
 
   /**
-   * FL-1285: Log footage to Rec.709 on the CPU. The first `scale` decodes Y'CbCr with the source's
-   * matrix and range (and resizes, when asked, so the LUT runs on the smaller picture), `lut3d`
-   * applies the generated curve/gamut/tone conversion in 16-bit RGB, and the result is encoded back
-   * to BT.709 Y'CbCr and tagged BT.709 so players do not treat it as the camera's colour space.
-   *
-   * Hardware-accelerated encoders run this before uploading frames, the way they run `tonemapx`;
-   * hardware decoding is switched off for Log clips by the caller, since the frames must be on the
-   * CPU. PQ and HLG streams never take this path: they keep HDR tone mapping.
+   * Builds a CPU Log-to-Rec.709 filter chain using tetrahedral 3D LUT interpolation in 16-bit RGB.
+   * PQ and HLG clips stay on the HDR tone-mapping path instead.
    */
   getLogConversion(
     videoStream: VideoStreamInfo,
@@ -481,14 +548,16 @@ export class BaseConfig implements VideoCodecSWConfig {
     if (!isSafeFilterPath(conversion.lutPath)) {
       throw new Error(`Unsupported characters in LUT path ${conversion.lutPath}`);
     }
-    const input = [
-      ...(scale && this.shouldScale(videoStream) ? [this.getScaling(videoStream)] : []),
-      `in_color_matrix=${conversion.inputMatrix}`,
-      `in_range=${conversion.inputRange}`,
-    ];
+
+    const inputScaleArgs: string[] = [];
+    if (scale && this.shouldScale(videoStream)) {
+      inputScaleArgs.push(this.getScaling(videoStream));
+    }
+    inputScaleArgs.push(`in_color_matrix=${conversion.inputMatrix}`, `in_range=${conversion.inputRange}`);
+
     const range = this.getLogOutputRange();
     return [
-      `scale=${input.join(':')}`,
+      `scale=${inputScaleArgs.join(':')}`,
       'format=gbrp16le',
       `lut3d=file=${conversion.lutPath}:interp=tetrahedral`,
       `scale=out_color_matrix=bt709:out_range=${range}`,
@@ -502,7 +571,7 @@ export class BaseConfig implements VideoCodecSWConfig {
   }
 
   getVideoCodec(): string {
-    // Generic H.264/HEVC names can resolve to hardware encoders even with acceleration disabled.
+    // Explicit software encoder names prevent FFmpeg from picking hardware encoders when accel is disabled.
     switch (this.config.targetVideoCodec) {
       case VideoCodec.H264: {
         return 'libx264';
@@ -516,19 +585,19 @@ export class BaseConfig implements VideoCodecSWConfig {
     }
   }
 
-  getBFrames() {
+  getBFrames(): number {
     return this.config.bframes;
   }
 
-  getRefs() {
+  getRefs(): number {
     return this.config.refs;
   }
 
-  getGopSize() {
+  getGopSize(): number {
     return this.config.gopSize;
   }
 
-  useCQP() {
+  useCQP(): boolean {
     return this.config.cqMode === CQMode.Cqp;
   }
 }
@@ -545,29 +614,29 @@ export class BaseHWConfig extends BaseConfig {
     this.device = this.getDevice(interfaces);
   }
 
-  validateDevices(devices: string[]) {
+  validateDevices(devices: string[]): string[] {
     if (devices.length === 0) {
       throw new Error('No /dev/dri devices found. If using Docker, make sure at least one /dev/dri device is mounted');
     }
-
-    return devices.filter(function (device) {
-      return device.startsWith('renderD') || device.startsWith('card');
-    });
+    return devices.filter((device) => device.startsWith('renderD') || device.startsWith('card'));
   }
 
-  getDevice({ dri }: VideoInterfaces) {
+  getDevice({ dri }: VideoInterfaces): string {
     if (this.config.preferredHwDevice === 'auto') {
-      // eslint-disable-next-line unicorn/no-array-reduce
-      return `/dev/dri/${this.validateDevices(dri).reduce(function (a, b) {
-        return a.localeCompare(b) < 0 ? b : a;
-      })}`;
+      const candidates = this.validateDevices(dri);
+      let chosen = candidates[0];
+      for (let i = 1; i < candidates.length; i++) {
+        if (chosen.localeCompare(candidates[i]) < 0) {
+          chosen = candidates[i];
+        }
+      }
+      return `/dev/dri/${chosen}`;
     }
 
     const deviceName = this.config.preferredHwDevice.replace('/dev/dri/', '');
     if (!dri.includes(deviceName)) {
       throw new Error(`Device '${deviceName}' does not exist. If using Docker, make sure this device is mounted`);
     }
-
     return `/dev/dri/${deviceName}`;
   }
 
@@ -575,11 +644,8 @@ export class BaseHWConfig extends BaseConfig {
     return `${this.config.targetVideoCodec}_${this.config.accel}`;
   }
 
-  getGopSize() {
-    if (this.config.gopSize <= 0) {
-      return 256;
-    }
-    return this.config.gopSize;
+  getGopSize(): number {
+    return this.config.gopSize > 0 ? this.config.gopSize : DEFAULT_HW_GOP_SIZE;
   }
 }
 
@@ -587,7 +653,7 @@ export class ThumbnailConfig extends BaseConfig {
   constructor(
     config: ConfigFFmpegDto,
     private startTime = 0,
-    /** FL-968: thumbnail a raw 360° original from its stitched picture */
+    /** Optional 360-degree stitch graph applied before thumbnail selection. */
     stitch?: VideoStitchGraph,
   ) {
     super(config);
@@ -600,73 +666,59 @@ export class ThumbnailConfig extends BaseConfig {
   }
 
   getBaseInputOptions(videoStream: VideoStreamInfo, format?: VideoFormat): string[] {
-    // Seek before decoding so samples after the last keyframe still have frames, without decoding a long video in full.
-    // skip_frame nointra also skips all frames for some MPEG-TS files (ffmpeg tickets 7950 and 7895).
-    const options =
-      this.startTime > 0
-        ? ['-ss', String(this.startTime)]
-        : format?.formatName === 'mpegts'
-          ? []
-          : ['-skip_frame', 'nointra'];
-    options.push('-sws_flags', 'accurate_rnd+full_chroma_int');
+    const args: string[] = [];
+    if (this.startTime > 0) {
+      args.push('-ss', String(this.startTime));
+    } else if (format?.formatName !== 'mpegts') {
+      args.push('-skip_frame', 'nointra');
+    }
+    args.push('-sws_flags', 'accurate_rnd+full_chroma_int');
 
-    const metadataOverrides = [];
+    const metadataOverrides: string[] = [];
     if (videoStream.colorPrimaries === ColorPrimaries.Reserved) {
       metadataOverrides.push('colour_primaries=1');
     }
-
     if (videoStream.colorMatrix === ColorMatrix.Reserved) {
       metadataOverrides.push('matrix_coefficients=1');
     }
-
     if (videoStream.colorTransfer === ColorTransfer.Reserved) {
       metadataOverrides.push('transfer_characteristics=1');
     }
-
     if (metadataOverrides.length > 0) {
-      // workaround for https://fftrac-bg.ffmpeg.org/ticket/11020
-      options.push(`-bsf:${videoStream.index}`, `${videoStream.codecName}_metadata=${metadataOverrides.join(':')}`);
+      args.push(`-bsf:${videoStream.index}`, `${videoStream.codecName}_metadata=${metadataOverrides.join(':')}`);
     }
 
-    return options;
+    return args;
   }
 
-  getBaseOutputOptions() {
-    const options = ['-fps_mode', 'vfr', '-frames:v', '1', '-update', '1'];
+  getBaseOutputOptions(): string[] {
+    const args = ['-fps_mode', 'vfr', '-frames:v', '1', '-update', '1'];
     if (this.stitch) {
-      options.unshift('-map', STITCHED_VIDEO_LABEL);
+      args.unshift('-map', STITCHED_VIDEO_LABEL);
     }
-    return options;
+    return args;
   }
 
   getFilterOptions(videoStream: VideoStreamInfo): string[] {
-    return [
-      'fps=12:start_time=0:eof_action=pass:round=down',
-      'thumbnail=12',
-      String.raw`select=gt(scene\,0.1)-eq(prev_selected_n\,n)+isnan(prev_selected_n)+gt(n\,20)`,
-      'trim=end_frame=2',
-      'reverse',
-      ...super.getFilterOptions(videoStream),
-    ];
+    return [...THUMBNAIL_SCENE_FILTERS, ...super.getFilterOptions(videoStream)];
   }
 
-  getPresetOptions() {
+  getPresetOptions(): string[] {
     return [];
   }
 
-  getBitrateOptions() {
+  getBitrateOptions(): string[] {
     return [];
   }
 
-  eligibleForTwoPass() {
+  eligibleForTwoPass(): boolean {
     return false;
   }
 
-  getScaling(videoStream: VideoStreamInfo) {
-    return super.getScaling(videoStream) + ':flags=lanczos+accurate_rnd+full_chroma_int:out_range=pc';
+  getScaling(videoStream: VideoStreamInfo): string {
+    return `${super.getScaling(videoStream)}:flags=lanczos+accurate_rnd+full_chroma_int:out_range=pc`;
   }
 
-  /** Stills are full range, like the scaled and tone-mapped thumbnails. */
   getLogOutputRange(): 'tv' | 'pc' {
     return 'pc';
   }
@@ -674,44 +726,42 @@ export class ThumbnailConfig extends BaseConfig {
 
 export class H264Config extends BaseConfig {
   getEncoderOptions(): string[] {
-    const out = this.getOutputThreadOptions();
+    const args = [...this.getOutputThreadOptions()];
     if (this.tune.strictGop) {
-      out.push('-sc_threshold:v', '0');
+      args.push('-sc_threshold:v', '0');
     }
     if (this.config.threads === 1) {
-      out.push('-x264-params', 'frame-threads=1:pools=none');
+      args.push('-x264-params', 'frame-threads=1:pools=none');
     }
-    return out;
+    return args;
   }
 }
 
 export class HEVCConfig extends BaseConfig {
   getEncoderOptions(): string[] {
-    const out: string[] = this.getOutputThreadOptions();
-    const params: string[] = [];
+    const args = [...this.getOutputThreadOptions()];
+    const x265Params: string[] = [];
     if (this.tune.strictGop) {
-      params.push('no-scenecut=1', 'no-open-gop=1');
+      x265Params.push('no-scenecut=1', 'no-open-gop=1');
     }
     if (this.config.threads === 1) {
-      params.push('frame-threads=1', 'pools=none');
+      x265Params.push('frame-threads=1', 'pools=none');
     }
-    if (params.length > 0) {
-      out.push('-x265-params', params.join(':'));
+    if (x265Params.length > 0) {
+      args.push('-x265-params', x265Params.join(':'));
     }
-    return out;
+    return args;
   }
 }
 
 export class VP9Config extends BaseConfig {
-  getPresetOptions() {
-    const speed = Math.min(this.getPresetIndex(), 5); // values over 5 require realtime mode, which is its own can of worms since it overrides -crf and -threads
-    if (speed >= 0) {
-      return ['-cpu-used', String(speed)];
-    }
-    return [];
+  getPresetOptions(): string[] {
+    // Cap at 5 so VP9 stays out of realtime mode where -crf and -threads are overridden.
+    const cpuUsed = Math.min(this.getPresetIndex(), 5);
+    return cpuUsed >= 0 ? ['-cpu-used', String(cpuUsed)] : [];
   }
 
-  getBitrateOptions() {
+  getBitrateOptions(): string[] {
     const bitrates = this.getBitrateDistribution();
     if (bitrates.max > 0 && this.eligibleForTwoPass()) {
       return [
@@ -724,14 +774,15 @@ export class VP9Config extends BaseConfig {
       ];
     }
 
-    return [`-${this.useCQP() ? 'q:v' : 'crf'}`, String(this.config.crf), '-b:v', `${bitrates.max}${bitrates.unit}`];
+    const qualityFlag = this.useCQP() ? '-q:v' : '-crf';
+    return [qualityFlag, String(this.config.crf), '-b:v', `${bitrates.max}${bitrates.unit}`];
   }
 
   getEncoderOptions(): string[] {
     return ['-row-mt', '1', ...this.getOutputThreadOptions()];
   }
 
-  eligibleForTwoPass() {
+  eligibleForTwoPass(): boolean {
     return this.config.twoPass;
   }
 }
@@ -741,50 +792,47 @@ export class AV1Config extends BaseConfig {
     return 'libsvtav1';
   }
 
-  getPresetOptions() {
-    const speed = this.getPresetIndex() + 4; // Use 4 as slowest, giving us an effective range of 4-12 which is far more useful than 0-8
-    if (speed >= 0) {
-      return ['-preset', String(speed)];
-    }
-    return [];
+  getPresetOptions(): string[] {
+    // Offset by +4 so preset choices map onto the practical SVT-AV1 4..12 speed range.
+    const svtPreset = this.getPresetIndex() + 4;
+    return svtPreset >= 0 ? ['-preset', String(svtPreset)] : [];
   }
 
-  getBitrateOptions() {
+  getBitrateOptions(): string[] {
     return ['-crf', String(this.config.crf)];
   }
 
   getEncoderOptions(): string[] {
-    const params: string[] = [];
+    const svtParams: string[] = [];
     if (this.tune.lowLatency) {
-      params.push('hierarchical-levels=3', 'lookahead=0', 'enable-tf=0');
+      svtParams.push('hierarchical-levels=3', 'lookahead=0', 'enable-tf=0');
     }
     if (this.config.threads > 0) {
-      params.push(`lp=${this.config.threads}`);
+      svtParams.push(`lp=${this.config.threads}`);
     }
     const bitrates = this.getBitrateDistribution();
     if (bitrates.max > 0) {
-      params.push(`mbr=${bitrates.max}${bitrates.unit}`);
+      svtParams.push(`mbr=${bitrates.max}${bitrates.unit}`);
     }
-    return params.length > 0 ? ['-svtav1-params', params.join(':')] : [];
+    return svtParams.length > 0 ? ['-svtav1-params', svtParams.join(':')] : [];
   }
 
-  eligibleForTwoPass() {
+  eligibleForTwoPass(): boolean {
     return this.config.twoPass;
   }
 }
 
 export class NvencSwDecodeConfig extends BaseHWConfig {
-  getDevice() {
+  getDevice(): string {
     return '0';
   }
 
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return ['-init_hw_device', `cuda=cuda:${this.device}`, '-filter_hw_device', 'cuda'];
   }
 
-  getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo) {
-    const options = [
-      // below settings recommended from https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/ffmpeg-with-nvidia-gpu/index.html#command-line-for-latency-tolerant-high-quality-transcoding
+  getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo): string[] {
+    const args: string[] = [
       '-tune',
       'hq',
       '-qmin',
@@ -796,35 +844,35 @@ export class NvencSwDecodeConfig extends BaseHWConfig {
       ...super.getBaseOutputOptions(target, videoStream, audioStream),
     ];
     if (this.getBFrames() > 0) {
-      options.push('-b_ref_mode', 'middle', '-b_qfactor', '1.1');
+      args.push('-b_ref_mode', 'middle', '-b_qfactor', '1.1');
     }
     if (this.config.temporalAQ) {
-      options.push('-temporal-aq', '1');
+      args.push('-temporal-aq', '1');
     }
-    return options;
+    return args;
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const logOptions = this.getLogConversion(videoStream, { scale: false, pixelFormat: 'nv12' });
-    const options = logOptions.length > 0 ? logOptions : this.getToneMapping(videoStream);
-    options.push('hwupload_cuda');
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const logChain = this.getLogConversion(videoStream, { scale: false, pixelFormat: 'nv12' });
+    const filters = logChain.length > 0 ? [...logChain] : [...this.getToneMapping(videoStream)];
+    filters.push('hwupload_cuda');
     if (this.shouldScale(videoStream)) {
-      options.push(`scale_cuda=${this.getScaling(videoStream)}:format=nv12`);
+      filters.push(`scale_cuda=${this.getScaling(videoStream)}:format=nv12`);
     }
-
-    return options;
+    return filters;
   }
 
-  getPresetOptions() {
-    let presetIndex = this.getPresetIndex();
-    if (presetIndex < 0) {
+  getPresetOptions(): string[] {
+    const index = this.getPresetIndex();
+    if (index < 0) {
       return [];
     }
-    presetIndex = 7 - Math.min(6, presetIndex); // map to p1-p7; p7 is the highest quality, so reverse index
-    return ['-preset', `p${presetIndex}`];
+    // NVENC presets run from p1 (fastest) to p7 (highest quality), inverting the preset ladder.
+    const nvencPreset = 7 - Math.min(6, index);
+    return ['-preset', `p${nvencPreset}`];
   }
 
-  getBitrateOptions() {
+  getBitrateOptions(): string[] {
     const bitrates = this.getBitrateDistribution();
     if (bitrates.max > 0 && this.config.twoPass) {
       return [
@@ -838,27 +886,28 @@ export class NvencSwDecodeConfig extends BaseHWConfig {
         '2',
       ];
     }
-    return bitrates.max > 0
-      ? [
-          '-cq:v',
-          String(this.config.crf),
-          '-maxrate',
-          `${bitrates.max}${bitrates.unit}`,
-          '-bufsize',
-          `${bitrates.target}${bitrates.unit}`,
-        ]
-      : ['-cq:v', String(this.config.crf)];
+    if (bitrates.max > 0) {
+      return [
+        '-cq:v',
+        String(this.config.crf),
+        '-maxrate',
+        `${bitrates.max}${bitrates.unit}`,
+        '-bufsize',
+        `${bitrates.target}${bitrates.unit}`,
+      ];
+    }
+    return ['-cq:v', String(this.config.crf)];
   }
 
   getEncoderOptions(): string[] {
-    const out = this.getOutputThreadOptions();
+    const args = [...this.getOutputThreadOptions()];
     if (this.tune.strictGop) {
-      out.push('-forced-idr', '1');
+      args.push('-forced-idr', '1');
     }
-    return out;
+    return args;
   }
 
-  getRefs() {
+  getRefs(): number {
     const bframes = this.getBFrames();
     if (bframes > 0 && bframes < 3 && this.config.refs < 3) {
       return 0;
@@ -868,30 +917,30 @@ export class NvencSwDecodeConfig extends BaseHWConfig {
 }
 
 export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda', '-noautorotate', ...this.getInputThreadOptions()];
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const options = [];
-    const tonemapOptions = this.getToneMapping(videoStream);
-    if (this.shouldScale(videoStream) || (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p'))) {
-      options.push(`scale_cuda=${this.getScaling(videoStream)}`);
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const filters: string[] = [];
+    const tonemapChain = this.getToneMapping(videoStream);
+    if (this.shouldScale(videoStream) || (tonemapChain.length === 0 && needsYuv420Conversion(videoStream))) {
+      filters.push(`scale_cuda=${this.getScaling(videoStream)}`);
     }
-    options.push(...tonemapOptions);
-    if (options.length > 0) {
-      options[options.length - 1] += ':format=nv12';
+    filters.push(...tonemapChain);
+    if (filters.length > 0) {
+      filters[filters.length - 1] = `${filters.at(-1)}:format=nv12`;
     }
-    return options;
+    return filters;
   }
 
-  getToneMapping(videoStream: VideoStreamInfo) {
+  getToneMapping(videoStream: VideoStreamInfo): string[] {
     if (!this.shouldToneMap(videoStream)) {
       return [];
     }
 
     const { matrix, primaries, transfer } = this.getColors();
-    const tonemapOptions = [
+    const params = [
       'desat=0',
       `matrix=${matrix}`,
       `primaries=${primaries}`,
@@ -901,11 +950,10 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
       `transfer=${transfer}`,
       'peak=100',
     ];
-
-    return [`tonemap_cuda=${tonemapOptions.join(':')}`];
+    return [`tonemap_cuda=${params.join(':')}`];
   }
 
-  getInputThreadOptions() {
+  getInputThreadOptions(): string[] {
     return ['-threads', '1'];
   }
 
@@ -915,69 +963,59 @@ export class NvencHwDecodeConfig extends NvencSwDecodeConfig {
 }
 
 export class QsvSwDecodeConfig extends BaseHWConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return ['-init_hw_device', `qsv=hw,child_device=${this.device}`, '-filter_hw_device', 'hw'];
   }
 
-  getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo) {
-    const options = super.getBaseOutputOptions(target, videoStream, audioStream);
-    // VP9 requires enabling low power mode https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/33583803e107b6d532def0f9d949364b01b6ad5a
+  getBaseOutputOptions(target: TranscodeTarget, videoStream: VideoStreamInfo, audioStream?: AudioStreamInfo): string[] {
+    const args = [...super.getBaseOutputOptions(target, videoStream, audioStream)];
     if (this.config.targetVideoCodec === VideoCodec.Vp9) {
-      options.push('-low_power', '1');
+      args.push('-low_power', '1');
     }
-    return options;
+    return args;
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const logOptions = this.getLogConversion(videoStream, { scale: false, pixelFormat: 'nv12' });
-    const options = logOptions.length > 0 ? logOptions : this.getToneMapping(videoStream);
-    options.push('hwupload=extra_hw_frames=64');
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const logChain = this.getLogConversion(videoStream, { scale: false, pixelFormat: 'nv12' });
+    const filters = logChain.length > 0 ? [...logChain] : [...this.getToneMapping(videoStream)];
+    filters.push('hwupload=extra_hw_frames=64');
     if (this.shouldScale(videoStream)) {
-      options.push(`scale_qsv=${this.getScaling(videoStream)}:mode=hq:format=nv12`);
+      filters.push(`scale_qsv=${this.getScaling(videoStream)}:mode=hq:format=nv12`);
     }
-    return options;
+    return filters;
   }
 
-  getPresetOptions() {
-    let presetIndex = this.getPresetIndex();
-    if (presetIndex < 0) {
+  getPresetOptions(): string[] {
+    const index = this.getPresetIndex();
+    if (index < 0) {
       return [];
     }
-    presetIndex = Math.min(6, presetIndex) + 1; // 1 to 7
-    return ['-preset', String(presetIndex)];
+    return ['-preset', String(Math.min(6, index) + 1)];
   }
 
-  getBitrateOptions() {
-    const options = [`-${this.useCQP() ? 'q:v' : 'global_quality:v'}`, String(this.config.crf)];
+  getBitrateOptions(): string[] {
+    const qualityFlag = this.useCQP() ? '-q:v' : '-global_quality:v';
+    const args = [qualityFlag, String(this.config.crf)];
     const bitrates = this.getBitrateDistribution();
     if (bitrates.max > 0) {
-      // Workaround for https://github.com/immich-app/immich/issues/29220, to be revisited
-      // QSV seems to ignore -maxrate without -b:v
-      // -b:v alongside global_quality uses QVBR
+      // QSV enforces -maxrate with -global_quality only when paired with -b:v (QVBR mode).
       if (!this.useCQP()) {
-        options.push('-b:v', `${bitrates.target}${bitrates.unit}`);
+        args.push('-b:v', `${bitrates.target}${bitrates.unit}`);
       }
-      options.push('-maxrate', `${bitrates.max}${bitrates.unit}`, '-bufsize', `${bitrates.max * 2}${bitrates.unit}`);
+      args.push('-maxrate', `${bitrates.max}${bitrates.unit}`, '-bufsize', `${bitrates.max * 2}${bitrates.unit}`);
     }
-    return options;
+    return args;
   }
 
-  // recommended from https://github.com/intel/media-delivery/blob/master/doc/benchmarks/intel-iris-xe-max-graphics/intel-iris-xe-max-graphics.md
-  getBFrames() {
-    if (this.config.bframes < 0) {
-      return 7;
-    }
-    return this.config.bframes;
+  getBFrames(): number {
+    return this.config.bframes < 0 ? DEFAULT_QSV_BFRAMES : this.config.bframes;
   }
 
-  getRefs() {
-    if (this.config.refs <= 0) {
-      return 5;
-    }
-    return this.config.refs;
+  getRefs(): number {
+    return this.config.refs <= 0 ? DEFAULT_QSV_REFS : this.config.refs;
   }
 
-  useCQP() {
+  useCQP(): boolean {
     return this.config.cqMode === CQMode.Cqp || this.config.targetVideoCodec === VideoCodec.Vp9;
   }
 
@@ -986,16 +1024,16 @@ export class QsvSwDecodeConfig extends BaseHWConfig {
   }
 
   getEncoderOptions(): string[] {
-    const out = this.getOutputThreadOptions();
+    const args = [...this.getOutputThreadOptions()];
     if (this.tune.strictGop) {
-      out.push('-idr_interval', '0');
+      args.push('-idr_interval', '0');
     }
-    return out;
+    return args;
   }
 }
 
 export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return [
       '-hwaccel',
       'qsv',
@@ -1010,84 +1048,64 @@ export class QsvHwDecodeConfig extends QsvSwDecodeConfig {
     ];
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const options = [];
-    const tonemapOptions = this.getToneMapping(videoStream);
-    if (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p')) {
-      options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq:format=nv12`);
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const filters: string[] = [];
+    const tonemapChain = this.getToneMapping(videoStream);
+    if (tonemapChain.length === 0 && needsYuv420Conversion(videoStream)) {
+      filters.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq:format=nv12`);
     } else if (this.shouldScale(videoStream)) {
-      options.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq`);
+      filters.push(`scale_qsv=${this.getScaling(videoStream)}:async_depth=4:mode=hq`);
     }
-    options.push(...tonemapOptions);
-    return options;
+    filters.push(...tonemapChain);
+    return filters;
   }
 
   getToneMapping(videoStream: VideoStreamInfo): string[] {
     if (!this.shouldToneMap(videoStream)) {
       return [];
     }
-
-    const { matrix, primaries, transfer } = this.getColors();
-    const tonemapOptions = [
-      'desat=0',
-      'format=nv12',
-      `matrix=${matrix}`,
-      `primaries=${primaries}`,
-      `transfer=${transfer}`,
-      'range=pc',
-      `tonemap=${this.config.tonemap}`,
-      'tonemap_mode=lum',
-      'peak=100',
-    ];
-
-    return [
-      'hwmap=derive_device=opencl',
-      `tonemap_opencl=${tonemapOptions.join(':')}`,
-      'hwmap=derive_device=qsv:reverse=1,format=qsv',
-    ];
+    return buildOpenClTonemapChain(this.config.tonemap, this.getColors(), 'qsv');
   }
 
-  getInputThreadOptions() {
+  getInputThreadOptions(): string[] {
     return ['-threads', '1'];
   }
 }
 
 export class VaapiSwDecodeConfig extends BaseHWConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return ['-init_hw_device', `vaapi=accel:${this.device}`, '-filter_hw_device', 'accel'];
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const logOptions = this.getLogConversion(videoStream, { scale: false, pixelFormat: 'nv12' });
-    const options = logOptions.length > 0 ? logOptions : this.getToneMapping(videoStream);
-    options.push('hwupload=extra_hw_frames=64');
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const logChain = this.getLogConversion(videoStream, { scale: false, pixelFormat: 'nv12' });
+    const filters = logChain.length > 0 ? [...logChain] : [...this.getToneMapping(videoStream)];
+    filters.push('hwupload=extra_hw_frames=64');
     if (this.shouldScale(videoStream)) {
-      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:out_range=pc:format=nv12`);
+      filters.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:out_range=pc:format=nv12`);
     }
-
-    return options;
+    return filters;
   }
 
-  getPresetOptions() {
-    let presetIndex = this.getPresetIndex();
-    if (presetIndex < 0) {
+  getPresetOptions(): string[] {
+    const index = this.getPresetIndex();
+    if (index < 0) {
       return [];
     }
-    presetIndex = Math.min(6, presetIndex) + 1; // 1 to 7
-    return ['-compression_level', String(presetIndex)];
+    return ['-compression_level', String(Math.min(6, index) + 1)];
   }
 
-  getBitrateOptions() {
+  getBitrateOptions(): string[] {
     const bitrates = this.getBitrateDistribution();
-    const options = [];
+    const args: string[] = [];
 
     if (this.config.targetVideoCodec === VideoCodec.Vp9) {
-      options.push('-bsf:v', 'vp9_raw_reorder,vp9_superframe');
+      args.push('-bsf:v', 'vp9_raw_reorder,vp9_superframe');
     }
 
-    // VAAPI doesn't allow setting both quality and max bitrate
+    // VAAPI exposes either VBR bitrate capping or quality-driven RC modes, not both together.
     if (bitrates.max > 0) {
-      options.push(
+      args.push(
         '-b:v',
         `${bitrates.target}${bitrates.unit}`,
         '-maxrate',
@@ -1096,31 +1114,31 @@ export class VaapiSwDecodeConfig extends BaseHWConfig {
         `${bitrates.min}${bitrates.unit}`,
         '-rc_mode',
         '3',
-      ); // variable bitrate
+      );
     } else if (this.useCQP()) {
-      options.push('-qp:v', String(this.config.crf), '-global_quality:v', String(this.config.crf), '-rc_mode', '1');
+      args.push('-qp:v', String(this.config.crf), '-global_quality:v', String(this.config.crf), '-rc_mode', '1');
     } else {
-      options.push('-global_quality:v', String(this.config.crf), '-rc_mode', '4');
+      args.push('-global_quality:v', String(this.config.crf), '-rc_mode', '4');
     }
 
-    return options;
+    return args;
   }
 
-  useCQP() {
+  useCQP(): boolean {
     return this.config.cqMode !== CQMode.Icq || this.config.targetVideoCodec === VideoCodec.Vp9;
   }
 
   getEncoderOptions(): string[] {
-    const out = this.getOutputThreadOptions();
+    const args = [...this.getOutputThreadOptions()];
     if (this.tune.strictGop) {
-      out.push('-idr_interval', '0');
+      args.push('-idr_interval', '0');
     }
-    return out;
+    return args;
   }
 }
 
 export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return [
       '-hwaccel',
       'vaapi',
@@ -1133,44 +1151,26 @@ export class VaapiHwDecodeConfig extends VaapiSwDecodeConfig {
     ];
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
-    const options = [];
-    const tonemapOptions = this.getToneMapping(videoStream);
-    if (tonemapOptions.length === 0 && !videoStream.pixelFormat.endsWith('420p')) {
-      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:out_range=pc:format=nv12`);
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
+    const filters: string[] = [];
+    const tonemapChain = this.getToneMapping(videoStream);
+    if (tonemapChain.length === 0 && needsYuv420Conversion(videoStream)) {
+      filters.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:out_range=pc:format=nv12`);
     } else if (this.shouldScale(videoStream)) {
-      options.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:out_range=pc`);
+      filters.push(`scale_vaapi=${this.getScaling(videoStream)}:mode=hq:out_range=pc`);
     }
-    options.push(...tonemapOptions);
-    return options;
+    filters.push(...tonemapChain);
+    return filters;
   }
 
   getToneMapping(videoStream: VideoStreamInfo): string[] {
     if (!this.shouldToneMap(videoStream)) {
       return [];
     }
-
-    const { matrix, primaries, transfer } = this.getColors();
-    const tonemapOptions = [
-      'desat=0',
-      'format=nv12',
-      `matrix=${matrix}`,
-      `primaries=${primaries}`,
-      `transfer=${transfer}`,
-      'range=pc',
-      `tonemap=${this.config.tonemap}`,
-      'tonemap_mode=lum',
-      'peak=100',
-    ];
-
-    return [
-      'hwmap=derive_device=opencl',
-      `tonemap_opencl=${tonemapOptions.join(':')}`,
-      'hwmap=derive_device=vaapi:reverse=1,format=vaapi',
-    ];
+    return buildOpenClTonemapChain(this.config.tonemap, this.getColors(), 'vaapi');
   }
 
-  getInputThreadOptions() {
+  getInputThreadOptions(): string[] {
     return ['-threads', '1'];
   }
 }
@@ -1184,14 +1184,12 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
     return [];
   }
 
-  getPresetOptions() {
+  getPresetOptions(): string[] {
     switch (this.config.targetVideoCodec) {
       case VideoCodec.H264: {
-        // from ffmpeg_mpp help, commonly referred to as H264 level 5.1
         return ['-level', '51'];
       }
       case VideoCodec.Hevc: {
-        // from ffmpeg_mpp help, commonly referred to as HEVC level 5.1
         return ['-level', '153'];
       }
       default: {
@@ -1200,13 +1198,11 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
     }
   }
 
-  getBitrateOptions() {
-    const bitrate = this.getMaxBitrateValue();
-    if (bitrate > 0) {
-      // -b:v specifies max bitrate, average bitrate is derived automatically...
-      return ['-rc_mode', 'AVBR', '-b:v', `${bitrate}${this.getBitrateUnit()}`];
+  getBitrateOptions(): string[] {
+    const maxBitrate = this.getMaxBitrateValue();
+    if (maxBitrate > 0) {
+      return ['-rc_mode', 'AVBR', '-b:v', `${maxBitrate}${this.getBitrateUnit()}`];
     }
-    // use CRF value as QP value
     return ['-rc_mode', 'CQP', '-qp_init', String(this.config.crf)];
   }
 
@@ -1216,17 +1212,17 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
 }
 
 export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
-  getBaseInputOptions() {
+  getBaseInputOptions(): string[] {
     return ['-hwaccel', 'rkmpp', '-hwaccel_output_format', 'drm_prime', '-afbc', 'rga', '-noautorotate'];
   }
 
-  getFilterOptions(videoStream: VideoStreamInfo) {
+  getFilterOptions(videoStream: VideoStreamInfo): string[] {
     if (this.shouldToneMap(videoStream)) {
       const { primaries, transfer, matrix } = this.getColors();
+      const scaleP010 = `scale_rkrga=${this.getScaling(videoStream)}:format=p010:afbc=1:async_depth=4`;
       if (this.interfaces.mali) {
         return [
-          // use RKMPP for scaling, OpenCL for tone mapping
-          `scale_rkrga=${this.getScaling(videoStream)}:format=p010:afbc=1:async_depth=4`,
+          scaleP010,
           'hwmap=derive_device=opencl:mode=read',
           `tonemap_opencl=format=nv12:r=pc:p=${primaries}:t=${transfer}:m=${matrix}:tonemap=${this.config.tonemap}:desat=0:tonemap_mode=lum:peak=100`,
           'hwmap=derive_device=rkmpp:mode=write:reverse=1',
@@ -1234,8 +1230,7 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
         ];
       }
       return [
-        // use RKMPP for scaling, CPU for tone mapping (only works on RK3588, which supports 10-bit output)
-        `scale_rkrga=${this.getScaling(videoStream)}:format=p010:afbc=1:async_depth=4`,
+        scaleP010,
         'hwdownload',
         'format=p010',
         `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`,
@@ -1250,29 +1245,31 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
 }
 
 /**
- * Live and Motion Photos (`keyFrame` in a develop recipe): one full-resolution PNG frame of the motion
- * clip at `timeMs`. Input seeking decodes up to the exact frame; the display matrix rotation is applied
- * (ffmpeg's autorotate) so the frame is oriented like the still. HDR clips are tone mapped to BT.709 the
- * way video thumbnails are; nothing is scaled.
+ * Extracts a single unscaled PNG keyframe from a Live or Motion Photo clip at `timeMs`.
+ * Input seeking preserves display-matrix autorotation, and HDR streams reuse thumbnail tone mapping.
  */
 export function getKeyframeCommand(config: ConfigFFmpegDto, video: VideoStreamInfo, timeMs: number): TranscodeCommand {
-  const tonemap = new ThumbnailConfig({ ...config, targetResolution: 'original' }).getToneMapping(video);
+  const tonemapFilters = new ThumbnailConfig({ ...config, targetResolution: 'original' }).getToneMapping(video);
+  const outputOptions = [
+    '-map',
+    `0:${video.index}`,
+    '-map_metadata',
+    '-1',
+    '-an',
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
+    '-c:v',
+    'png',
+  ];
+  if (tonemapFilters.length > 0) {
+    outputOptions.push('-vf', tonemapFilters.join(','));
+  }
+
   return {
     inputOptions: ['-ss', (Math.max(0, timeMs) / 1000).toFixed(3)],
-    outputOptions: [
-      '-map',
-      `0:${video.index}`,
-      '-map_metadata',
-      '-1',
-      '-an',
-      '-frames:v',
-      '1',
-      '-update',
-      '1',
-      '-c:v',
-      'png',
-      ...(tonemap.length > 0 ? ['-vf', tonemap.join(',')] : []),
-    ],
+    outputOptions,
     twoPass: false,
     progress: { frameCount: 1, percentInterval: 100 },
   };

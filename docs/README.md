@@ -1,29 +1,29 @@
-# Frameleaf documentation
+# Frameleaf Help Center
 
-This is the source of the Frameleaf documentation site (help.frameleaf.app), built with [Docusaurus](https://docusaurus.io/).
+This directory holds the Docusaurus source for Frameleaf's online documentation (`help.frameleaf.app`).
 
-### Installation
+## Setup and Preview
 
-```
-$ pnpm install
-```
+Install workspace dependencies from the repository or `docs/` directory:
 
-### Local Development
-
-```
-$ pnpm run start
+```bash
+pnpm install
 ```
 
-This command starts a local development server on port 3005 and opens up a browser window. Most changes are reflected live without having to restart the server.
+Start the local development server on port `3005` with hot reload:
 
-### Build
-
-```
-$ pnpm run build
+```bash
+pnpm run start
 ```
 
-This command copies the OpenAPI specification into `static/openapi.json` and generates static content into the `build` directory, which can be served using any static contents hosting service.
+## Building Static Output
 
-### Checks
+Export the OpenAPI specification into `static/openapi.json` and compile the production site into `build/`:
 
-The **Docs build** workflow checks formatting (`pnpm format`) and builds the site on every pull request to `main`. Run `pnpm format:fix` to apply the formatting it expects.
+```bash
+pnpm run build
+```
+
+## Formatting Verification
+
+Pull requests targeting `main` run the **Docs build** CI workflow, which checks formatting via `pnpm format` and verifies a clean Docusaurus build. Run `pnpm format:fix` before committing documentation edits.

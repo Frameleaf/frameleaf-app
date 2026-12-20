@@ -1,42 +1,4 @@
 <script lang="ts">
-  import { withBase } from '$lib/utils/base-path';
-  import { goto } from '$app/navigation';
-  import { page as appPage } from '$app/state';
-  import { scrollMemory } from '$lib/actions/scroll-memory';
-  import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
-  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
-  import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
-  import ManageCategoriesDialog from '$lib/components/frameleaf/people/ManageCategoriesDialog.svelte';
-  import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
-  import MergeSuggestionBanner from '$lib/components/frameleaf/people/MergeSuggestionBanner.svelte';
-  import MixedPersonBanner from '$lib/components/frameleaf/people/MixedPersonBanner.svelte';
-  import PersonCard from '$lib/components/frameleaf/people/PersonCard.svelte';
-  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
-  import OnEvents from '$lib/components/OnEvents.svelte';
-  import { QueryParameter } from '$lib/constants';
-  import { faceRecognitionWork, tonightLabel } from '$lib/frameleaf/background-work';
-  import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
-  import {
-    asPeopleGridSort,
-    filterPeopleByName,
-    isUnnamedPerson,
-    sortPeopleForGrid,
-    type PeopleGridSort,
-  } from '$lib/frameleaf/people';
-  import { peopleGridSort } from '$lib/stores/preferences.store';
-  import { get } from 'svelte/store';
-  import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
-  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { eventManager } from '$lib/managers/event-manager.svelte';
-  import { toastAction, toastUndo } from '$lib/frameleaf/toast';
-  import { ICON_SIZE } from '$lib/frameleaf/tokens';
-  import { Route } from '$lib/route';
-  import { locale } from '$lib/stores/preferences.store';
-  import { websocketEvents } from '$lib/stores/websocket';
-  import { handlePromiseError } from '$lib/utils';
-  import { handleError } from '$lib/utils/handle-error';
   import {
     deleteMergeVerdict,
     deleteSplitVerdict,
@@ -59,7 +21,6 @@
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
     mdiAccountMultipleOutline,
-    mdiPawOutline,
     mdiAccountOffOutline,
     mdiAccountOutline,
     mdiAccountSearchOutline,
@@ -67,992 +28,1006 @@
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiFamilyTree,
+    mdiPawOutline,
     mdiPencilOutline,
     mdiTagMultipleOutline,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { get } from 'svelte/store';
+  import { goto } from '$app/navigation';
+  import { page as currentRoute } from '$app/state';
+  import { scrollMemory } from '$lib/actions/scroll-memory';
+  import OnEvents from '$lib/components/OnEvents.svelte';
+  import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
+  import ManageCategoriesDialog from '$lib/components/frameleaf/people/ManageCategoriesDialog.svelte';
+  import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
+  import MergeSuggestionBanner from '$lib/components/frameleaf/people/MergeSuggestionBanner.svelte';
+  import MixedPersonBanner from '$lib/components/frameleaf/people/MixedPersonBanner.svelte';
+  import PersonCard from '$lib/components/frameleaf/people/PersonCard.svelte';
+  import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import { QueryParameter } from '$lib/constants';
+  import { faceRecognitionWork, tonightLabel } from '$lib/frameleaf/background-work';
+  import {
+    asPeopleGridSort,
+    filterPeopleByName,
+    isUnnamedPerson,
+    sortPeopleForGrid,
+    type PeopleGridSort,
+  } from '$lib/frameleaf/people';
+  import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
+  import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { toastAction, toastUndo } from '$lib/frameleaf/toast';
+  import { ICON_SIZE } from '$lib/frameleaf/tokens';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { Route } from '$lib/route';
+  import { locale, peopleGridSort } from '$lib/stores/preferences.store';
+  import { websocketEvents } from '$lib/stores/websocket';
+  import { handlePromiseError } from '$lib/utils';
+  import { withBase } from '$lib/utils/base-path';
+  import { handleError } from '$lib/utils/handle-error';
+  import type { PageData } from './$types';
   import PeopleInfiniteScroll from './PeopleInfiniteScroll.svelte';
   import { PEOPLE_PAGE_SIZE, WAITING_REFRESH_MS } from './people-page';
-  import type { PageData } from './$types';
 
-  /**
-   * The Frameleaf People library (FL-37), ported from `PeopleLibrary` in
-   * design/frameleaf/template/src/People.jsx:651-979: the one-row header (title and summary line,
-   * then "Find a person", the Name / Photo count / Recently seen sort, the Show hidden switch and
-   * "Choose who appears"), per-card
-   * counts, the merge-suggestion banner (FL-57), inline rename, and the Frameleaf merge and
-   * date-of-birth dialogs. Sorting and searching run over the whole list, so every page of
-   * people is read up front rather than on scroll.
-   *
-   * With nobody to show, the page says why (FL-1408, M9): face recognition is turned off on this
-   * server (with the way to turn it on, for whoever runs it), or photos still wait to be looked
-   * through. Whether that work is running, paused, saved for the night or waiting its turn is read from
-   * the queue state Activity and Background work show, so the three never disagree; someone the server
-   * sends no queue state to is told only that photos still wait. While face recognition is off there
-   * are no merge or split prompts either.
-   */
-
-  interface Props {
+  interface PeoplePageProps {
     data: PageData;
   }
 
-  let { data }: Props = $props();
-  let alive = true;
-  const isCurrentSession = authManager.captureSession();
-  const isCurrentView = () => alive && isCurrentSession();
+  type ActivePersonModal = {
+    type: 'merge' | 'birthday';
+    person: PeopleListItemDto;
+  };
 
-  let people: PeopleListItemDto[] = $state.raw(untrack(() => data.people.people));
-  let nextPage: number | null = $state(untrack(() => (data.people.hasNextPage ? 2 : null)));
-  let loadedPages = 1;
-  let loadingMore = $state(false);
-  const facesOff = $derived(!featureFlagsManager.value.facialRecognition);
-  /** The server found nobody yet and still has photos of this account to look through. */
-  let scanning = $state(untrack(() => data.people.scanning ?? false));
-  const faceWork = $derived(faceRecognitionWork(runningJobsSession.summary));
-  const canManageWork = $derived(runningJobsSession.summary.canManageQueues);
-  /** What the page says while photos still wait for face recognition, in Activity's words for its state. */
-  const waitingNotice = $derived.by(() => {
-    const told = (state: string) => $t('frameleaf_people_scan_state_description', { values: { state } });
-    switch (faceWork?.state) {
+  const DEBOUNCE_DELAY_MS = 250;
+
+  let { data }: PeoplePageProps = $props();
+
+  let mounted = true;
+  const sessionGuard = authManager.captureSession();
+  const isViewActive = () => mounted && sessionGuard();
+
+  let peopleList = $state.raw<PeopleListItemDto[]>(untrack(() => data.people.people));
+  let upcomingPage = $state<number | null>(untrack(() => (data.people.hasNextPage ? 2 : null)));
+  let fetchedPageCount = 1;
+  let isFetchingNextPage = $state(false);
+  let isRefreshing = $state(false);
+  let refreshError = $state(false);
+  let isScanning = $state(untrack(() => data.people.scanning ?? false));
+
+  let queryInput = $state(untrack(() => currentRoute.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE) ?? ''));
+  let committedQuery = $state(
+    untrack(() => currentRoute.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim() ?? ''),
+  );
+  let hasServerSearch = $state(
+    untrack(() => Boolean(currentRoute.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim())),
+  );
+
+  let sortOrder = $state<PeopleGridSort>(asPeopleGridSort(get(peopleGridSort)));
+  let committedSort = $state<PeopleGridSort>(untrack(() => sortOrder));
+  let revealHidden = $state(false);
+  let renamingPersonId = $state<string | undefined>();
+  let activeModal = $state<ActivePersonModal | undefined>();
+  let modalOpen = $state(false);
+
+  let selectedCategoryIds = $state<string[]>([]);
+  let categoriesDialogOpen = $state(false);
+
+  let selectionMode = $state(false);
+  let checkedIds = $state<string[]>([]);
+  let rangeAnchorId: string | undefined;
+  let bulkHiding = $state(false);
+
+  let mergeQueue = $state<PersonMergeSuggestionDto[]>([]);
+  let mergeBusy = $state(false);
+  let splitQueue = $state<PersonSplitSuggestionDto[]>([]);
+  let splitBusy = $state(false);
+
+  let requestEpoch = 0;
+  let activeRequest: AbortController | undefined;
+  let pendingMutationMap: Map<string, PersonResponseDto> | undefined;
+
+  const recognitionDisabled = $derived(!featureFlagsManager.value.facialRecognition);
+  const faceQueueStatus = $derived(faceRecognitionWork(runningJobsSession.summary));
+  const canManageQueues = $derived(runningJobsSession.summary.canManageQueues);
+
+  const scanStatusBanner = $derived.by(() => {
+    const withState = (state: string) => $t('frameleaf_people_scan_state_description', { values: { state } });
+    switch (faceQueueStatus?.state) {
       case 'running': {
         return {
           title: $t('frameleaf_people_scanning_title'),
           message: $t('frameleaf_people_scanning_description'),
-          manage: false,
+          showQueueLink: false,
         };
       }
       case 'paused': {
         return {
           title: $t('frameleaf_people_scan_paused_title'),
           message: $t('frameleaf_people_scan_paused_description'),
-          manage: true,
+          showQueueLink: true,
         };
       }
       case 'tonight': {
         return {
           title: $t('frameleaf_people_scan_tonight_title'),
-          message: told(tonightLabel(faceWork.tonight?.startsAt ?? null, $t, $locale ?? undefined)),
-          manage: false,
+          message: withState(tonightLabel(faceQueueStatus.tonight?.startsAt ?? null, $t, $locale ?? undefined)),
+          showQueueLink: false,
         };
       }
       case 'waiting':
       case 'stuck': {
         return {
           title: $t('frameleaf_people_scan_waiting_title'),
-          message: told($t(faceWork.statusKey ?? 'frameleaf_activity_work_up_next')),
-          manage: faceWork.state === 'stuck',
+          message: withState($t(faceQueueStatus.statusKey ?? 'frameleaf_activity_work_up_next')),
+          showQueueLink: faceQueueStatus.state === 'stuck',
         };
       }
       default: {
         return {
           title: $t('frameleaf_people_scan_pending_title'),
           message: $t('frameleaf_people_scan_pending_description'),
-          manage: false,
+          showQueueLink: false,
         };
       }
     }
   });
-  let search = $state(untrack(() => appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE) ?? ''));
-  let appliedSearch = $state(untrack(() => appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim() ?? ''));
-  let serverFiltered = $state(
-    untrack(() => Boolean(appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim())),
-  );
-  // The sort is remembered until it is changed; the loader read the first page in the same order.
-  let sort: PeopleGridSort = $state(asPeopleGridSort(get(peopleGridSort)));
-  let appliedSort: PeopleGridSort = $state(untrack(() => sort));
-  let showHidden = $state(false);
-  let editingId: string | undefined = $state();
-  let dialog: { type: 'merge' | 'birthday'; person: PeopleListItemDto } | undefined = $state();
-  let dialogOpen = $state(false);
 
-  const nameOf = (person: { name: string }) => (isUnnamedPerson(person) ? $t('unnamed_person') : person.name);
+  const displayNameFor = (person: { name: string }) => (isUnnamedPerson(person) ? $t('unnamed_person') : person.name);
 
-  /**
-   * What an action did: said in a toast at the foot of the page, where the person is looking. The
-   * toast is a live region, so screen readers hear it once. `undo` puts the change back.
-   */
-  const announce = (message: string, undo?: () => unknown) => {
-    if (!isCurrentSession()) {
+  const notifyUser = (message: string, onUndo?: () => unknown) => {
+    if (!sessionGuard()) {
       return;
     }
-    if (undo) {
-      toastUndo(message, undo);
+    if (onUndo) {
+      toastUndo(message, onUndo);
     } else {
       toastManager.primary(message);
     }
   };
 
-  const hiddenCount = $derived(people.filter((person) => person.isHidden).length);
-  const visible = $derived(people.filter((person) => showHidden || !person.isHidden));
-  /** FL-874: the categories picked above the grid; none means everyone, more than one means any of them. */
-  let picked: string[] = $state([]);
-  let editCategoriesOpen = $state(false);
-  // a category deleted since it was picked (here, or by a save that failed part way) no longer narrows
-  const chosenCategories = $derived(
-    picked.filter((id) => personCategories.list.some((category) => category.id === id)),
+  const hiddenTotal = $derived(peopleList.filter((item) => item.isHidden).length);
+  const visiblePeople = $derived(peopleList.filter((item) => revealHidden || !item.isHidden));
+
+  const activeCategoryIds = $derived(
+    selectedCategoryIds.filter((catId) => personCategories.list.some((category) => category.id === catId)),
   );
-  const inChosen = (person: PeopleListItemDto) =>
-    chosenCategories.length === 0 || chosenCategories.some((id) => person.categoryIds?.includes(id));
-  const categoryCounts = $derived(
+
+  const matchesActiveCategories = (person: PeopleListItemDto) =>
+    activeCategoryIds.length === 0 || activeCategoryIds.some((catId) => person.categoryIds?.includes(catId));
+
+  const categoryTotals = $derived(
     new Map(
       personCategories.list.map((category) => [
         category.id,
-        visible.filter((person) => person.categoryIds?.includes(category.id)).length,
+        visiblePeople.filter((person) => person.categoryIds?.includes(category.id)).length,
       ]),
     ),
   );
-  /** The picked categories hold nobody shown, so an empty grid is theirs, not the name search's. */
-  const chosenCategoriesEmpty = $derived(
-    chosenCategories.length > 0 && visible.length > 0 && visible.every((person) => !inChosen(person)),
+
+  const noOneInChosenCategories = $derived(
+    activeCategoryIds.length > 0 &&
+      visiblePeople.length > 0 &&
+      visiblePeople.every((person) => !matchesActiveCategories(person)),
   );
-  /** Deleting a category takes it off people; nobody else changes. */
-  const dropDeletedCategories = (removed: string[]) => {
-    if (removed.length === 0) {
-      return;
-    }
-    people = people.map((person) =>
-      person.categoryIds?.some((id) => removed.includes(id))
-        ? { ...person, categoryIds: person.categoryIds.filter((id) => !removed.includes(id)) }
-        : person,
-    );
-  };
-  const toggleCategory = (id: string) => {
-    picked = chosenCategories.includes(id)
-      ? chosenCategories.filter((other) => other !== id)
-      : [...chosenCategories, id];
-  };
-  const cards = $derived(
+
+  const displayedCards = $derived(
     sortPeopleForGrid(
       filterPeopleByName(
-        visible.filter((person) => inChosen(person)),
-        search,
+        visiblePeople.filter((person) => matchesActiveCategories(person)),
+        queryInput,
       ),
-      sort,
+      sortOrder,
     ),
   );
-  let reloading = $state(false);
-  let reloadFailed = $state(false);
-  /** FL-1412 (M13): nobody at all, so nothing to find, sort or hide: the page is its empty state. */
-  const nobody = $derived(!nextPage && !serverFiltered && !reloading && !reloadFailed && people.length === 0);
-  const summary = $derived(
+
+  const libraryIsEmpty = $derived(
+    !upcomingPage && !hasServerSearch && !isRefreshing && !refreshError && peopleList.length === 0,
+  );
+
+  const headerSummary = $derived(
     [
-      $t('frameleaf_people_count', { values: { count: visible.length } }),
-      hiddenCount > 0 && !showHidden ? $t('frameleaf_people_hidden_count', { values: { count: hiddenCount } }) : '',
+      $t('frameleaf_people_count', { values: { count: visiblePeople.length } }),
+      hiddenTotal > 0 && !revealHidden ? $t('frameleaf_people_hidden_count', { values: { count: hiddenTotal } }) : '',
     ]
       .filter(Boolean)
       .join(' · '),
   );
 
-  // Pages load on demand as the grid scrolls (avoiding an unbounded sequential waterfall on mount
-  // and during scanning polls). While every page fits in memory, search and sort stay instant and
-  // client-side; once a library spans multiple pages, search and sort query the server directly.
-  const SEARCH_DEBOUNCE_MS = 250;
-  let loadGeneration = 0;
-  /** The changes `replacePerson` made since the re-read in flight began; see `reloadPeople`. */
-  let changedDuringReload: Map<string, PersonResponseDto> | undefined;
-  let loadRequest: AbortController | undefined;
+  const selectedCards = $derived(displayedCards.filter(({ id }) => checkedIds.includes(id)));
+  const visibleUnnamedCards = $derived(displayedCards.filter((item) => isUnnamedPerson(item) && !item.isHidden));
+  const cardsEligibleToHide = $derived(selectedCards.filter((item) => !item.isHidden));
 
-  const peopleSortParam = (value: PeopleGridSort): PeopleSort => {
-    switch (value) {
-      case 'count': {
-        return PeopleSort.Count;
-      }
-      case 'recent': {
-        return PeopleSort.Recent;
-      }
-      default: {
-        return PeopleSort.Name;
-      }
+  function mapSortToSdk(value: PeopleGridSort): PeopleSort {
+    if (value === 'count') {
+      return PeopleSort.Count;
     }
-  };
+    if (value === 'recent') {
+      return PeopleSort.Recent;
+    }
+    return PeopleSort.Name;
+  }
 
-  const pageQuery = (pageNumber?: number) => ({
-    withHidden: true,
-    ...(pageNumber && pageNumber > 1 && { page: pageNumber }),
-    size: PEOPLE_PAGE_SIZE,
-    sort: peopleSortParam(appliedSort),
-    ...(appliedSearch && { name: appliedSearch }),
-  });
+  function buildPageParams(pageNumber?: number) {
+    return {
+      withHidden: true,
+      ...(pageNumber && pageNumber > 1 && { page: pageNumber }),
+      size: PEOPLE_PAGE_SIZE,
+      sort: mapSortToSdk(committedSort),
+      ...(committedQuery && { name: committedQuery }),
+    };
+  }
 
-  /**
-   * Reads the next single page of people on scroll. Each run owns a generation: a reload, filter
-   * change, or leaving the page aborts any in-flight request so pages from two runs never mix.
-   */
-  const loadNextPage = async () => {
-    if (!nextPage || loadingMore || !isCurrentView()) {
+  function removeDeletedCategoryIds(removedIds: string[]) {
+    if (removedIds.length === 0) {
       return;
     }
-    const pageNumber = nextPage;
-    loadRequest?.abort();
-    const request = new AbortController();
-    loadRequest = request;
-    const generation = ++loadGeneration;
-    const current = () => isCurrentView() && generation === loadGeneration && !request.signal.aborted;
-    loadingMore = true;
+    peopleList = peopleList.map((person) =>
+      person.categoryIds?.some((id) => removedIds.includes(id))
+        ? { ...person, categoryIds: person.categoryIds.filter((id) => !removedIds.includes(id)) }
+        : person,
+    );
+  }
+
+  function toggleCategoryFilter(categoryId: string) {
+    selectedCategoryIds = activeCategoryIds.includes(categoryId)
+      ? activeCategoryIds.filter((id) => id !== categoryId)
+      : [...activeCategoryIds, categoryId];
+  }
+
+  function applyPersonPatch(updated: PersonResponseDto) {
+    if (!isViewActive()) {
+      return;
+    }
+    peopleList = peopleList.map((item) => (item.id === updated.id ? { ...item, ...updated } : item));
+    pendingMutationMap?.set(updated.id, updated);
+  }
+
+  async function fetchNextPage() {
+    if (!upcomingPage || isFetchingNextPage || !isViewActive()) {
+      return;
+    }
+
+    const targetPage = upcomingPage;
+    activeRequest?.abort();
+    const controller = new AbortController();
+    activeRequest = controller;
+    const epoch = ++requestEpoch;
+    const stillCurrent = () => isViewActive() && epoch === requestEpoch && !controller.signal.aborted;
+
+    isFetchingNextPage = true;
     try {
-      const result = await getAllPeople(pageQuery(pageNumber), { signal: request.signal });
-      if (!current()) {
+      const response = await getAllPeople(buildPageParams(targetPage), { signal: controller.signal });
+      if (!stillCurrent()) {
         return;
       }
-      const known = new Set(people.map(({ id }) => id));
-      const added = result.people.filter(({ id }) => !known.has(id));
-      people = people.concat(added);
-      loadedPages = Math.max(loadedPages, pageNumber);
-      // A page that adds nobody new means the list shifted under us; stop rather than loop.
-      nextPage = result.hasNextPage && added.length > 0 ? pageNumber + 1 : null;
+
+      const existingIds = new Set(peopleList.map(({ id }) => id));
+      const freshItems = response.people.filter(({ id }) => !existingIds.has(id));
+      peopleList = [...peopleList, ...freshItems];
+      fetchedPageCount = Math.max(fetchedPageCount, targetPage);
+      upcomingPage = response.hasNextPage && freshItems.length > 0 ? targetPage + 1 : null;
     } catch (error) {
-      if (current()) {
-        nextPage = null;
+      if (stillCurrent()) {
+        upcomingPage = null;
         handleError(error, $t('errors.failed_to_load_people'));
       }
     } finally {
-      if (generation === loadGeneration) {
-        loadingMore = false;
+      if (epoch === requestEpoch) {
+        isFetchingNextPage = false;
       }
     }
-  };
+  }
 
-  /**
-   * Re-reads up to `pages` pages (defaulting to the pages currently loaded, never unbounded) and
-   * replaces `people` in one step (FL-1801) so cards whose people remain stay mounted.
-   *
-   * `quiet`: a background re-read. Each page gives up after a while, and failures are silent: the
-   * page keeps what it has and the next turn asks again.
-   */
-  const reloadPeople = async ({ quiet = false, pages }: { quiet?: boolean; pages?: number } = {}) => {
-    if (!isCurrentView()) {
+  async function refreshPeople({ quiet = false, pages }: { quiet?: boolean; pages?: number } = {}) {
+    if (!isViewActive()) {
       return;
     }
-    loadRequest?.abort();
-    const request = new AbortController();
-    loadRequest = request;
-    const generation = ++loadGeneration;
-    const current = () => isCurrentView() && generation === loadGeneration && !request.signal.aborted;
-    const maxPages = Math.max(1, pages ?? loadedPages);
-    // what the person changes while the pages are read (a rename, hide, favorite) is newer than a page
-    // read before it: it is put back over the list this re-read gathers
-    const changed = new Map<string, PersonResponseDto>();
-    changedDuringReload = changed;
-    loadingMore = false;
+
+    activeRequest?.abort();
+    const controller = new AbortController();
+    activeRequest = controller;
+    const epoch = ++requestEpoch;
+    const stillCurrent = () => isViewActive() && epoch === requestEpoch && !controller.signal.aborted;
+
+    const pageLimit = Math.max(1, pages ?? fetchedPageCount);
+    const localMutations = new Map<string, PersonResponseDto>();
+    pendingMutationMap = localMutations;
+    isFetchingNextPage = false;
+
     if (!quiet) {
-      reloading = true;
-      reloadFailed = false;
+      isRefreshing = true;
+      refreshError = false;
     }
+
     try {
-      const all: PeopleListItemDto[] = [];
-      const known = new Set<string>();
-      let stillScanning = false;
-      let pagesRead = 0;
-      let hasMore = false;
-      for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
-        const first = pageNumber === 1;
-        const result = await getAllPeople(pageQuery(first ? undefined : pageNumber), {
-          // every page of a quiet re-read gives up after a while: one that never answered would
-          // keep the next turn from asking
-          signal: quiet
-            ? AbortSignal.any([request.signal, AbortSignal.timeout(WAITING_REFRESH_MS * 2)])
-            : request.signal,
-        });
-        if (!current()) {
+      const collected: PeopleListItemDto[] = [];
+      const seenIds = new Set<string>();
+      let scanInProgress = false;
+      let completedPages = 0;
+      let morePagesAvailable = false;
+
+      for (let pageIndex = 1; pageIndex <= pageLimit; pageIndex++) {
+        const isFirst = pageIndex === 1;
+        const signal = quiet
+          ? AbortSignal.any([controller.signal, AbortSignal.timeout(WAITING_REFRESH_MS * 2)])
+          : controller.signal;
+
+        const response = await getAllPeople(buildPageParams(isFirst ? undefined : pageIndex), { signal });
+        if (!stillCurrent()) {
           return;
         }
-        if (first) {
-          stillScanning = result.scanning ?? false;
+
+        if (isFirst) {
+          scanInProgress = response.scanning ?? false;
         }
-        const added = result.people.filter(({ id }) => !known.has(id));
-        for (const person of added) {
-          known.add(person.id);
-          all.push(person);
+
+        const uniqueBatch = response.people.filter(({ id }) => !seenIds.has(id));
+        for (const item of uniqueBatch) {
+          seenIds.add(item.id);
+          collected.push(item);
         }
-        pagesRead = pageNumber;
-        // A page that adds nobody new means the list shifted under us; stop rather than loop.
-        hasMore = Boolean(result.hasNextPage) && added.length > 0;
-        if (!hasMore) {
+
+        completedPages = pageIndex;
+        morePagesAvailable = Boolean(response.hasNextPage) && uniqueBatch.length > 0;
+        if (!morePagesAvailable) {
           break;
         }
       }
-      people =
-        changed.size > 0
-          ? all.map((person) => (changed.has(person.id) ? { ...person, ...changed.get(person.id) } : person))
-          : all;
-      scanning = stillScanning;
-      loadedPages = Math.max(1, pagesRead);
-      nextPage = hasMore ? pagesRead + 1 : null;
-      serverFiltered = appliedSearch !== '';
-      reloadFailed = false;
+
+      peopleList =
+        localMutations.size > 0
+          ? collected.map((item) => (localMutations.has(item.id) ? { ...item, ...localMutations.get(item.id) } : item))
+          : collected;
+      isScanning = scanInProgress;
+      fetchedPageCount = Math.max(1, completedPages);
+      upcomingPage = morePagesAvailable ? completedPages + 1 : null;
+      hasServerSearch = committedQuery !== '';
+      refreshError = false;
     } catch (error) {
-      if (!quiet && current()) {
-        reloadFailed = true;
+      if (!quiet && stillCurrent()) {
+        refreshError = true;
         handleError(error, $t('errors.failed_to_load_people'));
       }
     } finally {
-      if (changedDuringReload === changed) {
-        changedDuringReload = undefined;
+      if (pendingMutationMap === localMutations) {
+        pendingMutationMap = undefined;
       }
-      if (!quiet && generation === loadGeneration) {
-        reloading = false;
+      if (!quiet && epoch === requestEpoch) {
+        isRefreshing = false;
       }
     }
-  };
+  }
 
-  /**
-   * FL-1419: while photos still wait for face recognition the page re-reads People, so it shows the
-   * first people (or "No people yet") without a reload. Bounded to the first page so polling never
-   * creates a multi-page waterfall on large libraries.
-   */
   $effect(() => {
-    if (!scanning || facesOff) {
+    if (!isScanning || recognitionDisabled) {
       return;
     }
-    // untracked: starting the watch registers listeners, which is reactive state of its own
-    const stopWatchingWork = untrack(() => runningJobsSession.watch());
-    // One re-read at a time: a turn that started another would discard the answer still on its way,
-    // and a slow server would then never be heard.
-    let asking = false;
-    const timer = setInterval(() => {
-      if (asking || document.visibilityState === 'hidden') {
+
+    const stopWatch = untrack(() => runningJobsSession.watch());
+    let pollInFlight = false;
+    const pollTimer = setInterval(() => {
+      if (pollInFlight || document.visibilityState === 'hidden') {
         return;
       }
-      asking = true;
-      void reloadPeople({ quiet: true, pages: 1 }).finally(() => (asking = false));
+      pollInFlight = true;
+      void refreshPeople({ quiet: true, pages: 1 }).finally(() => {
+        pollInFlight = false;
+      });
     }, WAITING_REFRESH_MS);
+
     return () => {
-      clearInterval(timer);
-      stopWatchingWork();
+      clearInterval(pollTimer);
+      stopWatch();
     };
   });
 
-  // When more pages exist on the server (or a server search is active), changing sort re-queries page 1.
   $effect(() => {
-    const nextSort = sort;
-    if (nextSort === untrack(() => appliedSort)) {
+    const chosenSort = sortOrder;
+    if (chosenSort === untrack(() => committedSort)) {
       return;
     }
     untrack(() => {
-      appliedSort = nextSort;
-      peopleGridSort.set(nextSort);
-      if (nextPage !== null || serverFiltered) {
-        void reloadPeople({ pages: 1 });
+      committedSort = chosenSort;
+      peopleGridSort.set(chosenSort);
+      if (upcomingPage !== null || hasServerSearch) {
+        void refreshPeople({ pages: 1 });
       }
     });
   });
 
-  // When more pages exist on the server (or a server search is active), name search queries the server after a pause.
   $effect(() => {
-    const trimmed = search.trim();
-    if (trimmed === untrack(() => appliedSearch)) {
+    const normalized = queryInput.trim();
+    if (normalized === untrack(() => committedQuery)) {
       return;
     }
-    if (untrack(() => nextPage === null && !serverFiltered)) {
-      appliedSearch = trimmed;
+    if (untrack(() => upcomingPage === null && !hasServerSearch)) {
+      committedQuery = normalized;
       return;
     }
-    const timer = setTimeout(() => {
-      appliedSearch = trimmed;
-      if (trimmed !== '') {
-        serverFiltered = true;
+    const debounceHandle = setTimeout(() => {
+      committedQuery = normalized;
+      if (normalized !== '') {
+        hasServerSearch = true;
       }
-      void reloadPeople({ pages: 1 });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+      void refreshPeople({ pages: 1 });
+    }, DEBOUNCE_DELAY_MS);
+    return () => clearTimeout(debounceHandle);
   });
 
-  // If client-side filters (hidden toggle or category chips) leave zero cards on screen while more pages
-  // remain on the server, advance automatically so the grid does not stall without a scroll sentinel.
   $effect(() => {
-    if (cards.length === 0 && nextPage !== null && !loadingMore && search.trim() === appliedSearch) {
-      untrack(() => void loadNextPage());
+    if (
+      displayedCards.length === 0 &&
+      upcomingPage !== null &&
+      !isFetchingNextPage &&
+      queryInput.trim() === committedQuery
+    ) {
+      untrack(() => void fetchNextPage());
     }
   });
 
   onDestroy(() => {
-    alive = false;
-    loadGeneration++;
-    loadRequest?.abort();
+    mounted = false;
+    requestEpoch += 1;
+    activeRequest?.abort();
   });
 
   onMount(() => {
-    if (!facesOff) {
-      handlePromiseError(loadMergeSuggestions());
-      handlePromiseError(loadSplitSuggestions());
+    if (!recognitionDisabled) {
+      handlePromiseError(fetchMergeSuggestions());
+      handlePromiseError(fetchSplitSuggestions());
     }
-    // FL-874: the chips wait for the categories; a page without them still works
     refreshPersonCategories().catch(() => {});
 
     return websocketEvents.on('on_person_thumbnail', (personId: string) => {
-      if (people.some((person) => person.id === personId)) {
-        const updatedAt = new Date().toISOString();
-        people = people.map((person) => (person.id === personId ? { ...person, updatedAt } : person));
+      if (peopleList.some((item) => item.id === personId)) {
+        const timestamp = new Date().toISOString();
+        peopleList = peopleList.map((item) => (item.id === personId ? { ...item, updatedAt: timestamp } : item));
       }
     });
   });
 
-  const replacePerson = (updated: PersonResponseDto) => {
-    if (!isCurrentView()) {
-      return;
-    }
-    people = people.map((person) => (person.id === updated.id ? { ...person, ...updated } : person));
-    changedDuringReload?.set(updated.id, updated);
-  };
+  const pairKeyFor = (entry: PersonMergeSuggestionDto) => [entry.person.id, entry.suggestion.id].sort().join('|');
 
-  // FL-57: guided merge-suggestion verdicts. "No" and "Ask me later" are stored on the server
-  // (`PUT /people/merge-suggestions/verdicts`: "different" never suggests the pair again,
-  // "later" skips it for 30 days) and can be undone from the toast (`DELETE` of the verdict).
-  let mergeSuggestions: PersonMergeSuggestionDto[] = $state([]);
-  let mergeSuggestionBusy = $state(false);
-  const suggestionKey = (suggestion: PersonMergeSuggestionDto) =>
-    [suggestion.person.id, suggestion.suggestion.id].sort().join('|');
-
-  const loadMergeSuggestions = async () => {
+  async function fetchMergeSuggestions() {
     try {
       const { suggestions } = await getMergeSuggestions();
-      if (isCurrentView()) {
-        mergeSuggestions = suggestions;
+      if (isViewActive()) {
+        mergeQueue = suggestions;
       }
     } catch (error) {
-      // Non-critical: the People grid works fine without suggestions.
-      if (isCurrentView()) {
+      if (isViewActive()) {
         handleError(error, $t('errors.failed_to_load_people'));
       }
     }
-  };
+  }
 
-  /** A merge is kept in the survivor's correction history, which is where it can be taken back. */
-  const announceMerge = (merged: { name: string }, survivor: { id: string; name: string }) => {
-    if (!isCurrentSession()) {
+  function showMergedToast(removed: { name: string }, kept: { id: string; name: string }) {
+    if (!sessionGuard()) {
       return;
     }
-    const message = $t('frameleaf_people_merged_status', { values: { from: nameOf(merged), into: nameOf(survivor) } });
-    toastAction(message, {
-      label: $t('frameleaf_people_merged_open'),
-      onAction: () => goto(Route.viewPerson(survivor, { previousRoute: Route.people() })),
+    const text = $t('frameleaf_people_merged_status', {
+      values: { from: displayNameFor(removed), into: displayNameFor(kept) },
     });
-  };
+    toastAction(text, {
+      label: $t('frameleaf_people_merged_open'),
+      onAction: () => goto(Route.viewPerson(kept, { previousRoute: Route.people() })),
+    });
+  }
 
-  // FL-57: "Yes, merge" answers `same`: the server merges (the named person survives) and keeps
-  // the merge in the survivor's correction history.
-  const handleAcceptSuggestion = async (suggestion: PersonMergeSuggestionDto) => {
-    if (!isCurrentSession()) {
+  async function acceptMergeSuggestion(entry: PersonMergeSuggestionDto) {
+    if (!sessionGuard()) {
       return;
     }
-    mergeSuggestionBusy = true;
+    mergeBusy = true;
     try {
-      const { personId: survivorId, suggestionId: mergedId } = await setMergeVerdict({
+      const { personId: keptId, suggestionId: removedId } = await setMergeVerdict({
         personMergeVerdictCreateDto: {
-          personId: suggestion.person.id,
-          suggestionId: suggestion.suggestion.id,
+          personId: entry.person.id,
+          suggestionId: entry.suggestion.id,
           verdict: PersonMergeVerdict.Same,
         },
       });
-      if (!isCurrentSession()) {
+      if (!sessionGuard()) {
         return;
       }
-      const [survivor, merged] =
-        survivorId === suggestion.person.id
-          ? [suggestion.person, suggestion.suggestion]
-          : [suggestion.suggestion, suggestion.person];
-      mergeSuggestions = mergeSuggestions.filter(
-        (entry) => entry.person.id !== mergedId && entry.suggestion.id !== mergedId,
-      );
-      // FL-1385: a person merged away has no "Is this all one person?" left to answer
-      splitSuggestions = splitSuggestions.filter((entry) => entry.person.id !== mergedId);
-      // as the merge dialog does: open viewers, search chips and person pages follow the merge
-      eventManager.emit('PersonFacesChange', { personIds: [survivorId, mergedId], removedPersonIds: [mergedId] });
-      announceMerge(merged, survivor);
-      // not awaited: the next suggestion can be answered while the grid catches up
-      void reloadPeople();
+
+      const [kept, removed] =
+        keptId === entry.person.id ? [entry.person, entry.suggestion] : [entry.suggestion, entry.person];
+
+      mergeQueue = mergeQueue.filter((item) => item.person.id !== removedId && item.suggestion.id !== removedId);
+      splitQueue = splitQueue.filter((item) => item.person.id !== removedId);
+      eventManager.emit('PersonFacesChange', { personIds: [keptId, removedId], removedPersonIds: [removedId] });
+      showMergedToast(removed, kept);
+      void refreshPeople();
     } catch (error) {
-      if (isCurrentSession()) {
+      if (sessionGuard()) {
         handleError(error, $t('errors.unable_to_merge_people'));
       }
     } finally {
-      mergeSuggestionBusy = false;
+      mergeBusy = false;
     }
-  };
+  }
 
-  const recordVerdict = async (suggestion: PersonMergeSuggestionDto, verdict: PersonMergeVerdict) => {
-    if (!isCurrentSession()) {
+  async function submitMergeVerdict(entry: PersonMergeSuggestionDto, verdict: PersonMergeVerdict) {
+    if (!sessionGuard()) {
       return;
     }
-    // "ignore" is about the reviewed person alone: the server keeps it as that person paired with itself
-    const pair =
+
+    const pairPayload =
       verdict === PersonMergeVerdict.Ignore
-        ? { personId: suggestion.person.id, suggestionId: suggestion.person.id }
-        : { personId: suggestion.person.id, suggestionId: suggestion.suggestion.id };
-    mergeSuggestionBusy = true;
+        ? { personId: entry.person.id, suggestionId: entry.person.id }
+        : { personId: entry.person.id, suggestionId: entry.suggestion.id };
+
+    mergeBusy = true;
     try {
-      await setMergeVerdict({ personMergeVerdictCreateDto: { ...pair, verdict } });
+      await setMergeVerdict({ personMergeVerdictCreateDto: { ...pairPayload, verdict } });
     } catch (error) {
-      if (isCurrentSession()) {
+      if (sessionGuard()) {
         handleError(error, $t('frameleaf_people_verdict_error'));
       }
       return;
     } finally {
-      mergeSuggestionBusy = false;
+      mergeBusy = false;
     }
 
-    if (!isCurrentSession()) {
+    if (!sessionGuard()) {
       return;
     }
-    const key = suggestionKey(suggestion);
-    const removed =
+
+    const targetKey = pairKeyFor(entry);
+    const dismissed =
       verdict === PersonMergeVerdict.Ignore
-        ? mergeSuggestions.filter(
-            (entry) => entry.person.id === suggestion.person.id || entry.suggestion.id === suggestion.person.id,
-          )
-        : [suggestion];
-    const removedKeys = new Set(removed.map((entry) => suggestionKey(entry)));
-    mergeSuggestions = mergeSuggestions.filter((entry) => !removedKeys.has(suggestionKey(entry)));
-    const message =
+        ? mergeQueue.filter((item) => item.person.id === entry.person.id || item.suggestion.id === entry.person.id)
+        : [entry];
+    const dismissedKeys = new Set(dismissed.map((item) => pairKeyFor(item)));
+    mergeQueue = mergeQueue.filter((item) => !dismissedKeys.has(pairKeyFor(item)));
+
+    const feedback =
       verdict === PersonMergeVerdict.Different
         ? $t('frameleaf_people_merge_suggestion_rejected_toast')
         : verdict === PersonMergeVerdict.Ignore
-          ? $t('frameleaf_people_merge_suggestion_ignored_toast', { values: { name: nameOf(suggestion.person) } })
+          ? $t('frameleaf_people_merge_suggestion_ignored_toast', { values: { name: displayNameFor(entry.person) } })
           : $t('frameleaf_people_merge_suggestion_later_toast');
 
-    const undo = async () => {
-      if (!isCurrentSession()) {
+    const revertVerdict = async () => {
+      if (!sessionGuard()) {
         return;
       }
       try {
-        await deleteMergeVerdict({ personMergeVerdictDeleteDto: pair });
-        if (!isCurrentSession()) {
+        await deleteMergeVerdict({ personMergeVerdictDeleteDto: pairPayload });
+        if (!sessionGuard()) {
           return;
         }
-        mergeSuggestions = [...removed, ...mergeSuggestions.filter((entry) => suggestionKey(entry) !== key)];
+        mergeQueue = [...dismissed, ...mergeQueue.filter((item) => pairKeyFor(item) !== targetKey)];
         toastManager.primary($t('frameleaf_people_verdict_undone'));
       } catch (error) {
-        if (isCurrentSession()) {
+        if (sessionGuard()) {
           handleError(error, $t('frameleaf_people_verdict_error'));
         }
       }
     };
-    toastUndo(message, () => void undo());
-  };
 
-  // FL-1385: "Is this all one person?". The question waits behind the merge suggestions. "No, split
-  // them" moves the faces that look like someone else to a new, unnamed person on the server
-  // (`PUT /people/split-suggestions/verdicts`); the toast's Undo merges that person back. "Yes, all
-  // {name}" and "Ask me later" are stored answers, undone by deleting them.
-  let splitSuggestions: PersonSplitSuggestionDto[] = $state([]);
-  let splitSuggestionBusy = $state(false);
+    toastUndo(feedback, () => void revertVerdict());
+  }
 
-  const loadSplitSuggestions = async () => {
+  async function fetchSplitSuggestions() {
     try {
       const { suggestions } = await getSplitSuggestions();
-      if (isCurrentView()) {
-        splitSuggestions = suggestions;
+      if (isViewActive()) {
+        splitQueue = suggestions;
       }
     } catch (error) {
-      // Non-critical: the People grid works fine without suggestions.
-      if (isCurrentView()) {
+      if (isViewActive()) {
         handleError(error, $t('errors.failed_to_load_people'));
       }
     }
-  };
+  }
 
-  const answerSplit = async (suggestion: PersonSplitSuggestionDto, verdict: PersonSplitVerdict) => {
-    if (!isCurrentSession()) {
+  async function submitSplitVerdict(entry: PersonSplitSuggestionDto, verdict: PersonSplitVerdict) {
+    if (!sessionGuard()) {
       return;
     }
-    const personId = suggestion.person.id;
-    const unnamed = isUnnamedPerson(suggestion.person);
-    const name = suggestion.person.name;
-    let newPersonId: string | null;
-    let movedFaceCount: number;
-    splitSuggestionBusy = true;
+
+    const targetId = entry.person.id;
+    const unnamed = isUnnamedPerson(entry.person);
+    const personName = entry.person.name;
+    let createdPersonId: string | null;
+    let movedCount: number;
+
+    splitBusy = true;
     try {
-      ({ newPersonId, movedFaceCount } = await setSplitVerdict({ personSplitVerdictCreateDto: { personId, verdict } }));
+      const result = await setSplitVerdict({ personSplitVerdictCreateDto: { personId: targetId, verdict } });
+      createdPersonId = result.newPersonId;
+      movedCount = result.movedFaceCount;
     } catch (error) {
-      if (isCurrentSession()) {
+      if (sessionGuard()) {
         handleError(error, $t('frameleaf_people_verdict_error'));
-        // the suggestion may have gone stale (the person was merged away, the faces moved): read them
-        // again, so one that can no longer be answered does not hold the others back
-        await loadSplitSuggestions();
+        await fetchSplitSuggestions();
       }
       return;
     } finally {
-      splitSuggestionBusy = false;
+      splitBusy = false;
     }
-    if (!isCurrentSession()) {
+
+    if (!sessionGuard()) {
       return;
     }
-    splitSuggestions = splitSuggestions.filter((entry) => entry.person.id !== personId);
 
-    if (verdict !== PersonSplitVerdict.Split || !newPersonId) {
-      const message =
+    splitQueue = splitQueue.filter((item) => item.person.id !== targetId);
+
+    if (verdict !== PersonSplitVerdict.Split || !createdPersonId) {
+      const feedback =
         verdict === PersonSplitVerdict.Same
           ? unnamed
             ? $t('frameleaf_people_split_suggestion_same_toast_unnamed')
-            : $t('frameleaf_people_split_suggestion_same_toast', { values: { name } })
+            : $t('frameleaf_people_split_suggestion_same_toast', { values: { name: personName } })
           : unnamed
             ? $t('frameleaf_people_split_suggestion_later_toast_unnamed')
-            : $t('frameleaf_people_split_suggestion_later_toast', { values: { name } });
-      const undo = async () => {
-        if (!isCurrentSession()) {
+            : $t('frameleaf_people_split_suggestion_later_toast', { values: { name: personName } });
+
+      const revertSplitVerdict = async () => {
+        if (!sessionGuard()) {
           return;
         }
         try {
-          await deleteSplitVerdict({ personSplitVerdictDeleteDto: { personId } });
-          if (!isCurrentSession()) {
+          await deleteSplitVerdict({ personSplitVerdictDeleteDto: { personId: targetId } });
+          if (!sessionGuard()) {
             return;
           }
-          splitSuggestions = [suggestion, ...splitSuggestions.filter((entry) => entry.person.id !== personId)];
+          splitQueue = [entry, ...splitQueue.filter((item) => item.person.id !== targetId)];
           toastManager.primary($t('frameleaf_people_verdict_undone'));
         } catch (error) {
-          if (isCurrentSession()) {
+          if (sessionGuard()) {
             handleError(error, $t('frameleaf_people_verdict_error'));
           }
         }
       };
-      toastUndo(message, () => void undo());
+
+      toastUndo(feedback, () => void revertSplitVerdict());
       return;
     }
 
-    // open viewers, search chips and person pages follow the faces to the new person
-    eventManager.emit('PersonFacesChange', { personIds: [personId, newPersonId], removedPersonIds: [] });
-    const createdId = newPersonId;
-    const undoSplit = async () => {
-      if (!isCurrentSession()) {
+    eventManager.emit('PersonFacesChange', { personIds: [targetId, createdPersonId], removedPersonIds: [] });
+    const splitTargetId = createdPersonId;
+
+    const revertSplit = async () => {
+      if (!sessionGuard()) {
         return;
       }
       try {
-        // merging the new person back is the undo: the faces return and the new person goes. A merge
-        // that could not be done comes back as a result, not an error
-        const results = await mergePeople({ mergePersonDto: { ids: [personId, createdId] } });
-        if (!results.find(({ id }) => id === createdId)?.success) {
-          throw new Error('The new person could not be merged back');
+        const mergeOutcome = await mergePeople({ mergePersonDto: { ids: [targetId, splitTargetId] } });
+        if (!mergeOutcome.find(({ id }) => id === splitTargetId)?.success) {
+          throw new Error('Could not merge split person back');
         }
-        if (!isCurrentSession()) {
+        if (!sessionGuard()) {
           return;
         }
-        eventManager.emit('PersonFacesChange', { personIds: [personId, createdId], removedPersonIds: [createdId] });
+        eventManager.emit('PersonFacesChange', {
+          personIds: [targetId, splitTargetId],
+          removedPersonIds: [splitTargetId],
+        });
         toastManager.primary($t('frameleaf_people_split_suggestion_undone'));
-        await reloadPeople();
+        await refreshPeople();
       } catch (error) {
-        if (isCurrentSession()) {
+        if (sessionGuard()) {
           handleError(error, $t('frameleaf_people_split_suggestion_undo_error'));
         }
       }
     };
+
     toastUndo(
       unnamed
-        ? $t('frameleaf_people_split_suggestion_split_toast_unnamed', { values: { count: movedFaceCount } })
-        : $t('frameleaf_people_split_suggestion_split_toast', { values: { count: movedFaceCount, name } }),
-      () => void undoSplit(),
+        ? $t('frameleaf_people_split_suggestion_split_toast_unnamed', { values: { count: movedCount } })
+        : $t('frameleaf_people_split_suggestion_split_toast', { values: { count: movedCount, name: personName } }),
+      () => void revertSplit(),
     );
-    await reloadPeople();
-  };
+    await refreshPeople();
+  }
 
-  /** Hide, show and favorite are one field each, so their toast can put the old value back. */
-  const setHidden = async (person: PeopleListItemDto, isHidden: boolean, undoable = true) => {
-    if (!isCurrentSession()) {
+  async function updatePersonHidden(person: PeopleListItemDto, isHidden: boolean, allowUndo = true) {
+    if (!sessionGuard()) {
       return;
     }
     try {
-      replacePerson(await updatePerson({ id: person.id, personUpdateDto: { isHidden } }));
-      announce(
+      applyPersonPatch(await updatePerson({ id: person.id, personUpdateDto: { isHidden } }));
+      notifyUser(
         isHidden
-          ? $t('frameleaf_people_hidden_status', { values: { name: nameOf(person) } })
-          : $t('frameleaf_people_shown_status', { values: { name: nameOf(person) } }),
-        undoable ? () => void setHidden(person, !isHidden, false) : undefined,
+          ? $t('frameleaf_people_hidden_status', { values: { name: displayNameFor(person) } })
+          : $t('frameleaf_people_shown_status', { values: { name: displayNameFor(person) } }),
+        allowUndo ? () => void updatePersonHidden(person, !isHidden, false) : undefined,
       );
     } catch (error) {
-      if (isCurrentSession()) {
+      if (sessionGuard()) {
         handleError(error, $t('errors.unable_to_hide_person'));
       }
     }
-  };
-  const handleToggleHidden = (person: PeopleListItemDto) => setHidden(person, !person.isHidden);
+  }
 
-  /*
-   * FL-2141: select several people and hide them at once (a parade leaves dozens of strangers here).
-   * Select turns the cards into tick targets; Shift-click takes everyone between two clicks. Only the
-   * people on screen count, so nobody a search or category has filtered out is hidden unseen.
-   */
-  let selecting = $state(false);
-  let pickedIds: string[] = $state([]);
-  let anchorId: string | undefined;
-  let hidingPicked = $state(false);
-  const ticked = $derived(cards.filter(({ id }) => pickedIds.includes(id)));
-  const shownUnnamed = $derived(cards.filter((person) => isUnnamedPerson(person) && !person.isHidden));
-  const stopSelecting = () => {
-    selecting = false;
-    pickedIds = [];
-    anchorId = undefined;
-  };
-  /** The selected people a hide would change: the ones not hidden already (Show hidden lists those too). */
-  const hideable = $derived(ticked.filter((person) => !person.isHidden));
-  const togglePicked = (person: PeopleListItemDto, range: boolean) => {
-    // The selection holds still while its hide is on its way, so the answer never clears a newer one.
-    if (hidingPicked) {
+  function exitSelectionMode() {
+    selectionMode = false;
+    checkedIds = [];
+    rangeAnchorId = undefined;
+  }
+
+  function toggleCardSelection(person: PeopleListItemDto, extendRange: boolean) {
+    if (bulkHiding) {
       return;
     }
-    const ids = cards.map(({ id }) => id);
-    const from = anchorId === undefined ? -1 : ids.indexOf(anchorId);
-    const to = ids.indexOf(person.id);
-    if (range && from !== -1) {
-      pickedIds = [...new Set([...pickedIds, ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)])];
+    const orderedIds = displayedCards.map(({ id }) => id);
+    const startIdx = rangeAnchorId === undefined ? -1 : orderedIds.indexOf(rangeAnchorId);
+    const targetIdx = orderedIds.indexOf(person.id);
+
+    if (extendRange && startIdx !== -1) {
+      const span = orderedIds.slice(Math.min(startIdx, targetIdx), Math.max(startIdx, targetIdx) + 1);
+      checkedIds = [...new Set([...checkedIds, ...span])];
+    } else if (checkedIds.includes(person.id)) {
+      checkedIds = checkedIds.filter((id) => id !== person.id);
     } else {
-      pickedIds = pickedIds.includes(person.id)
-        ? pickedIds.filter((id) => id !== person.id)
-        : [...pickedIds, person.id];
+      checkedIds = [...checkedIds, person.id];
     }
-    anchorId = person.id;
-  };
-  /** One request for them all; the people the server could not change are counted, not lost. */
-  const setHiddenForMany = async (ids: string[], isHidden: boolean) => {
-    const results = await updatePeople({ peopleUpdateDto: { people: ids.map((id) => ({ id, isHidden })) } });
-    const done = new Set(results.filter(({ success }) => success).map(({ id }) => id));
-    if (isCurrentView()) {
-      people = people.map((person) => (done.has(person.id) ? { ...person, isHidden } : person));
-      for (const person of people) {
-        if (done.has(person.id)) {
-          changedDuringReload?.set(person.id, person);
+    rangeAnchorId = person.id;
+  }
+
+  async function batchSetHidden(ids: string[], isHidden: boolean) {
+    const response = await updatePeople({ peopleUpdateDto: { people: ids.map((id) => ({ id, isHidden })) } });
+    const succeededIds = new Set(response.filter(({ success }) => success).map(({ id }) => id));
+    if (isViewActive()) {
+      peopleList = peopleList.map((item) => (succeededIds.has(item.id) ? { ...item, isHidden } : item));
+      for (const item of peopleList) {
+        if (succeededIds.has(item.id)) {
+          pendingMutationMap?.set(item.id, item);
         }
       }
     }
-    return { done: [...done], failed: ids.length - done.size };
-  };
-  const hidePicked = async () => {
-    const ids = hideable.map(({ id }) => id);
-    if (!isCurrentSession() || hidingPicked || ids.length === 0) {
+    return { updated: [...succeededIds], failed: ids.length - succeededIds.size };
+  }
+
+  async function hideSelectedPeople() {
+    const targetIds = cardsEligibleToHide.map(({ id }) => id);
+    if (!sessionGuard() || bulkHiding || targetIds.length === 0) {
       return;
     }
-    hidingPicked = true;
+    bulkHiding = true;
     try {
-      const { done, failed } = await setHiddenForMany(ids, true);
-      if (!isCurrentSession()) {
+      const { updated, failed } = await batchSetHidden(targetIds, true);
+      if (!sessionGuard()) {
         return;
       }
-      stopSelecting();
+      exitSelectionMode();
       if (failed > 0) {
         toastManager.warning($t('frameleaf_people_bulk_hide_failed', { values: { count: failed } }));
       }
-      if (done.length > 0) {
-        announce($t('frameleaf_people_bulk_hidden_status', { values: { count: done.length } }), async () => {
+      if (updated.length > 0) {
+        notifyUser($t('frameleaf_people_bulk_hidden_status', { values: { count: updated.length } }), async () => {
           try {
-            const shown = await setHiddenForMany(done, false);
-            if (shown.failed > 0 && isCurrentSession()) {
-              toastManager.warning($t('frameleaf_people_bulk_show_failed', { values: { count: shown.failed } }));
+            const restored = await batchSetHidden(updated, false);
+            if (restored.failed > 0 && sessionGuard()) {
+              toastManager.warning($t('frameleaf_people_bulk_show_failed', { values: { count: restored.failed } }));
             }
-            if (shown.done.length > 0) {
-              announce($t('frameleaf_people_bulk_shown_status', { values: { count: shown.done.length } }));
+            if (restored.updated.length > 0) {
+              notifyUser($t('frameleaf_people_bulk_shown_status', { values: { count: restored.updated.length } }));
             }
           } catch (error) {
-            if (isCurrentSession()) {
-              handleError(error, $t('errors.unable_to_change_visibility', { values: { count: done.length } }));
+            if (sessionGuard()) {
+              handleError(error, $t('errors.unable_to_change_visibility', { values: { count: updated.length } }));
             }
           }
         });
       }
     } catch (error) {
-      if (isCurrentSession()) {
-        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: ids.length } }));
+      if (sessionGuard()) {
+        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: targetIds.length } }));
       }
     } finally {
-      hidingPicked = false;
+      bulkHiding = false;
     }
-  };
+  }
 
-  const setFavorite = async (person: PeopleListItemDto, isFavorite: boolean, undoable = true) => {
-    if (!isCurrentSession()) {
+  async function updatePersonFavorite(person: PeopleListItemDto, isFavorite: boolean, allowUndo = true) {
+    if (!sessionGuard()) {
       return;
     }
     try {
-      replacePerson(await updatePerson({ id: person.id, personUpdateDto: { isFavorite } }));
-      announce(
+      applyPersonPatch(await updatePerson({ id: person.id, personUpdateDto: { isFavorite } }));
+      notifyUser(
         isFavorite
-          ? $t('frameleaf_people_favorited_status', { values: { name: nameOf(person) } })
-          : $t('frameleaf_people_unfavorited_status', { values: { name: nameOf(person) } }),
-        undoable ? () => void setFavorite(person, !isFavorite, false) : undefined,
+          ? $t('frameleaf_people_favorited_status', { values: { name: displayNameFor(person) } })
+          : $t('frameleaf_people_unfavorited_status', { values: { name: displayNameFor(person) } }),
+        allowUndo ? () => void updatePersonFavorite(person, !isFavorite, false) : undefined,
       );
     } catch (error) {
-      if (isCurrentSession()) {
+      if (sessionGuard()) {
         handleError(error, $t('errors.unable_to_add_remove_favorites', { values: { favorite: !isFavorite } }));
       }
     }
-  };
-  const handleToggleFavorite = (person: PeopleListItemDto) => setFavorite(person, !person.isFavorite);
+  }
 
-  const openDialog = (type: 'merge' | 'birthday', person: PeopleListItemDto) => {
-    dialog = { type, person };
-    dialogOpen = true;
-  };
+  function showPersonModal(type: 'merge' | 'birthday', person: PeopleListItemDto) {
+    activeModal = { type, person };
+    modalOpen = true;
+  }
 
-  // FL-57: a rename commits immediately. If the new name matches another person, the server suggests that
-  // pair from then on, with the photos to compare (FL-2127), and it goes to the front of the banner.
-  const onNameChangeSubmit = async (name: string, person: PeopleListItemDto, undoable = true) => {
-    if (!isCurrentSession() || name === person.name) {
+  async function commitRename(nextName: string, person: PeopleListItemDto, allowUndo = true) {
+    if (!sessionGuard() || nextName === person.name) {
       return;
     }
     try {
-      replacePerson(await updatePerson({ id: person.id, personUpdateDto: { name } }));
-      announce(
-        name
-          ? isUnnamedPerson(person)
-            ? $t('frameleaf_people_named_status', { values: { name } })
-            : $t('frameleaf_people_renamed_status', { values: { from: person.name, to: name } })
-          : $t('frameleaf_people_name_removed_status'),
-        undoable ? () => void onNameChangeSubmit(person.name, { ...person, name }, false) : undefined,
+      applyPersonPatch(await updatePerson({ id: person.id, personUpdateDto: { name: nextName } }));
+      const message = nextName
+        ? isUnnamedPerson(person)
+          ? $t('frameleaf_people_named_status', { values: { name: nextName } })
+          : $t('frameleaf_people_renamed_status', { values: { from: person.name, to: nextName } })
+        : $t('frameleaf_people_name_removed_status');
+
+      notifyUser(
+        message,
+        allowUndo ? () => void commitRename(person.name, { ...person, name: nextName }, false) : undefined,
       );
-      if (!isCurrentView() || facesOff) {
+
+      if (!isViewActive() || recognitionDisabled) {
         return;
       }
-      await loadMergeSuggestions();
-      const isRenamed = (entry: PersonMergeSuggestionDto) =>
-        entry.distance === 0 && [entry.person.id, entry.suggestion.id].includes(person.id);
-      mergeSuggestions = [
-        ...mergeSuggestions.filter((entry) => isRenamed(entry)),
-        ...mergeSuggestions.filter((entry) => !isRenamed(entry)),
+
+      await fetchMergeSuggestions();
+      const matchesRenamed = (entry: PersonMergeSuggestionDto) =>
+        entry.distance === 0 && (entry.person.id === person.id || entry.suggestion.id === person.id);
+      mergeQueue = [
+        ...mergeQueue.filter((entry) => matchesRenamed(entry)),
+        ...mergeQueue.filter((entry) => !matchesRenamed(entry)),
       ];
     } catch (error) {
-      if (isCurrentSession()) {
+      if (sessionGuard()) {
         handleError(error, $t('errors.unable_to_save_name'));
       }
     }
-  };
-
-  const onPersonUpdate = (response: PersonResponseDto) => replacePerson(response);
+  }
 </script>
 
-<OnEvents {onPersonUpdate} />
+<OnEvents onPersonUpdate={applyPersonPatch} />
 
 <UserPageLayout use={[[scrollMemory, { routeStartsWith: Route.people() }]]}>
   <section class="pl-page" aria-label={$t('frameleaf_people_library_label')}>
-    <!--
-      The prototype's one-row header (People.jsx:766-806, styles.css `.people-header`): the large title
-      with the summary under it, the controls on the right of the same row, a hairline below.
-    -->
     <header class="pl-header">
       <div class="pl-heading">
         <h1 class="fl-type-display">{$t('people')}</h1>
-        {#if summary}<p class="pl-summary">{summary}</p>{/if}
+        {#if headerSummary}
+          <p class="pl-summary">{headerSummary}</p>
+        {/if}
       </div>
+
       <div class="pl-toolbar">
-        {#if !nobody}
+        {#if !libraryIsEmpty}
           <input
             type="search"
             aria-label={$t('frameleaf_people_find_a_person')}
             placeholder={$t('frameleaf_people_find_a_person')}
-            bind:value={search}
+            bind:value={queryInput}
           />
-          <select aria-label={$t('frameleaf_people_sort')} bind:value={sort}>
+          <select aria-label={$t('frameleaf_people_sort')} bind:value={sortOrder}>
             <option value="name">{$t('name')}</option>
             <option value="count">{$t('frameleaf_people_sort_count')}</option>
             <option value="recent">{$t('frameleaf_people_sort_recent')}</option>
           </select>
-          <!-- Always offered, as in the prototype (People.jsx:791-798): a view switch named for what it does next. -->
-          <FrameleafButton pressed={showHidden} onclick={() => (showHidden = !showHidden)}>
-            <Icon icon={showHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-            {showHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
+
+          <FrameleafButton pressed={revealHidden} onclick={() => (revealHidden = !revealHidden)}>
+            <Icon icon={revealHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            {revealHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
           </FrameleafButton>
-          <!-- FL-2141: tick several people, then hide them together from the bar at the foot of the page. -->
+
           <FrameleafButton
-            pressed={selecting}
-            disabled={hidingPicked}
+            pressed={selectionMode}
+            disabled={bulkHiding}
             onclick={() => {
-              if (selecting) {
-                stopSelecting();
+              if (selectionMode) {
+                exitSelectionMode();
               } else {
-                selecting = true;
-                editingId = undefined;
+                selectionMode = true;
+                renamingPersonId = undefined;
               }
             }}
           >
             <Icon icon={mdiCheckboxMultipleMarkedOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             {$t('select')}
           </FrameleafButton>
-          <!-- FL-981: the prototype's People header (6g), between Show hidden and Choose who appears. -->
+
           <FrameleafButton onclick={() => goto(Route.familyTree())}>
             <Icon icon={mdiFamilyTree} size={ICON_SIZE.lg} aria-hidden="true" />
             {$t('frameleaf_family_tree')}
           </FrameleafButton>
+
           <FrameleafButton onclick={() => goto(withBase('/people/manage'))}>
             <Icon icon={mdiAccountMultipleOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-            <!-- FL-1394 (S1): was "Show and hide people", which read like "Show hidden" beside it. -->
             {$t('frameleaf_people_choose_who_appears')}
           </FrameleafButton>
         {/if}
-        <!-- FL-1806: the rail's "People & pets" opens this page, so Pets is one click from here. -->
+
         <FrameleafButton onclick={() => goto(Route.pets())}>
           <Icon icon={mdiPawOutline} size={ICON_SIZE.lg} aria-hidden="true" />
           {$t('frameleaf_pets_title')}
         </FrameleafButton>
       </div>
     </header>
-    {#if !nobody && personCategories.loaded}
-      <!-- FL-874: the prototype's `CategoryChips` (QuickWinsJanMar.jsx). With every category deleted,
-           Edit categories stays so one can be made again. -->
+
+    {#if !libraryIsEmpty && personCategories.loaded}
       <div class="pl-categories" role="group" aria-label={$t('frameleaf_person_categories_show')}>
         {#if personCategories.list.length > 0}
-          <FrameleafButton pressed={chosenCategories.length === 0} onclick={() => (picked = [])}>
+          <FrameleafButton pressed={activeCategoryIds.length === 0} onclick={() => (selectedCategoryIds = [])}>
             {$t('frameleaf_person_categories_everyone')}
           </FrameleafButton>
-          {#each personCategories.list as category, index (category.id)}
+          {#each personCategories.list as category, idx (category.id)}
             <FrameleafButton
-              pressed={chosenCategories.includes(category.id)}
-              onclick={() => toggleCategory(category.id)}
+              pressed={activeCategoryIds.includes(category.id)}
+              onclick={() => toggleCategoryFilter(category.id)}
             >
-              <span class="pl-dot" style:background={categoryColour(category, index)} aria-hidden="true"></span>
+              <span class="pl-dot" style:background={categoryColour(category, idx)} aria-hidden="true"></span>
               {category.name}
-              <small class="pl-chip-count">{(categoryCounts.get(category.id) ?? 0).toLocaleString($locale)}</small>
+              <small class="pl-chip-count">{(categoryTotals.get(category.id) ?? 0).toLocaleString($locale)}</small>
             </FrameleafButton>
           {/each}
         {/if}
-        <FrameleafButton onclick={() => (editCategoriesOpen = true)}>
+
+        <FrameleafButton onclick={() => (categoriesDialogOpen = true)}>
           <Icon icon={mdiPencilOutline} size={ICON_SIZE.lg} aria-hidden="true" />
           {$t('frameleaf_person_categories_edit')}
         </FrameleafButton>
       </div>
     {/if}
-    {#if facesOff}
-      <!-- FL-1408: nothing is being compared while face recognition is off, so nothing is asked. -->
-    {:else if mergeSuggestions.length > 0}
+
+    {#if !recognitionDisabled && mergeQueue.length > 0}
       <MergeSuggestionBanner
-        suggestion={mergeSuggestions[0]}
-        remaining={mergeSuggestions.length - 1}
-        busy={mergeSuggestionBusy}
-        onAccept={() => handleAcceptSuggestion(mergeSuggestions[0])}
-        onReject={() => recordVerdict(mergeSuggestions[0], PersonMergeVerdict.Different)}
-        onSkip={() => recordVerdict(mergeSuggestions[0], PersonMergeVerdict.Later)}
-        onIgnore={() => recordVerdict(mergeSuggestions[0], PersonMergeVerdict.Ignore)}
+        suggestion={mergeQueue[0]}
+        remaining={mergeQueue.length - 1}
+        busy={mergeBusy}
+        onAccept={() => acceptMergeSuggestion(mergeQueue[0])}
+        onReject={() => submitMergeVerdict(mergeQueue[0], PersonMergeVerdict.Different)}
+        onSkip={() => submitMergeVerdict(mergeQueue[0], PersonMergeVerdict.Later)}
+        onIgnore={() => submitMergeVerdict(mergeQueue[0], PersonMergeVerdict.Ignore)}
       />
-    {:else if splitSuggestions.length > 0}
+    {:else if !recognitionDisabled && splitQueue.length > 0}
       <MixedPersonBanner
-        suggestion={splitSuggestions[0]}
-        remaining={splitSuggestions.length - 1}
-        busy={splitSuggestionBusy}
-        onSplit={() => answerSplit(splitSuggestions[0], PersonSplitVerdict.Split)}
-        onSame={() => answerSplit(splitSuggestions[0], PersonSplitVerdict.Same)}
-        onSkip={() => answerSplit(splitSuggestions[0], PersonSplitVerdict.Later)}
+        suggestion={splitQueue[0]}
+        remaining={splitQueue.length - 1}
+        busy={splitBusy}
+        onSplit={() => submitSplitVerdict(splitQueue[0], PersonSplitVerdict.Split)}
+        onSame={() => submitSplitVerdict(splitQueue[0], PersonSplitVerdict.Same)}
+        onSkip={() => submitSplitVerdict(splitQueue[0], PersonSplitVerdict.Later)}
       />
     {/if}
-    {#if cards.length > 0}
-      <PeopleInfiniteScroll people={cards} hasNextPage={nextPage !== null} loadNextPage={() => void loadNextPage()}>
+
+    {#if displayedCards.length > 0}
+      <PeopleInfiniteScroll
+        people={displayedCards}
+        hasNextPage={upcomingPage !== null}
+        loadNextPage={() => void fetchNextPage()}
+      >
         {#snippet children({ person })}
           <PersonCard
             {person}
-            editing={editingId === person.id}
+            editing={renamingPersonId === person.id}
             onOpen={() => goto(Route.viewPerson(person, { previousRoute: Route.people() }))}
-            onStartRename={() => (editingId = person.id)}
-            onCommitRename={async (name) => {
-              editingId = undefined;
-              await onNameChangeSubmit(name, person);
+            onStartRename={() => (renamingPersonId = person.id)}
+            onCommitRename={async (nextName) => {
+              renamingPersonId = undefined;
+              await commitRename(nextName, person);
             }}
-            onCancelRename={() => (editingId = undefined)}
-            onToggleFavorite={() => handleToggleFavorite(person)}
-            onToggleHide={() => handleToggleHidden(person)}
-            onMerge={() => openDialog('merge', person)}
-            onSetBirthday={() => openDialog('birthday', person)}
-            {selecting}
-            selected={selecting && pickedIds.includes(person.id)}
-            onToggleSelect={(event) => togglePicked(person, event.shiftKey)}
+            onCancelRename={() => (renamingPersonId = undefined)}
+            onToggleFavorite={() => updatePersonFavorite(person, !person.isFavorite)}
+            onToggleHide={() => updatePersonHidden(person, !person.isHidden)}
+            onMerge={() => showPersonModal('merge', person)}
+            onSetBirthday={() => showPersonModal('birthday', person)}
+            selecting={selectionMode}
+            selected={selectionMode && checkedIds.includes(person.id)}
+            onToggleSelect={(event) => toggleCardSelection(person, event.shiftKey)}
           />
         {/snippet}
       </PeopleInfiniteScroll>
-    {:else if !nextPage && !serverFiltered && people.length === 0 && facesOff}
+    {:else if !upcomingPage && !hasServerSearch && peopleList.length === 0 && recognitionDisabled}
       <EmptyState
         icon={mdiAccountOffOutline}
         title={$t('frameleaf_people_faces_off_title')}
@@ -1063,55 +1038,59 @@
           ? { label: $t('frameleaf_people_faces_off_action'), href: commandCenterUrl('intelligence', 'faces') }
           : undefined}
       />
-    {:else if !nextPage && !serverFiltered && people.length === 0 && scanning}
+    {:else if !upcomingPage && !hasServerSearch && peopleList.length === 0 && isScanning}
       <EmptyState
         icon={mdiAccountSearchOutline}
-        title={waitingNotice.title}
-        message={waitingNotice.message}
-        action={waitingNotice.manage && canManageWork
+        title={scanStatusBanner.title}
+        message={scanStatusBanner.message}
+        action={scanStatusBanner.showQueueLink && canManageQueues
           ? { label: $t('frameleaf_activity_work_settings'), href: commandCenterUrl('processing', 'queues') }
           : undefined}
       />
-    {:else if !nextPage && chosenCategoriesEmpty}
-      <!-- the picked categories hold nobody shown; with members there, it is the name that matched nobody -->
+    {:else if !upcomingPage && noOneInChosenCategories}
       <EmptyState icon={mdiTagMultipleOutline} message={$t('frameleaf_person_categories_nobody')} />
-    {:else if !nextPage && search.trim()}
+    {:else if !upcomingPage && queryInput.trim()}
       <EmptyState icon={mdiAccountSearchOutline} message={$t('frameleaf_people_no_match')} />
-    {:else if !nextPage && hiddenCount > 0}
+    {:else if !upcomingPage && hiddenTotal > 0}
       <EmptyState icon={mdiEyeOffOutline} message={$t('frameleaf_people_everyone_hidden')} />
-    {:else if !nextPage}
-      <!-- FL-1412 (M13): face recognition is on and has found nobody yet. -->
+    {:else if !upcomingPage}
       <EmptyState
         icon={mdiAccountOutline}
         title={$t('frameleaf_people_empty_title')}
         message={$t('frameleaf_people_empty_description')}
       />
     {/if}
-    {#if selecting}
+
+    {#if selectionMode}
       <footer class="pl-select-bar" aria-label={$t('frameleaf_people_selection_label')}>
         <span class="pl-select-status" role="status" aria-live="polite">
-          {ticked.length > 0
-            ? $t('frameleaf_people_selected_count', { values: { count: ticked.length } })
+          {selectedCards.length > 0
+            ? $t('frameleaf_people_selected_count', { values: { count: selectedCards.length } })
             : $t('frameleaf_people_select_hint')}
         </span>
+
         <div class="pl-select-actions">
-          {#if shownUnnamed.length > 0}
+          {#if visibleUnnamedCards.length > 0}
             <FrameleafButton
-              disabled={hidingPicked}
-              onclick={() => (pickedIds = [...new Set([...pickedIds, ...shownUnnamed.map(({ id }) => id)])])}
+              disabled={bulkHiding}
+              onclick={() => {
+                checkedIds = [...new Set([...checkedIds, ...visibleUnnamedCards.map(({ id }) => id)])];
+              }}
             >
               <Icon icon={mdiAccountOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-              {$t('frameleaf_people_select_unnamed', { values: { count: shownUnnamed.length } })}
+              {$t('frameleaf_people_select_unnamed', { values: { count: visibleUnnamedCards.length } })}
             </FrameleafButton>
           {/if}
-          <FrameleafButton disabled={hidingPicked} onclick={stopSelecting}>{$t('cancel')}</FrameleafButton>
+
+          <FrameleafButton disabled={bulkHiding} onclick={exitSelectionMode}>{$t('cancel')}</FrameleafButton>
+
           <FrameleafButton
             variant="primary"
-            disabled={hideable.length === 0 || hidingPicked}
-            onclick={() => void hidePicked()}
+            disabled={cardsEligibleToHide.length === 0 || bulkHiding}
+            onclick={() => void hideSelectedPeople()}
           >
             <Icon icon={mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-            {$t('frameleaf_people_hide_selected', { values: { count: hideable.length } })}
+            {$t('frameleaf_people_hide_selected', { values: { count: cardsEligibleToHide.length } })}
           </FrameleafButton>
         </div>
       </footer>
@@ -1120,73 +1099,85 @@
 </UserPageLayout>
 
 <ManageCategoriesDialog
-  bind:open={editCategoriesOpen}
-  people={visible}
-  onSaved={(_, removed) => {
-    dropDeletedCategories(removed);
-    announce($t('frameleaf_person_categories_saved'));
+  bind:open={categoriesDialogOpen}
+  people={visiblePeople}
+  onSaved={(_, removedIds) => {
+    removeDeletedCategoryIds(removedIds);
+    notifyUser($t('frameleaf_person_categories_saved'));
   }}
-  onPartlySaved={dropDeletedCategories}
+  onPartlySaved={removeDeletedCategoryIds}
 />
 
-{#if dialog?.type === 'merge'}
+{#if activeModal?.type === 'merge'}
   <MergePeopleDialog
-    person={dialog.person}
-    bind:open={dialogOpen}
-    onMerged={async (target) => {
-      announceMerge(dialog!.person, target);
-      await reloadPeople();
+    person={activeModal.person}
+    bind:open={modalOpen}
+    onMerged={async (survivor) => {
+      showMergedToast(activeModal!.person, survivor);
+      await refreshPeople();
     }}
   />
-{:else if dialog?.type === 'birthday'}
+{:else if activeModal?.type === 'birthday'}
   <BirthdayDialog
-    person={dialog.person}
-    bind:open={dialogOpen}
+    person={activeModal.person}
+    bind:open={modalOpen}
     onSaved={(updated, hasDates) => {
-      replacePerson(updated);
-      announce(
+      applyPersonPatch(updated);
+      notifyUser(
         hasDates
-          ? $t('frameleaf_people_dates_saved_for', { values: { name: nameOf(updated) } })
-          : $t('frameleaf_people_dates_removed_for', { values: { name: nameOf(updated) } }),
+          ? $t('frameleaf_people_dates_saved_for', { values: { name: displayNameFor(updated) } })
+          : $t('frameleaf_people_dates_removed_for', { values: { name: displayNameFor(updated) } }),
       );
     }}
   />
 {/if}
 
 <style>
-  /* template/src/people.css `.pl-page`, `.pl-toolbar`; styles.css `.people-header`. */
+  .pl-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-3);
+    padding: 0 var(--fl-page-inline) 2.5rem;
+  }
+
+  .pl-page:has(.pl-select-bar) {
+    padding-bottom: 0;
+  }
+
   .pl-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3) var(--fl-space-5);
-    /* With the layout's own 8px, the prototype's 32px above the title. */
-    padding: var(--fl-space-6) 0;
-    /* With the page's 12px gap, 24px from the hairline to what follows. */
+    padding: calc(var(--fl-page-top) - var(--fl-space-2)) 0 var(--fl-space-6);
     margin-bottom: var(--fl-space-3);
     border-bottom: 1px solid var(--fl-border);
   }
+
   .pl-heading {
     min-width: 0;
   }
+
   .pl-heading h1 {
     margin: 0;
     color: var(--fl-text);
   }
+
   .pl-summary {
     margin: var(--fl-space-2) 0 0;
     color: var(--fl-muted);
-    /* One subtitle size under every discovery page title (the prototype's 13px). */
     font-size: var(--fl-font-callout);
     line-height: 1.6;
   }
+
   .pl-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-3) var(--fl-space-2);
   }
+
   .pl-toolbar input,
   .pl-toolbar select {
     min-height: var(--fl-control-height);
@@ -1196,24 +1187,28 @@
     color: var(--fl-text);
     font: var(--fl-type-body);
   }
+
   .pl-toolbar input {
     flex: 1;
     min-width: 12rem;
     max-width: 24rem;
     padding: var(--fl-space-2) var(--fl-space-3);
   }
+
   .pl-toolbar input::placeholder {
     color: var(--fl-muted);
   }
+
   .pl-toolbar select {
     padding: 0 var(--fl-space-3);
   }
+
   .pl-toolbar input:focus-visible,
   .pl-toolbar select:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
   }
-  /* FL-874: quick-wins.css `.qw-chips`, `.qw-dot`, `.qw-chip-count`. */
+
   .pl-categories {
     display: flex;
     flex-wrap: wrap;
@@ -1221,9 +1216,11 @@
     gap: var(--fl-space-2);
     margin-bottom: var(--fl-space-3);
   }
+
   .pl-categories :global(button) {
     gap: var(--fl-space-2);
   }
+
   .pl-dot {
     display: inline-block;
     flex: none;
@@ -1231,18 +1228,12 @@
     height: 10px;
     border-radius: 50%;
   }
+
   .pl-chip-count {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
-  .pl-page {
-    display: flex;
-    flex-direction: column;
-    gap: var(--fl-space-3);
-    /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
-    padding: 0 var(--fl-page-inline) 2.5rem;
-  }
-  /* FL-2141 (people.css `.pm-footer`): the selection bar stays at the foot of the window while the grid scrolls. */
+
   .pl-select-bar {
     position: sticky;
     bottom: 0;
@@ -1258,38 +1249,34 @@
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--fl-border);
   }
-  /* the bar sits on the window's edge: no page padding under it for cards to show through */
-  .pl-page:has(.pl-select-bar) {
-    padding-bottom: 0;
-  }
+
   .pl-select-status {
     color: var(--fl-muted);
   }
+
   .pl-select-actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--fl-space-2);
   }
+
   @media (max-width: 700px) {
-    /* people.css:1011-1016: the controls take the row under the title, the search field its own line. */
     .pl-header {
       padding: var(--fl-space-2) 0 var(--fl-space-4);
       margin-bottom: var(--fl-space-1);
     }
+
     .pl-heading h1 {
       font-size: var(--fl-font-title);
     }
+
     .pl-toolbar {
       width: 100%;
     }
+
     .pl-toolbar input {
       flex: 1 1 100%;
       max-width: none;
     }
-  }
-  /* FL-707 P1: one top padding above every library-side page heading (28px, 16px on phones);
-     the page area already adds 8px. */
-  .pl-header {
-    padding-top: calc(var(--fl-page-top) - var(--fl-space-2));
   }
 </style>

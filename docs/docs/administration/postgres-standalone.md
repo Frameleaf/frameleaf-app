@@ -1,34 +1,34 @@
 # Standalone PostgreSQL
 
-Frameleaf uses one PostgreSQL 19 database with pgvector 0.8.7 and HNSW indexes. The owned database image is `ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7`. Use the digest pinned in the Frameleaf release's Compose file and manifest for deployment. PostgreSQL 19 RC 1 is the current baseline; an image build or source review does not establish production readiness.
+Frameleaf stores all persistent state in a single PostgreSQL 19 instance equipped with `pgvector` 0.8.7 and HNSW vector indexes. The official image is `ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7`; always deploy using the exact digest pinned in your release's Compose file and manifest.
 
-The PostgreSQL image is public and supports AMD64 and ARM64. Pulling this image does not require a GitHub account or registry credentials.
+Both AMD64 and ARM64 manifests are published publicly, so pulling the image requires no GitHub account or container registry login.
 
-All Frameleaf content, configuration, jobs, import journals and shared coordination tables live in the canonical `public` schema. Every API and job worker must connect to this same database. There is no separate cache or queue service to configure. Do not attach an Immich database or an older PostgreSQL data directory to this installation; use the [offline import](./import-immich.md) to copy supported source content into a fresh destination.
+Application data, settings, job queues, import journals, and coordination tables reside in the canonical `public` schema, shared across all API and microservices workers with no external cache or broker required. Do not attach an Immich database or an older PostgreSQL data directory to this installation; use the [offline import](./import-immich.md) to copy supported source content into a fresh destination.
 
-## Requirements
+## External Database Prerequisites {#requirements}
 
-- PostgreSQL 19 and the pgvector 0.8.7 extension installed on the database server.
-- A dedicated database, normally named `frameleaf`, with permissions for the Frameleaf role to create and update the canonical schema.
-- The `vector` extension enabled in that database. Have the database administrator install it if the application role cannot create extensions.
-- Reliable access from every API and worker process, including PostgreSQL LISTEN/NOTIFY connections for Socket.IO broadcasts. Transaction-pooling proxies cannot substitute for the persistent listener connection.
-- A tested database and media backup, with PostgreSQL 19 `pg_dump` and `psql` clients.
+- PostgreSQL 19 with `pgvector` `0.8.7` available on the host.
+- A dedicated database (conventionally `frameleaf`) where the Frameleaf role can create and evolve objects in `public`.
+- The `vector` extension enabled inside that database (pre-created by a DBA if the application role lacks extension privileges).
+- Direct persistent connectivity from every API and worker process for PostgreSQL `LISTEN`/`NOTIFY` broadcasts used by Socket.IO. Transaction-mode poolers break persistent listeners and cannot sit in front of that connection.
+- Tested backups paired with PostgreSQL 19 `pg_dump` and `psql` client binaries.
 
-For an external database, set `DB_URL` to its connection URL or configure the `DB_HOSTNAME`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` and `DB_DATABASE_NAME` variables. Protect credentials in deployment secrets and do not place them in support logs. TLS options are part of the PostgreSQL connection URL; use the trust policy required by your database administrator.
+Point Frameleaf at a standalone server with either `DB_URL` or the individual variables `DB_HOSTNAME`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_DATABASE_NAME`. Keep credentials in deployment secrets rather than support bundles, and configure TLS verification parameters in the connection URL according to your DBA's policy.
 
-The release Compose file mounts the database parent directory at `/var/lib/postgresql`. The owned image writes its versioned cluster beneath that directory. A PostgreSQL 14/15/16/17/18 cluster is not a PostgreSQL 19 volume; changing an image tag is not a major-version migration.
+The official Compose file mounts the parent database volume at `/var/lib/postgresql`, beneath which the image initializes its versioned cluster directory. Clusters from PostgreSQL 14–18 cannot be mounted directly into PostgreSQL 19; changing image tags never performs a major-version upgrade.
 
-## Moving to a new PostgreSQL build
+## Migrating Between Incompatible PostgreSQL Builds {#moving-to-a-new-postgresql-build}
 
-Some releases change the PostgreSQL build in a way that cannot open the existing database folder, for example PostgreSQL 19 beta 4 to 19 RC 1. The new database refuses the old folder ("database files are incompatible with server"), so the database is copied across with a dump and restore into a new, empty folder. The old folder is kept as it is, so you can go back.
+Occasionally a release updates the PostgreSQL build to a format that cannot open an earlier cluster directory (producing _"database files are incompatible with server"_). Moving across such a boundary requires dumping from the running old cluster and restoring into a fresh empty directory while keeping the original folder untouched as a rollback copy.
 
-Frameleaf Manager does this for you when you update: it copies the database into a new folder beside the current one, checks every table, then starts the new release. If anything fails, it puts the previous release back on the old folder. Make sure the database drive has free space for a second copy of the database.
+Frameleaf Manager automates this migration during updates by copying data into a sibling folder, validating tables, and rolling back automatically if anything fails. Ensure sufficient free disk space exists for a temporary second copy of the database.
 
-Move by hand only when you update to a release whose `docker-compose.yml` names a different database image from the one you run now, for example `frameleaf-postgres:19rc1-…` instead of `19beta4-…`. If the new file still names your current image, keep your database folder and update normally: a restore with the same image only creates another copy that the next build still cannot open.
+Perform a manual migration only when a new release's `docker-compose.yml` references a different `frameleaf-postgres` image tag than your current installation. If the database image tag is unchanged, keep your existing cluster directory and upgrade normally.
 
-For a plain Docker Compose installation, run these commands in the folder with your `docker-compose.yml` and `.env`:
+For standard Docker Compose deployments, execute these steps inside your Compose directory:
 
-1. Keep a copy of `.env`. While Frameleaf is still running, keep the exact server and machine learning images it runs under local tags (this works for hardware-specific machine learning images too). Then stop Frameleaf, leaving the database running, and save a dump outside the database folder:
+1. Back up `.env`. Tag your currently running server and ML images locally so rollback remains possible, stop the application containers while leaving `database` up, and export a custom-format dump outside the database directory:
 
    ```bash
    docker tag "$(docker compose images -q frameleaf-server)" frameleaf-server:before-move
@@ -38,27 +38,27 @@ For a plain Docker Compose installation, run these commands in the folder with y
      docker compose down
    ```
 
-   Do not pass `-v` or `--volumes` to `down`. If the dump command fails, stop here: Frameleaf's database is unchanged, so start it again with `docker compose up -d`. Check that `frameleaf-move.dump` is not empty.
+   Never pass `-v` or `--volumes` to `docker compose down`. If `pg_dump` fails, stop immediately—your database is untouched and can be restarted with `docker compose up -d`. Confirm `frameleaf-move.dump` is non-empty before proceeding.
 
-2. Replace `docker-compose.yml` with the new release's file (keep a copy of the old one). In `.env`, point `DB_DATA_LOCATION` at a new, empty folder, for example `./postgres19rc1`. Leave the old folder untouched. Then run `docker compose config` and check two things under the `database` service: `image` is the new release's database image, and `volumes` mounts the new, empty folder. If an override file still names the old image or folder, keep a copy of that file, then update it before you continue.
+2. Save a copy of your old `docker-compose.yml`, replace it with the new release's file, and point `DB_DATA_LOCATION` in `.env` at a brand-new empty directory (leaving the previous folder intact). Inspect `docker compose config` to verify that the `database` service specifies the new image and mounts the empty folder, updating any Compose override files that pin old values.
 
-3. Start only the new database, wait until `docker compose ps database` shows it healthy, then restore the dump:
+3. Boot only the new database container, wait for it to pass its healthcheck, and load the dump:
 
    ```bash
    docker compose up -d --wait database
    docker compose exec -T database sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction --no-owner --no-acl' < frameleaf-move.dump
    ```
 
-4. If the restore fails, stop here and go back (below). If it succeeds, start Frameleaf with `docker compose up -d` and check your library.
+4. If `pg_restore` fails, follow the rollback steps below. Otherwise bring up the full stack with `docker compose up -d` and verify your library.
 
-To go back, run `docker compose down`, restore the old `docker-compose.yml`, the old `.env` (its `DB_DATA_LOCATION` and `FRAMELEAF_VERSION`) and any override file you changed, point the server and machine learning services at the `before-move` tags from step 1 (in an override file, or by editing the old `docker-compose.yml`), and run `docker compose up -d --pull never`. Going back after Frameleaf has run on the new database loses everything it changed since step 4: photos uploaded since then stay in the upload folder but are no longer in the library. So go back straight away, before anyone uploads or edits; once they have, do not go back, keep both folders and ask for help instead. Delete the old folder and the dump only once you are happy with the new release.
+**Rolling back:** Run `docker compose down`, restore your previous `docker-compose.yml`, `.env`, and any override files, reference the local `before-move` tags created in step 1, and start with `docker compose up -d --pull never`. Only roll back immediately before new uploads or edits occur—reverting after active writes discards database changes made on the new cluster. Keep the old directory and dump file until you have confirmed the upgraded installation is healthy.
 
-On Unraid or TrueNAS templates the steps are the same: stop the Frameleaf server and machine learning containers, save the dump by running the same `pg_dump` command with `docker exec -i` against the database container (for example `frameleaf-postgres`), then set that container's image to the new release's and its data folder to a new, empty folder. Start it, restore the dump with the same `pg_restore` command, and start Frameleaf.
+On Unraid or TrueNAS, apply the same sequence: stop the server and ML containers, run `pg_dump` via `docker exec -i` against the PostgreSQL container, update the PostgreSQL container image and point its data path at a new empty folder, start PostgreSQL, run `pg_restore`, and restart Frameleaf.
 
-## Schema ownership
+## Schema Ownership {#schema-ownership}
 
-Frameleaf creates its own baseline and records subsequent changes in `public.frameleaf_migrations`, with `public.frameleaf_migrations_lock` coordinating migration execution. Do not copy source migration rows, extension indexes or operational queues into this database. See [Database migrations](../developer/database-migrations.md).
+Frameleaf initializes its own canonical schema baseline and tracks applied changes in `public.frameleaf_migrations`, synchronized via `public.frameleaf_migrations_lock`. Never import foreign migration history tables, vector indexes, or transient queue tables directly into this database. See [Database migrations](../developer/database-migrations.md).
 
-## Backup and recovery
+## Backup and Recovery {#backup-and-recovery}
 
-Backups are plain SQL produced by `pg_dump` and compressed with gzip. Recovery uses `psql` against a stopped Frameleaf installation after the backup's canonical ledger has been checked. Keep media, settings and connector encryption keys together with the matching database recovery point. See [Backup and restore](./backup-and-restore.md).
+Database backups are gzip-compressed plain SQL dumps created with `pg_dump` and restored through `psql` while writers are stopped, after verifying `public.frameleaf_migrations`. Always retain matching media files, configuration, and encryption keys alongside each database snapshot—see [Backup and restore](./backup-and-restore.md).

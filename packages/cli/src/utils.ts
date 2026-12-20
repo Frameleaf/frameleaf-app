@@ -1,5 +1,5 @@
 import {
-  ApiKeyResponseDto,
+  type ApiKeyResponseDto,
   getMyApiKey,
   getMyUser,
   init,
@@ -23,109 +23,34 @@ export interface BaseOptions {
 
 export type AuthDto = { url: string; key: string };
 
-export const authenticate = async (options: BaseOptions): Promise<AuthDto> => {
-  const { configDirectory: configDir, url, key } = options;
+export interface CrawlOptions {
+  pathsToCrawl: string[];
+  recursive?: boolean;
+  includeHidden?: boolean;
+  exclusionPattern?: string;
+  extensions: string[];
+}
 
-  // provided in command
-  if (url && key) {
-    return connect(url, key);
-  }
+const AUTH_FILENAME = 'auth.yml';
+const AUTH_FILE_MODE = 0o600;
+const WELL_KNOWN_DISCOVERY_PATH = '.well-known/immich';
 
-  // fallback to auth file
-  const config = await readAuthFile(configDir);
-  const auth = await connect(config.url, config.key);
-  if (auth.url !== config.url) {
-    await writeAuthFile(configDir, auth);
-  }
-
-  return auth;
-};
+/** Reject redirects on authenticated API requests so `x-api-key` is never forwarded across origins. */
+const fetchWithoutRedirects: typeof fetch = (input, requestInit) => fetch(input, { ...requestInit, redirect: 'error' });
 
 export const s = (count: number) => (count === 1 ? '' : 's');
 
-/** Every permission a key holds; the server lists design permissions in their own field. */
-export const keyPermissions = (
-  key: Pick<ApiKeyResponseDto, 'permissions' | 'designPermissions' | 'mediaPermissions'>,
-): Permission[] => [
-  ...(key.permissions as string[] as Permission[]),
-  ...((key.designPermissions ?? []) as string[] as Permission[]),
-  ...((key.mediaPermissions ?? []) as string[] as Permission[]),
-];
+export const getAuthFilePath = (dir: string) => join(dir, AUTH_FILENAME);
 
-export const requirePermissions = async (permissions: Permission[]) => {
-  const granted = keyPermissions(await getMyApiKey());
-  if (granted.includes(Permission.All)) {
-    return;
-  }
-
-  const missing = permissions.filter((permission) => !granted.includes(permission));
-
-  if (missing.length > 0) {
-    const combined = missing.map((permission) => `"${permission}"`).join(', ');
-    console.log(
-      `Missing required permission${s(missing.length)}: ${combined}.
-Please make sure your API key has the correct permissions.`,
-    );
-    process.exit(1);
-  }
-};
-
-/**
- * The API endpoint `.well-known/immich` at `url` names, or null when there is none or it points at
- * another origin. The API key is sent to the endpoint and the endpoint is saved to `auth.yml`, so a
- * document that named a different host (a compromised proxy, a domain that changed hands) would hand
- * the key to a third party for good; only an endpoint on the origin the person typed is taken.
- */
-export const discoverEndpoint = async (url: string): Promise<string | undefined> => {
-  const wellKnownUrl = new URL('.well-known/immich', url);
-  let endpoint: URL;
-  let base = url;
+export const withError = async <T>(promise: Promise<T>): Promise<[Error, undefined] | [undefined, T]> => {
   try {
-    const response = await fetch(wellKnownUrl);
-    const wellKnown = (await response.json()) as { api: { endpoint: string } };
-    // API calls never follow redirects, so an http address that moves to https on the same host is
-    // adopted here; this request carries no key.
-    if (response.redirected) {
-      const [from, to] = [new URL(url), new URL(response.url)];
-      if (from.protocol === 'http:' && to.protocol === 'https:' && from.hostname === to.hostname) {
-        base = to.origin;
-      }
-    }
-    endpoint = new URL(wellKnown.api.endpoint, base);
-  } catch {
-    return;
+    return [undefined, await promise];
+  } catch (error: unknown) {
+    return [error as Error, undefined];
   }
-  if (endpoint.origin !== new URL(base).origin) {
-    console.warn(
-      `Ignoring the API endpoint ${endpoint.origin} that ${wellKnownUrl.origin}/.well-known/immich names: it is on a different origin`,
-    );
-    return;
-  }
-  return endpoint.href;
 };
 
-/** fetch keeps `x-api-key` across origins, so a followed redirect would hand the key to its target. */
-const fetchWithoutRedirects: typeof fetch = (input, requestInit) => fetch(input, { ...requestInit, redirect: 'error' });
-
-export const connect = async (url: string, key: string) => {
-  const endpoint = await discoverEndpoint(url);
-  if (endpoint && endpoint !== url) {
-    console.debug(`Discovered API at ${endpoint}`);
-  }
-  url = endpoint ?? url;
-
-  init({ baseUrl: url, apiKey: key, fetch: fetchWithoutRedirects });
-
-  const [error] = await withError(getMyUser());
-  if (error) {
-    logError(error, `Failed to connect to server ${url}`);
-    process.exit(1);
-  }
-
-  return { url, key };
-};
-
-export const logError = (error: unknown, message: string) => {
+export const logError = (error: unknown, message: string): void => {
   if (isHttpError(error)) {
     console.error(`${message}: ${error.status}`);
     console.error(JSON.stringify(error.data, undefined, 2));
@@ -139,23 +64,27 @@ export const logError = (error: unknown, message: string) => {
   }
 };
 
-export const getAuthFilePath = (dir: string) => join(dir, 'auth.yml');
-
-export const readAuthFile = async (dir: string) => {
+export const readAuthFile = async (dir: string): Promise<AuthDto> => {
   try {
-    const data = await readFile(getAuthFilePath(dir));
-    const auth: unknown = yaml.parse(data.toString());
-    if (!auth || typeof auth !== 'object' || Array.isArray(auth)) {
+    const raw = await readFile(getAuthFilePath(dir));
+    const parsed: unknown = yaml.parse(raw.toString());
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('Invalid authentication file');
     }
-    const values = auth as Record<string, unknown>;
-    const { url, key } = values.instanceUrl && values.apiKey ? { url: values.instanceUrl, key: values.apiKey } : values;
+
+    const record = parsed as Record<string, unknown>;
+    const hasLegacyFields = Boolean(record.instanceUrl && record.apiKey);
+    const url = hasLegacyFields ? record.instanceUrl : record.url;
+    const key = hasLegacyFields ? record.apiKey : record.key;
+
     if (typeof url !== 'string' || !url.trim() || typeof key !== 'string' || !key.trim()) {
       throw new Error('Invalid authentication file');
     }
+
     return { url, key };
-  } catch (error: Error | any) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+  } catch (error: unknown) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
       console.log('No auth file exists. Please login first.');
       process.exit(1);
     }
@@ -163,83 +92,241 @@ export const readAuthFile = async (dir: string) => {
   }
 };
 
-export const writeAuthFile = async (dir: string, auth: AuthDto) => {
-  const file = getAuthFilePath(dir);
-  await writeFile(file, yaml.stringify(auth), { mode: 0o600 });
-  // `mode` applies only when the file is created: an older, wider file would keep its permissions
-  await chmod(file, 0o600);
+export const writeAuthFile = async (dir: string, auth: AuthDto): Promise<void> => {
+  const targetPath = getAuthFilePath(dir);
+  await writeFile(targetPath, yaml.stringify(auth), { mode: AUTH_FILE_MODE });
+  // Enforce owner-only permissions even when overwriting a pre-existing file.
+  await chmod(targetPath, AUTH_FILE_MODE);
 };
 
-export const withError = async <T>(promise: Promise<T>): Promise<[Error, undefined] | [undefined, T]> => {
+/**
+ * Resolves the API endpoint advertised by `.well-known/immich` on the same origin.
+ * Cross-origin endpoints are rejected to prevent API key exfiltration.
+ */
+export const discoverEndpoint = async (url: string): Promise<string | undefined> => {
+  const discoveryUrl = new URL(WELL_KNOWN_DISCOVERY_PATH, url);
+  let baseUrl = url;
+  let resolvedEndpoint: URL;
+
   try {
-    const result = await promise;
-    return [undefined, result];
-  } catch (error: Error | any) {
-    return [error, undefined];
+    const response = await fetch(discoveryUrl);
+    const document = (await response.json()) as { api?: { endpoint?: string } };
+    if (!document?.api?.endpoint) {
+      return undefined;
+    }
+
+    if (response.redirected) {
+      const originUrl = new URL(url);
+      const finalUrl = new URL(response.url);
+      if (
+        originUrl.protocol === 'http:' &&
+        finalUrl.protocol === 'https:' &&
+        originUrl.hostname === finalUrl.hostname
+      ) {
+        baseUrl = finalUrl.origin;
+      }
+    }
+
+    resolvedEndpoint = new URL(document.api.endpoint, baseUrl);
+  } catch {
+    return undefined;
+  }
+
+  if (resolvedEndpoint.origin !== new URL(baseUrl).origin) {
+    console.warn(
+      `Ignoring the API endpoint ${resolvedEndpoint.origin} that ${discoveryUrl.origin}/${WELL_KNOWN_DISCOVERY_PATH} names: it is on a different origin`,
+    );
+    return undefined;
+  }
+
+  return resolvedEndpoint.href;
+};
+
+export const connect = async (url: string, key: string): Promise<AuthDto> => {
+  const discovered = await discoverEndpoint(url);
+  if (discovered && discovered !== url) {
+    console.debug(`Discovered API at ${discovered}`);
+  }
+  const effectiveUrl = discovered ?? url;
+
+  init({ baseUrl: effectiveUrl, apiKey: key, fetch: fetchWithoutRedirects });
+
+  const [error] = await withError(getMyUser());
+  if (error) {
+    logError(error, `Failed to connect to server ${effectiveUrl}`);
+    process.exit(1);
+  }
+
+  return { url: effectiveUrl, key };
+};
+
+export const authenticate = async (options: BaseOptions): Promise<AuthDto> => {
+  const { configDirectory, url, key } = options;
+
+  if (url && key) {
+    return connect(url, key);
+  }
+
+  const stored = await readAuthFile(configDirectory);
+  const authenticated = await connect(stored.url, stored.key);
+  if (authenticated.url !== stored.url) {
+    await writeAuthFile(configDirectory, authenticated);
+  }
+
+  return authenticated;
+};
+
+export const keyPermissions = (
+  key: Pick<ApiKeyResponseDto, 'permissions' | 'designPermissions' | 'mediaPermissions'>,
+): Permission[] => [
+  ...(key.permissions as string[] as Permission[]),
+  ...((key.designPermissions ?? []) as string[] as Permission[]),
+  ...((key.mediaPermissions ?? []) as string[] as Permission[]),
+];
+
+export const requirePermissions = async (permissions: Permission[]): Promise<void> => {
+  const granted = keyPermissions(await getMyApiKey());
+  if (granted.includes(Permission.All)) {
+    return;
+  }
+
+  const missing = permissions.filter((permission) => !granted.includes(permission));
+  if (missing.length > 0) {
+    const formatted = missing.map((permission) => `"${permission}"`).join(', ');
+    console.log(
+      `Missing required permission${s(missing.length)}: ${formatted}.\nPlease make sure your API key has the correct permissions.`,
+    );
+    process.exit(1);
   }
 };
 
-export interface CrawlOptions {
-  pathsToCrawl: string[];
-  recursive?: boolean;
-  includeHidden?: boolean;
-  exclusionPattern?: string;
-  extensions: string[];
-}
+const toPlatformGlobPath = (targetPath: string) =>
+  platform() === 'win32' ? convertPathToPattern(targetPath) : targetPath;
 
-const convertPathToPatternOnWin = (path: string) => {
-  return platform() === 'win32' ? convertPathToPattern(path) : path;
+/** Returns the literal directory prefix preceding the first glob metacharacter. */
+export const globBase = (pattern: string): string | undefined => {
+  const wildcardIndex = pattern.search(/[*?[\]{}()!]/);
+  if (wildcardIndex < 0) {
+    return undefined;
+  }
+
+  const literalPrefix = pattern.slice(0, wildcardIndex);
+  const slashIndex = Math.max(literalPrefix.lastIndexOf('/'), literalPrefix.lastIndexOf('\\'));
+  if (slashIndex < 0) {
+    return undefined;
+  }
+
+  const directory = literalPrefix.slice(0, slashIndex);
+  if (directory === '' || /^[A-Za-z]:$/.test(directory)) {
+    return literalPrefix.slice(0, slashIndex + 1);
+  }
+  return directory;
+};
+
+const isPathWithinRoot = (candidate: string, root: string): boolean =>
+  candidate === root || candidate.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+
+const filterFilesWithinRoots = async (files: string[], roots: string[]): Promise<string[]> => {
+  const resolvedRoots = new Map<string, string>();
+  for (const root of roots) {
+    try {
+      resolvedRoots.set(root, await realpath(root));
+    } catch {
+      // Unresolvable root cannot vouch for discovered files.
+    }
+  }
+  if (resolvedRoots.size === 0) {
+    return [];
+  }
+
+  const normalizedRoots: Array<{ nativeDeclared: string; real: string }> = [];
+  for (const [declared, real] of resolvedRoots) {
+    normalizedRoots.push({ nativeDeclared: resolve(declared), real });
+  }
+
+  const resolvedDirectories = new Map<string, string>();
+  const admitted: string[] = [];
+
+  for (const file of files) {
+    const nativeFile = resolve(file);
+    let deepestRoot: { nativeDeclared: string; real: string } | undefined;
+
+    for (const rootEntry of normalizedRoots) {
+      if (
+        isPathWithinRoot(nativeFile, rootEntry.nativeDeclared) &&
+        (!deepestRoot || rootEntry.nativeDeclared.length > deepestRoot.nativeDeclared.length)
+      ) {
+        deepestRoot = rootEntry;
+      }
+    }
+
+    if (!deepestRoot) {
+      continue;
+    }
+
+    const parentDir = dirname(nativeFile);
+    let realParent = resolvedDirectories.get(parentDir);
+    if (realParent === undefined) {
+      try {
+        realParent = await realpath(parentDir);
+      } catch {
+        realParent = '';
+      }
+      resolvedDirectories.set(parentDir, realParent);
+    }
+
+    if (realParent !== '' && isPathWithinRoot(realParent, deepestRoot.real)) {
+      admitted.push(file);
+    }
+  }
+
+  return admitted;
 };
 
 export const crawl = async (options: CrawlOptions): Promise<string[]> => {
-  const { extensions: extensionsWithPeriod, recursive, pathsToCrawl, exclusionPattern, includeHidden } = options;
-  const extensions = extensionsWithPeriod.map((extension) => extension.replace('.', ''));
-  // Preserve glob escapes while converting native Windows separators.
-  const ignorePattern =
-    platform() === 'win32' ? exclusionPattern?.replaceAll(/\\(?![!()+@[\]{}])/g, '/') : exclusionPattern;
-
+  const { extensions: rawExtensions, recursive, pathsToCrawl, exclusionPattern, includeHidden } = options;
   if (pathsToCrawl.length === 0) {
     return [];
   }
 
-  const patterns: string[] = [];
-  /** The folders behind `patterns`, as named (not glob-escaped), for the linked-folder check. */
-  const roots: string[] = [];
-  const crawledFiles: string[] = [];
+  const extensions = rawExtensions.map((ext) => ext.replace('.', ''));
+  const normalizedIgnore =
+    platform() === 'win32' ? exclusionPattern?.replaceAll(/\\(?![!()+@[\]{}])/g, '/') : exclusionPattern;
 
-  for await (const currentPath of pathsToCrawl) {
+  const directoryPatterns: string[] = [];
+  const crawlRoots: string[] = [];
+  const directFiles: string[] = [];
+
+  for (const entryPath of pathsToCrawl) {
     try {
-      const absolutePath = resolve(currentPath);
-      // lstat, not stat: a path named on the command line may itself be a link. A link to a file is
-      // uploaded through the link; a link to a folder was named on purpose, so it is crawled, but
-      // folders linked from inside a crawled folder are never entered (see `insideRoots` below).
-      const stats = await lstat(absolutePath);
-      if (stats.isFile()) {
-        crawledFiles.push(absolutePath);
-      } else if (stats.isSymbolicLink()) {
-        let target;
+      const absolutePath = resolve(entryPath);
+      const entryStat = await lstat(absolutePath);
+
+      if (entryStat.isFile()) {
+        directFiles.push(absolutePath);
+      } else if (entryStat.isSymbolicLink()) {
+        let targetStat;
         try {
-          target = await stat(absolutePath);
+          targetStat = await stat(absolutePath);
         } catch {
-          // a dangling link: uploaded (and reported) as a file
+          // Treat broken symlinks as direct files so upload reports them normally.
         }
-        if (target?.isDirectory()) {
-          patterns.push(convertPathToPatternOnWin(absolutePath));
-          roots.push(absolutePath);
+        if (targetStat?.isDirectory()) {
+          directoryPatterns.push(toPlatformGlobPath(absolutePath));
+          crawlRoots.push(absolutePath);
         } else {
-          crawledFiles.push(absolutePath);
+          directFiles.push(absolutePath);
         }
       } else {
-        patterns.push(convertPathToPatternOnWin(absolutePath));
-        roots.push(absolutePath);
+        directoryPatterns.push(toPlatformGlobPath(absolutePath));
+        crawlRoots.push(absolutePath);
       }
-    } catch (error: any) {
-      if (error.code === 'ENOENT') {
-        patterns.push(convertPathToPatternOnWin(currentPath));
-        // a wildcard pattern: its literal prefix is the folder the crawl may not leave through a link
-        const base = globBase(resolve(currentPath));
-        if (base) {
-          roots.push(base);
+    } catch (error: unknown) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        directoryPatterns.push(toPlatformGlobPath(entryPath));
+        const baseDir = globBase(resolve(entryPath));
+        if (baseDir) {
+          crawlRoots.push(baseDir);
         }
       } else {
         throw error;
@@ -247,199 +334,107 @@ export const crawl = async (options: CrawlOptions): Promise<string[]> => {
     }
   }
 
-  if (patterns.length === 0) {
-    return crawledFiles;
+  if (directoryPatterns.length === 0) {
+    return directFiles;
   }
 
-  const searchPatterns = patterns.map((pattern) => {
-    let escapedPattern = pattern.replaceAll("'", "[']").replaceAll('"', '["]').replaceAll('`', '[`]');
-    if (recursive) {
-      escapedPattern += '/**';
-    }
-    return `${escapedPattern}/*.{${extensions.join(',')}}`;
+  const globQueries = directoryPatterns.map((pattern) => {
+    const escaped = pattern.replaceAll("'", "[']").replaceAll('"', '["]').replaceAll('`', '[`]');
+    const prefix = recursive ? `${escaped}/**` : escaped;
+    return `${prefix}/*.{${extensions.join(',')}}`;
   });
 
-  const globbedFiles = await glob(searchPatterns, {
+  const discovered = await glob(globQueries, {
     absolute: true,
     caseSensitiveMatch: false,
     dot: includeHidden,
-    // without a pattern this would read `**/undefined` and skip any folder of that name
-    ignore: ignorePattern ? [`**/${ignorePattern}`] : [],
+    ignore: normalizedIgnore ? [`**/${normalizedIgnore}`] : [],
   });
-  const files = await insideRoots(globbedFiles, roots);
-  files.push(...crawledFiles);
-  return files.toSorted();
+
+  const safeFiles = await filterFilesWithinRoots(discovered, crawlRoots);
+  safeFiles.push(...directFiles);
+  return safeFiles.toSorted();
 };
 
-/**
- * The files among `files` that live under one of `roots` without passing through a linked folder.
- * A linked file is kept: it is uploaded through the link and `--delete` removes only the link. A
- * folder linked from inside a root leads elsewhere (a NAS share, another library), so the files
- * behind it are neither uploaded nor, with `--delete`, removed.
- */
-/**
- * The folder a glob pattern starts from: everything before its first wildcard, cut at a separator.
- * A filesystem root (`/` or `D:\\`) keeps its separator.
- */
-export const globBase = (pattern: string): string | undefined => {
-  const magic = pattern.search(/[*?[\]{}()!]/);
-  if (magic < 0) {
-    return undefined;
-  }
-  const literal = pattern.slice(0, magic);
-  const cut = Math.max(literal.lastIndexOf('/'), literal.lastIndexOf('\\'));
-  if (cut < 0) {
-    return undefined;
-  }
-  const folder = literal.slice(0, cut);
-  return folder === '' || /^[A-Za-z]:$/.test(folder) ? literal.slice(0, cut + 1) : folder;
-};
-
-/** Whether `path` is `root` or lies under it; a filesystem root already ends in a separator. */
-const isUnder = (path: string, root: string) =>
-  path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
-
-const insideRoots = async (files: string[], roots: string[]): Promise<string[]> => {
-  const realRoots = new Map<string, string>();
-  for (const root of roots) {
-    try {
-      realRoots.set(root, await realpath(root));
-    } catch {
-      // a glob pattern or a path that no longer exists: nothing to compare against
-    }
-  }
-  if (realRoots.size === 0) {
-    // no root could be resolved, so no globbed file can be checked against one
-    return [];
-  }
-  // '' marks a folder whose real path could not be resolved: such files are left out
-  const realFolders = new Map<string, string>();
-  const kept: string[] = [];
-  for (const file of files) {
-    const nativeFile = resolve(file);
-    // fast-glob reports forward-slash paths on Windows; compare native forms on every platform.
-    // The deepest root wins: a linked folder named on purpose inside another named root is crawled.
-    let root: string | undefined;
-    for (const candidate of realRoots.keys()) {
-      const nativeRoot = resolve(candidate);
-      if (isUnder(nativeFile, nativeRoot) && (!root || nativeRoot.length > resolve(root).length)) {
-        root = candidate;
-      }
-    }
-    if (!root) {
-      // every pattern has a root; a file none of them covers cannot be vouched for
-      continue;
-    }
-    const folder = dirname(nativeFile);
-    let real = realFolders.get(folder);
-    if (real === undefined) {
-      try {
-        real = await realpath(folder);
-      } catch {
-        real = '';
-      }
-      realFolders.set(folder, real);
-    }
-    const realRoot = realRoots.get(root)!;
-    if (real !== '' && isUnder(real, realRoot)) {
-      kept.push(file);
-    }
-  }
-  return kept;
-};
-
-export const sha1 = (filepath: string) => {
-  const hash = createHash('sha1');
-  return new Promise<string>((resolve, reject) => {
-    const rs = createReadStream(filepath);
-    rs.on('error', reject);
-    rs.on('data', (chunk) => hash.update(chunk));
-    rs.on('end', () => resolve(hash.digest('hex')));
+export const sha1 = (filepath: string): Promise<string> => {
+  const digest = createHash('sha1');
+  return new Promise<string>((resolvePromise, rejectPromise) => {
+    const stream = createReadStream(filepath);
+    stream.on('error', rejectPromise);
+    stream.on('data', (chunk) => digest.update(chunk));
+    stream.on('end', () => resolvePromise(digest.digest('hex')));
   });
 };
 
-/**
- * Compute the SHA-1 and SHA-256 digests of a file in a single read pass.
- *
- * The server stores SHA-256 for assets uploaded after the SHA-256 transition and
- * SHA-1 for legacy rows (see `asset.checksumAlgorithm`), and duplicate checks
- * compare the client-supplied digest byte-for-byte. Clients therefore have to
- * offer both digests to detect duplicates against either kind of row.
- */
-export const hashFile = (filepath: string) => {
-  const sha1Hash = createHash('sha1');
-  const sha256Hash = createHash('sha256');
-  return new Promise<{ sha1: string; sha256: string }>((resolve, reject) => {
-    const rs = createReadStream(filepath);
-    rs.on('error', reject);
-    rs.on('data', (chunk) => {
-      sha1Hash.update(chunk);
-      sha256Hash.update(chunk);
+/** Computes both SHA-1 and SHA-256 hex digests in a single file pass for duplicate detection. */
+export const hashFile = (filepath: string): Promise<{ sha1: string; sha256: string }> => {
+  const sha1Digest = createHash('sha1');
+  const sha256Digest = createHash('sha256');
+  return new Promise<{ sha1: string; sha256: string }>((resolvePromise, rejectPromise) => {
+    const stream = createReadStream(filepath);
+    stream.on('error', rejectPromise);
+    stream.on('data', (chunk) => {
+      sha1Digest.update(chunk);
+      sha256Digest.update(chunk);
     });
-    rs.on('end', () => resolve({ sha1: sha1Hash.digest('hex'), sha256: sha256Hash.digest('hex') }));
+    stream.on('end', () =>
+      resolvePromise({
+        sha1: sha1Digest.digest('hex'),
+        sha256: sha256Digest.digest('hex'),
+      }),
+    );
   });
 };
 
-// The server stores SHA-256 for all new uploads, so migration dedup/audit must match on SHA-256.
-export const sha256 = (filepath: string, encoding: 'hex' | 'base64' = 'base64') => {
-  const hash = createHash('sha256');
-  return new Promise<string>((resolve, reject) => {
-    const rs = createReadStream(filepath);
-    rs.on('error', reject);
-    rs.on('data', (chunk) => hash.update(chunk));
-    rs.on('end', () => resolve(hash.digest(encoding)));
+export const sha256 = (filepath: string, encoding: 'hex' | 'base64' = 'base64'): Promise<string> => {
+  const digest = createHash('sha256');
+  return new Promise<string>((resolvePromise, rejectPromise) => {
+    const stream = createReadStream(filepath);
+    stream.on('error', rejectPromise);
+    stream.on('data', (chunk) => digest.update(chunk));
+    stream.on('end', () => resolvePromise(digest.digest(encoding)));
   });
 };
 
-/**
- * Batches items and calls onBatch to process them
- * when the batch size is reached or the debounce time has passed.
- */
+/** Collects items and flushes them in batches once a count threshold or debounce delay is reached. */
 export class Batcher<T = unknown> {
-  private items: T[] = [];
+  private buffer: T[] = [];
   private readonly batchSize: number;
   private readonly debounceTimeMs?: number;
   private readonly onBatch: (items: T[]) => Promise<void>;
-  private debounceTimer?: NodeJS.Timeout;
+  private timer?: NodeJS.Timeout;
 
-  constructor({
-    batchSize,
-    debounceTimeMs,
-    onBatch,
-  }: {
-    batchSize: number;
-    debounceTimeMs?: number;
-    onBatch: (items: T[]) => Promise<void>;
-  }) {
-    this.batchSize = batchSize;
-    this.debounceTimeMs = debounceTimeMs;
-    this.onBatch = onBatch;
+  constructor(options: { batchSize: number; debounceTimeMs?: number; onBatch: (items: T[]) => Promise<void> }) {
+    this.batchSize = options.batchSize;
+    this.debounceTimeMs = options.debounceTimeMs;
+    this.onBatch = options.onBatch;
   }
 
-  add(item: T) {
-    this.items.push(item);
-    clearTimeout(this.debounceTimer);
-    this.debounceTimer = undefined;
-    if (this.items.length >= this.batchSize) {
-      this.dispatch();
+  add(item: T): void {
+    this.buffer.push(item);
+    clearTimeout(this.timer);
+    this.timer = undefined;
+
+    if (this.buffer.length >= this.batchSize) {
+      this.scheduleFlush();
     } else if (this.debounceTimeMs) {
-      this.debounceTimer = setTimeout(() => this.dispatch(), this.debounceTimeMs);
+      this.timer = setTimeout(() => this.scheduleFlush(), this.debounceTimeMs);
     }
-  }
-
-  private dispatch() {
-    void this.flush().catch((error) => console.error('Batch failed:', error));
   }
 
   async flush(): Promise<void> {
-    clearTimeout(this.debounceTimer);
-    this.debounceTimer = undefined;
-    if (this.items.length === 0) {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (this.buffer.length === 0) {
       return;
     }
 
-    const items = this.items;
-    this.items = [];
-    await this.onBatch(items);
+    const batch = this.buffer;
+    this.buffer = [];
+    await this.onBatch(batch);
+  }
+
+  private scheduleFlush(): void {
+    void this.flush().catch((error) => console.error('Batch failed:', error));
   }
 }

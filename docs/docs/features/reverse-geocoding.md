@@ -1,17 +1,21 @@
-# Reverse Geocoding
+---
+title: Reverse Geocoding
+---
 
-Frameleaf supports local [Reverse Geocoding](https://en.wikipedia.org/wiki/Reverse_geocoding) using data from the [GeoNames](https://www.geonames.org/) geographical database. This data is loaded into the Postgres database on each minor version upgrade, allowing all queries to be run on your own server.
+# Local Reverse Geocoding
 
-## Extraction
+Frameleaf resolves GPS coordinates to human-readable place names entirely on your own server via local [reverse geocoding](https://en.wikipedia.org/wiki/Reverse_geocoding) backed by [GeoNames](https://www.geonames.org/) data. The geographical dataset loads into PostgreSQL during minor-version upgrades so coordinate lookups never leave your network.
 
-During Exif Extraction, assets with latitudes and longitudes are reverse geocoded to determine their City, State, and Country.
+## Automatic location extraction
 
-## Place names you type
+Whenever metadata extraction processes a photo or video containing latitude and longitude coordinates, Frameleaf resolves and stores its City, State/region, and Country locally.
 
-In the viewer's information card, **Edit location** lets the owner of an item type its City, State or region and Country, next to its coordinates. A place name typed there is kept: reverse geocoding does not replace it when the metadata is read again. Emptying a field clears that name.
+## Manual place-name overrides
 
-Moving an item's pin without touching its place names hands naming back to reverse geocoding, which then names the new spot. An item's coordinates can be moved but not removed.
+From the viewer's info panel, an asset's owner can choose **Edit location** to enter a custom City, State or region, and Country alongside its coordinates. Manually entered place names are preserved across future metadata re-extractions; clearing a text field erases that override.
 
-## Usage
+Dragging the map pin without editing the text fields returns naming responsibility to automatic reverse geocoding for the new coordinates. Coordinates can be repositioned on the map, though existing GPS coordinates cannot be stripped outright from that panel.
 
-Data from a reverse geocode is displayed in the image details, and used in [Smart Search](/features/searching.md). Place names also appear in the **Places** filter when you search, so you can narrow results to a city, state or country.
+## Where resolved locations appear
+
+Resolved and custom place names display in the asset details card, power geographic queries in [Search](/features/searching.md), and populate the **Places** filter so you can slice your library by city, state, or country.

@@ -1,42 +1,37 @@
 <script lang="ts">
-  import { appOrigin, withBase } from '$lib/utils/base-path';
   import { afterNavigate, beforeNavigate, onNavigate } from '$app/navigation';
   import { navigating, page } from '$app/state';
+  import OnEvents from '$lib/components/OnEvents.svelte';
+  import PanelDock from '$lib/components/frameleaf/PanelDock.svelte';
+  import SessionLockShield from '$lib/components/frameleaf/SessionLockShield.svelte';
+  import SettingsSkeleton from '$lib/components/frameleaf/SettingsSkeleton.svelte';
   import { clearOAuthContinue } from '$lib/frameleaf/auth-session-preference';
+  import { installFrameleafKit } from '$lib/frameleaf/kit-bridge';
+  import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { heroNavigation, installHeroIntent, sectionCrossfade } from '$lib/frameleaf/motion';
+  import { installSearchShortcuts } from '$lib/frameleaf/search-shortcuts';
   import { sessionAccess, trackSessionModals } from '$lib/frameleaf/session-access.svelte';
   import { requestSessionLock, watchSessionLockOwner } from '$lib/frameleaf/session-lock';
-  import SessionLockShield from '$lib/components/frameleaf/SessionLockShield.svelte';
-  import PanelDock from '$lib/components/frameleaf/PanelDock.svelte';
-  import SettingsSkeleton from '$lib/components/frameleaf/SettingsSkeleton.svelte';
-  import ErrorLayout from './ErrorLayout.svelte';
-  import CustomStyles from './CustomStyles.svelte';
-  import SessionPrivacyGuard from './SessionPrivacyGuard.svelte';
-  import OnEvents from '$lib/components/OnEvents.svelte';
-  import NavigationLoadingBar from './NavigationLoadingBar.svelte';
-  import VersionAnnouncement from './VersionAnnouncement.svelte';
+  import { applyThemeColor } from '$lib/frameleaf/theme-color';
+  import { viewerZoomTransition } from '$lib/frameleaf/viewer-zoom';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { downloadManager } from '$lib/managers/download-manager.svelte';
-  import { uploadAssetsStore } from '$lib/stores/upload';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import ServerRestartingModal from '$lib/modals/ServerRestartingModal.svelte';
   import { Route } from '$lib/route';
   import { lang, locale } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
+  import { uploadAssetsStore } from '$lib/stores/upload';
   import {
     closeWebsocketConnection,
     openWebsocketConnection,
     websocketEvents,
     websocketStore,
   } from '$lib/stores/websocket';
+  import { appOrigin, withBase } from '$lib/utils/base-path';
   import { maintenanceShouldRedirect } from '$lib/utils/maintenance';
   import { reportAccessChange } from '$lib/utils/sw-messaging';
-  import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
-  import { installFrameleafKit } from '$lib/frameleaf/kit-bridge';
-  import { heroNavigation, installHeroIntent, sectionCrossfade } from '$lib/frameleaf/motion';
-  import { installSearchShortcuts } from '$lib/frameleaf/search-shortcuts';
-  import { applyThemeColor } from '$lib/frameleaf/theme-color';
-  import { viewerZoomTransition } from '$lib/frameleaf/viewer-zoom';
   import { getServerConfig } from '@frameleaf/sdk';
   import {
     modalManager,
@@ -52,337 +47,353 @@
   import { t } from 'svelte-i18n';
   import { get } from 'svelte/store';
   import '../app.css';
-  // The brand tokens, on the document root for every page (BRAND.md). After app.css so the
-  // shared layer order is already declared.
   import '$lib/frameleaf/tokens.css';
+  import CustomStyles from './CustomStyles.svelte';
+  import ErrorLayout from './ErrorLayout.svelte';
+  import NavigationLoadingBar from './NavigationLoadingBar.svelte';
+  import SessionPrivacyGuard from './SessionPrivacyGuard.svelte';
+  import VersionAnnouncement from './VersionAnnouncement.svelte';
 
+  const SETTINGS_ROUTE_ID = '/(user)/user-settings';
+
+  interface RootLayoutProps {
+    children?: Snippet;
+  }
+
+  let { children }: RootLayoutProps = $props();
+
+  const { isUploading } = uploadAssetsStore;
+  const { serverRestarting } = websocketStore;
+
+  let isNavigating = $state(false);
+  let transferPanelsReady = $state(false);
+
+  const isEnteringSettings = $derived(
+    navigating.to?.route.id === SETTINGS_ROUTE_ID && page.route.id !== SETTINGS_ROUTE_ID,
+  );
+
+  const documentTitle = $derived.by(() => {
+    const pageTitle = page.data.meta?.title;
+    return pageTitle && pageTitle !== 'Frameleaf' ? `${pageTitle} - Frameleaf` : 'Frameleaf';
+  });
+
+  const ogImageHref = $derived.by(() => {
+    const imageUrl = page.data.meta?.imageUrl;
+    if (!imageUrl) {
+      return undefined;
+    }
+    return new URL(imageUrl, serverConfigManager.value.externalDomain || appOrigin()).href;
+  });
+
+  // Wire global shell integrations on root boot.
   trackSessionModals(modalManager);
-  // FL-1595: images authorized under the old access are asked for again. The first user load can
-  // land before this listener exists, so a page load reports a change of its own.
   reportAccessChange();
   onLibraryAccessChange(reportAccessChange);
-  // An item shared with this person was un-shared or Locked by its owner, live (item-share service).
   websocketEvents.on('on_asset_hidden', reportAccessChange);
-  // The legacy kit takes the brand: Frameleaf toasts and the one confirmation dialog.
   installFrameleafKit();
+  eventManager.emit('AppInit');
 
-  // FL-35: a photo grows out of its thumbnail into the viewer and back (interactions.js viewerTransition).
-  // A card that opens a page travels into it (`data-fl-shared`, $lib/frameleaf/motion heroNavigation).
-  // Any other move between sections of the app crossfades instead of cutting (BRAND.md "Hero").
   onNavigate(
     (navigation) => viewerZoomTransition(navigation) ?? heroNavigation(navigation) ?? sectionCrossfade(navigation),
   );
 
-  // The browser chrome follows the app theme, not the OS colour scheme (App.jsx:2193-2203).
   $effect(() => applyThemeColor(themeManager.value === Theme.Dark ? 'dark' : 'light'));
 
-  interface Props {
-    children?: Snippet;
-  }
+  $effect(() => {
+    setLocale($locale);
+  });
 
   $effect(() => {
-    setTranslations({
-      cancel: $t('cancel'),
-      close: $t('close'),
-      confirm: $t('confirm'),
-      expand: $t('expand'),
-      collapse: $t('collapse'),
-      code_copy: $t('copy_to_clipboard'),
-      code_copied: $t('copied_to_clipboard'),
-      search_placeholder: $t('search'),
-      search_no_results: $t('no_results'),
-      prompt_default: $t('are_you_sure_to_do_this'),
-      show_password: $t('show_password'),
-      hide_password: $t('hide_password'),
-      dark_theme: themeManager.value === Theme.Dark ? $t('light_theme') : $t('dark_theme'),
-      open_menu: $t('open'),
-      command_palette_prompt_default: $t('command_palette_prompt'),
-      command_palette_to_select: $t('command_palette_to_select'),
-      command_palette_to_navigate: $t('command_palette_to_navigate'),
-      command_palette_to_close: $t('command_palette_to_close'),
-      command_palette_to_show_all: $t('command_palette_to_show_all'),
-      navigate_next: $t('next'),
-      navigate_previous: $t('previous'),
-      open_calendar: $t('open_calendar'),
-      toast_success_title: $t('success'),
-      toast_info_title: $t('info'),
-      toast_warning_title: $t('warning'),
-      toast_danger_title: $t('error'),
-      save: $t('save'),
-      supporter: $t('supporter'),
-    } satisfies UiTranslations);
+    const translate = $t;
+    const isDark = themeManager.value === Theme.Dark;
+
+    const uiStrings: UiTranslations = {
+      cancel: translate('cancel'),
+      close: translate('close'),
+      confirm: translate('confirm'),
+      expand: translate('expand'),
+      collapse: translate('collapse'),
+      code_copy: translate('copy_to_clipboard'),
+      code_copied: translate('copied_to_clipboard'),
+      search_placeholder: translate('search'),
+      search_no_results: translate('no_results'),
+      prompt_default: translate('are_you_sure_to_do_this'),
+      show_password: translate('show_password'),
+      hide_password: translate('hide_password'),
+      dark_theme: isDark ? translate('light_theme') : translate('dark_theme'),
+      open_menu: translate('open'),
+      command_palette_prompt_default: translate('command_palette_prompt'),
+      command_palette_to_select: translate('command_palette_to_select'),
+      command_palette_to_navigate: translate('command_palette_to_navigate'),
+      command_palette_to_close: translate('command_palette_to_close'),
+      command_palette_to_show_all: translate('command_palette_to_show_all'),
+      navigate_next: translate('next'),
+      navigate_previous: translate('previous'),
+      open_calendar: translate('open_calendar'),
+      toast_success_title: translate('success'),
+      toast_info_title: translate('info'),
+      toast_warning_title: translate('warning'),
+      toast_danger_title: translate('error'),
+      save: translate('save'),
+      supporter: translate('supporter'),
+    };
+    setTranslations(uiStrings);
+
+    const startAirplay = translate('media_chrome.start_airplay');
+    const stopAirplay = translate('media_chrome.stop_airplay');
+    const startCasting = translate('media_chrome.start_casting');
+    const stopCasting = translate('stop_casting');
+    const enterPip = translate('media_chrome.enter_picture_in_picture_mode');
+    const exitPip = translate('media_chrome.exit_picture_in_picture_mode');
+    const enterFullscreen = translate('media_chrome.enter_fullscreen_mode');
+    const exitFullscreen = translate('media_chrome.exit_fullscreen_mode');
+    const muteLabel = translate('media_chrome.mute');
+    const unmuteLabel = translate('media_chrome.unmute');
+    const playLabel = translate('play');
+    const pauseLabel = translate('pause');
+    const qualityLabel = translate('media_chrome.quality');
+    const settingsLabel = translate('settings');
 
     addTranslation($lang, {
-      'Start airplay': $t('media_chrome.start_airplay'),
-      'Stop airplay': $t('media_chrome.stop_airplay'),
-      Audio: $t('media_chrome.audio'),
-      'Start casting': $t('media_chrome.start_casting'),
-      'Stop casting': $t('stop_casting'),
-      'Enter picture in picture mode': $t('media_chrome.enter_picture_in_picture_mode'),
-      'Exit picture in picture mode': $t('media_chrome.exit_picture_in_picture_mode'),
-      'Seek backward': $t('media_chrome.seek_backward'),
-      'Seek forward': $t('media_chrome.seek_forward'),
-      'audio player': $t('media_chrome.audio_player'),
-      seek: $t('media_chrome.seek'),
-      'audio tracks': $t('media_chrome.audio_tracks'),
-      'chapter: {chapterName}': $t('media_chrome.chapter', { values: { chapterName: '{chapterName}' } }),
-      live: $t('media_chrome.live'),
-      'start airplay': $t('media_chrome.start_airplay'),
-      'stop airplay': $t('media_chrome.stop_airplay'),
-      'start casting': $t('media_chrome.start_casting'),
-      'stop casting': $t('stop_casting'),
-      'enter picture in picture mode': $t('media_chrome.enter_picture_in_picture_mode'),
-      'exit picture in picture mode': $t('media_chrome.exit_picture_in_picture_mode'),
-      'seek to live': $t('media_chrome.seek_to_live'),
-      'playing live': $t('media_chrome.playing_live'),
-      'seek back {seekOffset} seconds': $t('media_chrome.seek_back_seconds', {
+      'Start airplay': startAirplay,
+      'Stop airplay': stopAirplay,
+      'start airplay': startAirplay,
+      'stop airplay': stopAirplay,
+      Audio: translate('media_chrome.audio'),
+      'Start casting': startCasting,
+      'Stop casting': stopCasting,
+      'start casting': startCasting,
+      'stop casting': stopCasting,
+      'Enter picture in picture mode': enterPip,
+      'Exit picture in picture mode': exitPip,
+      'enter picture in picture mode': enterPip,
+      'exit picture in picture mode': exitPip,
+      'Seek backward': translate('media_chrome.seek_backward'),
+      'Seek forward': translate('media_chrome.seek_forward'),
+      'audio player': translate('media_chrome.audio_player'),
+      seek: translate('media_chrome.seek'),
+      'audio tracks': translate('media_chrome.audio_tracks'),
+      'chapter: {chapterName}': translate('media_chrome.chapter', { values: { chapterName: '{chapterName}' } }),
+      live: translate('media_chrome.live'),
+      'seek to live': translate('media_chrome.seek_to_live'),
+      'playing live': translate('media_chrome.playing_live'),
+      'seek back {seekOffset} seconds': translate('media_chrome.seek_back_seconds', {
         values: { seekOffset: '{seekOffset}' },
       }),
-      'seek forward {seekOffset} seconds': $t('media_chrome.seek_forward_seconds', {
+      'seek forward {seekOffset} seconds': translate('media_chrome.seek_forward_seconds', {
         values: { seekOffset: '{seekOffset}' },
       }),
-      'Encryption Error': $t('media_chrome.encryption_error'),
-      'The media is encrypted and there are no keys to decrypt it.': $t('media_chrome.encryption_error_description'),
-      Captions: $t('media_chrome.captions'),
-      'Enable captions': $t('media_chrome.enable_captions'),
-      'Disable captions': $t('media_chrome.disable_captions'),
-      'Enter fullscreen mode': $t('media_chrome.enter_fullscreen_mode'),
-      'Exit fullscreen mode': $t('media_chrome.exit_fullscreen_mode'),
-      Mute: $t('media_chrome.mute'),
-      Unmute: $t('media_chrome.unmute'),
-      Loop: $t('media_chrome.loop'),
-      Play: $t('play'),
-      Pause: $t('pause'),
-      'Playback rate': $t('media_chrome.playback_rate'),
-      'Playback rate {playbackRate}': $t('media_chrome.playback_rate_value', {
+      'Encryption Error': translate('media_chrome.encryption_error'),
+      'The media is encrypted and there are no keys to decrypt it.': translate(
+        'media_chrome.encryption_error_description',
+      ),
+      Captions: translate('media_chrome.captions'),
+      'Enable captions': translate('media_chrome.enable_captions'),
+      'Disable captions': translate('media_chrome.disable_captions'),
+      'Enter fullscreen mode': enterFullscreen,
+      'Exit fullscreen mode': exitFullscreen,
+      'enter fullscreen mode': enterFullscreen,
+      'exit fullscreen mode': exitFullscreen,
+      Mute: muteLabel,
+      Unmute: unmuteLabel,
+      mute: muteLabel,
+      unmute: unmuteLabel,
+      Loop: translate('media_chrome.loop'),
+      Play: playLabel,
+      Pause: pauseLabel,
+      play: playLabel,
+      pause: pauseLabel,
+      'Playback rate': translate('media_chrome.playback_rate'),
+      'Playback rate {playbackRate}': translate('media_chrome.playback_rate_value', {
         values: { playbackRate: '{playbackRate}' },
       }),
-      Quality: $t('media_chrome.quality'),
-      Settings: $t('settings'),
-      Auto: $t('media_chrome.auto'),
-      'video player': $t('media_chrome.video_player'),
-      volume: $t('media_chrome.volume'),
-      'closed captions': $t('media_chrome.closed_captions'),
-      'current playback rate': $t('media_chrome.playback_rate_current'),
-      'playback time': $t('media_chrome.playback_time'),
-      'media loading': $t('media_chrome.media_loading'),
-      settings: $t('settings'),
-      quality: $t('media_chrome.quality'),
-      play: $t('play'),
-      pause: $t('pause'),
-      mute: $t('media_chrome.mute'),
-      unmute: $t('media_chrome.unmute'),
-      Off: $t('media_chrome.captions_off'),
-      'enter fullscreen mode': $t('media_chrome.enter_fullscreen_mode'),
-      'exit fullscreen mode': $t('media_chrome.exit_fullscreen_mode'),
-      'Network Error': $t('media_chrome.network_error'),
-      'Decode Error': $t('media_chrome.decode_error'),
-      'Source Not Supported': $t('media_chrome.not_supported_error'),
-      'A network error caused the media download to fail.': $t('media_chrome.network_error_description'),
+      Quality: qualityLabel,
+      quality: qualityLabel,
+      Settings: settingsLabel,
+      settings: settingsLabel,
+      Auto: translate('media_chrome.auto'),
+      'video player': translate('media_chrome.video_player'),
+      volume: translate('media_chrome.volume'),
+      'closed captions': translate('media_chrome.closed_captions'),
+      'current playback rate': translate('media_chrome.playback_rate_current'),
+      'playback time': translate('media_chrome.playback_time'),
+      'media loading': translate('media_chrome.media_loading'),
+      Off: translate('media_chrome.captions_off'),
+      'Network Error': translate('media_chrome.network_error'),
+      'Decode Error': translate('media_chrome.decode_error'),
+      'Source Not Supported': translate('media_chrome.not_supported_error'),
+      'A network error caused the media download to fail.': translate('media_chrome.network_error_description'),
       'A media error caused playback to be aborted. The media could be corrupt or your browser does not support this format.':
-        $t('media_chrome.media_error_description'),
-      'An unsupported error occurred. The server or network failed, or your browser does not support this format.': $t(
-        'media_chrome.unsupported_error_description',
-      ),
-      hour: $t('hour'),
-      hours: $t('hours'),
-      minute: $t('minute'),
-      minutes: $t('minutes'),
-      second: $t('media_chrome.second'),
-      seconds: $t('media_chrome.seconds'),
-      '{time} remaining': $t('media_chrome.time_value_remaining', { values: { time: '{time}' } }),
-      '{currentTime} of {totalTime}': $t('media_chrome.time_value_of_total_time', {
+        translate('media_chrome.media_error_description'),
+      'An unsupported error occurred. The server or network failed, or your browser does not support this format.':
+        translate('media_chrome.unsupported_error_description'),
+      hour: translate('hour'),
+      hours: translate('hours'),
+      minute: translate('minute'),
+      minutes: translate('minutes'),
+      second: translate('media_chrome.second'),
+      seconds: translate('media_chrome.seconds'),
+      '{time} remaining': translate('media_chrome.time_value_remaining', { values: { time: '{time}' } }),
+      '{currentTime} of {totalTime}': translate('media_chrome.time_value_of_total_time', {
         values: { currentTime: '{currentTime}', totalTime: '{totalTime}' },
       }),
-      'video not loaded, unknown time.': $t('media_chrome.video_not_loaded_unknown_time'),
+      'video not loaded, unknown time.': translate('media_chrome.video_not_loaded_unknown_time'),
     });
   });
 
-  $effect(() => setLocale($locale));
-
-  let { children }: Props = $props();
-
-  let showNavigationLoadingBar = $state(false);
-
-  // FL-1799: the transfer panels are not part of the first load. Their code is fetched once the page
-  // is idle (or at the first upload or download, if that comes sooner), so it arrives from the same
-  // release as the rest of the page long before it is needed, then they stay mounted as before.
-  const { isUploading } = uploadAssetsStore;
-  let panelsWanted = $state(false);
+  // Load transfer panels eagerly when an active transfer starts, or defer until browser idle.
   $effect(() => {
-    panelsWanted ||= $isUploading || downloadManager.isDownloading;
-  });
-  onMount(() => {
-    const want = () => (panelsWanted = true);
-    if ('requestIdleCallback' in globalThis) {
-      const id = requestIdleCallback(want, { timeout: 5000 });
-      return () => cancelIdleCallback(id);
+    if ($isUploading || downloadManager.isDownloading) {
+      transferPanelsReady = true;
     }
-    const timer = setTimeout(want, 2000);
-    return () => clearTimeout(timer);
   });
-  // Settings waits for its settings before it draws: its shape shows meanwhile (approved design, 2026-11-04).
-  const SETTINGS_ROUTE = '/(user)/user-settings';
-  const openingSettings = $derived(navigating.to?.route.id === SETTINGS_ROUTE && page.route.id !== SETTINGS_ROUTE);
 
-  // FL-1437: an account that never chose a language for its emails takes the one the app is shown in.
-  // Background work, so it is loaded after the page rather than with it.
+  // Sync preferred notification language once authenticated.
   $effect(() => {
-    if (authManager.authenticated) {
-      const language = $lang;
-      void import('$lib/frameleaf/notification-language').then(({ adoptNotificationLanguage }) =>
-        adoptNotificationLanguage(language),
-      );
-    }
-  });
-
-  onMount(() => {
-    const element = document.querySelector('#stencil');
-    element?.remove();
-    // FL-83: the root owns lock retries even when a PIN route or dialog has unmounted.
-    sessionAccess.retryLock = requestSessionLock;
-    const stopWatchingLockOwner = watchSessionLockOwner();
-    // Only a signed-in session has anything to lock; a signed-out tab keeps the flag until the next
-    // sign-in or sign-out drops it.
-    if (sessionAccess.lockPending && authManager.authenticated) {
-      void requestSessionLock();
-    }
-    // Ctrl/Cmd+K and "/" open Frameleaf search, never the upstream command palette.
-    const removeSearchShortcuts = installSearchShortcuts();
-    // The press that starts a card-to-page Hero transition.
-    const removeHeroIntent = installHeroIntent();
-    return () => {
-      removeHeroIntent();
-      sessionAccess.retryLock = undefined;
-      stopWatchingLockOwner();
-      removeSearchShortcuts?.();
-    };
-  });
-
-  eventManager.emit('AppInit');
-
-  beforeNavigate(({ from, to }) => {
-    if (sidebarStore.isOpen) {
-      sidebarStore.reset();
-    }
-
-    const fromRouteId = from?.route?.id;
-    const toRouteId = to?.route?.id;
-    const sameRouteTransition = fromRouteId && toRouteId && fromRouteId === toRouteId;
-
-    if (sameRouteTransition) {
+    if (!authManager.authenticated) {
       return;
     }
-
-    eventManager.emit('AppNavigate');
-
-    showNavigationLoadingBar = true;
+    const activeLang = $lang;
+    void import('$lib/frameleaf/notification-language').then(({ adoptNotificationLanguage }) =>
+      adoptNotificationLanguage(activeLang),
+    );
   });
 
-  afterNavigate(({ to }) => {
-    showNavigationLoadingBar = false;
-    // FL-80: an OAuth sign-in's continue address is used up once the tab has left the login page
-    // (see `onSuccess` in auth/login/+page.svelte)
-    if (to?.route.id && to.route.id !== '/auth/login') {
-      clearOAuthContinue();
-    }
-  });
-
-  const { serverRestarting } = websocketStore;
-
+  // Keep websocket connection aligned with auth, restart, and maintenance route state.
   $effect.pre(() => {
-    if (authManager.authenticated || $serverRestarting || page.url.pathname.startsWith(Route.maintenanceMode())) {
+    const needsSocket =
+      authManager.authenticated || Boolean($serverRestarting) || page.url.pathname.startsWith(Route.maintenanceMode());
+    if (needsSocket) {
       openWebsocketConnection();
     } else {
       closeWebsocketConnection();
     }
   });
 
-  serverRestarting.subscribe((isRestarting) => {
-    if (!isRestarting) {
+  // Present server restart dialog outside the maintenance route when maintenance transitions.
+  $effect(() => {
+    const restartState = $serverRestarting;
+    if (!restartState) {
       return;
     }
-
-    // FL-80 M-4: the maintenance page shows its own "Maintenance is finished" state with "Open Frameleaf".
     if (
-      maintenanceShouldRedirect(isRestarting.isMaintenanceMode, location) &&
+      maintenanceShouldRedirect(restartState.isMaintenanceMode, location) &&
       !location.pathname.startsWith(Route.maintenanceMode())
     ) {
       modalManager.show(ServerRestartingModal, {}).catch((error) => console.error('Error [ServerRestartBox]:', error));
     }
   });
 
-  const onWebsocketConnect = async () => {
-    // The maintenance page owns its finished state and explicit return action.
+  onMount(() => {
+    document.querySelector('#stencil')?.remove();
+
+    sessionAccess.retryLock = requestSessionLock;
+    const stopOwnerWatch = watchSessionLockOwner();
+    if (sessionAccess.lockPending && authManager.authenticated) {
+      void requestSessionLock();
+    }
+
+    const teardownShortcuts = installSearchShortcuts();
+    const teardownHeroIntent = installHeroIntent();
+
+    const markPanelsReady = () => {
+      transferPanelsReady = true;
+    };
+    let cancelIdleLoad: () => void;
+    if ('requestIdleCallback' in globalThis) {
+      const idleHandle = requestIdleCallback(markPanelsReady, { timeout: 5000 });
+      cancelIdleLoad = () => cancelIdleCallback(idleHandle);
+    } else {
+      const timerHandle = setTimeout(markPanelsReady, 2000);
+      cancelIdleLoad = () => clearTimeout(timerHandle);
+    }
+
+    return () => {
+      cancelIdleLoad();
+      teardownHeroIntent();
+      sessionAccess.retryLock = undefined;
+      stopOwnerWatch();
+      teardownShortcuts?.();
+    };
+  });
+
+  beforeNavigate(({ from, to }) => {
+    if (sidebarStore.isOpen) {
+      sidebarStore.reset();
+    }
+
+    const sourceId = from?.route?.id;
+    const targetId = to?.route?.id;
+    if (sourceId && targetId && sourceId === targetId) {
+      return;
+    }
+
+    eventManager.emit('AppNavigate');
+    isNavigating = true;
+  });
+
+  afterNavigate(({ to }) => {
+    isNavigating = false;
+    if (to?.route.id && to.route.id !== '/auth/login') {
+      clearOAuthContinue();
+    }
+  });
+
+  const handleWebsocketConnect = async () => {
     if (location.pathname.startsWith(Route.maintenanceMode())) {
       return;
     }
-    const isRestarting = get(serverRestarting);
-    if (isRestarting && maintenanceShouldRedirect(isRestarting.isMaintenanceMode, location)) {
-      const { maintenanceMode } = await getServerConfig();
-      if (maintenanceMode === isRestarting.isMaintenanceMode) {
-        location.reload();
-      }
+    const restartState = get(serverRestarting);
+    if (!restartState || !maintenanceShouldRedirect(restartState.isMaintenanceMode, location)) {
+      return;
+    }
+    const { maintenanceMode } = await getServerConfig();
+    if (maintenanceMode === restartState.isMaintenanceMode) {
+      location.reload();
     }
   };
 </script>
 
-<OnEvents {onWebsocketConnect} />
-
+<OnEvents onWebsocketConnect={handleWebsocketConnect} />
 <CustomStyles pathname={page.url.pathname} />
-
 <VersionAnnouncement />
 
 <svelte:head>
-  <title
-    >{page.data.meta?.title && page.data.meta.title !== 'Frameleaf'
-      ? `${page.data.meta.title} - Frameleaf`
-      : 'Frameleaf'}</title
-  >
+  <title>{documentTitle}</title>
   <link rel="manifest" href={withBase('/manifest.json')} crossorigin="use-credentials" />
 
   {#if page.data.meta}
     <meta name="description" content={page.data.meta.description} />
-
-    <!-- Facebook Meta Tags -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content={page.data.meta.title} />
     <meta property="og:description" content={page.data.meta.description} />
-    {#if page.data.meta.imageUrl}
-      <meta
-        property="og:image"
-        content={new URL(page.data.meta.imageUrl, serverConfigManager.value.externalDomain || appOrigin()).href}
-      />
+    {#if ogImageHref}
+      <meta property="og:image" content={ogImageHref} />
     {/if}
   {/if}
 </svelte:head>
 
-<!-- FL-34: nothing (panels included) renders until the session's elevated access is verified -->
-<!-- FL-83: a pending local lock (persisted across reloads) keeps everything behind the root shield -->
 <TooltipProvider>
   <SessionLockShield active={sessionAccess.lockPending && authManager.authenticated}>
     <SessionPrivacyGuard>
       {#if page.data.error}
-        <ErrorLayout error={page.data.error}></ErrorLayout>
+        <ErrorLayout error={page.data.error} />
       {:else}
         {@render children?.()}
       {/if}
 
-      {#if showNavigationLoadingBar}
+      {#if isNavigating}
         <NavigationLoadingBar />
       {/if}
-      {#if openingSettings}
+      {#if isEnteringSettings}
         <SettingsSkeleton />
       {/if}
 
-      <!-- App.jsx PanelDock: uploads above downloads. -->
       <PanelDock>
-        {#if panelsWanted}
+        {#if transferPanelsReady}
           {#await import('$lib/components/frameleaf/UploadPanel.svelte') then { default: UploadPanel }}
             <UploadPanel />
           {/await}
-        {/if}
-        {#if panelsWanted}
           {#await import('$lib/components/frameleaf/DownloadPanel.svelte') then { default: DownloadPanel }}
             <DownloadPanel />
           {/await}

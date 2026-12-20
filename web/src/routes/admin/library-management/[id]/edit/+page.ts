@@ -3,8 +3,10 @@ import { Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import type { PageLoad } from './$types';
 
-/** The edit address (FL-78) opens the library with its edit form showing. */
-export const load = (async ({ params, url }) => {
+const TEMPORARY_REDIRECT = 307;
+
+export const load: PageLoad = async ({ params, url }) => {
   await authenticate(url, { admin: true });
-  redirect(307, Route.editLibrary({ id: params.id }));
-}) satisfies PageLoad;
+  const destination = Route.editLibrary({ id: params.id });
+  redirect(TEMPORARY_REDIRECT, destination);
+};

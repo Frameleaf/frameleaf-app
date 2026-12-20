@@ -1,7 +1,10 @@
+"""Abstract inference model lifecycle: staging, Hub acquisition, thread-safe loading, and sessions."""
+
 from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from pathlib import Path
 from shutil import rmtree
 from threading import Lock
@@ -15,61 +18,60 @@ from huggingface_hub.errors import (
     RevisionNotFoundError,
 )
 
+from frameleaf_ml.config import clean_name, log, model_source_token, model_source_url, settings
+from frameleaf_ml.schemas import ModelFormat, ModelIdentity, ModelSession, ModelTask, ModelType
 from frameleaf_ml.sessions.ort import OrtSession
 
-from ..config import clean_name, log, model_source_token, model_source_url, settings
-from ..schemas import ModelFormat, ModelIdentity, ModelSession, ModelTask, ModelType
-
-# Organisation on the model source that holds the Frameleaf model repositories.
 MODEL_SOURCE_ORG = "frameleaf"
-
-# Status codes a Hub-compatible source returns for a repository it does not serve.
-_MISSING_MODEL_STATUSES = {401, 403, 404, 410}
+_UNAVAILABLE_HTTP_STATUSES = frozenset({401, 403, 404, 410})
+_AUTH_REFUSED_STATUSES = frozenset({401, 403})
+_DOWNLOAD_COOLDOWN_SECONDS = 30.0
+_LEGACY_EXPORT_IGNORES = ["*.armnn", "*.rknn"]
+_SELF_VERIFIED_TASKS = frozenset({ModelTask.SEMANTIC_MASK, ModelTask.SUBJECT_MATTE})
 
 
 class ModelUnavailableError(RuntimeError):
-    """The configured model source does not serve the requested model."""
+    """Raised when the configured model source does not serve the requested artifact."""
 
 
 class ModelDownloadError(ModelUnavailableError):
-    """A download the model source or this machine could not finish for now; what arrived is kept."""
+    """Raised on transient download failures; partial files remain on disk for resume."""
 
 
 class ModelRuntimeUnavailable(ImportError):
-    """This container lacks a library the model needs, so it can never run the model here.
+    """Raised immediately when an optional runtime dependency is absent from this environment."""
 
-    The CPU image ships no OpenVINO GenAI, for example. Unlike a load failure it is not retried:
-    the request is refused at once with ``model_runtime_unavailable`` so the server moves on to its
-    fallback model without anything being downloaded or loaded.
-    """
+
+def _cause_chain(error: BaseException) -> Iterator[BaseException]:
+    current: BaseException | None = error
+    while current is not None:
+        yield current
+        current = current.__cause__
 
 
 def _is_missing_model(error: BaseException) -> bool:
-    current: BaseException | None = error
-    while current is not None:
-        if isinstance(current, (RepositoryNotFoundError, RevisionNotFoundError, RemoteEntryNotFoundError)):
+    for cause in _cause_chain(error):
+        if isinstance(cause, (RepositoryNotFoundError, RevisionNotFoundError, RemoteEntryNotFoundError)):
             return True
-        if isinstance(current, HfHubHTTPError) and current.response.status_code in _MISSING_MODEL_STATUSES:
+        if isinstance(cause, HfHubHTTPError) and cause.response.status_code in _UNAVAILABLE_HTTP_STATUSES:
             return True
-        current = current.__cause__
     return False
 
 
 def _refused_credentials(error: BaseException) -> bool:
-    current: BaseException | None = error
-    while current is not None:
-        if isinstance(current, HfHubHTTPError) and current.response.status_code in (401, 403):
-            return True
-        current = current.__cause__
-    return False
+    return any(
+        isinstance(cause, HfHubHTTPError) and cause.response.status_code in _AUTH_REFUSED_STATUSES
+        for cause in _cause_chain(error)
+    )
 
 
 class InferenceModel(ABC):
+    """Base contract for cached Frameleaf ML models."""
+
     depends: ClassVar[list[ModelIdentity]]
     identity: ClassVar[ModelIdentity]
-    downloadable: ClassVar[bool] = True  # provisioned snapshots are not: nothing here writes or clears them
-    threads: ClassVar[int] = 2  # how many threads one run takes for CPU inference
-    # FL-984: the height and width every input image is resized to, if fixed (an NPU compiles one shape).
+    downloadable: ClassVar[bool] = True
+    threads: ClassVar[int] = 2
     static_input_hw: ClassVar[int | None] = None
 
     def __init__(
@@ -80,11 +82,11 @@ class InferenceModel(ABC):
         session: ModelSession | None = None,
         **model_kwargs: Any,
     ) -> None:
+        self._load_lock = Lock()
         self.loaded = session is not None
         self.load_attempts = 0
         self.load_retry_at: float | None = None
         self.completed_at: float | None = None
-        self._load_lock = Lock()
         self.model_name = clean_name(model_name)
         self.cache_dir = Path(cache_dir) if cache_dir is not None else self._cache_dir_default
         self.model_format = model_format if model_format is not None else self._model_format_default
@@ -95,23 +97,19 @@ class InferenceModel(ABC):
         if not settings.model_downloads:
             from frameleaf_ml.staging import verify_staged
 
-            # Semantic masks and subject mattes have their own pinned, offline snapshot verifier.
-            if self.model_task not in (ModelTask.SEMANTIC_MASK, ModelTask.SUBJECT_MATTE):
+            if self.model_task not in _SELF_VERIFIED_TASKS:
                 verify_staged(self.cache_dir)
             if not self.cached:
                 raise ModelUnavailableError("Model is not staged; stop inference and run the model-staging command")
             return
+
         if self.partial or not self.cached:
-            model_type = self.model_type.replace("-", " ")
-            log.info(f"Downloading {model_type} model '{self.model_name}' to {self.model_path}. This may take a while.")
+            label = self.model_type.replace("-", " ")
+            log.info(f"Downloading {label} model '{self.model_name}' to {self.model_path}. This may take a while.")
             self.download_missing(mark=True)
 
     def download_missing(self, *, mark: bool = False) -> None:
-        """Download the files the model's folder does not have yet; finished ones are kept.
-
-        With `mark` the folder counts as unfinished until this succeeds. A folder that may well be complete
-        (one that only would not load) is not marked: it must stay usable when the model source is out of reach.
-        """
+        """Fetch missing files into `cache_dir` without discarding completed files."""
         try:
             if mark:
                 self._partial_mark.parent.mkdir(parents=True, exist_ok=True)
@@ -122,22 +120,20 @@ class InferenceModel(ABC):
         except Exception as error:
             message = f"Model '{self.model_name}' could not be downloaded for now: {error}"
             log.warning(message, exc_info=error)
-            self.load_retry_at = time.monotonic() + 30.0
+            self.load_retry_at = time.monotonic() + _DOWNLOAD_COOLDOWN_SECONDS
             raise ModelDownloadError(message) from error
         self._partial_mark.unlink(missing_ok=True)
 
     @property
     def partial(self) -> bool:
-        """A download into this model's folder has started and not finished."""
         return self._partial_mark.exists()
 
     @property
     def _partial_mark(self) -> Path:
-        # Beside the folder: the Hub client takes any non-empty folder for the model when it is offline.
         return self.cache_dir.with_name(f".{self.cache_dir.name}.{self.model_type.value}.partial")
 
     def load(self, *, allow_download: bool = True) -> None:
-        with self._load_lock:  # two requests may arrive for a model neither has loaded
+        with self._load_lock:
             if self.loaded:
                 return
             if allow_download and self.load_retry_at is not None and time.monotonic() < self.load_retry_at:
@@ -148,8 +144,9 @@ class InferenceModel(ABC):
                 self.download()
             elif not self.cached:
                 raise ModelUnavailableError("Verified model cache is unavailable")
-            attempt = f"Attempt #{self.load_attempts} to load" if self.load_attempts > 1 else "Loading"
-            log.info(f"{attempt} {self.model_type.replace('-', ' ')} model '{self.model_name}' to memory")
+
+            prefix = f"Attempt #{self.load_attempts} to load" if self.load_attempts > 1 else "Loading"
+            log.info(f"{prefix} {self.model_type.replace('-', ' ')} model '{self.model_name}' to memory")
             self.session = self._load()
             self.loaded = True
 
@@ -162,7 +159,6 @@ class InferenceModel(ABC):
                 self.load_retry_at = None
 
     def missing_runtime(self) -> str | None:
-        """Why this container can never run the model (a library it needs is not installed), else None."""
         return None
 
     def predict(self, *inputs: Any, **model_kwargs: Any) -> Any:
@@ -178,28 +174,26 @@ class InferenceModel(ABC):
         pass
 
     def _download(self) -> None:
-        # Skip legacy compiled model exports that may still exist in model repositories.
-        self._download_from_source(clean_name(self.model_name), ignore_patterns=["*.armnn", "*.rknn"])
+        self._download_from_source(clean_name(self.model_name), ignore_patterns=_LEGACY_EXPORT_IGNORES)
 
     def _download_from_source(self, repo: str, **snapshot_kwargs: Any) -> None:
-        """Download `MODEL_SOURCE_ORG/<repo>` from the model source into this model's cache directory."""
+        """Download `MODEL_SOURCE_ORG/<repo>` from the configured Hub-compatible model source."""
         repo_id = f"{MODEL_SOURCE_ORG}/{repo}"
         endpoint = model_source_url()
+        token = model_source_token()
         try:
             snapshot_download(
                 repo_id,
                 cache_dir=self.cache_dir,
                 local_dir=self.cache_dir,
                 endpoint=endpoint,
-                # Intentional credentials are bound to this source; saved logins are never inherited.
-                token=model_source_token(),
+                token=token,
                 **snapshot_kwargs,
             )
         except Exception as error:
             if not _is_missing_model(error):
                 raise
-            if model_source_token() and _refused_credentials(error):
-                # A token was sent and the source answered 401/403: the model may well exist.
+            if token and _refused_credentials(error):
                 message = (
                     f"The model source {endpoint} refused the access token while downloading '{self.model_name}'. "
                     "Check MACHINE_LEARNING_HUGGING_FACE_TOKEN (or MACHINE_LEARNING_MODEL_SOURCE_TOKEN for your own "
@@ -222,8 +216,8 @@ class InferenceModel(ABC):
         return self._make_session(self.model_path)
 
     def clear_cache(self) -> None:
-        is_directory = self.cache_dir.is_dir()
-        if not is_directory and not self.cache_dir.exists():
+        is_dir = self.cache_dir.is_dir()
+        if not is_dir and not self.cache_dir.exists():
             log.warning(
                 f"Attempted to clear cache for model '{self.model_name}', but cache directory does not exist",
             )
@@ -231,15 +225,13 @@ class InferenceModel(ABC):
         if not rmtree.avoids_symlink_attacks:
             raise RuntimeError("Attempted to clear cache, but rmtree is not safe on this platform")
 
-        if is_directory:
+        if is_dir:
             rmtree(self.cache_dir)
             log.info(f"Cleared cache directory for model '{self.model_name}'.")
         else:
             log.warning(
-                (
-                    f"Encountered file instead of directory at cache path "
-                    f"for '{self.model_name}'. Removing file and replacing with a directory."
-                ),
+                f"Encountered file instead of directory at cache path "
+                f"for '{self.model_name}'. Removing file and replacing with a directory.",
             )
             self.cache_dir.unlink()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -247,7 +239,6 @@ class InferenceModel(ABC):
     def _make_session(self, model_path: Path) -> ModelSession:
         if not model_path.is_file():
             raise FileNotFoundError(f"Model file not found: {model_path}")
-
         if model_path.suffix != ".onnx":
             raise ValueError(f"Unsupported model file type: {model_path.suffix}")
         return OrtSession(model_path, threads=self.threads, static_hw=self.static_input_hw)

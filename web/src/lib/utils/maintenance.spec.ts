@@ -1,5 +1,6 @@
 import { getMaintenanceStatus, MaintenanceAction } from '@frameleaf/sdk';
 import { get } from 'svelte/store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { maintenanceStore } from '$lib/stores/maintenance.store';
 import { websocketStore } from '$lib/stores/websocket';
 import {
@@ -13,8 +14,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   getMaintenanceStatus: vi.fn(),
 }));
-
-describe('maintenance', () => {
+function maintenanceSuite() {
   describe(loadMaintenanceStatus.name, () => {
     afterEach(() => vi.restoreAllMocks());
 
@@ -31,36 +31,39 @@ describe('maintenance', () => {
       }
     });
   });
-
-  describe(maintenanceReturnUrl.name, () => {
-    beforeEach(() => {
-      // @ts-expect-error - override location for testing
-      // eslint-disable-next-line unicorn/no-global-object-property-assignment
-      globalThis.location = new URL('https://photos.example.com');
-      vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://photos.example.com/');
-    });
-
-    it('should resolve a same-origin continue url', () => {
-      expect(maintenanceReturnUrl(new URLSearchParams({ continue: '/photos' }))).property(
+  function returnUrlSuite() {
+    const origin = 'https://photos.example.com';
+    function stubLocation() {
+      vi.stubGlobal('location', new URL(origin));
+      vi.spyOn(document, 'baseURI', 'get').mockReturnValue(`${origin}/`);
+    }
+    function resolvesSameOriginTargets() {
+      const photosTarget = maintenanceReturnUrl(new URLSearchParams({ continue: '/photos' }));
+      expect(photosTarget).toHaveProperty('href', `${origin}/photos`);
+      const settingsUrl = new URL(`${origin}/maintenance`);
+      settingsUrl.searchParams.set('continue', '/user-settings?area=maintenance&section=mode');
+      expect(maintenanceReturnUrl(settingsUrl.searchParams)).toHaveProperty(
         'href',
-        'https://photos.example.com/photos',
+        `${origin}/user-settings?area=maintenance&section=mode`,
       );
-      const settings = new URL('https://photos.example.com/maintenance');
-      settings.searchParams.set('continue', '/user-settings?area=maintenance&section=mode');
-      expect(maintenanceReturnUrl(settings.searchParams)).property(
-        'href',
-        'https://photos.example.com/user-settings?area=maintenance&section=mode',
-      );
+    }
+    function defaultsMissingContinueToRoot() {
+      expect(maintenanceReturnUrl(new URLSearchParams())).toHaveProperty('href', `${origin}/`);
+    }
+    function rejectsCrossOriginTarget() {
+      const blocked = maintenanceReturnUrl(new URLSearchParams({ continue: 'https://malicious.site/evil' }));
+      expect(blocked).toBe('/');
+    }
+    beforeEach(stubLocation);
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
     });
-
-    it('should fall back to the root route when continue is missing', () => {
-      expect(maintenanceReturnUrl(new URLSearchParams())).property('href', 'https://photos.example.com/');
-    });
-
-    it('should reject a cross-origin continue url', () => {
-      expect(maintenanceReturnUrl(new URLSearchParams({ continue: 'https://malicious.site/evil' }))).toBe('/');
-    });
-  });
+    it('resolves same-origin continue paths and preserves query parameters', resolvesSameOriginTargets);
+    it('defaults to the site root when no continue parameter is present', defaultsMissingContinueToRoot);
+    it('blocks cross-origin continue targets by returning root path', rejectsCrossOriginTarget);
+  }
+  describe('maintenanceReturnUrl resolution', returnUrlSuite);
 
   describe(maintenanceTokenOf.name, () => {
     it('reads the token from the fragment', () => {
@@ -96,4 +99,5 @@ describe('maintenance', () => {
       }
     });
   });
-});
+}
+describe('maintenance utilities', maintenanceSuite);

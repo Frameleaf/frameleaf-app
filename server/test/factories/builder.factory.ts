@@ -1,5 +1,5 @@
-import { FactoryBuilder } from 'test/factories/types.js';
+import type { FactoryBuilder } from 'test/factories/types.js';
 
-export const build = <T>(factory: T, builder?: FactoryBuilder<T>) => {
-  return builder ? builder(factory) : factory;
-};
+export function build<T>(instance: T, configure?: FactoryBuilder<T>): T {
+  return configure ? configure(instance) : instance;
+}

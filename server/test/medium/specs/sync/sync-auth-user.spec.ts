@@ -5,26 +5,35 @@ import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+const AUTH_USER_REQUEST = [SyncRequestType.AuthUsersV2];
 
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
+const completeMarker = () => expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 });
+
+const createIsolatedAuthUserHarness = async () => {
+  const isolatedDb: Kysely<DB> = await getKyselyDB();
+  const syncCtx = new SyncTestContext(isolatedDb);
+  const { auth, user, session } = await syncCtx.newSyncAuthUser();
+  const userRepo = syncCtx.get(UserRepository);
+
+  const streamAuthUser = () => syncCtx.syncStream(auth, AUTH_USER_REQUEST);
+
+  const ackAndVerifyDrained = async (events: Array<{ type: string; ack: string }>) => {
+    await syncCtx.syncAckAll(auth, events);
+    await syncCtx.assertSyncIsComplete(auth, AUTH_USER_REQUEST);
+  };
+
+  return { syncCtx, auth, user, session, userRepo, streamAuthUser, ackAndVerifyDrained };
 };
 
-beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
-});
+describe('Authenticated user sync stream (AuthUserV2)', () => {
+  it('streams the full profile payload for the authenticated user and drains on ack', async () => {
+    const { user, streamAuthUser, ackAndVerifyDrained } = await createIsolatedAuthUserHarness();
 
-describe(SyncEntityType.AuthUserV2, () => {
-  it('should detect and sync the first user', async () => {
-    const { auth, user, ctx } = await setup(await getKyselyDB());
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.AuthUsersV2]);
-    expect(response).toEqual([
+    const events = await streamAuthUser();
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.AuthUserV2,
         data: {
           id: user.id,
           isAdmin: user.isAdmin,
@@ -40,67 +49,62 @@ describe(SyncEntityType.AuthUserV2, () => {
           quotaUsageInBytes: user.quotaUsageInBytes,
           storageLabel: user.storageLabel,
         },
-        type: 'AuthUserV2',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeMarker(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AuthUsersV2]);
+    await ackAndVerifyDrained(events);
   });
 
-  it('should sync a change and then another change to that same user', async () => {
-    const { auth, user, ctx } = await setup(await getKyselyDB());
+  it('streams subsequent mutations after acknowledging the initial auth user snapshot', async () => {
+    const { syncCtx, auth, user, userRepo, streamAuthUser } = await createIsolatedAuthUserHarness();
 
-    const userRepo = ctx.get(UserRepository);
-
-    const response = await ctx.syncStream(auth, [SyncRequestType.AuthUsersV2]);
-    expect(response).toEqual([
+    const initialEvents = await streamAuthUser();
+    expect(initialEvents).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.AuthUserV2,
         data: expect.objectContaining({
           id: user.id,
           isAdmin: false,
         }),
-        type: 'AuthUserV2',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeMarker(),
     ]);
 
-    await ctx.syncAckAll(auth, response);
-
+    await syncCtx.syncAckAll(auth, initialEvents);
     await userRepo.update(user.id, { isAdmin: true });
 
-    const newResponse = await ctx.syncStream(auth, [SyncRequestType.AuthUsersV2]);
-    expect(newResponse).toEqual([
+    const updatedEvents = await streamAuthUser();
+    expect(updatedEvents).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.AuthUserV2,
         data: expect.objectContaining({
           id: user.id,
           isAdmin: true,
         }),
-        type: 'AuthUserV2',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeMarker(),
     ]);
   });
 
-  it('should only sync the auth user', async () => {
-    const { auth, user, ctx } = await setup(await getKyselyDB());
+  it('omits other database users from the authenticated user stream', async () => {
+    const { syncCtx, user, streamAuthUser } = await createIsolatedAuthUserHarness();
 
-    await ctx.newUser();
+    await syncCtx.newUser();
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AuthUsersV2]);
-    expect(response).toEqual([
+    const events = await streamAuthUser();
+    expect(events).toEqual([
       {
         ack: expect.any(String),
+        type: SyncEntityType.AuthUserV2,
         data: expect.objectContaining({
           id: user.id,
           isAdmin: false,
         }),
-        type: 'AuthUserV2',
       },
-      expect.objectContaining({ type: SyncEntityType.SyncCompleteV1 }),
+      completeMarker(),
     ]);
   });
 });

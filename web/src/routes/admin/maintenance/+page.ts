@@ -3,15 +3,26 @@ import { asMaintenanceSection, Route } from '$lib/route';
 import { authenticate } from '$lib/utils/auth';
 import type { PageLoad } from './$types';
 
-/**
- * FL-71: Maintenance is a Command Center area; this address only redirects there. An older link's
- * `?isOpen=<mode|backups|integrity>` keeps the panel it named, as that section of the area.
- */
-export const load = (async ({ url }) => {
+const TEMPORARY_REDIRECT = 307;
+
+function extractMaintenanceSection(searchParams: URLSearchParams) {
+  const rawParam = searchParams.get('isOpen');
+  if (!rawParam) {
+    return undefined;
+  }
+
+  for (const token of rawParam.split(' ')) {
+    const matched = asMaintenanceSection(token);
+    if (matched !== undefined) {
+      return matched;
+    }
+  }
+
+  return undefined;
+}
+
+export const load: PageLoad = async ({ url }) => {
   await authenticate(url, { admin: true });
-  const section = (url.searchParams.get('isOpen') ?? '')
-    .split(' ')
-    .map((key) => asMaintenanceSection(key))
-    .find((key) => key !== undefined);
-  redirect(307, Route.systemMaintenance({ section }));
-}) satisfies PageLoad;
+  const section = extractMaintenanceSection(url.searchParams);
+  redirect(TEMPORARY_REDIRECT, Route.systemMaintenance({ section }));
+};

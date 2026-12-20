@@ -51,29 +51,30 @@ import {
   VideoContainer,
   VideoContainerSchema,
 } from 'src/enum.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { isServerTimeZone } from 'src/utils/server-time-zone.js';
 import { DEFAULT_SIGN_IN_REQUIREMENT, SIGN_IN_REQUIREMENTS, type SignInRequirement } from 'src/utils/sign-in-policy.js';
 
+// ============================================================================
+// Core Validators & Reusable Schema Builders
+// ============================================================================
+
 const { Admin, User, Public } = ConfigVisibility;
 
-const configBool = z
-  .preprocess(
-    (val) => z.stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' }).safeParse(val).data ?? val,
-    z.boolean(),
-  )
+const strictStringBool = z.stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' });
 
+const configBool = z
+  .preprocess((value) => strictStringBool.safeParse(value).data ?? value, z.boolean())
   .nonoptional()
   .meta({ type: 'boolean' });
 
 const cronExpressionSchema = z
   .string()
   .superRefine((value, ctx) => {
-    const validated = validateCronExpression(value);
-    if (!validated.valid) {
+    const validation = validateCronExpression(value);
+    if (!validation.valid) {
       ctx.addIssue({
         code: 'custom',
-        message: `Invalid cron expression. ${validated.error?.message ?? ''}`,
+        message: `Invalid cron expression. ${validation.error?.message ?? ''}`,
         input: value,
       });
     }
@@ -83,59 +84,67 @@ const cronExpressionSchema = z
 const emptyOrUrl = (error: string) =>
   z.string().refine((url) => url.length === 0 || z.url().safeParse(url).success, { error });
 
-/**
- * FL-1886: the server's own logo, shown in place of Frameleaf's. Kept in the configuration as an image data URL,
- * so it needs no storage of its own and a configuration file can carry it. Clients show it in an `<img>` only,
- * where an SVG cannot run scripts.
- * ponytail: every client reads it with the public server config, hence the small cap; give it a file and an
- * endpoint of its own if logos ever need to be larger.
- */
-export const SERVER_LOGO_MAX_LENGTH = 200_000;
-export const isServerLogo = (value: string) =>
-  value === '' || /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/.test(value);
+const doubleInRange = (min: number, max: number) => z.number().min(min).max(max).meta({ format: 'double' });
+
+const hhmmTimeSchema = () =>
+  z.iso.time({
+    precision: -1,
+    error: (iss) => `Invalid input: expected string in HH:MM format, received ${typeof iss.input}`,
+  });
+
+const writeOnlyConfiguredFlag = (subject: string) =>
+  z
+    .boolean()
+    .optional()
+    .describe(`Read-only indicator that ${subject} is stored. Set by the server; ignored on write.`);
+
+const createSmartAlbumPreset = (name: string, tagTriggers: string[], clipQueries: string[], threshold = 0.28) => ({
+  enabled: true,
+  name,
+  tagTriggers,
+  clipQueries,
+  threshold,
+});
+
+// ============================================================================
+// Shared Config Constants & Enums
+// ============================================================================
 
 /**
- * FL-426: how the sign-in page shows the welcome message (`server.loginPageMessage`). Kept beside the
- * setting rather than in enum.ts, whose digest the schema catalog records: it names no database type.
+ * FL-1886: inline data-URL logo shown in place of Frameleaf's default branding.
+ * Kept small because it is included in the public server configuration response.
  */
+export const SERVER_LOGO_MAX_LENGTH = 200_000;
+const SERVER_LOGO_PATTERN = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/;
+export const isServerLogo = (value: string) => value === '' || SERVER_LOGO_PATTERN.test(value);
+
+/** FL-426: rendering mode for `server.loginPageMessage`. */
 export enum LoginPageMessageFormat {
   /** Shown exactly as typed. */
   Plain = 'plain',
-  /** Web formatting (HTML): links, bold and lists, cleaned of scripts, event handlers and remote embeds. */
+  /** Sanitized HTML (links, bold, lists; no scripts, event handlers, or remote embeds). */
   Html = 'html',
 }
 
-/**
- * FL-426: one schema for the setting and the server config the apps read, so both name the same enum.
- * Its visibility (everyone: the sign-in page needs it before anyone signs in) is set on the setting.
- */
 export const LoginPageMessageFormatSchema = z
   .enum(LoginPageMessageFormat)
   .describe('How the welcome message is shown: as typed (plain) or as cleaned web formatting (html)')
   .meta({ id: 'LoginPageMessageFormat' });
 
-/**
- * FL-865: whose names a member can pick from when they share an album, a space or their library.
- * Administrators always see everyone. Kept beside the setting rather than in enum.ts, whose digest the
- * schema catalog records: it names no database type.
- */
+/** FL-865: who non-admin members can browse in sharing pickers. */
 export enum UserVisibility {
   /** Everyone on this server is listed. */
   Everyone = 'everyone',
-  /** Only people they already share with: partners, album and space co-members, household. */
+  /** Only people already shared with (partners, album/space co-members, household). */
   SharedWith = 'sharedWith',
-  /** Nobody is listed; people are found by their exact email address only. */
+  /** Nobody is listed; users are found by exact email address only. */
   Nobody = 'nobody',
 }
 
-/**
- * FL-865: the share-list choice in effect. A config file approved before the setting existed leaves it
- * unset; that server keeps what publicUsers did (on: everyone, off: nobody).
- */
+/** Resolves effective share-list visibility, falling back to legacy `publicUsers` when unset. */
 export const effectiveUserVisibility = (server: { publicUsers: boolean; userVisibility?: UserVisibility }) =>
   server.userVisibility ?? (server.publicUsers ? UserVisibility.Everyone : UserVisibility.Nobody);
 
-/** FL-865: one schema for the setting and the server config the apps read, so both name the same enum. */
 export const UserVisibilitySchema = z
   .enum(UserVisibility)
   .describe(
@@ -143,60 +152,81 @@ export const UserVisibilitySchema = z
   )
   .meta({ id: 'UserVisibility' });
 
-const AdminConfigIntegrityJobSchema = z
-  .object({
-    enabled: z.boolean().describe('Enabled'),
-    cronExpression: cronExpressionSchema.describe('Cron expression for when the integrity check should run'),
-  })
-  .describe('Integrity job config')
-  .meta({ id: 'AdminConfigIntegrityJobDto' });
+/** FL-422: default restoration style for newly initiated restorations. */
+export enum RestorationStyle {
+  Faithful = 'faithful',
+  Creative = 'creative',
+}
 
-const AdminConfigJobSettingsSchema = z
-  .object({ concurrency: z.int().min(1).describe('Concurrency') })
-  .meta({ id: 'AdminConfigJobSettingsDto' });
+const RestorationStyleSchema = z
+  .enum(RestorationStyle)
+  .describe(
+    'The restoration style a new restoration starts on. Faithful removes noise without inventing detail; creative rebuilds detail',
+  )
+  .meta({ id: 'RestorationStyle', visibility: User });
 
-// Fork job entries need schema-level defaults so configs saved before these
-// queues existed still validate. A distinct schema id is required: reusing
-// AdminConfigJobSettingsSchema inside .default() would put the original object
-// (id kept) next to its visibility clone (same id) and break OpenAPI generation.
-const ForkJobSettingsSchema = z
-  .object({ concurrency: z.int().min(1).describe('Concurrency') })
-  .meta({ id: 'AdminConfigForkJobSettingsDto' });
-
-const AdminConfigMachineLearningTaskSchema = z.object({
-  enabled: z.boolean().describe('Whether the task is enabled').meta({ visibility: User }),
+/** FL-926: UnifiedPush availability policy. */
+export const UNIFIED_PUSH_AVAILABILITY = ['all', 'licensed'] as const;
+export type UnifiedPushAvailability = (typeof UNIFIED_PUSH_AVAILABILITY)[number];
+export const UNIFIED_PUSH_DEFAULTS = Object.freeze({
+  allowLocalTargets: false,
+  availability: 'all' as UnifiedPushAvailability,
 });
 
-// FL-863: eyes open and eye sharpness for each face, for culling. The thresholds decide which faces count as closed
-// or soft eyes in the culling summary; the scores themselves are stored as measured.
-const EyeScoresConfigSchema = z
-  .object({
-    enabled: z.boolean().default(true).describe('Whether eyes open and eye sharpness are measured for each face'),
-    closedBelow: z
-      .number()
-      .min(0)
-      .max(1)
-      .default(0.35)
-      .describe('Eyes-open score below which a face counts as having closed eyes')
-      .meta({ format: 'double' }),
-    softBelow: z
-      .number()
-      .min(0)
-      .max(1)
-      .default(0.3)
-      .describe('Eye sharpness below which a face counts as having soft eyes')
-      .meta({ format: 'double' }),
-  })
-  .meta({ id: 'AdminConfigEyeScoresDto' });
+// ============================================================================
+// Hoisted Section Defaults
+// ============================================================================
 
-const AdminConfigMachineLearningModelSchema = AdminConfigMachineLearningTaskSchema.extend({
-  modelName: z.string().describe('Name of the model to use'),
-});
+const DEFAULT_LOOK_FOR_CATEGORIES = [
+  'brands',
+  'signage',
+  'screens',
+  'documents',
+  'uniforms',
+  'tools',
+  'vehicles',
+  'animals',
+  'food',
+  'landmarks',
+];
 
-// Fork defaults that are also used as schema-level `.default()` values. They
-// are hoisted as standalone constants (instead of referencing `defaults`)
-// because `defaults` is typed by the schema itself — referencing it from a
-// schema initializer would make the SystemConfig type circular.
+const DEFAULT_NSFW_INDICATORS = [
+  'adult-nudity',
+  'bare-buttocks',
+  'bondage',
+  'explicit',
+  'exposed-genitals',
+  'naked',
+  'nsfw',
+  'nudity',
+  'restraint',
+  'sex-toy',
+  'sexual-activity',
+];
+
+const DEFAULT_MEDICAL_INDICATORS = [
+  'bandage',
+  'cast',
+  'crutches',
+  'exam-table',
+  'hospital',
+  'iv-line',
+  'lab-result',
+  'medical',
+  'medical-monitor',
+  'medical-paperwork',
+  'mobility-aid',
+  'pill-organizer',
+  'prescription',
+  'syringe',
+  'ultrasound',
+  'wheelchair',
+  'wound',
+  'x-ray',
+];
+
+const DEFAULT_FORBIDDEN_INFERENCES = ['diagnoses', 'medication names', 'procedures', 'pregnancy', 'disability'];
+
 const imageDescriptionDefaults = {
   enabled: true,
   acceleration: MachineLearningHardwareAcceleration.Auto,
@@ -207,54 +237,12 @@ const imageDescriptionDefaults = {
   prompt: {
     style: 'balanced' as const,
     sentenceCountTarget: 3,
-    lookFor: [
-      'brands',
-      'signage',
-      'screens',
-      'documents',
-      'uniforms',
-      'tools',
-      'vehicles',
-      'animals',
-      'food',
-      'landmarks',
-    ],
+    lookFor: [...DEFAULT_LOOK_FOR_CATEGORIES],
     customVocabulary: [],
     customInstructions: '',
-    nsfwIndicators: [
-      'adult-nudity',
-      'bare-buttocks',
-      'bondage',
-      'explicit',
-      'exposed-genitals',
-      'naked',
-      'nsfw',
-      'nudity',
-      'restraint',
-      'sex-toy',
-      'sexual-activity',
-    ],
-    medicalIndicators: [
-      'bandage',
-      'cast',
-      'crutches',
-      'exam-table',
-      'hospital',
-      'iv-line',
-      'lab-result',
-      'medical',
-      'medical-monitor',
-      'medical-paperwork',
-      'mobility-aid',
-      'pill-organizer',
-      'prescription',
-      'syringe',
-      'ultrasound',
-      'wheelchair',
-      'wound',
-      'x-ray',
-    ],
-    forbiddenInferences: ['diagnoses', 'medication names', 'procedures', 'pregnancy', 'disability'],
+    nsfwIndicators: [...DEFAULT_NSFW_INDICATORS],
+    medicalIndicators: [...DEFAULT_MEDICAL_INDICATORS],
+    forbiddenInferences: [...DEFAULT_FORBIDDEN_INFERENCES],
     identityInjection: { enabled: true, maxNames: 5, minFaceConfidence: 0.7 },
     advanced: { enabled: false, rawPromptTemplate: '', placeholderValidation: 'strict' as const },
   },
@@ -270,25 +258,14 @@ const nsfwDetectionDefaults = {
   hideFromLibrary: false,
 };
 
-/**
- * FL-159: Frameleaf Cloud processing. Everything is off until an administrator turns it on and adds the
- * destination. FL-455: smart search and faces are turned on with their own consent in the processing
- * terms, not here; `faces.enabled` stays off and is kept only so saved configurations still read.
- */
 const CLOUD_ROUTED_WORKLOADS = ['descriptions', 'upscale', 'restoration', 'studio', 'interpolation'] as const;
+
 const frameleafCloudDefaults = {
-  // FL-158: Sign in with Frameleaf. Off at home until an administrator shows it. The client
-  // authenticates with this server's key only (private_key_jwt); there is no client secret (FL-177).
-  // FL-235: the storage quota (decimal GB, D5) of an account created by a Frameleaf invitation's first sign-in;
-  // null is unlimited, so backup works out of the box (owner decision, 2026-10-01).
-  signIn: { buttonText: 'Sign in with Frameleaf', showOnLocalLogin: false, invitedStorageQuota: null as number | null },
-  // FL-161: what remote access may carry. Remote visitors always sign in with Frameleaf; originals,
-  // archives and database backups stay off the relay, and passwords are refused away from home,
-  // unless an administrator turns these on.
-  // FL-165: remote access itself is off until an administrator turns it on on a linked, entitled
-  // server. `directPort` is the external port direct connections use; `portMapping: false` means the
-  // administrator forwards it on the router. `publicUrl` chooses the published address: the Frameleaf
-  // relay name, or the custom hostname once Frameleaf Cloud verified its DNS records.
+  signIn: {
+    buttonText: 'Sign in with Frameleaf',
+    showOnLocalLogin: false,
+    invitedStorageQuota: null as number | null,
+  },
   remoteAccess: {
     enabled: false,
     mode: 'relay' as 'relay' | 'relay-and-direct',
@@ -297,11 +274,14 @@ const frameleafCloudDefaults = {
     allowOriginalsOverRelay: false,
     allowPasswordOverRelay: false,
     publicUrl: 'frameleaf' as 'frameleaf' | 'custom',
-    customHostname: { host: '', status: 'pending' as 'pending' | 'verified', checkedAt: null as string | null },
+    customHostname: {
+      host: '',
+      status: 'pending' as 'pending' | 'verified',
+      checkedAt: null as string | null,
+    },
   },
   cloudMl: {
     enabled: false,
-    // Where each kind of work may run (§3.2): this server only until an administrator chooses.
     routing: {
       descriptions: 'local' as 'local' | 'both' | 'cloud',
       upscale: 'local' as 'local' | 'both' | 'cloud',
@@ -310,43 +290,25 @@ const frameleafCloudDefaults = {
       interpolation: 'local' as 'local' | 'both' | 'cloud',
     },
     startWith: 'local' as 'local' | 'cloud',
-    // FL-186: the Frameleaf Cloud model is not a setting. It is the catalogue SKU chosen per model group
-    // (`ml_cloud_model_choice`, `PUT admin/cloud/ml/models/{group}`), else the catalogue's marked
-    // default; a `models` key saved by an earlier version is dropped when the configuration is read.
     autoDescribe: { enabled: false, dailyBudgetUsd: 2 },
     faces: { enabled: false as const },
-    // FL-162 owner decision (2026-09-26): administrators may always spend the AI Wallet; anyone else
-    // only once an administrator allows them here, each with an optional monthly limit in USD.
     spenders: [] as Array<{ userId: string; monthlyCapUsd: number | null }>,
   },
-  // FL-160: cloud backup is off until an administrator sets it up (Settings › Frameleaf Cloud › Cloud
-  // backup), which claims the bucket. The bucket key is never part of the configuration: it is a 0600
-  // file under the identity directory, or held in memory only.
   cloudBackup: {
     enabled: false,
     target: 'off' as 'off' | 'managed' | 'byo-s3',
     s3: { endpoint: '', region: '', bucket: '', accessKeyId: '', secretAccessKey: '' },
     keyMode: 'server' as 'server' | 'own-stored' | 'own-memory',
     include: { thumbs: false, encodedVideo: false },
-    // FL-164: one run a night; retention keeps 7 daily, 4 weekly and 12 monthly manifests and removes only
-    // objects no kept manifest names; a 1/52 sample is verified weekly (every referenced object monthly).
-    // Escrow of the bucket key with Frameleaf Cloud is off until an administrator turns it on (server key
-    // mode only).
     schedule: { cronExpression: '0 3 * * *' },
     retention: { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 },
     verifyWeekly: true,
     escrow: false,
-    // FL-1677: both off until an administrator sets them (Backup › Schedule)
     uploadLimit: { enabled: false, mbps: 20 },
     uploadHours: { enabled: false, start: '01:00', stop: '07:00' },
   },
 };
 
-/**
- * Library care (FL-69, settings-catalog.mjs:905-977): the template's Media health & integrity,
- * Repair queues and Enrichment completeness toggles. Hoisted like the other fork defaults so the
- * schema can default a configuration saved before the section existed.
- */
 const libraryCareDefaults = {
   healthScan: true,
   healthScanCronExpression: CronExpression.EVERY_DAY_AT_2AM as string,
@@ -363,28 +325,6 @@ const libraryCareDefaults = {
   clearGonePreviews: true,
 };
 
-/**
- * FL-422: the restoration style a new restoration starts on (settings-catalog.mjs `restorationMode`).
- * The same values as the Faithful and Creative restoration modes; Smooth motion is its own step.
- */
-export enum RestorationStyle {
-  Faithful = 'faithful',
-  Creative = 'creative',
-}
-
-const RestorationStyleSchema = z
-  .enum(RestorationStyle)
-  .describe(
-    'The restoration style a new restoration starts on. Faithful removes noise without inventing detail; creative rebuilds detail',
-  )
-  .meta({ id: 'RestorationStyle', visibility: User });
-
-/**
- * Editing & playback › Edited masters and AI restoration (FL-422, settings-catalog.mjs:740-822). Only
- * the choices the server honours: how a trim that names no mode is cut, and the style a restoration
- * starts on. Both defaults are what the server did before the settings existed. Size, colour and
- * audio are guarantees of the edited-master policy (`media-policy.ts`), not settings.
- */
 const editingDefaults = {
   trimMode: VideoTrimMode.Precise,
   restoration: {
@@ -396,26 +336,11 @@ const editingDefaults = {
   },
 };
 
-const petRecognitionDefaults = {
-  enabled: false,
-};
-
-const speechDefaults = {
-  modelName: 'whisper-small',
-};
-
-const studioAudioDefaults = {
-  translateCaptions: false,
-  voiceCleanup: false,
-  movieMusic: false,
-};
-
-/** FL-488: in-app help. The help articles are always there; Ask Frameleaf can be turned off. */
+const petRecognitionDefaults = { enabled: false };
+const speechDefaults = { modelName: 'whisper-small' };
+const studioAudioDefaults = { translateCaptions: false, voiceCleanup: false, movieMusic: false };
 const helpDefaults = { askEnabled: true };
-
-/** iCloud Photos is built in and on by default; an administrator can switch it off. */
 const icloudDefaults = { enabled: true };
-// FL-922: new shared links never expire unless an administrator or the person sharing picks a default
 const sharedLinksDefaults = { defaultExpiryDays: null };
 
 const smartAlbumRulesDefaults = {
@@ -427,65 +352,82 @@ const smartAlbumsDefaults = {
   enabled: false,
   rules: smartAlbumRulesDefaults,
   builtIn: {
-    travel: {
-      enabled: true,
-      name: 'Travel',
-      tagTriggers: ['airport', 'beach', 'mountain', 'landmark', 'hotel', 'passport', 'suitcase', 'tourist'],
-      clipQueries: ['vacation travel landscape', 'tourist destination'],
-      threshold: 0.28,
-    },
-    documents: {
-      enabled: true,
-      name: 'Documents & Receipts',
-      tagTriggers: ['receipt', 'document', 'invoice', 'paperwork', 'scan', 'id-card'],
-      clipQueries: ['paper document', 'receipt or invoice'],
-      threshold: 0.28,
-    },
-    screenshots: {
-      enabled: true,
-      name: 'Screenshots',
-      tagTriggers: ['screenshot', 'ui', 'screen-capture', 'user-interface'],
-      clipQueries: ['phone or computer screenshot'],
-      threshold: 0.28,
-    },
-    food: {
-      enabled: true,
-      name: 'Food',
-      tagTriggers: ['food', 'meal', 'dish', 'restaurant', 'plate', 'cooking'],
-      clipQueries: ['plated food meal', 'restaurant dish'],
-      threshold: 0.28,
-    },
-    pets: {
-      enabled: true,
-      name: 'Pets',
-      tagTriggers: ['pet', 'dog', 'cat', 'puppy', 'kitten'],
-      clipQueries: ['domestic pet animal'],
-      threshold: 0.28,
-    },
-    nature: {
-      enabled: true,
-      name: 'Nature',
-      tagTriggers: ['nature', 'forest', 'mountain', 'ocean', 'sunset', 'wildlife', 'flower'],
-      clipQueries: ['natural landscape', 'wildlife'],
-      threshold: 0.28,
-    },
+    travel: createSmartAlbumPreset(
+      'Travel',
+      ['airport', 'beach', 'mountain', 'landmark', 'hotel', 'passport', 'suitcase', 'tourist'],
+      ['vacation travel landscape', 'tourist destination'],
+    ),
+    documents: createSmartAlbumPreset(
+      'Documents & Receipts',
+      ['receipt', 'document', 'invoice', 'paperwork', 'scan', 'id-card'],
+      ['paper document', 'receipt or invoice'],
+    ),
+    screenshots: createSmartAlbumPreset(
+      'Screenshots',
+      ['screenshot', 'ui', 'screen-capture', 'user-interface'],
+      ['phone or computer screenshot'],
+    ),
+    food: createSmartAlbumPreset(
+      'Food',
+      ['food', 'meal', 'dish', 'restaurant', 'plate', 'cooking'],
+      ['plated food meal', 'restaurant dish'],
+    ),
+    pets: createSmartAlbumPreset('Pets', ['pet', 'dog', 'cat', 'puppy', 'kitten'], ['domestic pet animal']),
+    nature: createSmartAlbumPreset(
+      'Nature',
+      ['nature', 'forest', 'mountain', 'ocean', 'sunset', 'wildlife', 'flower'],
+      ['natural landscape', 'wildlife'],
+    ),
   },
 };
+
+// ============================================================================
+// Section Schemas: Jobs, Integrity & Machine Learning
+// ============================================================================
+
+const AdminConfigIntegrityJobSchema = z
+  .object({
+    enabled: z.boolean().describe('Enabled'),
+    cronExpression: cronExpressionSchema.describe('Cron expression for when the integrity check should run'),
+  })
+  .describe('Integrity job config')
+  .meta({ id: 'AdminConfigIntegrityJobDto' });
+
+const AdminConfigJobSettingsSchema = z
+  .object({ concurrency: z.int().min(1).describe('Concurrency') })
+  .meta({ id: 'AdminConfigJobSettingsDto' });
+
+// Distinct schema ID required so defaulted entries do not collide with visibility clones in OpenAPI.
+const ForkJobSettingsSchema = z
+  .object({ concurrency: z.int().min(1).describe('Concurrency') })
+  .meta({ id: 'AdminConfigForkJobSettingsDto' });
+
+const AdminConfigMachineLearningTaskSchema = z.object({
+  enabled: z.boolean().describe('Whether the task is enabled').meta({ visibility: User }),
+});
+
+const AdminConfigMachineLearningModelSchema = AdminConfigMachineLearningTaskSchema.extend({
+  modelName: z.string().describe('Name of the model to use'),
+});
+
+const EyeScoresConfigSchema = z
+  .object({
+    enabled: z.boolean().default(true).describe('Whether eyes open and eye sharpness are measured for each face'),
+    closedBelow: doubleInRange(0, 1)
+      .default(0.35)
+      .describe('Eyes-open score below which a face counts as having closed eyes'),
+    softBelow: doubleInRange(0, 1).default(0.3).describe('Eye sharpness below which a face counts as having soft eyes'),
+  })
+  .meta({ id: 'AdminConfigEyeScoresDto' });
 
 const AdminConfigZeroShotTaggingSchema = z
   .object({
     enabled: z.boolean().describe('Whether zero-shot auto-tagging is enabled'),
-    minSimilarity: z
-      .number()
-      .meta({ format: 'double' })
-      .min(0)
-      .max(1)
-      .describe('Cosine similarity above which a label is applied as a tag'),
+    minSimilarity: doubleInRange(0, 1).describe('Cosine similarity above which a label is applied as a tag'),
     maxTags: z.int().min(1).max(20).describe('Maximum number of zero-shot tags applied per asset'),
   })
   .meta({ id: 'AdminConfigZeroShotTaggingDto' });
 
-/** FL-1002: name birds and wildlife in photos, off until an administrator turns it on. */
 const AdminConfigWildlifeSchema = z
   .object({
     enabled: z.boolean().describe('Name birds and wildlife in photos so they can be searched'),
@@ -498,17 +440,11 @@ const AdminConfigWildlifeSchema = z
 
 export const CLIPConfigSchema = AdminConfigMachineLearningModelSchema.extend({
   zeroShotTagging: AdminConfigZeroShotTaggingSchema,
-  // optional in a request, so settings clients from before FL-1002 can still save; it reads as off
   wildlife: AdminConfigWildlifeSchema.default({ enabled: false, scope: 'all' }),
 }).meta({ id: 'AdminConfigClipDto' });
 
 export const DuplicateDetectionConfigSchema = AdminConfigMachineLearningTaskSchema.extend({
-  maxDistance: z
-    .number()
-    .min(0.001)
-    .max(0.1)
-    .describe('Maximum distance threshold for duplicate detection')
-    .meta({ format: 'double' }),
+  maxDistance: doubleInRange(0.001, 0.1).describe('Maximum distance threshold for duplicate detection'),
   preferOriginalFormat: z
     .boolean()
     .describe(
@@ -518,13 +454,7 @@ export const DuplicateDetectionConfigSchema = AdminConfigMachineLearningTaskSche
   enhancedVideo: z
     .object({
       enabled: z.boolean().describe('Whether enhanced video duplicate detection is enabled'),
-      // FL-651: videos are compared by their whole timeline; the sampled-frame settings below are kept
-      // for compatibility and no longer read.
-      minMatchFraction: z
-        .number()
-        .meta({ format: 'double' })
-        .min(0.5)
-        .max(1)
+      minMatchFraction: doubleInRange(0.5, 1)
         .default(0.7)
         .describe('Share of the frames two videos have in common that must match to call them duplicates'),
       maxHashDistance: z
@@ -563,11 +493,7 @@ const IdentityInjectionSchema = z
   .object({
     enabled: z.boolean().default(true).describe('Inject named-face data into description prompts'),
     maxNames: z.int().min(1).max(20).default(5).describe('Maximum named persons to inject into a single prompt'),
-    minFaceConfidence: z
-      .number()
-      .meta({ format: 'double' })
-      .min(0)
-      .max(1)
+    minFaceConfidence: doubleInRange(0, 1)
       .default(0.7)
       .describe('Minimum face-recognition confidence required to inject a name'),
   })
@@ -593,18 +519,7 @@ export const ImageDescriptionPromptSchema = z
     sentenceCountTarget: z.int().min(1).max(6).default(3).describe('Target number of sentences in the description'),
     lookFor: z
       .array(z.string())
-      .default([
-        'brands',
-        'signage',
-        'screens',
-        'documents',
-        'uniforms',
-        'tools',
-        'vehicles',
-        'animals',
-        'food',
-        'landmarks',
-      ])
+      .default([...DEFAULT_LOOK_FOR_CATEGORIES])
       .describe('Additional categories the model should note when visibly supported (brands, sports equipment, etc.)'),
     customVocabulary: z.array(z.string()).default([]).describe('Tag values the model should prefer when applicable'),
     customInstructions: z
@@ -616,46 +531,15 @@ export const ImageDescriptionPromptSchema = z
       ),
     nsfwIndicators: z
       .array(z.string())
-      .default([
-        'adult-nudity',
-        'bare-buttocks',
-        'bondage',
-        'explicit',
-        'exposed-genitals',
-        'naked',
-        'nsfw',
-        'nudity',
-        'restraint',
-        'sex-toy',
-        'sexual-activity',
-      ])
+      .default([...DEFAULT_NSFW_INDICATORS])
       .describe('Allow-list of explicit NSFW indicator terms permitted in the description'),
     medicalIndicators: z
       .array(z.string())
-      .default([
-        'bandage',
-        'cast',
-        'crutches',
-        'exam-table',
-        'hospital',
-        'iv-line',
-        'lab-result',
-        'medical',
-        'medical-monitor',
-        'medical-paperwork',
-        'mobility-aid',
-        'pill-organizer',
-        'prescription',
-        'syringe',
-        'ultrasound',
-        'wheelchair',
-        'wound',
-        'x-ray',
-      ])
+      .default([...DEFAULT_MEDICAL_INDICATORS])
       .describe('Allow-list of medical indicator terms permitted in the description'),
     forbiddenInferences: z
       .array(z.string())
-      .default(['diagnoses', 'medication names', 'procedures', 'pregnancy', 'disability'])
+      .default([...DEFAULT_FORBIDDEN_INFERENCES])
       .describe('Categories the model must not infer (diagnoses, medications, etc.)'),
     identityInjection: IdentityInjectionSchema.default(() => IdentityInjectionSchema.parse({})).describe(
       'Named-face injection configuration',
@@ -696,17 +580,16 @@ export const ImageDescriptionConfigSchema = AdminConfigMachineLearningModelSchem
 }).meta({ id: 'AdminConfigImageDescriptionDto' });
 
 export const NsfwDetectionConfigSchema = AdminConfigMachineLearningModelSchema.extend({
-  threshold: z
-    .number()
-    .meta({ format: 'double' })
-    .min(0.01)
-    .max(1)
-    .describe('Minimum score required to mark an image as NSFW'),
+  threshold: doubleInRange(0.01, 1).describe('Minimum score required to mark an image as NSFW'),
   device: z.string().describe('Hardware device to use'),
   hideFromLibrary: z
     .boolean()
     .describe('Hide NSFW assets from library views unless the session has PIN-elevated access'),
 }).meta({ id: 'AdminConfigNsfwDetectionDto' });
+
+// ============================================================================
+// Section Schemas: Frameleaf Cloud, Smart Albums, Library Care & Media
+// ============================================================================
 
 const CloudRouteModeSchema = z
   .enum(['local', 'both', 'cloud'])
@@ -722,6 +605,8 @@ const routedRecord = <T extends z.ZodType>(schema: T) =>
       T
     >,
   );
+
+const CUSTOM_HOSTNAME_PATTERN = /^$|^(?:[\da-z](?:[\da-z-]{0,61}[\da-z])?\.){2,}[\da-z](?:[\da-z-]{0,61}[\da-z])?$/;
 
 const AdminConfigFrameleafCloudSchema = z
   .object({
@@ -765,7 +650,7 @@ const AdminConfigFrameleafCloudSchema = z
             host: z
               .string()
               .max(253)
-              .regex(/^$|^(?:[\da-z](?:[\da-z-]{0,61}[\da-z])?\.){2,}[\da-z](?:[\da-z-]{0,61}[\da-z])?$/)
+              .regex(CUSTOM_HOSTNAME_PATTERN)
               .describe('A hostname on a domain the administrator owns; empty when none'),
             status: RemoteHostnameStatusSchema,
             checkedAt: z.string().nullable().describe('When its DNS records were last checked'),
@@ -788,12 +673,9 @@ const AdminConfigFrameleafCloudSchema = z
         autoDescribe: z
           .object({
             enabled: configBool.describe('Describe new photos automatically on Frameleaf Cloud'),
-            dailyBudgetUsd: z
-              .number()
-              .min(0.5)
-              .max(100)
-              .meta({ format: 'double' })
-              .describe('Daily budget for automatic descriptions, USD; counts toward the AI Wallet daily cap'),
+            dailyBudgetUsd: doubleInRange(0.5, 100).describe(
+              'Daily budget for automatic descriptions, USD; counts toward the AI Wallet daily cap',
+            ),
           })
           .meta({ id: 'AdminConfigFrameleafCloudAutoDescribeDto' }),
         faces: z
@@ -810,11 +692,7 @@ const AdminConfigFrameleafCloudSchema = z
             z
               .object({
                 userId: z.uuidv4().describe('A person allowed to confirm Frameleaf Cloud jobs'),
-                monthlyCapUsd: z
-                  .number()
-                  .min(0)
-                  .max(100_000)
-                  .meta({ format: 'double' })
+                monthlyCapUsd: doubleInRange(0, 100_000)
                   .nullable()
                   .describe('Their monthly limit, USD: settled charges plus the holds of running jobs; null for none'),
               })
@@ -841,14 +719,8 @@ const AdminConfigFrameleafCloudSchema = z
             region: z.string().max(64).describe('Region; empty reads it from the storage address or uses us-east-1'),
             bucket: z.string().max(63).describe('Bucket name'),
             accessKeyId: z.string().max(256).describe('Access key ID'),
-            // FL-160: write-only, like the SMTP password (FL-67). mapAdminConfig() returns '' and a save
-            // that sends '' back keeps the stored secret for the same address, bucket and access key.
-            // Replace or clear it through /admin/config/credentials/cloud-backup-s3-secret-key.
             secretAccessKey: z.string().describe('Secret access key (write-only; empty preserves the existing secret)'),
-            secretAccessKeyConfigured: z
-              .boolean()
-              .optional()
-              .describe('Read-only indicator that a secret access key is stored. Set by the server; ignored on write.'),
+            secretAccessKeyConfigured: writeOnlyConfiguredFlag('a secret access key'),
           })
           .meta({ id: 'AdminConfigFrameleafCloudBackupS3Dto' }),
         keyMode: CloudBackupKeyModeSchema,
@@ -874,7 +746,6 @@ const AdminConfigFrameleafCloudSchema = z
         escrow: configBool.describe(
           'Keep a passphrase-wrapped copy of the bucket key with Frameleaf Cloud (server key mode only)',
         ),
-        // FL-1677: defaulted, so a configuration saved before these existed reads as both off
         uploadLimit: z
           .object({
             enabled: configBool.describe('Limit how fast backups upload'),
@@ -885,18 +756,10 @@ const AdminConfigFrameleafCloudSchema = z
         uploadHours: z
           .object({
             enabled: configBool.describe('Upload only between the start and stop times (server time)'),
-            start: z.iso
-              .time({
-                precision: -1,
-                error: (iss) => `Invalid input: expected string in HH:MM format, received ${typeof iss.input}`,
-              })
-              .describe('Uploads may start (HH:MM)'),
-            stop: z.iso
-              .time({
-                precision: -1,
-                error: (iss) => `Invalid input: expected string in HH:MM format, received ${typeof iss.input}`,
-              })
-              .describe('Uploads stop (HH:MM); a backup still uploading then pauses and carries on at the next start'),
+            start: hhmmTimeSchema().describe('Uploads may start (HH:MM)'),
+            stop: hhmmTimeSchema().describe(
+              'Uploads stop (HH:MM); a backup still uploading then pauses and carries on at the next start',
+            ),
           })
           .default(frameleafCloudDefaults.cloudBackup.uploadHours)
           .meta({ id: 'AdminConfigFrameleafCloudBackupUploadHoursDto' }),
@@ -907,10 +770,8 @@ const AdminConfigFrameleafCloudSchema = z
   .meta({ id: 'AdminConfigFrameleafCloudDto' });
 
 /**
- * A stored Frameleaf Cloud configuration read back over the defaults, so a value saved before a
- * field existed (or in an older shape) still yields a complete configuration. Unknown keys are dropped,
- * including the `cloudMl.models` slider positions of earlier versions (FL-186). Only a configuration
- * that is still invalid falls back to the defaults.
+ * Merges a stored Frameleaf Cloud configuration over defaults and validates it.
+ * Unknown keys (such as retired slider fields) are stripped; invalid payloads fall back to defaults.
  */
 export const readFrameleafCloudConfig = (
   value: unknown,
@@ -925,9 +786,7 @@ export const readFrameleafCloudConfig = (
   return cloneDeep(frameleafCloudDefaults);
 };
 
-// Admin-controlled but unbounded strings flow into background-job log lines
-// and the smart-album evaluator. Cap to 256 chars and reject control characters
-// (CWE-117 log injection hardening + general defensive bound).
+// Bounded smart-album strings (CWE-117 log injection hardening).
 // eslint-disable-next-line no-control-regex
 const SMART_ALBUM_STRING_CONTROL_PATTERN = /[\u{0000}-\u{001F}\u{007F}]/u;
 const smartAlbumString = z
@@ -943,14 +802,10 @@ const SmartAlbumKindSchema = z
     name: smartAlbumString.describe('User-visible album name'),
     tagTriggers: z.array(smartAlbumString).describe('Tags that mark an asset as belonging to this album'),
     clipQueries: z.array(smartAlbumString).describe('CLIP query phrases used when no tag trigger matches'),
-    threshold: z.number().meta({ format: 'double' }).min(0).max(1).describe('CLIP similarity threshold'),
+    threshold: doubleInRange(0, 1).describe('CLIP similarity threshold'),
   })
   .meta({ id: 'AdminConfigSmartAlbumKindDto' });
 
-/**
- * Rules people write for their own smart albums (FL-60). `defaultAction` is only the action a new
- * rule starts with; archiving is never a default and always an explicit, consented rule choice.
- */
 const AdminConfigSmartAlbumRulesSchema = z
   .object({
     visualCategories: configBool.describe('Whether rules may match visual category phrases'),
@@ -992,11 +847,8 @@ const AdminConfigLibraryCareSchema = z
       'A full description rerun reprocesses only results that are missing, failed or out of date',
     ),
     manualMetadata: configBool.describe('A description rerun replaces only generated text and keeps manual text'),
-    // FL-1337: defaulted, so a stored configuration, a config file or an older client that does not name them
-    // keeps the shipped behaviour (both on).
     autoRepair: configBool.default(true).describe('Repair damaged photos by themselves'),
     askPhones: configBool.default(true).describe('Ask phones for missing photos'),
-    // FL-1537: defaulted for the same reason
     putBackFoundFiles: configBool
       .default(true)
       .describe('Put photos found on the drive that no library lists back by themselves'),
@@ -1004,7 +856,6 @@ const AdminConfigLibraryCareSchema = z
   })
   .meta({ id: 'AdminConfigLibraryCareDto' });
 
-// FL-422: visible to every signed-in app, so the video editor and the restoration panels start on them.
 const AdminConfigEditingSchema = z
   .object({
     trimMode: VideoTrimModeSchema.describe(
@@ -1045,7 +896,6 @@ const AdminConfigSharedLinksSchema = z
       .describe(
         'Days a new shared link lasts when created with the default expiry, unless the person sharing set their own; null: links never expire',
       )
-      // signed-in people read it (GET /config) so the share form can pre-fill the expiry
       .meta({ visibility: User }),
   })
   .meta({ id: 'AdminConfigSharedLinksDto' });
@@ -1117,38 +967,19 @@ const AdminConfigSmtpSchema = z
     replyTo: z.string().describe('Email address for replies'),
     transport: z
       .object({
-        // FL-379: optional on the way in, so a client that predates it keeps saving a mail server
-        // entered by hand. Gmail and Microsoft need the account connected through
-        // /admin/notifications/mail-connection first; the other transport fields are then unused.
         type: MailTransportTypeSchema.default(MailTransportType.Smtp),
         ignoreCert: configBool.describe('Whether to ignore SSL certificate errors'),
         host: z.string().describe('SMTP server hostname'),
         port: z.int().min(0).max(65_535).describe('SMTP server port'),
         secure: configBool.describe('Whether to use secure connection (TLS/SSL)'),
         username: z.string().describe('SMTP username'),
-        // FL-67: write-only, like oauth.clientSecret. mapAdminConfig() returns '' and
-        // updateAdminConfig() keeps the stored password when '' comes back. Replace or clear it
-        // through /admin/config/credentials/smtp-password.
         password: z.string().describe('SMTP password (write-only; empty preserves the existing password)'),
-        passwordConfigured: z
-          .boolean()
-          .optional()
-          .describe('Read-only indicator that an SMTP password is stored. Set by the server; ignored on write.'),
+        passwordConfigured: writeOnlyConfiguredFlag('an SMTP password'),
       })
       .meta({ id: 'AdminConfigSmtpTransportDto' }),
   })
   .meta({ id: 'AdminConfigSmtpDto' });
 
-/** FL-926: who may use UnifiedPush; a plain string (not an enum), as the pricing decision (FL-908) is open. */
-export const UNIFIED_PUSH_AVAILABILITY = ['all', 'licensed'] as const;
-export type UnifiedPushAvailability = (typeof UNIFIED_PUSH_AVAILABILITY)[number];
-export const UNIFIED_PUSH_DEFAULTS = Object.freeze({
-  allowLocalTargets: false,
-  availability: 'all' as UnifiedPushAvailability,
-});
-
-// FL-926: phone push through UnifiedPush (ntfy and other distributors). Defaulted, so a stored
-// configuration, a config file or an older settings client that does not name it keeps the defaults.
 const AdminConfigUnifiedPushSchema = z
   .object({
     allowLocalTargets: configBool
@@ -1164,6 +995,10 @@ const AdminConfigUnifiedPushSchema = z
   })
   .meta({ id: 'AdminConfigUnifiedPushDto' })
   .default({ ...UNIFIED_PUSH_DEFAULTS });
+
+// ============================================================================
+// Root System Config Schema (With Visibility Annotations)
+// ============================================================================
 
 const AdminConfigSchemaWithVisibility = z
   .object({
@@ -1229,7 +1064,6 @@ const AdminConfigSchemaWithVisibility = z
         editor: AdminConfigJobSettingsSchema,
         integrityCheck: AdminConfigJobSettingsSchema,
         petRecognition: ForkJobSettingsSchema.default({ concurrency: 1 }),
-        // FL-1265: jobs running at once on this server, across every task. FRAMELEAF_JOB_CAPACITY wins when set.
         capacity: z
           .int()
           .min(0)
@@ -1258,41 +1092,19 @@ const AdminConfigSchemaWithVisibility = z
         clip: CLIPConfigSchema,
         duplicateDetection: DuplicateDetectionConfigSchema,
         facialRecognition: AdminConfigMachineLearningModelSchema.extend({
-          minScore: z
-            .number()
-            .min(0.1)
-            .max(1)
-            .describe('Minimum confidence score for face detection')
-            .meta({ format: 'double' }),
-          maxDistance: z
-            .number()
-            .min(0.1)
-            .max(2)
-            .describe('Maximum distance threshold for face recognition')
-            .meta({ format: 'double' }),
+          minScore: doubleInRange(0.1, 1).describe('Minimum confidence score for face detection'),
+          maxDistance: doubleInRange(0.1, 2).describe('Maximum distance threshold for face recognition'),
           minFaces: z
             .int()
             .min(1)
             .describe('Minimum number of faces required for recognition')
             .meta({ visibility: User }),
         }).meta({ id: 'AdminConfigFacialRecognitionDto' }),
-        // FL-863: optional in a request (configs saved before it existed still validate), always in the result
         eyeScores: EyeScoresConfigSchema.default(() => EyeScoresConfigSchema.parse({})),
         ocr: AdminConfigMachineLearningModelSchema.extend({
           maxResolution: z.int().min(1).describe('Maximum resolution for OCR processing'),
-          minDetectionScore: z
-            .number()
-            .min(0.1)
-            .max(1)
-            .describe('Minimum confidence score for text detection')
-            .meta({ format: 'double' }),
-          minRecognitionScore: z
-            .number()
-            .min(0.1)
-            .max(1)
-            .describe('Minimum confidence score for text recognition')
-            .meta({ format: 'double' }),
-          // FL-63: off by default, as in the design; suggestions stay editable and tied to their text
+          minDetectionScore: doubleInRange(0.1, 1).describe('Minimum confidence score for text detection'),
+          minRecognitionScore: doubleInRange(0.1, 1).describe('Minimum confidence score for text recognition'),
           documentFields: z
             .boolean()
             .default(false)
@@ -1300,7 +1112,6 @@ const AdminConfigSchemaWithVisibility = z
         }).meta({ id: 'AdminConfigOcrDto' }),
         imageDescription: ImageDescriptionConfigSchema.default(imageDescriptionDefaults),
         nsfwDetection: NsfwDetectionConfigSchema.default(nsfwDetectionDefaults),
-        // FL-1044: off by default, since reading every video is heavy on a large library; optional in a request
         videoUnderstanding: z
           .object({
             enabled: configBool.describe(
@@ -1360,14 +1171,8 @@ const AdminConfigSchemaWithVisibility = z
         autoRegister: configBool.describe('Auto register'),
         buttonText: z.string().describe('Button text').meta({ visibility: Public }),
         clientId: z.string().describe('Client ID'),
-        // FL-67: write-only. mapAdminConfig() returns '' and updateAdminConfig() keeps the stored
-        // secret when '' comes back. Replace or clear it through
-        // /admin/config/credentials/oauth-client-secret.
         clientSecret: z.string().describe('Client secret (write-only; empty preserves the existing secret)'),
-        clientSecretConfigured: z
-          .boolean()
-          .optional()
-          .describe('Read-only indicator that a client secret is stored. Set by the server; ignored on write.'),
+        clientSecretConfigured: writeOnlyConfiguredFlag('a client secret'),
         tokenEndpointAuthMethod: OAuthTokenEndpointAuthMethodSchema,
         timeout: z.int().min(1).describe('Timeout'),
         allowInsecureRequests: configBool.describe('Allow insecure requests'),
@@ -1399,7 +1204,6 @@ const AdminConfigSchemaWithVisibility = z
         if (!value.mobileOverrideEnabled || value.mobileRedirectUri === '') {
           return value;
         }
-
         if (!z.url().safeParse(value.mobileRedirectUri).success) {
           ctx.issues.push({
             code: 'custom',
@@ -1408,14 +1212,12 @@ const AdminConfigSchemaWithVisibility = z
           });
           return z.NEVER;
         }
-
         return value;
       })
       .meta({ id: 'AdminConfigOAuthDto' }),
     passwordLogin: z
       .object({ enabled: configBool.describe('Enabled').meta({ visibility: Public }) })
       .meta({ id: 'AdminConfigPasswordLoginDto' }),
-    // Unified sign-in (spec 2026-11-11): the owner's "Require a passkey or two-step".
     signInPolicy: z
       .object({
         require: z
@@ -1430,9 +1232,7 @@ const AdminConfigSchemaWithVisibility = z
           .describe('Older apps and sessions that predate this setting follow it too (default off)'),
       })
       .meta({ id: 'AdminConfigSignInPolicyDto' })
-      // optional on input: an older settings client that omits it keeps the stored choice
       .optional(),
-    // FL-803: apps people connect to their library (AI assistants, Home Assistant) through OAuth.
     connectedApps: z
       .object({
         allowMcp: configBool.optional().describe('Let AI agents connect to the library through MCP'),
@@ -1441,10 +1241,7 @@ const AdminConfigSchemaWithVisibility = z
         ),
       })
       .meta({ id: 'AdminConfigConnectedAppsDto' })
-      // FL-1632 (TM-8): off until the administrator turns it on
       .default({ allowRegistration: false }),
-    // FL-71: the template's "Logs & diagnostics" local analytics rows. The nightly collector only
-    // reads counts and sizes into this server's database; external telemetry stays off regardless.
     analytics: z
       .object({
         enabled: configBool.describe('Collect local analytics history every night'),
@@ -1460,8 +1257,6 @@ const AdminConfigSchemaWithVisibility = z
             maxResults: z.int().min(1).max(1000).describe('Maximum number of Ask Search results'),
           })
           .meta({ id: 'AdminConfigAskSearchDto' }),
-        // FL-885: the Library Assistant answers search questions with "why this matched" on every result.
-        // It plans with the rules by default; `planner` also asks a planner model when one is installed.
         assistant: z
           .object({
             enabled: configBool.describe('Enable Frameleaf Assistant in search'),
@@ -1509,34 +1304,20 @@ const AdminConfigSchemaWithVisibility = z
       .object({
         enabled: configBool.describe('Enabled'),
         channel: ReleaseChannelSchema,
-        // FL-71: a file or client from before the setting existed keeps the default schedule
         frequency: VersionCheckFrequencySchema.default(VersionCheckFrequency.Daily),
       })
       .meta({ id: 'AdminConfigNewVersionCheckDto' }),
     nightlyTasks: z
       .object({
-        startTime: z.iso
-          .time({
-            precision: -1,
-            error: (iss) => `Invalid input: expected string in HH:MM format, received ${typeof iss.input}`,
-          })
-          .describe('Start time (HH:MM)'),
+        startTime: hhmmTimeSchema().describe('Start time (HH:MM)'),
         databaseCleanup: configBool.describe('Database cleanup'),
         missingThumbnails: configBool.describe('Missing thumbnails'),
         reprocessUnfinished: configBool.default(true).describe('Finish anything that did not process overnight'),
         clusterNewFaces: configBool.describe('Cluster new faces'),
         generateMemories: configBool.describe('Generate memories'),
         syncQuotaUsage: configBool.describe('Sync quota usage'),
-        // FL-363: one overnight schedule. Defaulted, so a stored configuration, a config file or an
-        // older client that does not name them keeps today's behaviour plus the new order.
         stopTime: z
-          .union([
-            z.literal(''),
-            z.iso.time({
-              precision: -1,
-              error: (iss) => `Invalid input: expected string in HH:MM format, received ${typeof iss.input}`,
-            }),
-          ])
+          .union([z.literal(''), hhmmTimeSchema()])
           .default('06:00')
           .describe('No step starts after this time (HH:MM); empty runs every step to the end'),
         days: z
@@ -1547,7 +1328,6 @@ const AdminConfigSchemaWithVisibility = z
         emptyTrash: configBool
           .default(true)
           .describe('The tidy-up step empties Trash and removes deleted accounts; off leaves Trash alone'),
-        // FL-577: quiet hours. The window is the schedule's own start and stop times.
         quietHours: configBool
           .default(true)
           .describe('Heavy background work (beyond thumbnails) waits for the overnight window'),
@@ -1574,8 +1354,6 @@ const AdminConfigSchemaWithVisibility = z
           .describe('When each step runs: every night, once a week, or only when started'),
       })
       .meta({ id: 'AdminConfigNightlyTasksDto' }),
-    // FL-365: Storage & originals › "Warn me when the disk is nearly full". Defaulted, so a stored
-    // configuration or a config file that does not name it keeps today's 90%.
     storageWarning: z
       .object({
         percent: z
@@ -1595,8 +1373,6 @@ const AdminConfigSchemaWithVisibility = z
     theme: z
       .object({
         customCss: z.string().describe('Custom CSS for theming').meta({ visibility: Public }),
-        // FL-368: styling can be turned off without deleting the text. Defaulted, so a stored
-        // configuration, a config file or an older client that does not name it keeps it on.
         customCssEnabled: z.boolean().default(true).describe('Serve the custom CSS to the web app'),
       })
       .meta({ id: 'AdminConfigThemeDto' }),
@@ -1621,10 +1397,6 @@ const AdminConfigSchemaWithVisibility = z
             welcomeTemplate: z.string().describe('Welcome template'),
             albumInviteTemplate: z.string().describe('Album invite template'),
             albumUpdateTemplate: z.string().describe('Album update template'),
-            // FL-426: "First line of an invitation" and "Show the Frameleaf name and logo"
-            // (settings-v2/server/notifications.jsx, The emails themselves). Defaulted, so a stored
-            // configuration, a config file or an older client that does not name them keeps the
-            // standard greeting and the branding.
             invitationFirstLine: z
               .string()
               .trim()
@@ -1643,7 +1415,6 @@ const AdminConfigSchemaWithVisibility = z
       .meta({ id: 'AdminConfigTemplatesDto' }),
     server: z
       .object({
-        // FL-71 (CC-4): the server's name in the Command Center rail and context bar (CommandCenter.jsx).
         name: z
           .string()
           .trim()
@@ -1661,13 +1432,9 @@ const AdminConfigSchemaWithVisibility = z
           .describe("The server's own logo as an image data URL; empty shows the Frameleaf logo")
           .meta({ visibility: Public }),
         loginPageMessage: z.string().describe('Login page message').meta({ visibility: Public }),
-        // FL-426: plain text unless web formatting is chosen; formatted text is cleaned where it is shown.
-        // Defaulted (like timeZone), so a stored configuration or an older client that does not name it
-        // keeps a plain message and the computer's own time zone.
         loginPageMessageFormat: LoginPageMessageFormatSchema.default(LoginPageMessageFormat.Plain).meta({
           visibility: Public,
         }),
-        // FL-426: the zone schedules and the server's calendar day follow; empty is the computer's own.
         timeZone: z
           .string()
           .trim()
@@ -1678,31 +1445,18 @@ const AdminConfigSchemaWithVisibility = z
           )
           .meta({ visibility: Admin }),
         publicUsers: configBool.describe('Public users').meta({ visibility: User }),
-        // FL-865: replaces publicUsers as what decides the share lists. A stored publicUsers with no
-        // choice here reads as everyone/nobody (utils/config.ts); the server config tells older apps
-        // publicUsers is on only for "everyone". Defaulted: new servers list people already shared with.
         userVisibility: UserVisibilitySchema.default(UserVisibility.SharedWith).meta({ visibility: User }),
-        // FL-229 (NAPI-005, owner decision 2026-09-30): on by default on a fresh install. An app on
-        // the same network finds this server without a second login (the welcome screen's "Use Home
-        // Server on this Wi-Fi"). Turning it off only stops the advertisement - the server still
-        // answers a direct connection, so this is a discoverability setting, not an access control.
         lanDiscovery: configBool
           .describe(
             'Advertise this server on the local network (DNS-SD `_frameleaf._tcp`) so apps on the same Wi-Fi can find it without typing an address. Turning this off does not require additional sign-in steps or block direct connections - it only stops the broadcast. While on, any device on this network can see that a Frameleaf server exists here and its display name.',
           )
           .meta({ visibility: Admin }),
-        // FL-819: off by default. A workflow that sends a Frameleaf event to a web address may then also
-        // send it to a device at home (Home Assistant on its own address); loopback and link-local
-        // addresses stay out of reach. Defaulted, so an older client that does not name it keeps it off.
         automationsLocalNetwork: configBool
           .default(false)
           .describe(
             'Let automations send Frameleaf events to devices on this network, such as Home Assistant. Off: they only reach public https addresses',
           )
           .meta({ visibility: Admin }),
-        // FL-876: off by default. When on, the sign-in page offers "Request an account"; nothing is made until
-        // an administrator approves. Defaulted, so a stored configuration or config file that does not name it
-        // keeps it off.
         accountRequests: configBool
           .default(false)
           .describe(
@@ -1714,8 +1468,6 @@ const AdminConfigSchemaWithVisibility = z
     user: z
       .object({
         deleteDelay: z.int().min(1).describe('Delete delay').meta({ visibility: User }),
-        // FL-516: "Space for new people", however an account is made: added by hand, invited through
-        // Frameleaf, or created by a sign-in provider. Decimal GB (D5); null is no limit.
         newUserStorageQuota: z
           .int()
           .min(0)
@@ -1737,30 +1489,40 @@ const AdminConfigSchemaWithVisibility = z
   .meta({ id: 'AdminConfigDto' });
 
 type ParsedSystemConfig = z.infer<typeof AdminConfigSchemaWithVisibility>;
+
 /**
- * The stored configuration. `signInPolicy` is optional only on input (an older settings client that omits it
- * keeps the stored choice); every read merges the installation defaults, so it is always present here.
+ * Stored system configuration. `signInPolicy` is optional on input for older clients,
+ * while reads merge installation defaults so it is always defined here.
  */
 export type SystemConfig = Omit<ParsedSystemConfig, 'signInPolicy'> & {
   signInPolicy: NonNullable<ParsedSystemConfig['signInPolicy']>;
 };
 export type MachineLearningConfig = SystemConfig['machineLearning'];
 
-const visibilities = [Public, User, Admin];
+// ============================================================================
+// Visibility Projection & OpenAPI Metadata Hygiene
+// ============================================================================
 
-const isVisible = (property: ConfigVisibility, visibility: ConfigVisibility) =>
-  visibilities.indexOf(property) <= visibilities.indexOf(visibility);
+const VISIBILITY_ORDER = [Public, User, Admin] as const;
 
-const getMeta = (schema: z.ZodType) =>
+const VISIBILITY_DESCRIPTIONS: Record<ConfigVisibility, string> = {
+  [Admin]: 'Configuration properties that are visible to the admin',
+  [User]: 'Configuration properties that are visible to a logged user',
+  [Public]: 'Configuration properties that are visible to everyone',
+};
+
+const isVisibleAtLevel = (property: ConfigVisibility, target: ConfigVisibility) =>
+  VISIBILITY_ORDER.indexOf(property) <= VISIBILITY_ORDER.indexOf(target);
+
+const readSchemaMeta = (schema: z.ZodType) =>
   (z.globalRegistry.get(schema) ?? {}) as { id?: string; description?: string; visibility?: ConfigVisibility };
 
-const unwrap = (schema: z.ZodType): z.ZodType => {
-  // FL-158: a section with a default (the Frameleaf sections) is walked like any other, so its
-  // public properties are published and its visibility metadata is stripped
-  while (schema instanceof z.ZodDefault) {
-    schema = schema.def.innerType as z.ZodType;
+const unwrapSchema = (schema: z.ZodType): z.ZodType => {
+  let current = schema;
+  while (current instanceof z.ZodDefault) {
+    current = current.def.innerType as z.ZodType;
   }
-  return schema instanceof z.ZodPipe ? (schema.def.in as z.ZodType) : schema;
+  return current instanceof z.ZodPipe ? (current.def.in as z.ZodType) : current;
 };
 
 const MetricsStatusSchema = z
@@ -1769,109 +1531,98 @@ const MetricsStatusSchema = z
   })
   .meta({ id: 'MetricsStatusDto', readOnly: true });
 
-const visibleSchemas = new Map<z.ZodType, Map<ConfigVisibility, z.ZodType | undefined>>();
+const projectedSchemaCache = new Map<z.ZodType, Map<ConfigVisibility, z.ZodType | undefined>>();
 
-const applyVisibility = (visibility: ConfigVisibility): z.ZodType | undefined => {
-  const map: Record<ConfigVisibility, string> = {
-    [Admin]: 'Configuration properties that are visible to the admin',
-    [User]: 'Configuration properties that are visible to a logged user',
-    [Public]: 'Configuration properties that are visible to everyone',
-  };
-
-  return applyVisibilityRecursive(AdminConfigSchemaWithVisibility, visibility, map[visibility]);
-};
-
-const applyVisibilityRecursive = (
+const projectSchemaForVisibility = (
   schema: z.ZodType,
   visibility: ConfigVisibility,
-  override?: string,
+  descriptionOverride?: string,
 ): z.ZodType | undefined => {
-  const object = unwrap(schema);
-  const { id, description, visibility: property } = { ...getMeta(object), ...getMeta(schema) };
+  const unwrapped = unwrapSchema(schema);
+  const { id, description, visibility: fieldVisibility } = { ...readSchemaMeta(unwrapped), ...readSchemaMeta(schema) };
 
-  // the admin schema keeps a defaulted section whole, with its default (FL-158)
-  if (!(object instanceof z.ZodObject) || (visibility === Admin && schema instanceof z.ZodDefault)) {
-    return isVisible(property ?? Admin, visibility) ? schema : undefined;
+  // Keep defaulted sections intact for Admin so their schema defaults survive.
+  if (!(unwrapped instanceof z.ZodObject) || (visibility === Admin && schema instanceof z.ZodDefault)) {
+    return isVisibleAtLevel(fieldVisibility ?? Admin, visibility) ? schema : undefined;
   }
 
-  // keyed by the section itself, so a section shared by several defaulted fields keeps one id
-  let cache = visibleSchemas.get(object);
-  if (!cache) {
-    cache = new Map();
-    visibleSchemas.set(object, cache);
+  let byVisibility = projectedSchemaCache.get(unwrapped);
+  if (!byVisibility) {
+    byVisibility = new Map();
+    projectedSchemaCache.set(unwrapped, byVisibility);
+  }
+  if (byVisibility.has(visibility)) {
+    return byVisibility.get(visibility);
   }
 
-  if (cache.has(visibility)) {
-    return cache.get(visibility);
-  }
-
-  const shape: Record<string, z.ZodType> = {};
-  for (const [key, value] of Object.entries(object.shape as Record<string, z.ZodType>)) {
-    const visible = applyVisibilityRecursive(value, visibility);
-    if (visible) {
-      shape[key] = visible;
+  const projectedShape: Record<string, z.ZodType> = {};
+  for (const [key, fieldSchema] of Object.entries(unwrapped.shape as Record<string, z.ZodType>)) {
+    const projected = projectSchemaForVisibility(fieldSchema, visibility);
+    if (projected) {
+      projectedShape[key] = projected;
     }
   }
 
   if (visibility === Admin && schema === AdminConfigSchemaWithVisibility) {
-    shape.metrics = MetricsStatusSchema.optional();
+    projectedShape.metrics = MetricsStatusSchema.optional();
   }
 
-  let visible: z.ZodType | undefined;
-  if (Object.keys(shape).length > 0) {
-    visible = z.object(shape).meta({
-      ...(id && { id: `${visibility}${id.slice(Admin.length)}` }),
-      ...((override ?? description) && { description: override ?? description }),
-    });
-  }
+  const finalDescription = descriptionOverride ?? description;
+  const result =
+    Object.keys(projectedShape).length > 0
+      ? z.object(projectedShape).meta({
+          ...(id ? { id: `${visibility}${id.slice(Admin.length)}` } : undefined),
+          ...(finalDescription ? { description: finalDescription } : undefined),
+        })
+      : undefined;
 
-  cache.set(visibility, visible);
-
-  return visible;
+  byVisibility.set(visibility, result);
+  return result;
 };
 
+const buildConfigSchemaForVisibility = (visibility: ConfigVisibility) =>
+  projectSchemaForVisibility(AdminConfigSchemaWithVisibility, visibility, VISIBILITY_DESCRIPTIONS[visibility]);
+
 export const stripVisibilityMetadata = <T extends z.ZodType>(schema: T): T => {
-  const pending: z.ZodType[] = [schema];
-  const visited = new WeakSet<z.ZodType>();
-  while (pending.length > 0) {
-    const current = pending.pop()!;
-    if (visited.has(current)) {
+  const stack: z.ZodType[] = [schema];
+  const seen = new WeakSet<z.ZodType>();
+
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (seen.has(current)) {
       continue;
     }
-    visited.add(current);
-    const object = unwrap(current);
-    if (object instanceof z.ZodObject) {
-      const children = Object.values(object.shape as Record<string, z.ZodType>);
-      for (let index = children.length - 1; index >= 0; index--) {
-        pending.push(children[index]);
+    seen.add(current);
+
+    const unwrapped = unwrapSchema(current);
+    if (unwrapped instanceof z.ZodObject) {
+      const fields = Object.values(unwrapped.shape as Record<string, z.ZodType>);
+      for (let i = fields.length - 1; i >= 0; i--) {
+        stack.push(fields[i]);
       }
       continue;
     }
 
-    const { visibility, ...meta } = getMeta(current);
+    const { visibility, ...restMeta } = readSchemaMeta(current);
     if (visibility) {
-      z.globalRegistry.add(current, meta);
+      z.globalRegistry.add(current, restMeta);
     }
   }
 
   return schema;
 };
 
-export const AdminConfigSchema = applyVisibility(Admin)! as z.ZodType<
+export const AdminConfigSchema = buildConfigSchemaForVisibility(Admin)! as z.ZodType<
   SystemConfig & { metrics?: z.infer<typeof MetricsStatusSchema> }
 >;
-const UserConfigSchema = applyVisibility(User)! as z.ZodType<DeepPartial<SystemConfig>>;
-/** FL-158, FL-161: how a request reached this server, as the edge worker vouched for it. */
+const UserConfigSchema = buildConfigSchemaForVisibility(User)! as z.ZodType<DeepPartial<SystemConfig>>;
+
+/** FL-158, FL-161: request arrival transport vouched for by the edge worker. */
 export const FrameleafViaSchema = z
   .enum(['lan', 'wan', 'relay'])
   .describe('How the request arrived, as vouched for by the edge worker')
   .meta({ id: 'FrameleafVia' });
 
-/**
- * FL-158: how Sign in with Frameleaf applies to this visitor, worked out per request (not stored
- * configuration): whether it is available, whether it is the only way in (arrival through remote
- * access), how the request arrived, and the addresses the login page offers.
- */
 const FrameleafPublicConfigSchema = z
   .object({
     signInAvailable: z.boolean().describe('Whether Sign in with Frameleaf is available (the server is linked)'),
@@ -1895,7 +1646,9 @@ const FrameleafPublicConfigSchema = z
       ),
   })
   .meta({ id: 'FrameleafPublicConfigDto' });
+
 export type FrameleafPublicConfig = z.infer<typeof FrameleafPublicConfigSchema>;
+
 export const FRAMELEAF_PUBLIC_DEFAULTS: FrameleafPublicConfig = Object.freeze({
   signInAvailable: false,
   signInRequired: false,
@@ -1906,11 +1659,11 @@ export const FRAMELEAF_PUBLIC_DEFAULTS: FrameleafPublicConfig = Object.freeze({
   signInOrigin: null,
 });
 
-const PublicConfigSchema = (applyVisibility(Public) as z.ZodObject).extend({
+const PublicConfigSchema = (buildConfigSchemaForVisibility(Public) as z.ZodObject).extend({
   frameleaf: FrameleafPublicConfigSchema,
 }) as unknown as z.ZodType<DeepPartial<SystemConfig> & { frameleaf: FrameleafPublicConfig }>;
 
-// prevent visibility metadata from leaking to openapi spec
+// Strip internal visibility markers before OpenAPI generation inspects the registry.
 // eslint-disable-next-line unicorn/no-top-level-side-effects
 stripVisibilityMetadata(AdminConfigSchemaWithVisibility);
 
@@ -1927,6 +1680,10 @@ const ConfigTemplateStorageOptionSchema = z
   })
   .meta({ id: 'SystemConfigTemplateStorageOptionDto' });
 
+// ============================================================================
+// Exported DTO Classes & Config Mappers
+// ============================================================================
+
 export class AdminConfigDto extends createZodDto(AdminConfigSchema) {}
 export class UserConfigDto extends createZodDto(UserConfigSchema) {}
 export class PublicConfigDto extends createZodDto(PublicConfigSchema) {}
@@ -1940,12 +1697,7 @@ export { AdminConfigDto as SystemConfigDto, ConfigSmtpDto as SystemConfigSmtpDto
 export class CLIPConfig extends createZodDto(CLIPConfigSchema) {}
 
 export function mapAdminConfig(config: SystemConfig): AdminConfigDto {
-  // Redact secrets on read. Writes that come back with an empty string here
-  // preserve the stored value (see system-config.service.ts:updateAdminConfig).
-  // The `apiKeyConfigured` flag exists so the admin UI can render a "Key
-  // Saved" indicator without exposing the actual key.
-  // FL-67: the SMTP password and the OAuth client secret follow the same rule, so no secret ever
-  // reaches a settings draft, a copied or exported configuration, or a log of the response.
+  // Redact write-only secrets on read while exposing boolean configured flags.
   return {
     ...config,
     notifications: {
@@ -1988,6 +1740,10 @@ export function mapPublicConfig(
 ): PublicConfigDto {
   return PublicConfigSchema.parse({ ...config, frameleaf });
 }
+
+// ============================================================================
+// Frozen System Defaults & Helpers
+// ============================================================================
 
 export const defaults = Object.freeze<SystemConfig>({
   backup: {
@@ -2041,8 +1797,8 @@ export const defaults = Object.freeze<SystemConfig>({
     checksumFiles: {
       enabled: true,
       cronExpression: CronExpression.EVERY_DAY_AT_3AM,
-      timeLimit: 60 * 60 * 1000, // 1 hour
-      percentageLimit: 1, // 100% of assets
+      timeLimit: 60 * 60 * 1000,
+      percentageLimit: 1,
     },
   },
   job: {
@@ -2074,8 +1830,8 @@ export const defaults = Object.freeze<SystemConfig>({
     level: LogLevel.Log,
   },
   machineLearning: {
-    enabled: readAliasedEnv('FRAMELEAF_MACHINE_LEARNING_ENABLED') !== 'false',
-    urls: [readAliasedEnv('FRAMELEAF_MACHINE_LEARNING_URL') || 'http://frameleaf-machine-learning:3003'],
+    enabled: process.env.FRAMELEAF_MACHINE_LEARNING_ENABLED !== 'false',
+    urls: [process.env.FRAMELEAF_MACHINE_LEARNING_URL || 'http://frameleaf-machine-learning:3003'],
     availabilityChecks: {
       enabled: true,
       timeout: 2000,
@@ -2182,7 +1938,6 @@ export const defaults = Object.freeze<SystemConfig>({
   },
   connectedApps: {
     allowMcp: true,
-    // FL-1632 (TM-8): apps register themselves only once the administrator allows it
     allowRegistration: false,
   },
   analytics: {
@@ -2328,8 +2083,8 @@ export const defaults = Object.freeze<SystemConfig>({
 });
 
 /**
- * FL-885: the Library Assistant settings. A configuration file approved before they existed keeps its
- * approval and has no `localFeatures.assistant`; it reads as the defaults.
+ * FL-885: resolves Library Assistant settings, falling back to defaults when an older
+ * configuration omits `localFeatures.assistant`.
  */
 export const assistantSettings = (
   config: Pick<SystemConfig, 'localFeatures'>,

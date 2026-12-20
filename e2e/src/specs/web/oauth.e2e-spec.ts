@@ -37,7 +37,7 @@ const providerSignIn = async (page: Page) => {
 
 const accessCookie = async (context: BrowserContext) => {
   const cookies = await context.cookies();
-  return cookies.find((cookie) => cookie.name === 'immich_access_token');
+  return cookies.find((cookie) => cookie.name === 'frameleaf_access_token');
 };
 
 const providerIssuer = async () => {
@@ -80,7 +80,7 @@ test.describe('Sign in with the administrator’s OAuth provider (FL-80)', () =>
     );
 
     // an existing, onboarded account the provider's verified email links to
-    const email = `${sub}@immich.app`;
+    const email = `${sub}@frameleaf.test`;
     await createUserAdmin(
       { userAdminCreateDto: { email, password: 'account-password', name: 'OAuth Web', shouldChangePassword: false } },
       options,

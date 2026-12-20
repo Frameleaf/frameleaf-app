@@ -1,120 +1,93 @@
-name: Report an issue with Frameleaf
-description: Report an issue with Frameleaf
-body:
-  - type: checkboxes
+# Frameleaf 1.4.0 bug report issue template
+name: Frameleaf bug report
+description: Submit a reproducible defect report for Frameleaf
+body: # structured defect intake fields
+  - id: duplicate-check
     attributes:
-      label: I have searched the existing issues, both open and closed, to make sure this is not a duplicate report.
+      label: Confirm you searched open and closed issues to avoid duplicate reports.
       options:
-        - label: 'Yes'
-
-  - type: markdown
+        - label: Confirmed
+    type: checkboxes
+  - attributes:
+      value: >-
+        Use this template strictly for reproducible bugs. For new features or enhancement ideas, start a topic in GitHub
+        Discussions instead.
+    type: markdown
+  - id: summary
+    validations: { required: true }
     attributes:
-      value: |
-        This issue form is for reporting bugs only!
-
-        If you have a feature or enhancement request, please open a separate issue that describes it instead.
-
-  - type: textarea
-    validations:
-      required: true
+      label: Problem summary
+      description: Describe what you expected to happen and what actually occurred.
+    type: textarea
+  - attributes:
+      value: '## Deployment environment'
+    type: markdown
+  - id: host-os
+    validations: { required: true }
     attributes:
-      label: The bug
-      description: >-
-        Describe the issue you are experiencing here, to communicate to the
-        maintainers. Tell us what you were trying to do and what happened.
-
-        Provide a clear and concise description of what the problem is.
-
-  - type: markdown
+      label: Host operating system running Frameleaf
+      placeholder: Debian 12, Ubuntu 24.04, Unraid 7, TrueNAS SCALE...
+    type: input
+  - id: server-version
+    validations: { required: true }
     attributes:
-      value: |
-        ## Environment
-
-  - type: input
-    validations:
-      required: true
+      label: Installed Frameleaf server version
+      placeholder: 1.4.0
+    type: input
+  - id: surface
+    validations: { required: true }
     attributes:
-      label: The OS that the Frameleaf server is running on
-      placeholder: Ubuntu 22.10, Debian, Arch...etc
-
-  - type: input
-    id: version
-    validations:
-      required: true
-    attributes:
-      label: Frameleaf server version
-      placeholder: v3.2.0
-
-  - type: dropdown
-    id: client
-    validations:
-      required: true
-    attributes:
-      label: Where you see the issue
+      label: Affected component
       options:
-        - Server (no client involved)
-        - Web app in a browser
+        - Frameleaf Server (no client involved)
+        - Frameleaf Web (browser)
         - Frameleaf native app (iOS or Android)
         - Frameleaf CLI
-        - Another app connected to the server
-
-  - type: input
-    id: client-version
+        - Third-party client connected via API
+    type: dropdown
+  - id: client-details
     attributes:
-      label: Client version, browser or app
-      description: For the web app, the browser and its version; for an app, its name and version.
-      placeholder: Firefox 143, or Frameleaf for iOS 1.0.0
-
-  - type: input
+      label: Client, browser, or CLI version
+      description: Include the browser name/version for Web or the app name/version for native/CLI clients.
+      placeholder: Firefox 143, Safari 18, or Frameleaf iOS 1.4.0
+    type: input
+  - id: hardware
     attributes:
-      label: Device make and model
-      placeholder: Samsung S25 Android 16
-
-  - type: textarea
-    validations:
-      required: true
+      label: Client device model
+      placeholder: Pixel 9 (Android 16) or iPhone 16 Pro (iOS 18)
+    type: input
+  - id: compose-file
+    validations: { required: true }
     attributes:
-      label: Your docker-compose.yml content
-      render: YAML
-
-  - type: textarea
-    validations:
-      required: true
+      label: Compose configuration (docker-compose.yml)
+      render: yaml
+    type: textarea
+  - id: env-file
+    validations: { required: true }
     attributes:
-      label: Your .env content
-      description: Please provide the redacted .env content of your setup
-      render: Shell
-
-  - type: textarea
-    id: repro
+      label: Redacted environment file (.env)
+      description: Remove all passwords, API keys, and tokens before pasting.
+      render: sh
+    type: textarea
+  - id: steps-to-reproduce
+    validations: { required: true }
     attributes:
-      label: Reproduction steps
-      description: 'How do you trigger this bug? Please walk us through it step by step.'
-      value: |
-        1.
-        2.
-        3.
-        ...
-    validations:
-      required: true
-
-  - type: textarea
-    id: logs
+      label: Steps to reproduce
+      description: List the exact sequence of actions that triggers the defect.
+      value: "1. Open ...\n2. Perform ...\n3. Observe ..."
+    type: textarea
+  - id: diagnostic-logs
+    validations: { required: false }
     attributes:
-      label: Relevant log output
-      description:
-        Please copy and paste any relevant logs below. (code formatting is
-        enabled, no need for backticks)
-      render: shell
-    validations:
-      required: false
-
-  - type: textarea
+      label: Diagnostic logs
+      description: Paste relevant server, ML, or client logs (automatic syntax highlighting is enabled).
+      render: text
+    type: textarea
+  - id: extra-context
     attributes:
-      label: Additional information
-      description: >
-        If you have any additional information for us, use the field below.
-
-  - type: markdown
-    attributes:
-      value: Thank you for submitting the form
+      label: Extra context
+      description: Add any other relevant configuration details, workarounds, or notes.
+    type: textarea
+  - attributes:
+      value: Thanks for reporting this issue to the Frameleaf maintainers.
+    type: markdown

@@ -8,27 +8,30 @@ import {
   libraryUrlWithoutAsset,
   missingItemNotice,
 } from '$lib/utils/navigation';
-import type { LayoutLoad } from './$types';
+import type { LayoutLoad as UserLayoutLoad } from './$types';
 
-export const load = (async ({ url, params, route }) => {
-  const sharedLinkRoute = isSharedLinkRoute(route.id);
-  await authenticate(url, { public: sharedLinkRoute });
-  // A shared link's page loads its item itself, after the link (FL-56, `loadSharedLink`), so a gone
-  // link or an item outside it lands on the share's own error page, not the app's.
-  if (sharedLinkRoute) {
+export const load: UserLayoutLoad = async (event) => {
+  const isShare = isSharedLinkRoute(event.route.id);
+  await authenticate(event.url, { public: isShare });
+
+  // Public shared link pages resolve their own asset after validating the share token.
+  if (isShare) {
     return { asset: undefined };
   }
+
   try {
-    return { asset: await getAssetInfoFromParam(params) };
-  } catch (error) {
-    // FL-33: a link to an item that was deleted or is no longer readable opens the page it belongs
-    // to without it, instead of an error page; the library session drops the stale open item. The
-    // Locked view keeps its own PIN flow for items the session cannot read yet. FL-2129: the layout says
-    // so once it is on screen; a link opened in a new tab loads before there is anywhere to show it.
-    if (params.assetId && !isLockedFolderRoute(route.id) && isInaccessibleAssetError(error)) {
+    const resolvedAsset = await getAssetInfoFromParam(event.params);
+    return { asset: resolvedAsset };
+  } catch (caughtError) {
+    const targetAssetId = event.params.assetId;
+    const shouldStripAsset =
+      Boolean(targetAssetId) && !isLockedFolderRoute(event.route.id) && isInaccessibleAssetError(caughtError);
+
+    if (shouldStripAsset && targetAssetId) {
       missingItemNotice.due = true;
-      redirect(307, libraryUrlWithoutAsset(url, params.assetId));
+      redirect(307, libraryUrlWithoutAsset(event.url, targetAssetId));
     }
-    throw error;
+
+    throw caughtError;
   }
-}) satisfies LayoutLoad;
+};

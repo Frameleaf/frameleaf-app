@@ -1,23 +1,19 @@
+# Dependency installation and container builds
 [tasks.install]
 run = "pnpm install --filter frameleaf-e2e... --frozen-lockfile"
-
-[tasks.build]
-dir = "{{ config_root }}"
-run = "docker compose build"
-
-[tasks.test]
-depends = ["//e2e:build", "//e2e:ci-setup"]
-env._.path = "./node_modules/.bin"
-run = "vitest --run"
 
 [tasks.playwright-install]
 env._.path = "./node_modules/.bin"
 run = "playwright install"
 
-[tasks."test-web"]
-depends = ["//e2e:build", "//e2e:ci-setup", "//e2e:playwright-install"]
+[tasks.build]
+dir = "{{ config_root }}"
+run = "docker compose build"
+
+# Quality checks
+[tasks.check]
 env._.path = "./node_modules/.bin"
-run = "playwright test"
+run = "tsc --noEmit"
 
 [tasks.format]
 env._.path = "./node_modules/.bin"
@@ -34,11 +30,18 @@ run = "eslint \"src/**/*.ts\" --max-warnings 0"
 [tasks."lint-fix"]
 run = { task = "lint --fix" }
 
-[tasks.check]
+# Test suites
+[tasks.test]
+depends = ["//e2e:build", "//e2e:ci-setup"]
 env._.path = "./node_modules/.bin"
-run = "tsc --noEmit"
+run = "vitest --run"
 
+[tasks."test-web"]
+depends = ["//e2e:build", "//e2e:ci-setup", "//e2e:playwright-install"]
+env._.path = "./node_modules/.bin"
+run = "playwright test"
 
+# CI composite tasks
 [tasks.ci-setup]
 run = [
   { task = "//:sdk:install" },
@@ -47,7 +50,6 @@ run = [
   { task = "//packages/cli:build" },
   { task = ":install" },
 ]
-
 
 [tasks.ci-unit]
 run = [

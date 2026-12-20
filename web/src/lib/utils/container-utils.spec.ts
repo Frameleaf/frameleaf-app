@@ -1,144 +1,140 @@
-import {
-  type ContentMetrics,
-  getNaturalSize,
-  mapNormalizedRectToContent,
-  mapNormalizedToContent,
-  type Size,
-  scaleToCover,
-  scaleToFit,
-} from '$lib/utils/container-utils';
+import { describe, expect, it } from 'vitest';
+import * as containerUtils from '$lib/utils/container-utils';
+import type { ContentMetrics, Size } from '$lib/utils/container-utils';
 
-const mockImage = (props: {
-  naturalWidth: number;
-  naturalHeight: number;
-  width: number;
-  height: number;
-}): HTMLImageElement => props as unknown as HTMLImageElement;
-
-const mockVideo = (props: {
-  videoWidth: number;
-  videoHeight: number;
-  clientWidth: number;
-  clientHeight: number;
-}): HTMLVideoElement => {
-  const element = Object.create(HTMLVideoElement.prototype);
-  for (const [key, value] of Object.entries(props)) {
-    Object.defineProperty(element, key, { value, writable: true, configurable: true });
-  }
-  return element;
-};
-
-describe('scaleToFit', () => {
-  it('should return full width when image is wider than container', () => {
-    expect(scaleToFit({ width: 2000, height: 1000 }, { width: 800, height: 600 })).toEqual({ width: 800, height: 400 });
+const { getNaturalSize, mapNormalizedRectToContent, mapNormalizedToContent, scaleToCover, scaleToFit } = containerUtils;
+type ImageDims = { naturalWidth: number; naturalHeight: number; width: number; height: number };
+type VideoDims = { videoWidth: number; videoHeight: number; clientWidth: number; clientHeight: number };
+const mockImage = (dimensions: ImageDims): HTMLImageElement => ({ ...dimensions }) as unknown as HTMLImageElement;
+function mockVideo(dimensions: VideoDims): HTMLVideoElement {
+  const video = Object.create(HTMLVideoElement.prototype) as HTMLVideoElement;
+  Object.defineProperties(
+    video,
+    Object.fromEntries(
+      Object.entries(dimensions).map(([prop, val]) => [prop, { value: val, writable: true, configurable: true }]),
+    ),
+  );
+  return video;
+}
+function dimensionFittingSuite() {
+  it.each([
+    [
+      'wide media constrained by container width',
+      { width: 2000, height: 1000 },
+      { width: 800, height: 600 },
+      { width: 800, height: 400 },
+    ],
+    [
+      'tall media constrained by container height',
+      { width: 1000, height: 2000 },
+      { width: 800, height: 600 },
+      { width: 300, height: 600 },
+    ],
+    ['identical aspect ratios', { width: 1600, height: 900 }, { width: 800, height: 450 }, { width: 800, height: 450 }],
+    [
+      'square media inside a landscape container',
+      { width: 500, height: 500 },
+      { width: 800, height: 600 },
+      { width: 600, height: 600 },
+    ],
+    [
+      'square media inside a portrait container',
+      { width: 500, height: 500 },
+      { width: 400, height: 600 },
+      { width: 400, height: 400 },
+    ],
+  ] as const)('scaleToFit computes %s', (_caseName, source, bounds, expected) => {
+    expect(scaleToFit(source, bounds)).toEqual(expected);
   });
-
-  it('should return full height when image is taller than container', () => {
-    expect(scaleToFit({ width: 1000, height: 2000 }, { width: 800, height: 600 })).toEqual({ width: 300, height: 600 });
+  it.each([
+    [
+      'upscaling smaller media to fill the bounds',
+      { width: 400, height: 300 },
+      { width: 800, height: 600 },
+      { width: 800, height: 600 },
+    ],
+    [
+      'matching height when media is wider than the bounds',
+      { width: 2000, height: 1000 },
+      { width: 800, height: 600 },
+      { width: 1200, height: 600 },
+    ],
+    [
+      'matching width when media is taller than the bounds',
+      { width: 1000, height: 2000 },
+      { width: 800, height: 600 },
+      { width: 800, height: 1600 },
+    ],
+  ] as const)('scaleToCover computes %s', (_caseName, source, bounds, expected) => {
+    expect(scaleToCover(source, bounds)).toEqual(expected);
   });
-
-  it('should return exact fit when aspect ratios match', () => {
-    expect(scaleToFit({ width: 1600, height: 900 }, { width: 800, height: 450 })).toEqual({ width: 800, height: 450 });
+}
+function intrinsicSizeSuite() {
+  it('reads naturalWidth and naturalHeight from image elements', () => {
+    const element = mockImage({ naturalWidth: 4000, naturalHeight: 3000, width: 800, height: 600 });
+    expect(getNaturalSize(element)).toEqual({ width: 4000, height: 3000 });
   });
-
-  it('should handle square images in landscape container', () => {
-    expect(scaleToFit({ width: 500, height: 500 }, { width: 800, height: 600 })).toEqual({ width: 600, height: 600 });
+  it('reads videoWidth and videoHeight from video elements', () => {
+    const element = mockVideo({ videoWidth: 1920, videoHeight: 1080, clientWidth: 800, clientHeight: 600 });
+    expect(getNaturalSize(element)).toEqual({ width: 1920, height: 1080 });
   });
-
-  it('should handle square images in portrait container', () => {
-    expect(scaleToFit({ width: 500, height: 500 }, { width: 400, height: 600 })).toEqual({ width: 400, height: 400 });
+}
+function coordinateProjectionSuite() {
+  const verticalLetterbox: ContentMetrics = { contentWidth: 800, contentHeight: 400, offsetX: 0, offsetY: 100 };
+  const horizontalLetterbox: ContentMetrics = { contentWidth: 300, contentHeight: 600, offsetX: 250, offsetY: 0 };
+  const plainSize: Size = { width: 800, height: 400 };
+  it.each([
+    ['origin corner', { x: 0, y: 0 }, { x: 0, y: 100 }],
+    ['far corner', { x: 1, y: 1 }, { x: 800, y: 500 }],
+    ['midpoint', { x: 0.5, y: 0.5 }, { x: 400, y: 300 }],
+  ] as const)('maps %s onto vertically offset content metrics', (_label, point, expected) => {
+    expect(mapNormalizedToContent(point, verticalLetterbox)).toEqual(expected);
   });
-});
-
-describe('getNaturalSize', () => {
-  it('should return naturalWidth/naturalHeight for images', () => {
-    const img = mockImage({ naturalWidth: 4000, naturalHeight: 3000, width: 800, height: 600 });
-    expect(getNaturalSize(img)).toEqual({ width: 4000, height: 3000 });
+  it('applies horizontal offsets when content is pillarboxed', () => {
+    expect(mapNormalizedToContent({ x: 0, y: 0 }, horizontalLetterbox)).toEqual({ x: 250, y: 0 });
+    expect(mapNormalizedToContent({ x: 1, y: 1 }, horizontalLetterbox)).toEqual({ x: 550, y: 600 });
   });
-
-  it('should return videoWidth/videoHeight for videos', () => {
-    const video = mockVideo({ videoWidth: 1920, videoHeight: 1080, clientWidth: 800, clientHeight: 600 });
-    expect(getNaturalSize(video)).toEqual({ width: 1920, height: 1080 });
+  it('treats plain Size inputs as zero-offset metrics for points', () => {
+    expect(mapNormalizedToContent({ x: 0, y: 0 }, plainSize)).toEqual({ x: 0, y: 0 });
+    expect(mapNormalizedToContent({ x: 0.5, y: 0.5 }, plainSize)).toEqual({ x: 400, y: 200 });
+    expect(mapNormalizedToContent({ x: 1, y: 1 }, plainSize)).toEqual({ x: 800, y: 400 });
   });
-});
-
-describe('scaleToCover', () => {
-  it('should scale up to cover container when image is smaller', () => {
-    expect(scaleToCover({ width: 400, height: 300 }, { width: 800, height: 600 })).toEqual({
-      width: 800,
-      height: 600,
-    });
+  it.each([
+    [
+      'inner sub-rectangle with vertical offset',
+      { x: 0.25, y: 0.25 },
+      { x: 0.75, y: 0.75 },
+      verticalLetterbox,
+      { left: 200, top: 200, width: 400, height: 200 },
+    ],
+    [
+      'full-frame rectangle with vertical offset',
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+      verticalLetterbox,
+      { left: 0, top: 100, width: 800, height: 400 },
+    ],
+    [
+      'full-frame rectangle with horizontal offset',
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+      horizontalLetterbox,
+      { left: 250, top: 0, width: 300, height: 600 },
+    ],
+    [
+      'inner sub-rectangle against zero-offset Size',
+      { x: 0.25, y: 0.25 },
+      { x: 0.75, y: 0.75 },
+      plainSize,
+      { left: 200, top: 100, width: 400, height: 200 },
+    ],
+  ] as const)('projects %s into pixel rect bounds', (_label, start, end, target, expected) => {
+    expect(mapNormalizedRectToContent(start, end, target)).toEqual(expected);
   });
-
-  it('should use height scale when image is wider than container', () => {
-    expect(scaleToCover({ width: 2000, height: 1000 }, { width: 800, height: 600 })).toEqual({
-      width: 1200,
-      height: 600,
-    });
-  });
-
-  it('should use width scale when image is taller than container', () => {
-    expect(scaleToCover({ width: 1000, height: 2000 }, { width: 800, height: 600 })).toEqual({
-      width: 800,
-      height: 1600,
-    });
-  });
-});
-
-describe('mapNormalizedToContent', () => {
-  const metrics = { contentWidth: 800, contentHeight: 400, offsetX: 0, offsetY: 100 };
-
-  it('should map top-left corner', () => {
-    expect(mapNormalizedToContent({ x: 0, y: 0 }, metrics)).toEqual({ x: 0, y: 100 });
-  });
-
-  it('should map bottom-right corner', () => {
-    expect(mapNormalizedToContent({ x: 1, y: 1 }, metrics)).toEqual({ x: 800, y: 500 });
-  });
-
-  it('should map center point', () => {
-    expect(mapNormalizedToContent({ x: 0.5, y: 0.5 }, metrics)).toEqual({ x: 400, y: 300 });
-  });
-
-  it('should apply offsets correctly for letterboxed content', () => {
-    const letterboxed = { contentWidth: 300, contentHeight: 600, offsetX: 250, offsetY: 0 };
-    expect(mapNormalizedToContent({ x: 0, y: 0 }, letterboxed)).toEqual({ x: 250, y: 0 });
-    expect(mapNormalizedToContent({ x: 1, y: 1 }, letterboxed)).toEqual({ x: 550, y: 600 });
-  });
-
-  it('should accept Size (zero offsets)', () => {
-    const size = { width: 800, height: 400 };
-    expect(mapNormalizedToContent({ x: 0, y: 0 }, size)).toEqual({ x: 0, y: 0 });
-    expect(mapNormalizedToContent({ x: 1, y: 1 }, size)).toEqual({ x: 800, y: 400 });
-    expect(mapNormalizedToContent({ x: 0.5, y: 0.5 }, size)).toEqual({ x: 400, y: 200 });
-  });
-});
-
-describe('mapNormalizedRectToContent', () => {
-  const metrics = { contentWidth: 800, contentHeight: 400, offsetX: 0, offsetY: 100 };
-
-  it('should map a normalized rect to content pixel coordinates', () => {
-    const rect = mapNormalizedRectToContent({ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.75 }, metrics);
-    expect(rect).toEqual({ left: 200, top: 200, width: 400, height: 200 });
-  });
-
-  it('should map full image rect', () => {
-    const rect = mapNormalizedRectToContent({ x: 0, y: 0 }, { x: 1, y: 1 }, metrics);
-    expect(rect).toEqual({ left: 0, top: 100, width: 800, height: 400 });
-  });
-
-  it('should handle letterboxed content with horizontal offsets', () => {
-    const letterboxed = { contentWidth: 300, contentHeight: 600, offsetX: 250, offsetY: 0 };
-    const rect = mapNormalizedRectToContent({ x: 0, y: 0 }, { x: 1, y: 1 }, letterboxed);
-    expect(rect).toEqual({ left: 250, top: 0, width: 300, height: 600 });
-  });
-
-  it('should accept Size (zero offsets)', () => {
-    const size = { width: 800, height: 400 };
-    const rect = mapNormalizedRectToContent({ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.75 }, size);
-    expect(rect).toEqual({ left: 200, top: 100, width: 400, height: 200 });
-  });
-});
+}
+describe('container dimension fitting', dimensionFittingSuite);
+describe('intrinsic media size extraction', intrinsicSizeSuite);
+describe('normalized coordinate projection', coordinateProjectionSuite);
 
 describe('coordinate invariants', () => {
   it('preserves endpoint rounding before subtracting offsets', () => {

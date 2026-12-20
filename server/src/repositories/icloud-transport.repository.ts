@@ -12,7 +12,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { ICloudAuthDto } from 'src/dtos/icloud-sync.dto.js';
 import type { ICloudLibrary, ICloudRecord } from 'src/repositories/icloud-sync.repository.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { decryptICloudSession, encryptICloudSession } from 'src/utils/icloud-sync.js';
 
 export type ICloudPage = {
@@ -117,8 +116,7 @@ export class ICloudTransportRepository {
 
   enabled(): boolean {
     return (
-      ICloudTransportRepository.switchedOn &&
-      (!!readAliasedEnv('FRAMELEAF_ICLOUD_BRIDGE_URL') || existsSync(BUNDLED_BRIDGE))
+      ICloudTransportRepository.switchedOn && (!!process.env.FRAMELEAF_ICLOUD_BRIDGE_URL || existsSync(BUNDLED_BRIDGE))
     );
   }
 
@@ -137,7 +135,7 @@ export class ICloudTransportRepository {
     if (!ICloudTransportRepository.switchedOn) {
       throw new ICloudTransportError('icloud_disabled');
     }
-    const raw = readAliasedEnv('FRAMELEAF_ICLOUD_BRIDGE_URL');
+    const raw = process.env.FRAMELEAF_ICLOUD_BRIDGE_URL || undefined;
     if (!raw) {
       return this.bundledConfiguration();
     }
@@ -146,9 +144,9 @@ export class ICloudTransportRepository {
       throw new ICloudTransportError('icloud_bridge_configuration_invalid');
     }
     const paths = [
-      readAliasedEnv('FRAMELEAF_ICLOUD_KEY_FILE'),
-      readAliasedEnv('FRAMELEAF_ICLOUD_BRIDGE_TOKEN_FILE'),
-      readAliasedEnv('FRAMELEAF_ICLOUD_CA_FILE'),
+      process.env.FRAMELEAF_ICLOUD_KEY_FILE || undefined,
+      process.env.FRAMELEAF_ICLOUD_BRIDGE_TOKEN_FILE || undefined,
+      process.env.FRAMELEAF_ICLOUD_CA_FILE || undefined,
     ];
     if (paths.some((value) => !value)) {
       throw new ICloudTransportError('icloud_secrets_not_configured');

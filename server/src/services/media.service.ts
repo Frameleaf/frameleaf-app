@@ -103,7 +103,6 @@ import {
 import { straightenScale } from 'src/utils/develop-recipe.js';
 import { EditOperationRun, EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 import { checkFaceVisibility, checkOcrVisibility } from 'src/utils/editor.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { executionSignal, executionTimeout } from 'src/utils/execution-signal.js';
 import { faceLooksSideways } from 'src/utils/face-quality.js';
 import { isBusy } from 'src/utils/file-problem.js';
@@ -194,27 +193,78 @@ import {
 import { videoDevelopFilters } from 'src/utils/video-develop.js';
 import { videoProcessingPolicy } from 'src/utils/video-processing-policy.js';
 
-/**
- * Decimal places in a generated ffmpeg filter argument. Four has always been this service's
- * precision; FL-93 names it so the rational path and the remaining float path round the same way.
- */
+// ============================================================================
+// Constants, Types & Pure Predicates
+// ============================================================================
+
+/** FL-93: decimal places emitted in generated FFmpeg filter arguments. */
 const FILTER_DECIMAL_PLACES = 4;
 
-/** FL-1324: once the thumbnails drive was full, this much room lets thumbnails carry on. */
+/** FL-1324: free bytes required on the thumbnails volume before resuming thumbnail jobs after ENOSPC. */
 const THUMBNAIL_ROOM_TO_RESUME_BYTES = 1_000_000_000;
-// A RAW the renderer could open the file for but not read. Missing tools, limits and I/O trouble retry instead.
-/**
- * FL-1355: the RAW decoder the server last started with.
- * ponytail: a plain key, not a SystemMetadataKey member, because src/enum.ts is pinned by the schema catalog;
- * move it into the enum with the next catalog capture.
- */
+
+/** FL-1355: system metadata key recording the last libraw version booted by this server. */
 export const RAW_DECODER_VERSION_KEY = 'raw-decoder-version' as SystemMetadataKey;
+
 const DECODE_RAW_REASONS: ReadonlySet<RawRenderFailure> = new Set(['unsupported', 'damaged', 'decode_failed']);
 const DRIVE_FULL_CODES = new Set(['ENOSPC', 'EDQUOT']);
-/** Sharp and ffmpeg run in child processes, so a full drive often reaches here only as their message. */
 const DRIVE_FULL_MESSAGE = /\b(ENOSPC|EDQUOT)\b|no space left on device|disk quota exceeded/i;
 
-/** FL-1324: a write that failed because its drive (or the owner's quota on it) is full, anywhere in the cause chain. */
+const STAGED_FILE_JOB_NAMES = new Set<JobName>([
+  JobName.AssetGenerateThumbnails,
+  JobName.AssetEditThumbnailGeneration,
+  JobName.AssetVideoEditGeneration,
+]);
+
+const VIDEO_THUMBNAIL_FILE_TYPES = new Set<AssetFileType>([AssetFileType.Preview, AssetFileType.Thumbnail]);
+
+const DEDUPLICATED_GENERATED_FILE_TYPES = new Set<AssetFileType>([
+  AssetFileType.Thumbnail,
+  AssetFileType.Preview,
+  AssetFileType.FullSize,
+  AssetFileType.HdrPreview,
+  AssetFileType.HdrFullSize,
+  AssetFileType.EncodedVideo,
+]);
+
+const DISPLAY_RASTER_EDIT_ACTIONS = new Set<AssetEditAction>([
+  AssetEditAction.Crop,
+  AssetEditAction.Rotate,
+  AssetEditAction.Straighten,
+  AssetEditAction.Stabilize,
+]);
+
+const SWAP_DIMENSION_ROTATION_ANGLES = new Set([90, 270]);
+
+const CPU_VIDEO_EDIT_ACTIONS = new Set<AssetEditAction>([
+  AssetEditAction.Crop,
+  AssetEditAction.Rotate,
+  AssetEditAction.Straighten,
+  AssetEditAction.Mirror,
+  AssetEditAction.Stabilize,
+  AssetEditAction.AutoEnhance,
+  AssetEditAction.Adjust,
+  AssetEditAction.Filter,
+  AssetEditAction.Effect,
+  AssetEditAction.TextOverlay,
+  AssetEditAction.Speed,
+]);
+
+const FORMAT_LONG_NAME_TO_CONTAINER: Readonly<Record<string, VideoContainer>> = {
+  'QuickTime / MOV': VideoContainer.Mov,
+  'Matroska / WebM': VideoContainer.Webm,
+};
+
+const ASSET_FILE_TO_PHYSICAL_TYPE: Readonly<Partial<Record<AssetFileType, PhysicalFileType>>> = {
+  [AssetFileType.Thumbnail]: PhysicalFileType.Thumbnail,
+  [AssetFileType.HdrPreview]: PhysicalFileType.HdrPreview,
+  [AssetFileType.HdrFullSize]: PhysicalFileType.HdrFullSize,
+  [AssetFileType.Preview]: PhysicalFileType.Preview,
+  [AssetFileType.FullSize]: PhysicalFileType.FullSize,
+  [AssetFileType.EncodedVideo]: PhysicalFileType.EncodedVideo,
+};
+
+/** FL-1324: returns true if an error or its cause chain indicates a full drive or exceeded disk quota. */
 export const isDriveFullError = (error: unknown): boolean => {
   for (let current = error, depth = 0; current && depth < 5; current = (current as Error).cause, depth++) {
     const { code, message } = current as NodeJS.ErrnoException;
@@ -278,23 +328,11 @@ type VideoEditCommandPlan = {
   fallbackReason?: string;
 };
 
-/** A persisted format carries asset.duration in milliseconds; a probe, and everything here, uses seconds. */
+type EncodedAsset = { exifInfo: Pick<ThumbnailAsset['exifInfo'], 'imageEncoding'> };
+
+/** Persisted video formats store `asset.duration` in milliseconds; probes and FFmpeg helpers use seconds. */
 const fromStoredFormat = (format: VideoFormat | null) =>
   format && { ...format, duration: (format.duration ?? 0) / 1000 };
-
-const cpuVideoEditActions = new Set<AssetEditAction>([
-  AssetEditAction.Crop,
-  AssetEditAction.Rotate,
-  AssetEditAction.Straighten,
-  AssetEditAction.Mirror,
-  AssetEditAction.Stabilize,
-  AssetEditAction.AutoEnhance,
-  AssetEditAction.Adjust,
-  AssetEditAction.Filter,
-  AssetEditAction.Effect,
-  AssetEditAction.TextOverlay,
-  AssetEditAction.Speed,
-]);
 
 const isEditAction =
   <T extends AssetEditAction>(action: T) =>
@@ -303,23 +341,46 @@ const isEditAction =
 
 const isHdrCopy = (file: { type: AssetFileType; isEdited: boolean }) =>
   !file.isEdited && (file.type === AssetFileType.HdrPreview || file.type === AssetFileType.HdrFullSize);
-type EncodedAsset = { exifInfo: Pick<ThumbnailAsset['exifInfo'], 'imageEncoding'> };
+
 const isReconstructableHdr = ({ exifInfo: { imageEncoding } }: EncodedAsset) =>
   imageEncoding?.dynamicRange === 'hdr' && imageEncoding.reconstructionAvailable;
+
 const hasGainMap = ({ exifInfo: { imageEncoding } }: EncodedAsset) =>
   !!imageEncoding && imageEncoding.gainMap !== 'none';
-/** FL-2080: whether this photo's HDR copies are made by a job of their own, after its ordinary thumbnails. */
+
+/** FL-2080: whether HDR copies are built in a follow-up job after ordinary thumbnails. */
 const hdrCopiesFollow = (asset: EncodedAsset & { type: AssetType; originalFileName: string }) =>
   asset.type === AssetType.Image &&
   !asset.originalFileName.toLowerCase().endsWith('.gif') &&
   isReconstructableHdr(asset) &&
   hasGainMap(asset);
 
+const assetFileSlotKey = (file: { type: AssetFileType; isEdited: boolean }) => `${file.type}:${file.isEdited}`;
+
+// ============================================================================
+// Media Service
+// ============================================================================
+
 @Injectable()
 export class MediaService extends BaseService {
   videoInterfaces: VideoInterfaces = { dri: [], mali: false };
-  /** FL-1324: when a thumbnail write last found its drive full; null while there is room. */
+  /** FL-1324: timestamp when a thumbnail write last hit ENOSPC/EDQUOT, or null while space is available. */
   private thumbnailDriveFullSince: number | null = null;
+  /** FL-537: cached process-level flag indicating whether hardware video encoding has failed. */
+  private videoCardFailed?: boolean;
+  private editTracker?: EditOperationTracker;
+
+  private get editOperations() {
+    return (this.editTracker ??= new EditOperationTracker(
+      this.mediaOperationRepository,
+      this.jobRepository,
+      this.logger,
+    ));
+  }
+
+  // --------------------------------------------------------------------------
+  // Lifecycle, Migration & Queue Dispatch
+  // --------------------------------------------------------------------------
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
@@ -329,10 +390,7 @@ export class MediaService extends BaseService {
     );
   }
 
-  /**
-   * FL-1355: files showing the camera's preview, or nothing, because the decoder could not render them get
-   * another try when the server starts with a different decoder. The first start only notes the version.
-   */
+  /** FL-1355: re-queues RAW fallback assets when the server boots with a different libraw version. */
   private async retryRawAfterDecoderUpdate() {
     const version = (await this.serverInfoRepository.getBuildVersions()).libraw;
     if (!version) {
@@ -357,10 +415,9 @@ export class MediaService extends BaseService {
   }: JobOf<JobName.AssetGenerateThumbnailsQueueAll>): Promise<JobStatus> {
     const config = await this.getConfig({ withCache: true });
 
-    const isFullsizeEnabled = config.image.fullsize.enabled;
     const selected = this.assetJobRepository.selectionForThumbnailJob({
       force,
-      fullsizeEnabled: isFullsizeEnabled,
+      fullsizeEnabled: config.image.fullsize.enabled,
       hdrBackfill: true,
       previewsRead: previewIsRead(config.machineLearning),
     });
@@ -373,7 +430,6 @@ export class MediaService extends BaseService {
       JobName.AssetEditThumbnailGeneration,
       selected.where('asset.isEdited', '=', true),
     );
-
     await this.jobRepository.queueSelection(
       JobName.PersonGenerateThumbnail,
       this.personRepository.selectionForThumbnails(!!force),
@@ -419,30 +475,6 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  /** The generated file types this asset shares with a different primary asset (or one awaiting handover). */
-  private async getSharedGeneratedFileTypes(asset: { id: string; files: AssetFile[] }): Promise<Set<AssetFileType>> {
-    const shared = new Set<AssetFileType>();
-    for (const file of asset.files ?? []) {
-      if (file.isEdited) {
-        continue;
-      }
-      if (!file.physicalFileId) {
-        // no physical file yet (pre-upgrade, or a partner copy of such an asset that shares its path):
-        // the file belongs to the oldest asset naming the path, never to a later copy
-        const primaryAssetId = await this.physicalFileRepository.getGeneratedPathPrimaryAssetId(file.path);
-        if (primaryAssetId && primaryAssetId !== asset.id) {
-          shared.add(file.type);
-        }
-        continue;
-      }
-      const physicalFile = await this.physicalFileRepository.getPhysicalFile(file.physicalFileId);
-      if (physicalFile && physicalFile.canonicalAssetId !== asset.id) {
-        shared.add(file.type);
-      }
-    }
-    return shared;
-  }
-
   @OnJob({ name: JobName.AssetFileMigration, queue: QueueName.Migration })
   async handleAssetMigration({ id }: JobOf<JobName.AssetFileMigration>): Promise<JobStatus> {
     const { image } = await this.getConfig({ withCache: true });
@@ -451,8 +483,7 @@ export class MediaService extends BaseService {
       return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
-    // universal storage: a generated file shared with other assets lives where its primary asset put
-    // it; only the primary moves it, so another owner's job never pulls it into their own folder
+    // Shared generated files remain under their canonical primary asset's storage folder.
     const shared = await this.getSharedGeneratedFileTypes(asset);
     for (const [type, format] of [
       [AssetFileType.FullSize, image.fullsize.format],
@@ -472,23 +503,37 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
+  @OnJob({ name: JobName.AssetEncodeVideoQueueAll, queue: QueueName.VideoConversion })
+  async handleQueueVideoConversion(job: JobOf<JobName.AssetEncodeVideoQueueAll>): Promise<JobStatus> {
+    const { force, includeSetAside } = job;
+    const { ffmpeg } = await this.getConfig({ withCache: true });
+
+    await this.jobRepository.queueSelection(
+      JobName.AssetEncodeVideo,
+      this.assetJobRepository.selectionForVideoConversion(force, force ? undefined : videoProcessingPolicy(ffmpeg)),
+      ...processingSetAsideOverride(force, includeSetAside),
+    );
+    // FL-650: full reruns also regenerate seek-bar filmstrips for every video.
+    if (force) {
+      await this.jobRepository.queueSelection(
+        JobName.AssetWarmFilmstrip,
+        this.assetJobRepository.selectionForVideoConversion(true),
+      );
+    }
+
+    return JobStatus.Success;
+  }
+
+  // --------------------------------------------------------------------------
+  // Image, RAW, HDR & Font Thumbnail Pipeline
+  // --------------------------------------------------------------------------
+
   @OnJob({ name: JobName.AssetEditThumbnailGeneration, queue: QueueName.Editor })
   async handleAssetEditThumbnailGeneration({
     id,
     operationId,
   }: JobOf<JobName.AssetEditThumbnailGeneration>): Promise<JobStatus> {
-    // FL-43: a saved edit's render runs under its Activity job, when it was queued with one.
     return this.editOperations.execute(operationId, (run) => this.renderEditThumbnails(id, run));
-  }
-
-  private editTracker?: EditOperationTracker;
-
-  private get editOperations() {
-    return (this.editTracker ??= new EditOperationTracker(
-      this.mediaOperationRepository,
-      this.jobRepository,
-      this.logger,
-    ));
   }
 
   private async renderEditThumbnails(id: string, run?: EditOperationRun): Promise<JobStatus> {
@@ -501,7 +546,7 @@ export class MediaService extends BaseService {
       return JobStatus.Failed;
     }
 
-    // FL-721 (spec §8.2): a sealed original is read from a plain copy; the new files are sealed after
+    // FL-721: read sealed originals via a plain copy; seal newly produced files afterward.
     const status = await withPlainCopy(asset.originalPath, (originalPath) =>
       this.renderEditThumbnailsFrom(
         originalPath === asset.originalPath ? asset : { ...asset, originalPath },
@@ -516,12 +561,11 @@ export class MediaService extends BaseService {
   }
 
   private async renderEditThumbnailsFrom(
-    asset: NonNullable<Awaited<ReturnType<AssetJobRepository['getForGenerateThumbnailJob']>>>,
+    asset: ThumbnailAsset,
     config: SystemConfig,
     run?: EditOperationRun,
   ): Promise<JobStatus> {
     const generated = await this.generateEditedThumbnails(asset, config, run);
-    // FL-43: the asset's files change only under the job's claim; a stale or cancelled run stops here.
     if (run && !(await run.validate())) {
       return JobStatus.Skipped;
     }
@@ -530,14 +574,14 @@ export class MediaService extends BaseService {
       generated?.files ?? [],
     );
 
-    // FL-2102: while a saved version is shown, the photo keeps that version's size and thumbhash
+    // FL-2102: retain the saved develop version's dimensions and thumbhash while active.
     if ((await this.assetRepository.getSavedDevelops([asset.id]))?.length) {
       return JobStatus.Success;
     }
 
-    let thumbhash: Buffer | undefined = generated?.thumbhash;
-    if (!thumbhash) {
-      thumbhash = (
+    const thumbhash =
+      generated?.thumbhash ??
+      (
         await this.extractOriginalImage(
           asset,
           config.image,
@@ -547,7 +591,6 @@ export class MediaService extends BaseService {
           config.job.thumbnailGeneration.concurrency,
         )
       ).thumbhash;
-    }
 
     if (
       (!asset.thumbhash || Buffer.compare(asset.thumbhash, thumbhash) !== 0) &&
@@ -583,25 +626,23 @@ export class MediaService extends BaseService {
       return JobStatus.Failed;
     }
 
-    // FL-967: the back of a print is hidden but is shown under its front and read for text
+    // FL-967: paired print backs stay hidden from timelines but still generate previews and OCR.
     if (asset.visibility === AssetVisibility.Hidden && !asset.isPrintBack) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: not visible`);
       return JobStatus.Skipped;
     }
 
-    // FL-980: an on-demand library's photo gets its thumbnails when someone first scrolls to it. Its follow-up work
-    // (search, faces) is still queued; while any of it reads the preview, the preview is made now as before.
+    // FL-980: on-demand libraries defer thumbnail generation until first view unless ML requires previews.
     if (thumbnailsWaitForView(asset, config.machineLearning, { onDemand })) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: made when first viewed`);
       return JobStatus.Skipped;
     }
-    // asked for by a view, and an earlier request's job has made everything since
-    const has = (type: AssetFileType) => asset.files.some((file) => file.type === type);
-    if (onDemand && asset.thumbhash && has(AssetFileType.Thumbnail) && has(AssetFileType.Preview)) {
+    const hasFile = (type: AssetFileType) => asset.files.some((file) => file.type === type);
+    if (onDemand && asset.thumbhash && hasFile(AssetFileType.Thumbnail) && hasFile(AssetFileType.Preview)) {
       return JobStatus.Skipped;
     }
 
-    // FL-1287: a partner copy shares its live source's files; the source's own job hands over any it lacks
+    // FL-1287: partner copies reuse their live source's generated renditions.
     const sourceId = await this.partnerOriginRepository.getLiveSourceId(id);
     if (sourceId) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: shares the files of ${sourceId}`);
@@ -622,25 +663,19 @@ export class MediaService extends BaseService {
       }
     });
 
-    // FL-1324: while the thumbnails drive is still full, wait for room instead of trying (and failing) again
+    // FL-1324: defer work when the thumbnails volume is still full rather than failing each asset.
     if (await this.thumbnailDriveStillFull()) {
       deferJobUntilDependency('local-capacity');
     }
 
     let status: JobStatus;
     try {
-      // FL-721 (spec §8.2): a sealed original is read from a plain copy; the new files are sealed after
+      // FL-721: read sealed originals via a plain copy; seal generated derivatives afterward.
       status = await withPlainCopy(asset.originalPath, (originalPath) => {
         const source = originalPath === asset.originalPath ? asset : { ...asset, originalPath };
         return hdrCopies
           ? this.generateHdrCopiesFrom(source, config)
-          : this.generateThumbnailsFrom(
-              source,
-              config,
-              // FL-1285: the stored path, where a DJI sidecar sits; `originalPath` may be a plain copy
-              asset.originalPath,
-              { handOffDamage: !afterCare },
-            );
+          : this.generateThumbnailsFrom(source, config, asset.originalPath, { handOffDamage: !afterCare });
       });
     } catch (error) {
       if (isDriveFullError(error)) {
@@ -649,6 +684,7 @@ export class MediaService extends BaseService {
       }
       throw error;
     }
+
     if (status === JobStatus.Success) {
       await this.jobRepository.collectFollowups(() => this.queueLockedSeal([asset.id]));
       await this.shareFilesWithCopies(asset.id);
@@ -664,7 +700,7 @@ export class MediaService extends BaseService {
     return status;
   }
 
-  /** FL-2080: the HDR copies of a gain-map photo whose ordinary thumbnails are already published. */
+  /** FL-2080: builds HDR renditions for a gain-map photo whose SDR thumbnails are already published. */
   private async generateHdrCopiesFrom(
     asset: ThumbnailAsset & { type: AssetType },
     { image }: SystemConfig,
@@ -682,10 +718,7 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  /**
-   * FL-1324: after a thumbnail write found its drive full, each later job first checks there is room again,
-   * so a full drive is one warning and waiting work, not a failure for every photo. Room clears the note.
-   */
+  /** FL-1324: checks whether the thumbnails volume has recovered enough free space to resume. */
   private async thumbnailDriveStillFull(): Promise<boolean> {
     if (this.thumbnailDriveFullSince === null) {
       return false;
@@ -701,7 +734,6 @@ export class MediaService extends BaseService {
       }
       return true;
     } catch {
-      // Could not read the drive: try the job, whose own write says whether there is room.
       return false;
     }
   }
@@ -715,7 +747,7 @@ export class MediaService extends BaseService {
     this.thumbnailDriveFullSince = Date.now();
   }
 
-  /** FL-1287: published with the job's own files, so partner copies made before them get them too. */
+  /** FL-1287: publishes newly created renditions to partner copies linked to this source asset. */
   private shareFilesWithCopies(assetId: string, ...types: [AssetFileType[]?]) {
     return publishJobResult(async () => {
       const files = await this.partnerOriginRepository.shareGeneratedFiles(assetId, ...types);
@@ -730,14 +762,9 @@ export class MediaService extends BaseService {
   }
 
   private async generateThumbnailsFrom(
-    asset: NonNullable<Awaited<ReturnType<AssetJobRepository['getForGenerateThumbnailJob']>>>,
+    asset: ThumbnailAsset,
     config: SystemConfig,
-    /** The original's stored library path, when `asset.originalPath` is a plain copy of it. */
     storedOriginalPath = asset.originalPath,
-    /**
-     * FL-1337: whether a photo that won't open goes to Library care. Not when Library care itself asked for
-     * these previews after it found the file opens: the failure is then the job's, and it fails to be retried.
-     */
     { handOffDamage = true }: { handOffDamage?: boolean } = {},
   ): Promise<JobStatus> {
     const id = asset.id;
@@ -745,16 +772,16 @@ export class MediaService extends BaseService {
       palette?: InlinePaletteResult;
       quality?: InlineQualityResult;
     };
+
     if (asset.type === AssetType.Video || asset.originalFileName.toLowerCase().endsWith('.gif')) {
       this.logger.verbose(`Thumbnail generation for video ${id} ${asset.originalPath}`);
       let videoStream: VideoStreamInfo | null = asset.videoStream;
       let format = fromStoredFormat(asset.format);
-      // FL-1357: cinema RAW has no open decoder. It is tried once; what fails is "can't play here yet", not an error.
       const cinemaRaw = mimeTypes.isCinemaRaw(asset.originalPath);
+
       if (!videoStream || !format) {
         this.logger.warn(`Missing persisted video metadata for asset ${asset.id}; probing ${asset.originalPath}`);
-        const exists = await this.storageRepository.checkFileExists(asset.originalPath);
-        if (!exists) {
+        if (!(await this.storageRepository.checkFileExists(asset.originalPath))) {
           throw new Error(
             `Cannot probe video metadata for asset ${asset.id}: original file missing at ${asset.originalPath}`,
           );
@@ -768,8 +795,6 @@ export class MediaService extends BaseService {
             this.logger.log(`No thumbnail for cinema RAW ${asset.id}: this server has no decoder for it`);
             return this.noPicture(asset);
           }
-          // A video that won't open goes to Library care like a photo. Care checks the file itself and words the
-          // cause, so no message is passed. The path is left out of the test: a folder name must not decide this.
           if (handOffDamage && DAMAGED_CONTAINER.test((error as Error).message.replaceAll(asset.originalPath, ''))) {
             this.logger.warn(`Sending asset ${id} to Library care: its video container could not be opened`);
             await this.jobRepository.queue({ name: JobName.MediaHealthFixAsset, data: { id, from: 'preview' } });
@@ -781,7 +806,6 @@ export class MediaService extends BaseService {
           });
         }
         if (videoInfo.videoStreams.length === 0) {
-          // FL-1357: sound only (a voice memo saved as .mp4, say). Nothing to picture, and nothing wrong with it.
           this.logger.log(`No thumbnail for ${asset.id}: the file has no picture track`);
           return this.noPicture(asset);
         }
@@ -796,13 +820,14 @@ export class MediaService extends BaseService {
         }
         throw new Error(`Missing video metadata for asset ${asset.id}`);
       }
-      // FL-968: a raw 360° original is thumbnailed from its stitched, equirectangular picture
+
       const stitch = await this.planVideoStitch(asset.originalPath, {
         id: asset.id,
         projectionType: asset.exifInfo.projectionType,
         make: asset.exifInfo.make,
         model: asset.exifInfo.model,
       });
+
       try {
         generated = await this.generateVideoThumbnails(
           {
@@ -814,7 +839,6 @@ export class MediaService extends BaseService {
             format,
           },
           config,
-          // FL-59: a cover the owner chose from the video's moments is where its thumbnail is cut.
           {
             coverSeconds: typeof asset.coverTimestampMs === 'number' ? asset.coverTimestampMs / 1000 : undefined,
             stitch,
@@ -836,14 +860,10 @@ export class MediaService extends BaseService {
       } catch (error) {
         executionSignal()?.throwIfAborted();
         if (error instanceof DesignPreviewUnavailableError) {
-          // FL-1358: a design file with no picture inside is kept as it is and shown by the plain tile. Nothing is
-          // wrong with it, so it is not sent to Library care.
           this.logger.verbose(`No preview for design file ${id}: ${error.message}`);
           return this.noPicture(asset);
         }
         if (handOffDamage && this.isDecodeError(error)) {
-          // FL-1337: a photo that won't open goes to Library care, which names the cause and repairs what it can.
-          // Thumbnails are queued again after a fix, and their follow-up work runs then.
           this.logger.warn(`Sending asset ${id} to Library care: thumbnail generation failed: ${error}`);
           await this.jobRepository.queue({
             name: JobName.MediaHealthFixAsset,
@@ -853,12 +873,9 @@ export class MediaService extends BaseService {
           return JobStatus.Skipped;
         }
         if (error instanceof RawRenderError && error.ladderExhausted) {
-          // FL-1355: a RAW file is kept and listed under RAW support; out of time or memory is not a reason to
-          // set it aside. It is tried again when the decoder is updated.
           this.logger.warn(`No picture yet for RAW asset ${id}: ${error.reason}`);
           return JobStatus.Skipped;
         }
-
         throw error;
       }
     } else if (isOfficePreviewFile(asset.originalFileName)) {
@@ -881,9 +898,8 @@ export class MediaService extends BaseService {
       generated.files.push(...editedGenerated.files);
     }
 
-    // FL-2080: HDR copies this job did not make belong to their own job, which may be replacing them right now
+    // FL-2080: preserve existing HDR copies owned by the separate HDR follow-up job.
     const madeHdrCopies = generated.files.some((file) => isHdrCopy(file));
-    // FL-980: a first view may have saved a file of its own since this job read them; it is replaced like any other
     const latest =
       asset.libraryThumbnailMode === LibraryThumbnailMode.OnDemand
         ? await this.assetJobRepository.getForGenerateThumbnailJob(asset.id)
@@ -892,11 +908,11 @@ export class MediaService extends BaseService {
       (latest?.files ?? asset.files).filter((file) => madeHdrCopies || !isHdrCopy(file)),
       generated.files,
     );
-    const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;
 
+    const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;
     if (
       (!asset.thumbhash || Buffer.compare(asset.thumbhash, thumbhash) !== 0) &&
-      // FL-2104: while a saved version is shown, the photo keeps that version's thumbhash
+      // FL-2104: keep the active saved develop version's thumbhash when present.
       !(asset.thumbhash && (await this.assetRepository.getSavedDevelops([asset.id]))?.length)
     ) {
       await publishJobResult(async () => {
@@ -921,15 +937,10 @@ export class MediaService extends BaseService {
     if (extracted && !(await this.shouldUseExtractedImage(extracted.buffer, minSize))) {
       extracted = null;
     }
-
     return extracted;
   }
 
-  /**
-   * FL-1355: a RAW original through the ladder (`mediaRepository.renderRaw`). Without a full-size rendition to
-   * make, the sensor is rendered at half size when that still covers the preview. Edits are drawn on the sensor
-   * picture, so they never take the camera's preview.
-   */
+  /** FL-1355: renders a RAW original through the sensor ladder, reserving half-size for preview-only paths. */
   private async renderRawImage(
     asset: ThumbnailAsset,
     image: SystemConfig['image'],
@@ -941,9 +952,7 @@ export class MediaService extends BaseService {
     const rendered = await this.mediaRepository.renderRaw(asset.originalPath, {
       signal,
       pixels: width && height ? width * height : undefined,
-      // the preview size is measured on the short edge (`shouldUseExtractedImage`)
       halfSize: !fullsize && !!width && !!height && Math.min(width, height) / 2 >= image.preview.size,
-      // The processors are shared between the thumbnail jobs running at once.
       threads: Math.max(1, Math.floor(availableParallelism() / Math.max(1, concurrency))),
     });
     if (rendered.rung === 'preview' && useEdits && rendered.failure) {
@@ -952,11 +961,7 @@ export class MediaService extends BaseService {
     return rendered;
   }
 
-  /**
-   * A decoder said the file will not open. Timeouts, worker exits and I/O trouble are not the file's fault, so they
-   * retry. FL-1337: only the image worker's own decode failure counts (`decodeFailure`); a preview it could not write
-   * (a thumbnails folder it may not write to, a colour transform) is the job's failure, not the photo's.
-   */
+  /** Identifies file-level decode failures eligible for Library care handoff (excluding I/O, busy, or ENOSPC). */
   private isDecodeError(error: unknown): error is SharpOperationError | RawRenderError {
     if (isDriveFullError(error)) {
       return false;
@@ -982,7 +987,8 @@ export class MediaService extends BaseService {
       ((image.fullsize.enabled || asset.exifInfo.projectionType === 'EQUIRECTANGULAR') &&
         !mimeTypes.isWebSupportedImage(asset.originalPath)) ||
       useEdits;
-    // Embedded camera images are fast previews only. Fullsize and edit input always comes from the sensor.
+
+    // Embedded previews accelerate non-fullsize, unedited RAW thumbnails; fullsize/edits always decode sensor data.
     let extracted =
       isRaw && image.extractEmbedded && !generateFullsize
         ? await this.extractImage(asset.originalPath, image.preview.size).catch((error: unknown) => {
@@ -994,8 +1000,8 @@ export class MediaService extends BaseService {
           })
         : null;
     let sensorRendered = false;
-    // Set once the ladder has run: the decoder's failure when it ended on the camera's preview.
     let ladder: { failure?: RawRenderError } | undefined;
+
     const climbLadder = async () => {
       const rendered = await this.renderRawImage(asset, image, { fullsize: generateFullsize, useEdits, concurrency });
       extracted = { buffer: rendered.buffer, format: RawExtractedFormat.Tiff };
@@ -1008,9 +1014,8 @@ export class MediaService extends BaseService {
       const convertFullsize = generateFullsize && (!extracted || sensorRendered);
       const decodeOptions: DecodeToBufferOptions = {
         colorspace,
-        processInvalidImages: readAliasedEnv('FRAMELEAF_PROCESS_INVALID_IMAGES') === 'true',
+        processInvalidImages: process.env.FRAMELEAF_PROCESS_INVALID_IMAGES === 'true',
         size: convertFullsize ? undefined : image.preview.size,
-        // Embedded previews take the asset's orientation. LibRaw and original-file decoders already apply it.
         orientation:
           extracted && !sensorRendered && asset.exifInfo.orientation ? Number(asset.exifInfo.orientation) : undefined,
       };
@@ -1023,6 +1028,7 @@ export class MediaService extends BaseService {
         })
         .then((decoded) => ({ ...decoded, convertFullsize }));
     };
+
     const decodeLadder = async () => {
       await climbLadder();
       try {
@@ -1034,16 +1040,15 @@ export class MediaService extends BaseService {
         }
         let failure = ladder?.failure;
         if (!failure && !useEdits) {
-          // A sensor render the image worker cannot open is a failed rung too: the camera's picture is next.
           failure = new RawRenderError('decode_failed', 'ERR_RAW_DECODE', error);
           const embedded = await this.mediaRepository.extract(asset.originalPath);
           if (embedded) {
             extracted = embedded;
             sensorRendered = false;
             ladder = { failure };
-            return await decodeSource().catch((error: unknown) => {
-              if (!(error instanceof SharpOperationError) || !error.decodeFailure) {
-                throw error;
+            return await decodeSource().catch((innerError: unknown) => {
+              if (!(innerError instanceof SharpOperationError) || !innerError.decodeFailure) {
+                throw innerError;
               }
               failure!.ladderExhausted = true;
               throw failure;
@@ -1053,11 +1058,11 @@ export class MediaService extends BaseService {
         if (!failure) {
           throw error;
         }
-        // The ladder's last rung, the camera's preview, does not open either.
         failure.ladderExhausted = true;
         throw failure;
       }
     };
+
     let decoded: Awaited<ReturnType<typeof decodeSource>>;
     try {
       try {
@@ -1067,17 +1072,16 @@ export class MediaService extends BaseService {
         if (!(error instanceof SharpOperationError) || !error.decodeFailure || !isRaw || ladder) {
           throw error;
         }
-        // An unreadable embedded preview gets one trip down the ladder, never a repeated repository/CLI fallback.
         decoded = await decodeLadder();
       }
     } catch (error) {
       if (error instanceof RawRenderError && error.ladderExhausted && !useEdits) {
-        // with the job's own result, so a run that is not accepted leaves the record as it was
         const rung = `placeholder/${error.reason}`;
         await publishJobResult(() => this.assetJobRepository.setRawRung(asset.id, rung));
       }
       throw error;
     }
+
     if (ladder && !useEdits) {
       const { failure } = ladder as { failure?: RawRenderError };
       const rung = failure ? `embedded/${failure.reason}` : null;
@@ -1088,8 +1092,8 @@ export class MediaService extends BaseService {
   }
 
   /**
-   * The preview-size and full-size HDR copies of an HDR original. `undefined` when they cannot be made from it, which
-   * is recorded. `master` is the full-size copy when it kept its size, for the ordinary thumbnails of a PQ or HLG photo.
+   * Builds preview-size and full-size HDR copies for an HDR original. Returns `undefined` when the
+   * codec rejects the source permanently, recording that verdict so catch-up skips it until changed.
    */
   private async makeHdrCopies(
     asset: ThumbnailAsset,
@@ -1104,12 +1108,16 @@ export class MediaService extends BaseService {
         isTransparent: false,
       }),
     );
-    for (const file of files) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
+    for (const file of files) {
+      assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
+    }
     this.storageCore.ensureFolders(files[0].path);
+
     const contentChecksum =
       asset.checksumAlgorithm === ChecksumAlgorithm.sha1Path
         ? await this.cryptoRepository.hashFile(asset.originalPath, 'sha256')
         : asset.checksum;
+
     let outputs: Awaited<ReturnType<typeof this.mediaRepository.generateHdrRenditions>>;
     try {
       outputs = await this.mediaRepository.generateHdrRenditions(
@@ -1124,23 +1132,24 @@ export class MediaService extends BaseService {
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
-      // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
-      // A photo too large for the HDR memory budget will not fit on another try either.
-      const final = error instanceof SharpResourceLimitError || /^[A-Z][A-Z0-9_]+$/.test(reason);
-      if (!final || reason === 'IMAGE_SOURCE_CHANGED') throw error;
-      // The HDR copies cannot be made from this original. It keeps its ordinary thumbnails, and catching up leaves
-      // the HDR copies out until the original changes.
+      const isFinalVerdict = error instanceof SharpResourceLimitError || /^[A-Z][A-Z0-9_]+$/.test(reason);
+      if (!isFinalVerdict || reason === 'IMAGE_SOURCE_CHANGED') {
+        throw error;
+      }
       this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); it keeps its ordinary thumbnails`);
       await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
-      // Earlier HDR copies are kept only while their files are there.
       const missing: ThumbnailAsset['files'] = [];
       for (const file of asset.files) {
-        if (isHdrCopy(file) && !(await this.storageRepository.checkFileExists(file.path))) missing.push(file);
+        if (isHdrCopy(file) && !(await this.storageRepository.checkFileExists(file.path))) {
+          missing.push(file);
+        }
       }
-      if (missing.length > 0) await this.syncFiles(missing, []);
+      if (missing.length > 0) {
+        await this.syncFiles(missing, []);
+      }
       return;
     }
+
     for (const [index, file] of files.entries()) {
       const output = outputs[index];
       file.renditionIdentity = imageRenditionIdentity({
@@ -1153,15 +1162,11 @@ export class MediaService extends BaseService {
         dynamicRange: 'hdr',
       });
     }
-    // A full-size HDR copy that had to shrink to fit the memory budget is not the source of the ordinary ones.
+
     return { files, master: (outputs[1] as { fitted?: boolean }).fitted ? undefined : files[1].path };
   }
 
-  private async generateImageThumbnails(
-    asset: ThumbnailAsset,
-    { image, job }: SystemConfig,
-    useEdits: boolean = false,
-  ) {
+  private async generateImageThumbnails(asset: ThumbnailAsset, { image, job }: SystemConfig, useEdits = false) {
     const previewFile = this.getImageFile(asset, {
       fileType: AssetFileType.Preview,
       format: image.preview.format,
@@ -1183,7 +1188,7 @@ export class MediaService extends BaseService {
       isProgressive: !!image.fullsize.progressive && image.fullsize.format !== ImageFormat.Webp,
       isTransparent: false,
     });
-    // Validate every possible output before the child opens any path for writing.
+
     for (const file of [previewFile, thumbnailFile, fullsizeFile]) {
       assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
     }
@@ -1201,8 +1206,8 @@ export class MediaService extends BaseService {
         );
       }
     }
-    // FL-2080: the base picture of a gain-map photo is its ordinary one, so its HDR copies wait for a job of their own.
-    // Without a gain map (PQ or HLG) the ordinary picture exists only once the HDR one has been decoded.
+
+    // FL-2080: PQ/HLG HDR photos without a gain map decode HDR copies first to supply the SDR base.
     const hdrCopies =
       !useEdits && isReconstructableHdr(asset) && !hasGainMap(asset)
         ? await this.makeHdrCopies(asset, image)
@@ -1227,11 +1232,13 @@ export class MediaService extends BaseService {
       hdrCopies?.master,
       job.thumbnailGeneration.concurrency,
     );
+
     const files = convertFullsize ? [previewFile, thumbnailFile, fullsizeFile] : [previewFile, thumbnailFile];
     files.push(...(hdrCopies?.files ?? []));
     for (const file of files) {
       file.isTransparent = isTransparent;
     }
+
     this.warnOnTransparencyLoss(isTransparent, image.preview.format, asset.id);
     this.warnOnTransparencyLoss(isTransparent, image.thumbnail.format, asset.id);
     if (convertFullsize) {
@@ -1239,13 +1246,12 @@ export class MediaService extends BaseService {
     }
 
     if (asset.exifInfo.projectionType === 'EQUIRECTANGULAR') {
-      const promises = [
+      await Promise.all([
         this.mediaRepository.copyTagGroup('XMP-GPano', asset.originalPath, previewFile.path),
         convertFullsize
           ? this.mediaRepository.copyTagGroup('XMP-GPano', asset.originalPath, fullsizeFile.path)
           : Promise.resolve(),
-      ];
-      await Promise.all(promises);
+      ]);
     }
 
     const decodedDimensions = { width: info.width, height: info.height };
@@ -1253,6 +1259,133 @@ export class MediaService extends BaseService {
 
     return { files, thumbhash, fullsizeDimensions, palette, quality };
   }
+
+  private async generateEditedThumbnails(asset: ThumbnailAsset, config: SystemConfig, run?: EditOperationRun) {
+    if (asset.type !== AssetType.Image || (asset.files.length === 0 && asset.edits.length === 0)) {
+      return;
+    }
+
+    const generated = asset.edits.length > 0 ? await this.generateImageThumbnails(asset, config, true) : undefined;
+
+    // FL-39: record lineage beside the highest-fidelity edited still rendition.
+    const editedMaster =
+      generated?.files.find((file) => file.isEdited && file.type === AssetFileType.FullSize) ??
+      generated?.files.find((file) => file.isEdited && file.type === AssetFileType.Preview);
+    if (editedMaster) {
+      await this.writeEditedMasterLineage({
+        masterPath: editedMaster.path,
+        assetId: asset.id,
+        originalPath: asset.originalPath,
+        checksum: asset.checksum,
+        edits: asset.edits,
+        colorDecision: {
+          policy: EditedMasterColorPolicy.Preserve,
+          reason: `Still develop recipe rendered from the original into ${config.image.fullsize.format}.`,
+        },
+      });
+    }
+
+    const crop = asset.edits.find((edit) => edit.action === AssetEditAction.Crop);
+    const cropBox = crop
+      ? {
+          x1: crop.parameters.x,
+          y1: crop.parameters.y,
+          x2: crop.parameters.x + crop.parameters.width,
+          y2: crop.parameters.y + crop.parameters.height,
+        }
+      : undefined;
+
+    if (run && !(await run.validate())) {
+      return;
+    }
+    await publishJobResult(async () => {
+      const originalDimensions = getDimensions(asset.exifInfo!);
+      const assetFaces = await this.personRepository.getFaces(asset.id, { viewingUserId: asset.ownerId });
+      const ocrData = await this.ocrRepository.getByAssetId(asset.id, {});
+
+      const faceStatuses = checkFaceVisibility(assetFaces, originalDimensions, cropBox);
+      await this.personRepository.updateVisibility(faceStatuses.visible, faceStatuses.hidden);
+
+      const ocrStatuses = checkOcrVisibility(ocrData, originalDimensions, cropBox);
+      await this.ocrRepository.updateOcrVisibilities(asset.id, ocrStatuses.visible, ocrStatuses.hidden);
+    });
+
+    return generated;
+  }
+
+  /** FL-1359: reads font metadata and renders a specimen thumbnail/preview, falling back to a plain tile. */
+  private async generateFontThumbnails(asset: ThumbnailAsset, { image }: SystemConfig) {
+    const name = asset.originalFileName;
+    let facts = fontFactsFromName(name);
+    let sample = facts.family;
+    let readable = false;
+
+    try {
+      const { size } = await this.storageRepository.stat(asset.originalPath);
+      if (size <= FONT_PARSE_LIMIT) {
+        readable = true;
+        if (/\.pf[ab]$/i.test(name)) {
+          const tags = (await this.metadataRepository.readTags(asset.originalPath)) as Record<string, unknown>;
+          const text = (key: string) => (typeof tags[key] === 'string' ? (tags[key] as string).slice(0, 300) : '');
+          const weight = text('Weight');
+          facts = fontFactsFromName(text('FamilyName') || text('FullName') || text('FontName') || name, {
+            style: weight || 'Regular',
+            italic: Number(tags.ItalicAngle) !== 0 && Number.isFinite(Number(tags.ItalicAngle)),
+          });
+          facts.license = text('Notice') || text('Copyright') || null;
+          sample = 'Aa Bb Cc\nHandgloves 0123';
+        } else {
+          ({ facts, sample } = await this.mediaRepository.readFontFacts(asset.originalPath, name));
+        }
+      }
+    } catch (error) {
+      executionSignal()?.throwIfAborted();
+      this.logger.warn(`Font ${asset.id} could not be read, keeping its name only: ${error}`);
+    }
+
+    await publishJobResult(() => this.assetRepository.upsertFont(asset.id, facts));
+
+    const files = ([AssetFileType.Preview, AssetFileType.Thumbnail] as const).map((fileType) => {
+      const { format, quality, size } = fileType === AssetFileType.Preview ? image.preview : image.thumbnail;
+      const file = this.getImageFile(asset, {
+        fileType,
+        format,
+        isEdited: false,
+        isProgressive: false,
+        isTransparent: false,
+      });
+      assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
+      return { file, output: { path: file.path, size, format, quality } };
+    });
+    this.storageCore.ensureFolders(files[0].file.path);
+
+    const outputs = files.map(({ output }) => output);
+    let thumbhash: Buffer;
+    try {
+      if (!readable) {
+        throw new Error('The font file was not read');
+      }
+      thumbhash = await this.mediaRepository.renderFontSpecimen(
+        asset.originalPath,
+        { family: facts.family, text: sample },
+        outputs,
+      );
+    } catch (error) {
+      executionSignal()?.throwIfAborted();
+      this.logger.warn(`Font ${asset.id} gets a plain tile: its specimen could not be drawn: ${error}`);
+      thumbhash = await this.mediaRepository.renderFontSpecimen(
+        null,
+        { family: facts.family, text: facts.family },
+        outputs,
+      );
+    }
+
+    return { files: files.map(({ file }) => file), thumbhash, fullsizeDimensions: FONT_SPECIMEN };
+  }
+
+  // --------------------------------------------------------------------------
+  // Person Thumbnail & Upright Orientation Pipeline
+  // --------------------------------------------------------------------------
 
   @OnJob({ name: JobName.PersonGenerateThumbnail, queue: QueueName.ThumbnailGeneration })
   async handleGeneratePersonThumbnail({
@@ -1264,12 +1397,18 @@ export class MediaService extends BaseService {
     const person = queueExecution.getStore()
       ? await this.personRepository.getByGroupId({ personGroupId, ownerId })
       : undefined;
-    if (selectionFaceId && person?.faceAssetId && person.faceAssetId !== selectionFaceId) return JobStatus.Skipped;
+    if (selectionFaceId && person?.faceAssetId && person.faceAssetId !== selectionFaceId) {
+      return JobStatus.Skipped;
+    }
+
     const sourceFaceId = person?.faceAssetId ?? selectionFaceId;
     const sourceFace = sourceFaceId
       ? await this.personRepository.getFaceById(sourceFaceId, { viewingUserId: ownerId })
       : undefined;
-    if (sourceFace) await this.jobRepository.guardAssetSource(sourceFace.assetId);
+    if (sourceFace) {
+      await this.jobRepository.guardAssetSource(sourceFace.assetId);
+    }
+
     const data = await this.personRepository.getDataForThumbnailGenerationJob(
       { ownerId, personGroupId },
       person?.faceAssetId ? undefined : selectionFaceId,
@@ -1284,15 +1423,13 @@ export class MediaService extends BaseService {
       this.logger.error(`Could not generate person thumbnail for video ${personGroupId}: missing preview path`);
       return JobStatus.Failed;
     }
-    // FL-721 (spec §8.2): a sealed source is decoded from a plain copy
+
     const source = data.type === AssetType.Video ? previewPath! : data.originalPath;
     const thumbnailPath = attemptOutputPath(StorageCore.getPersonThumbnailPath({ ownerId, personGroupId }));
     this.storageCore.ensureFolders(thumbnailPath);
 
     const sideways = faceLooksSideways({ x1, y1, x2, y2 });
     const decoded = await withPlainCopy(source, async (originalPath) => {
-      // a sealed source arrives as a plain copy in the Locked scratch folder (it was sealed after the
-      // eligibility check above: a Locked photo is never a person's thumbnail)
       const sealedSource = isPlainCopyPath(originalPath);
       let inputImage: string | Buffer;
       if (data.type === AssetType.Video) {
@@ -1306,13 +1443,11 @@ export class MediaService extends BaseService {
 
       const decodeOptions: DecodeToBufferOptions = {
         colorspace: image.colorspace,
-        processInvalidImages: readAliasedEnv('FRAMELEAF_PROCESS_INVALID_IMAGES') === 'true',
-        // if this is an extracted image, it may not have orientation metadata
+        processInvalidImages: process.env.FRAMELEAF_PROCESS_INVALID_IMAGES === 'true',
         orientation: Buffer.isBuffer(inputImage) && exifOrientation ? Number(exifOrientation) : undefined,
       };
 
-      // Crop and encode inside a single Sharp worker call whenever no upright-rotation ML probe is needed,
-      // avoiding transferring an uncompressed decoded image buffer across Node IPC twice.
+      // Single Sharp IPC round-trip whenever no sideways upright-rotation ML probe is needed.
       if (!sideways || sealedSource) {
         await this.mediaRepository.generatePersonThumbnail(
           inputImage,
@@ -1344,9 +1479,7 @@ export class MediaService extends BaseService {
         progressive: false,
         processInvalidImages: false,
       };
-      // FL-1383: a face that is sideways in its photo (a scan, someone lying down) is turned upright.
-      // Never for a sealed source: the check writes crops to a scratch folder and shows them to the
-      // face detector, and nothing decrypted from a Locked file may reach a disk (FL-721).
+      // FL-1383: probe 90°/270° rotations for sideways faces (never for sealed sources).
       const turn = await this.getUprightTurn(decodedImage, baseOptions, this.getCrop(dims, { x1, y1, x2, y2 }, 2));
       const thumbnailOptions: GenerateThumbnailOptions = {
         ...baseOptions,
@@ -1359,6 +1492,7 @@ export class MediaService extends BaseService {
 
       await this.mediaRepository.generateThumbnail(decodedImage, thumbnailOptions, thumbnailPath);
     }
+
     if (
       !deferJobAdoption(async (tx) => {
         await lockFilePath(tx, thumbnailPath);
@@ -1386,7 +1520,6 @@ export class MediaService extends BaseService {
           .set({
             thumbnailPath,
             ...(sourceFaceId && { faceAssetId: sourceFaceId }),
-            // FL-1383: a face this job chose for a person left without one is not the owner's pick
             ...(sourceFaceId && !person?.faceAssetId && { isFeaturedFaceManual: false }),
           })
           .where('ownerId', '=', ownerId)
@@ -1404,13 +1537,7 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  /**
-   * FL-1383: the quarter turn that stands a sideways face upright, or 0 to leave it. The face detector
-   * on this network reads the face turned each way, with room around it (it does not find a face that
-   * fills the frame): turned the right way the face is upright and scores highest. Measured with
-   * buffalo_l: upright 0.85, a quarter turn off 0.68 to 0.72 with a box 1.7 times wider than tall.
-   * Without a detector (faces turned off, or processed away from home) the thumbnail stays as it is.
-   */
+  /** FL-1383: determines the quarter turn (90° or 270°) that stands a sideways face upright, or 0 if inconclusive. */
   private async getUprightTurn(
     decodedImage: Buffer,
     options: Omit<GenerateThumbnailOptions, 'size' | 'edits'>,
@@ -1439,6 +1566,7 @@ export class MediaService extends BaseService {
       const { modelName, minScore } = machineLearning.facialRecognition;
       folder = await fs.mkdtemp(path.join(tmpdir(), 'frameleaf-person-'));
       let best: { turn: 0 | 90 | 270; score: number } = { turn: 0, score: 0 };
+
       for (const turn of [90, 270] as const) {
         const probePath = path.join(folder, `${turn}.jpeg`);
         await this.mediaRepository.generateThumbnail(
@@ -1453,7 +1581,6 @@ export class MediaService extends BaseService {
           },
           probePath,
         );
-        // a detector that does not answer must not hold the thumbnail for the job's whole deadline
         const { faces } = await this.machineLearningRepository.detectFaces(
           selection,
           probePath,
@@ -1468,13 +1595,11 @@ export class MediaService extends BaseService {
       }
       return best.turn;
     } catch (error) {
-      // a cancelled job stops here; a detector that failed or timed out only costs the turn
       executionSignal()?.throwIfAborted();
       this.logger.debug(`Person thumbnail left as it is, no upright check: ${(error as Error)?.message ?? error}`);
       return 0;
     } finally {
       if (folder) {
-        // a scratch folder that will not go must not cost the thumbnail its turn
         await fs
           .rm(folder, { recursive: true, force: true })
           .catch((error) => this.logger.warn(`Could not remove ${folder}: ${error}`));
@@ -1482,13 +1607,12 @@ export class MediaService extends BaseService {
     }
   }
 
-  /** The square around a face: 10% wider than the face for the thumbnail, `zoom` 2 leaves room around it. */
+  /** Computes a square crop around a face bounding box clamped to image boundaries. */
   private getCrop(
     dims: { old: ImageDimensions; new: ImageDimensions },
     { x1, y1, x2, y2 }: BoundingBox,
     zoom = 1.1,
   ): CropParameters {
-    // face bounding boxes can spill outside the image dimensions
     const clampedX1 = clamp(x1, 0, dims.old.width);
     const clampedY1 = clamp(y1, 0, dims.old.height);
     const clampedX2 = clamp(x2, 0, dims.old.width);
@@ -1502,10 +1626,8 @@ export class MediaService extends BaseService {
 
     const middleX = Math.round(widthScale * clampedX1 + halfWidth);
     const middleY = Math.round(heightScale * clampedY1 + halfHeight);
-
     const targetHalfSize = Math.floor(Math.max(halfWidth, halfHeight) * zoom);
 
-    // get the longest distance from the center of the image without overflowing
     const newHalfSize = Math.min(
       middleX - Math.max(0, middleX - targetHalfSize),
       middleY - Math.max(0, middleY - targetHalfSize),
@@ -1521,6 +1643,10 @@ export class MediaService extends BaseService {
     };
   }
 
+  // --------------------------------------------------------------------------
+  // Video Thumbnail Extraction Pipeline
+  // --------------------------------------------------------------------------
+
   private getVideoThumbnailDurationSeconds(videoStream: VideoStreamInfo, format: VideoFormat) {
     const durationFromFormat = format.duration;
     const durationFromFrames =
@@ -1531,7 +1657,6 @@ export class MediaService extends BaseService {
     if (!durationFromFrames || !Number.isFinite(durationFromFrames) || durationFromFrames <= 0) {
       return durationFromFormat;
     }
-
     if (!Number.isFinite(durationFromFormat) || durationFromFormat <= 0) {
       return durationFromFrames;
     }
@@ -1547,22 +1672,10 @@ export class MediaService extends BaseService {
       return [];
     }
 
-    // Keep candidates clear of the final stretch of the clip. The frame-selection
-    // chain (fps + thumbnail, decoding only keyframes via -skip_frame nointra)
-    // needs a run of trailing frames to emit one; a timestamp inside that tail
-    // produces zero frames and ffmpeg aborts the whole transcode with "Nothing
-    // was written into output file". Reserve a proportional tail, but never less
-    // than the historical 0.5s (so very short clips keep their existing spread).
+    // Reserve a trailing buffer so keyframe-only selection always has frames left to emit.
     const tail = Math.min(Math.max(duration * 0.1, 0.5), 5);
     const latest = Math.max(duration - tail, 0);
 
-    // Sample a few spread-out points. For long clips, also anchor an early fixed
-    // sample (~30s, past typical intros) -- but only when it sits safely before
-    // the tail. The previous implementation instead mapped every long-clip
-    // candidate through Math.max(30, timestamp), which collapsed them all onto
-    // ~30s for clips of roughly 30-43s; for a clip barely over 30s that single
-    // value then clamped into the dead zone above and failed the transcode (e.g.
-    // rotating a ~30s video, which regenerates its thumbnails from the edit).
     const fractions = duration >= 30 ? [0.35, 0.55, 0.75] : [0.2, 0.5, 0.8];
     const candidates = fractions.map((fraction) => duration * fraction);
     if (duration >= 30 && 30 < latest) {
@@ -1578,10 +1691,7 @@ export class MediaService extends BaseService {
     ];
   }
 
-  /**
-   * FL-59: the owner's chosen cover time, kept clear of the clip's final stretch like the automatic
-   * candidates are; undefined when the clip is too short to seek in.
-   */
+  /** FL-59: clamps a user-chosen video cover timestamp clear of the final keyframe tail. */
   private getVideoCoverStartTime(videoStream: VideoStreamInfo, format: VideoFormat, seconds: number) {
     const duration = this.getVideoThumbnailDurationSeconds(videoStream, format);
     if (!Number.isFinite(duration) || duration <= 1 || !Number.isFinite(seconds) || seconds < 0) {
@@ -1642,19 +1752,10 @@ export class MediaService extends BaseService {
       sourcePath?: string;
       isEdited?: boolean;
       fullsizeDimensions?: ImageDimensions;
-      /** FL-39: a retained version's thumbnails get unique paths, so history keeps its own files. */
       pathSuffix?: string;
-      /** FL-39: receives every path this call may create, for cleanup if the version is not published. */
       candidates?: string[];
-      /** FL-59: the owner's chosen cover, in seconds; the automatic pick is skipped. */
       coverSeconds?: number;
-      /** FL-968: the original is a raw 360° recording, thumbnailed as its stitched picture. */
       stitch?: VideoStitchPlan;
-      /**
-       * FL-1285: the stored library original whose DJI `.SRT` sidecar describes the source, when the
-       * source is that original or its plain copy (a Locked original); null for an edited render.
-       * Defaults to `asset.originalPath` when the source is it.
-       */
       sidecarOriginal?: string | null;
     } = {},
   ) {
@@ -1680,23 +1781,22 @@ export class MediaService extends BaseService {
         file.path = path.join(parsed.dir, `${parsed.name}_${options.pathSuffix}${parsed.ext}`);
       }
     }
+
     const { videoStream: sourceStream, format } = asset;
     if (!sourceStream || !format) {
       throw new Error(`Missing video metadata for asset ${asset.id}`);
     }
 
-    // FL-101: qualify the source before anything is created on disk. A refused source must not
-    // reach the point where an existing, valid preview has already been cleared out of the way.
+    // FL-101: qualify decode before creating directories or touching disk.
     assertDecodeQualified(qualifySourceDecode(sourceStream, ffmpeg));
 
-    // FL-968: stitched once at preview size; the thumbnail scales that picture down
+    // FL-968: stitch raw 360° video once at preview resolution before thumbnail scaling.
     const stitchSize = options.stitch ? getStitchedSize(options.stitch, image.preview.size) : undefined;
     const stitchGraph = options.stitch && stitchSize ? getStitchGraph(options.stitch, stitchSize) : undefined;
     const stitchedStream =
       options.stitch && stitchSize ? toStitchedStream(sourceStream, options.stitch, stitchSize) : sourceStream;
 
-    // FL-1285: Log footage gets its thumbnail and preview in normal Rec.709 colour, after any stitch.
-    // A DJI .SRT sidecar describes the original only, never an edited render made from it.
+    // FL-1285: apply Rec.709 LUT conversion for Log footage on original sources.
     const videoStream = await this.attachLogConversion(
       sourcePath,
       stitchedStream,
@@ -1725,6 +1825,7 @@ export class MediaService extends BaseService {
           format,
         ),
       ));
+
     const previewOptions = new ThumbnailConfig(previewConfig, startTime, stitchGraph).getCommand(
       TranscodeTarget.Video,
       videoStream,
@@ -1739,7 +1840,7 @@ export class MediaService extends BaseService {
     );
 
     if (!isEdited) {
-      // A later cover choice must never overwrite a rendition another asset still shares.
+      // Isolate cover renditions by content hash so shared copies never clobber one another.
       const renditionIdentity = createHash('sha256')
         .update(
           JSON.stringify(['frameleaf-video-cover/1', asset.checksum.toString('hex'), previewOptions, thumbnailOptions]),
@@ -1760,7 +1861,7 @@ export class MediaService extends BaseService {
 
     const thumbhash = await this.mediaRepository.generateThumbhash(previewFile.path, {
       colorspace: image.colorspace,
-      processInvalidImages: readAliasedEnv('FRAMELEAF_PROCESS_INVALID_IMAGES') === 'true',
+      processInvalidImages: process.env.FRAMELEAF_PROCESS_INVALID_IMAGES === 'true',
     });
 
     return {
@@ -1774,53 +1875,31 @@ export class MediaService extends BaseService {
     };
   }
 
-  @OnJob({ name: JobName.AssetEncodeVideoQueueAll, queue: QueueName.VideoConversion })
-  async handleQueueVideoConversion(job: JobOf<JobName.AssetEncodeVideoQueueAll>): Promise<JobStatus> {
-    const { force, includeSetAside } = job;
-    const { ffmpeg } = await this.getConfig({ withCache: true });
+  // --------------------------------------------------------------------------
+  // Studio HDR Proxy & Video Playback Transcoding Pipeline
+  // --------------------------------------------------------------------------
 
-    await this.jobRepository.queueSelection(
-      JobName.AssetEncodeVideo,
-      this.assetJobRepository.selectionForVideoConversion(force, force ? undefined : videoProcessingPolicy(ffmpeg)),
-      ...processingSetAsideOverride(force, includeSetAside),
-    );
-    // FL-650: a full rerun makes every video's seek-bar previews too; catching up leaves them to each encode's
-    // follow-up (`JobService`) and to the player, which makes a missing one when it is first needed
-    if (force) {
-      await this.jobRepository.queueSelection(
-        JobName.AssetWarmFilmstrip,
-        this.assetJobRepository.selectionForVideoConversion(true),
-      );
-    }
-
-    return JobStatus.Success;
-  }
-
-  /**
-   * FL-97: the Studio HDR intermediate of one placed HDR video (see utils/studio-hdr-proxy.ts). Made
-   * from the original once, and skipped for anything that is not a decodable BT.2020 PQ/HLG video.
-   */
+  /** FL-97: generates a Studio HDR intermediate once for a decodable BT.2020 PQ/HLG video. */
   @OnJob({ name: JobName.StudioHdrProxyGenerate, queue: QueueName.VideoConversion })
   async handleStudioHdrProxy({ id }: JobOf<JobName.StudioHdrProxyGenerate>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForVideoConversion(id);
     if (!asset) {
       return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
-    // Everyone but the owner's quick editor plays the edited master, so the unedited original's
-    // intermediate would show them what the owner cut away.
     if (getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: true })) {
       return JobStatus.Skipped;
     }
-    // Taken before the transcode: an original replaced or rewritten meanwhile is not recorded.
+
     const sourceFingerprint = await this.assetRepository.getStudioHdrSourceFingerprint(asset.id);
     if (!sourceFingerprint) {
       return jobFailed('The original video could not be read');
     }
+
     const current = (await this.assetRepository.getCurrentStudioHdrIntermediates([asset.id])).get(asset.id);
     if (current && (await this.storageRepository.checkFileExists(current))) {
       return JobStatus.Skipped;
     }
-    // Deleted by FileDelete, under the path lock and only while no row references the file.
+
     const releaseFiles = async (...files: Array<string | undefined>) => {
       const paths = files.filter((file): file is string => !!file);
       if (paths.length > 0) {
@@ -1848,6 +1927,7 @@ export class MediaService extends BaseService {
       await refuse('ineligible', plan.reason);
       return JobStatus.Skipped;
     }
+
     const { ffmpeg } = await this.getConfig({ withCache: true });
     const qualification = qualifySourceDecode(videoStream, ffmpeg);
     if (qualification.support === DecodeSupport.Refused) {
@@ -1855,13 +1935,11 @@ export class MediaService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    // A new name per generation, recorded only once the file is complete: the row never names a
-    // half-written or older file, and nothing queued earlier can name this one.
     const output = StorageCore.getStudioHdrProxyPath(asset, randomUUID());
     const discard = () => this.storageRepository.unlink(output).catch(() => {});
     this.storageCore.ensureFolders(output);
+
     try {
-      // FL-721 (spec §8.2): a sealed original is read from a plain copy
       await withPlainCopy(asset.originalPath, (input) =>
         this.mediaRepository.transcode(
           input,
@@ -1871,16 +1949,14 @@ export class MediaService extends BaseService {
       );
     } catch (error: any) {
       await discard();
-      // A pause, shutdown or lost lease is not a failed transcode: recording it would block the proxy for a day
       executionSignal()?.throwIfAborted();
-      // FL-721: waiting for the Locked key is not a failed transcode
       if (isLockedKeyUnavailable(error)) {
         throw error;
       }
-      // Recorded, so the next project read does not start the same failing transcode again.
       await refuse('failed', `the transcode failed: ${error.message}`);
       return JobStatus.Failed;
     }
+
     const { recorded, replacedPath } = await this.assetRepository.recordStudioHdrIntermediate({
       assetId: asset.id,
       ownerId: asset.ownerId,
@@ -1898,10 +1974,7 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  /**
-   * An original with no picture to render: recorded, so catching up leaves it alone until the original changes
-   * (`NO_PICTURE_STEP`). A full rerun tries it again, for a decoder that has learned it since.
-   */
+  /** Marks an asset with no decodable picture track so catch-up skips it until its original changes. */
   private async noPicture(asset: { id: string; checksum: Buffer }): Promise<JobStatus> {
     await publishJobResult(() => this.assetJobRepository.setNoPicture(asset.id, asset.checksum));
     return JobStatus.Skipped;
@@ -1914,10 +1987,7 @@ export class MediaService extends BaseService {
       return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
-    // FL-1487: a partner copy plays its live source's converted video; the source's own job hands it over when
-    // it finishes. The overnight check leaves such a copy out (`selectionForUnfinished`) and picks it up again
-    // once its source is trashed or deleted, so nothing is recorded on the copy here.
-    // ponytail: "Missing" by hand still queues copies whose source needed no conversion; each ends here at once.
+    // FL-1487: partner copies share their live source's playback transcode.
     const sourceId = await this.partnerOriginRepository.getLiveSourceId(id);
     if (sourceId) {
       this.logger.verbose(`Video conversion skipped for asset ${id}: shares the files of ${sourceId}`);
@@ -1934,16 +2004,13 @@ export class MediaService extends BaseService {
     });
 
     const output = attemptOutputPath(StorageCore.getEncodedVideoPath(asset));
-    // The attempt owns this path: a failed or cancelled encode removes its partial file at once instead of
-    // leaving it (often gigabytes) for the background sweep, which can take weeks to reach it on a big library.
     const discardOutput = () => this.storageRepository.unlink(output).catch(() => {});
 
     const { videoStream } = asset;
     const format = fromStoredFormat(asset.format);
     const audioStream = asset.audioStream ?? undefined;
-    // FL-1357: cinema RAW has no open decoder, and a file with sound only has no picture to copy. Neither is
-    // an error: there is no playback copy, the original stays as it is, and nothing is retried or set aside.
     const cinemaRaw = mimeTypes.isCinemaRaw(asset.originalPath);
+
     if (cinemaRaw && (!videoStream || !format || !videoStream.height || !videoStream.width)) {
       this.logger.log(`No playback copy for cinema RAW ${asset.id}: this server has no decoder for it`);
       return this.noPicture(asset);
@@ -1964,8 +2031,7 @@ export class MediaService extends BaseService {
     let { ffmpeg } = await this.getConfig({ withCache: true });
     const processingPolicy = videoProcessingPolicy(ffmpeg);
 
-    // FL-977: a kind of video the playback self-test found the graphics card gets wrong (dark HDR, say)
-    // is converted on the processor; every other kind keeps the card.
+    // FL-977: fall back to CPU encoding for video profiles that failed the GPU self-test.
     const fallback = withSoftwareFallback(ffmpeg, videoStream);
     if (fallback.fallback) {
       this.logger.log(
@@ -1974,10 +2040,7 @@ export class MediaService extends BaseService {
       ffmpeg = fallback.ffmpeg;
     }
 
-    // FL-101: classify the source before the output directory exists, so a refusal leaves any
-    // existing proxy untouched and the original is never the thing that changes.
-    // FL-1357: a playback copy may show the HDR10 base layer of profile 7 by itself. Profile 5 is the one
-    // source that needs libplacebo, so only it asks whether that runs here.
+    // FL-101 / FL-1357: qualify source decode before touching output directories.
     const qualification = qualifySourceDecode(videoStream, ffmpeg, {
       baseLayerOnly: true,
       libplacebo: videoStream.dvProfile === DvProfile.Dvhe05 && (await this.mediaRepository.hasLibplacebo()),
@@ -1987,27 +2050,19 @@ export class MediaService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    // FL-101: hardware decoding is used only where the fixed-function path can hand back the
-    // source's own planes. This narrows `accelDecode`; it never changes `accel`, so hardware
-    // encoding is unaffected.
     const decodeAcceleration = selectDecodeAcceleration(ffmpeg, qualification);
     if (ffmpeg.accelDecode && !decodeAcceleration.accelDecode) {
       this.logger.debug(`Asset ${asset.id}: ${decodeAcceleration.reason}`);
     }
     ffmpeg = decodeAcceleration.config;
 
-    // FL-968: a raw 360° original always gets a stitched playback copy, whatever the policy says,
-    // since only that copy plays as 360°. `v360` runs in software, so the whole encode does.
+    // FL-968: raw 360° originals always require software stitching via v360.
     const stitched = isStitchedVideoProjection(asset.projectionType);
     if (stitched) {
       ffmpeg = { ...ffmpeg, accel: TranscodeHardwareAcceleration.Disabled, accelDecode: false };
     }
 
-    // FL-1285: a Log clip is re-encoded into normal Rec.709 colour even when its codec could be
-    // played as it is. A sealed (Locked) original is checked on its plain copy inside the encode
-    // below, so that it is not decrypted twice; it is converted whenever it is re-encoded anyway.
-    // With playback copies switched off nothing is encoded, so the file is not read for Log at all;
-    // a raw 360° original is always encoded (see above), and converted after its projection.
+    // FL-1285: detect Log color profiles so Log footage receives a Rec.709 playback copy.
     const checkLog = stitched || ffmpeg.transcode !== TranscodePolicy.Disabled;
     const lockedOriginal = await isLockedPath(asset.originalPath);
     let stream =
@@ -2022,11 +2077,11 @@ export class MediaService extends BaseService {
     const target = stitched
       ? this.getStitchedTranscodeTarget(ffmpeg, audioStream)
       : this.getTranscodeTarget(ffmpeg, stream, audioStream);
+
     if (target === TranscodeTarget.None && !this.isRemuxRequired(ffmpeg, format)) {
       const encodedVideo = getAssetFile(asset.files, AssetFileType.EncodedVideo, { isEdited: false });
       if (encodedVideo) {
         this.logger.log(`Transcoded video exists for asset ${asset.id}, but is no longer required. Deleting...`);
-        // The row goes first and with the delete request: FileDelete keeps any path a row still names.
         await publishJobResult(async () => {
           await this.assetRepository.deleteFiles([encodedVideo]);
           await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [encodedVideo.path] } });
@@ -2035,8 +2090,6 @@ export class MediaService extends BaseService {
         this.logger.verbose(`Asset ${asset.id} does not require transcoding based on current policy, skipping`);
       }
 
-      // A playable original is complete even without an encoded file. A source or policy change
-      // invalidates the decision so the overnight check can try it again.
       await publishJobResult(() =>
         this.assetRepository.upsertJobStatus({
           assetId: asset.id,
@@ -2046,7 +2099,7 @@ export class MediaService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    // FL-1758: throws to wait, without a job slot, while a desktop has this video. True: its file is at `output`.
+    // FL-1758: offer eligible encodes to a connected desktop worker or adopt its validated output.
     const madeOnDesktop = await this.waitForDesktopTranscode(
       asset,
       output,
@@ -2086,6 +2139,7 @@ export class MediaService extends BaseService {
 
     const getCommand = (config: ConfigFFmpegDto) =>
       BaseConfig.create(config, this.videoInterfaces).getCommand(target, stream, audioStream);
+
     if (stitched) {
       this.logger.log(`Stitching 360° video ${asset.id} to equirectangular without hardware acceleration`);
     } else if (ffmpeg.accel === TranscodeHardwareAcceleration.Disabled) {
@@ -2097,31 +2151,28 @@ export class MediaService extends BaseService {
     }
 
     const accel = ffmpeg.accel;
-    // FL-721 (spec §8.2): a sealed original is read from a plain copy for the whole encode
     const encodeHere = () =>
       withPlainCopy(asset.originalPath, async (input) => {
-        if (checkLog && lockedOriginal && [TranscodeTarget.All, TranscodeTarget.Video].includes(target)) {
+        if (checkLog && lockedOriginal && (target === TranscodeTarget.All || target === TranscodeTarget.Video)) {
           stream = await this.attachLogConversion(input, stream, asset.originalPath);
           if (stream.logConversion) {
             ffmpeg = this.withSoftwareDecodeForLog(ffmpeg, asset.id);
           }
         }
-        // FL-968: planned from the original's own tracks; tracks that no longer fit encode as ordinary video
         const command =
           (stitched && (await this.getStitchedVideoCommand(input, asset, ffmpeg, target, stream, audioStream))) ||
           getCommand(ffmpeg);
+
         try {
           await this.mediaRepository.transcode(input, output, command);
           if (accel !== TranscodeHardwareAcceleration.Disabled) {
             await this.noteVideoCard(true, accel);
           }
         } catch (error: any) {
-          // a cancelled encode is not a failed one, and no fallback encode should start after it
           executionSignal()?.throwIfAborted();
           this.logger.error(`Error occurred during transcoding: ${error.message}`);
           if (ffmpeg.accel === TranscodeHardwareAcceleration.Disabled) {
             if (cinemaRaw && !isUndecodableError(error)) {
-              // a full drive or a read error is not a missing decoder: fail, so the copy is tried again
               throw error;
             }
             return false;
@@ -2136,8 +2187,8 @@ export class MediaService extends BaseService {
               ffmpeg = { ...ffmpeg, accelDecode: false };
               await this.mediaRepository.transcode(input, output, getCommand(ffmpeg));
               isPartialFallbackSuccess = true;
-            } catch (error: any) {
-              this.logger.error(`Error occurred during transcoding: ${error.message}`);
+            } catch (retryError: any) {
+              this.logger.error(`Error occurred during transcoding: ${retryError.message}`);
             }
           }
 
@@ -2147,7 +2198,6 @@ export class MediaService extends BaseService {
             this.logger.error(`Retrying with ${ffmpeg.accel.toUpperCase()} acceleration disabled`);
             ffmpeg = { ...ffmpeg, accel: TranscodeHardwareAcceleration.Disabled };
             await this.mediaRepository.transcode(input, output, getCommand(ffmpeg));
-            // FL-537: the copy was made on the processor because the card failed; Video playback copies says so
             await this.noteVideoCard(false, accel);
           }
         }
@@ -2160,15 +2210,15 @@ export class MediaService extends BaseService {
         }
         return false;
       });
-    // FL-1985: a storage template move (the still of a Live Photo moving its motion part, a Library care relink) can
-    // take the file from the path this encode read. That is not the video failing: it is tried again, from where the
-    // file is now, as a publication whose source changed is (never counted toward setting the step aside).
+
+    // FL-1985: treat concurrent storage moves of the original as a source-change retry rather than an encode failure.
     const throwIfSourceMoved = async () => {
       const current = await this.assetJobRepository.getForVideoConversion(asset.id);
       if (current?.originalPath !== asset.originalPath) {
         throw new Error('Video source changed before publication');
       }
     };
+
     let encoded: boolean;
     try {
       encoded = madeOnDesktop || (await encodeHere());
@@ -2176,6 +2226,7 @@ export class MediaService extends BaseService {
       await throwIfSourceMoved();
       throw error;
     }
+
     if (!encoded) {
       await discardOutput();
       await throwIfSourceMoved();
@@ -2188,35 +2239,29 @@ export class MediaService extends BaseService {
 
     this.logger.log(`Successfully encoded ${asset.id}`);
 
-    if (queueExecution.getStore()) {
-      await this.stageGeneratedFiles(
-        this.toExistingAssetFiles(
-          asset.files.filter((file) => file.type === AssetFileType.EncodedVideo && !file.isEdited),
-        ),
-        [
-          {
-            assetId: asset.id,
-            type: AssetFileType.EncodedVideo,
-            path: output,
-            isEdited: false,
-            isProgressive: false,
-            isTransparent: false,
-          },
-        ],
-      );
-      await this.shareFilesWithCopies(asset.id, [AssetFileType.EncodedVideo]);
-      await this.jobRepository.collectFollowups(() => this.queueLockedSeal([asset.id]));
-      return JobStatus.Success;
-    }
-
-    const { file: encodedVideo, pathToDelete } = await this.applyPhysicalDeduplicationToGeneratedFile({
+    const encodedFileOptions: UpsertFileOptions = {
       assetId: asset.id,
       type: AssetFileType.EncodedVideo,
       path: output,
       isEdited: false,
       isProgressive: false,
       isTransparent: false,
-    });
+    };
+
+    if (queueExecution.getStore()) {
+      await this.stageGeneratedFiles(
+        this.toExistingAssetFiles(
+          asset.files.filter((file) => file.type === AssetFileType.EncodedVideo && !file.isEdited),
+        ),
+        [encodedFileOptions],
+      );
+      await this.shareFilesWithCopies(asset.id, [AssetFileType.EncodedVideo]);
+      await this.jobRepository.collectFollowups(() => this.queueLockedSeal([asset.id]));
+      return JobStatus.Success;
+    }
+
+    const { file: encodedVideo, pathToDelete } =
+      await this.applyPhysicalDeduplicationToGeneratedFile(encodedFileOptions);
     await this.assetRepository.upsertFile(encodedVideo);
     if (pathToDelete) {
       await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: [pathToDelete] } });
@@ -2227,11 +2272,7 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  /**
-   * FL-1758: offers a video to a desktop and keeps its job waiting while one has it. True means a validated
-   * desktop file is at `output`; false means the server encodes: no desktop can take it, or the last attempt
-   * ended. The software command any desktop can run is sent with those for its own encoders.
-   */
+  /** FL-1758: coordinates offloading playback transcode work to connected desktop assistants. */
   private async waitForDesktopTranscode(
     asset: { id: string; ownerId: string; originalPath: string; checksum: Buffer },
     output: string,
@@ -2243,20 +2284,26 @@ export class MediaService extends BaseService {
     source: DesktopTranscodeSource,
   ): Promise<boolean> {
     const context = queueExecution.getStore();
-    if (!context || context.claim.data.operationId) return false;
+    if (!context || context.claim.data.operationId) {
+      return false;
+    }
 
     const kind = MediaOperationKind.PlaybackTranscode;
     const [latest] = await this.mediaOperationRepository.getLatestBySubject(kind, 'assetId', [asset.id]);
-    if (latest?.status === MediaOperationStatus.Validating) return this.adoptDesktopTranscode(asset, latest, output);
+    if (latest?.status === MediaOperationStatus.Validating) {
+      return this.adoptDesktopTranscode(asset, latest, output);
+    }
+
     const finished = !!latest && TERMINAL_MEDIA_OPERATION_STATUSES.includes(latest.status);
     if (finished) {
       await this.storageRepository.unlinkDir(desktopTranscodeStagingFolder(asset.ownerId, latest.id), {
         recursive: true,
         force: true,
       });
-      // ponytail: a fixed window, so a video a desktop just failed is not offered straight back to it
       const endedAt = latest.finishedAt ? new Date(latest.finishedAt as unknown as string).getTime() : 0;
-      if (Date.now() - endedAt < DESKTOP_TRANSCODE_FALLBACK_MS) return false;
+      if (Date.now() - endedAt < DESKTOP_TRANSCODE_FALLBACK_MS) {
+        return false;
+      }
     }
 
     const [presence, stored] = await Promise.all([
@@ -2269,11 +2316,9 @@ export class MediaService extends BaseService {
       policy.success ? policy.data : null,
       asset.ownerId,
     );
-    // FL-1761: an item is Locked from its lock record; its file is only sealed later, by its own job.
     const locked = source.locked || (await this.mediaOperationRepository.isAssetLocked(asset.id));
 
     if (latest && !finished) {
-      // A desktop that holds it still has its lease; one that went away is recovered by the lease sweep.
       if (
         latest.status === MediaOperationStatus.Queued &&
         (!available || locked) &&
@@ -2285,15 +2330,20 @@ export class MediaService extends BaseService {
       return false;
     }
 
-    if (!available || desktopTranscodeRefusal({ ...source, locked })) return false;
+    if (!available || desktopTranscodeRefusal({ ...source, locked })) {
+      return false;
+    }
+
     const {
       command: { inputOptions, outputOptions, twoPass, progress },
       hardware,
       expected,
     } = plan();
     const command = { inputOptions, outputOptions, twoPass, frameCount: progress.frameCount };
-    // A desktop would refuse it and hand it back, so it is made here at once.
-    if (!desktopTranscodeCommandAllowed(command)) return false;
+    if (!desktopTranscodeCommandAllowed(command)) {
+      return false;
+    }
+
     const { size } = await this.storageRepository.stat(asset.originalPath);
     await this.mediaOperationRepository.createUnlessActive(
       {
@@ -2307,7 +2357,6 @@ export class MediaService extends BaseService {
           checksum: asset.checksum.toString('hex'),
           sourceBytes: size,
           command,
-          // FL-2196: one for each encoder a desktop could have; its own is chosen when it claims the video
           ...(hardware && Object.keys(hardware).length > 0 && { hardware }),
           expected,
         },
@@ -2319,10 +2368,7 @@ export class MediaService extends BaseService {
     return false;
   }
 
-  /**
-   * FL-1759: a desktop's upload becomes the playback copy only if it is intact, was made from this exact original
-   * and matches the plan. Anything else is failed and removed, and the server encodes the video itself.
-   */
+  /** FL-1759: validates and stages a desktop-produced playback transcode before publication. */
   private async adoptDesktopTranscode(
     asset: { id: string; ownerId: string; checksum: Buffer },
     operation: { id: string; claimToken: string | null; result: unknown; snapshot: unknown },
@@ -2333,7 +2379,9 @@ export class MediaService extends BaseService {
     const snapshot = operation.snapshot as { checksum: string; expected: DesktopTranscodeExpectation };
     const removeStaged = () => this.storageRepository.unlinkDir(folder, { recursive: true, force: true });
     const claimToken = operation.claimToken;
-    if (!claimToken) return false;
+    if (!claimToken) {
+      return false;
+    }
 
     let problem: string | undefined;
     if (!staged) {
@@ -2341,7 +2389,6 @@ export class MediaService extends BaseService {
     } else if (snapshot.checksum !== asset.checksum.toString('hex')) {
       problem = 'source-changed';
     } else if (await this.mediaOperationRepository.isAssetLocked(asset.id)) {
-      // Moved to Locked while the desktop worked: its copy is not published.
       problem = 'locked';
     } else {
       try {
@@ -2362,6 +2409,7 @@ export class MediaService extends BaseService {
         problem = 'unreadable';
       }
     }
+
     if (problem || !staged) {
       this.logger.warn(`Refused the desktop conversion of ${asset.id} (${problem}); encoding it here`);
       await this.mediaOperationRepository.fail(
@@ -2375,12 +2423,10 @@ export class MediaService extends BaseService {
     }
 
     this.storageCore.ensureFolders(output);
-    // A copy: the staging and playback folders can be on different drives.
     await this.storageRepository.copyFile(staged.outputPath, output);
     try {
       deferJobAdoption(async (tx) => {
         if (await this.mediaOperationRepository.isAssetLockedForPublication(asset.id, tx)) {
-          // Locked since the check above. The retried job refuses this result and encodes under Locked rules.
           await this.storageRepository.unlink(output).catch(() => {});
           throw new Error('Video was locked before the desktop conversion was published');
         }
@@ -2397,13 +2443,44 @@ export class MediaService extends BaseService {
         }
       });
     } catch (error) {
-      // The job was cancelled: nothing will publish this video-sized copy.
       await this.storageRepository.unlink(output).catch(() => {});
       throw error;
     }
+
     await afterJobCommit(removeStaged);
     return true;
   }
+
+  /** FL-537: persists GPU encode fallback state transitions only when state changes. */
+  private async noteVideoCard(worked: boolean, accel: TranscodeHardwareAcceleration) {
+    if (worked && this.videoCardFailed === false) {
+      return;
+    }
+    try {
+      const state = await this.systemMetadataRepository.get(SystemMetadataKey.VideoCardState);
+      if (worked && state?.failedAt) {
+        await this.systemMetadataRepository.set(SystemMetadataKey.VideoCardState, {
+          ...state,
+          failedAt: null,
+          accel: null,
+        });
+      } else if (!worked && !state?.failedAt) {
+        await this.systemMetadataRepository.set(SystemMetadataKey.VideoCardState, {
+          ...state,
+          lastTest: state?.lastTest ?? null,
+          failedAt: new Date().toISOString(),
+          accel,
+        });
+      }
+      this.videoCardFailed = !worked;
+    } catch (error) {
+      this.logger.warn(`Could not record the graphics card state: ${error}`);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Video Edit Rendering & Retained Version Publication Pipeline
+  // --------------------------------------------------------------------------
 
   @OnJob({ name: JobName.AssetVideoEditGeneration, queue: QueueName.VideoConversion })
   async handleAssetVideoEditGeneration({
@@ -2411,21 +2488,14 @@ export class MediaService extends BaseService {
     versionId,
     operationId,
   }: JobOf<JobName.AssetVideoEditGeneration>): Promise<JobStatus> {
-    // FL-43: a video edit or export runs under its Activity job, when it was queued with one.
     const status = await this.editOperations.execute(operationId, (run) => this.renderVideoEdit(id, versionId, run));
     if (status === JobStatus.Success) {
-      // FL-721 (spec §7.2): the new master, proxy and thumbnails of a Locked item are sealed
       await this.jobRepository.collectFollowups(() => this.queueLockedSeal([id]));
     }
     return status;
   }
 
   private async renderVideoEdit(id: string, versionId: string | undefined, run?: EditOperationRun): Promise<JobStatus> {
-    // Every save, revert and export is a retained version. The
-    // job renders the requested (or the named export) version into its own master and proxy, and
-    // publication decides — transactionally — whether it is still the one to show. A version is an
-    // immutable row, so it is read before the entry guard: its render is not refused because a later
-    // save changed the recipe or another job replaced a thumbnail while it was encoding.
     let version: VideoEditVersion | undefined;
     let versionError: any;
     try {
@@ -2435,6 +2505,7 @@ export class MediaService extends BaseService {
     } catch (error: any) {
       versionError = error ?? new Error('Video version is unavailable');
     }
+
     await this.jobRepository.guardAssetSource(id, { derivatives: !version });
     const asset = await this.assetJobRepository.getForVideoConversion(id);
     if (!asset) {
@@ -2449,8 +2520,6 @@ export class MediaService extends BaseService {
       return JobStatus.Failed;
     }
 
-    // FL-721 (spec §8.2): tools read a sealed original from a plain copy; what is recorded (the
-    // lineage's original path) stays the real path
     return withPlainCopy(asset.originalPath, (plainOriginal) =>
       this.renderVideoEditFrom(
         asset,
@@ -2529,7 +2598,6 @@ export class MediaService extends BaseService {
         return JobStatus.Skipped;
       }
       await this.syncFiles(editedFiles, []);
-      // FL-1285: thumbnailAsset names the plain copy; a DJI sidecar sits beside the stored original
       const generated = await this.generateVideoThumbnails(thumbnailAsset, config, {
         sidecarOriginal: asset.originalPath,
       });
@@ -2552,17 +2620,12 @@ export class MediaService extends BaseService {
 
     const output = attemptOutputPath(this.getEditedEncodedVideoPath(thumbnailAsset));
 
-    // FL-39: an edit never overwrites the original, and a new master is always rendered from the
-    // original plus its recipe — never from a playback proxy or from an earlier, already lossy,
-    // edited master. Both are checked before the encoder is started, so a failure here leaves any
-    // existing valid edited master in place.
     let colorDecision: EditedMasterColorDecision;
     try {
       colorDecision = this.qualifyEditedMasterRender({
         videoStream,
         config: config.ffmpeg,
         originalPath: asset.originalPath,
-        // provenance is checked on the stored path; only the tools get the plain copy (FL-721)
         sourcePath: asset.originalPath,
         outputPaths: [output],
         derivedPaths: asset.files.map((file) => file.path),
@@ -2593,14 +2656,10 @@ export class MediaService extends BaseService {
       return jobFailed('The edited video could not be encoded');
     }
 
-    // FL-43: the edited master is adopted only under the job's claim; a stale run leaves the last one.
     if (run && !(await run.validate())) {
       return JobStatus.Skipped;
     }
 
-    // FL-39: an edited master is a new file that records where it came from — the source asset and
-    // its original, the exact recipe revision, the renderer identity and the colour decision — so a
-    // stale or unreproducible master can always be recognised and re-rendered from the original.
     await this.writeEditedMasterLineage({
       masterPath: output,
       assetId: asset.id,
@@ -2643,10 +2702,7 @@ export class MediaService extends BaseService {
     return JobStatus.Success;
   }
 
-  /**
-   * The checks every edited-master render passes before anything is created on disk (FL-39,
-   * FL-101, FL-102). Throws a {@link MediaPolicyError} when the render must not start.
-   */
+  /** FL-39 / FL-101 / FL-102: validates provenance, decode support, and encoder pixel-format compatibility. */
   private qualifyEditedMasterRender({
     videoStream,
     config,
@@ -2666,17 +2722,11 @@ export class MediaService extends BaseService {
       assertOriginalPreserved({ originalPath, outputPath });
     }
     assertRenderSourceIsOriginal({ originalPath, sourcePath, derivedPaths });
-    // FL-101: the source has to be one this renderer can decode honestly before anything
-    // else is decided. Dolby Vision profile 5, an undescribable pixel format or a bit depth
-    // beyond what can be delivered all stop here — before ensureFolders, so an existing valid
-    // edited master survives the refusal untouched.
+
     const qualification = qualifySourceDecode(videoStream, config);
     assertDecodeQualified(qualification);
     const colorDecision = resolveEditedMasterColorPolicy(videoStream, config);
-    // FL-102: reject an incompatible output option here too — a 10-bit source aimed at an
-    // encoder with no qualified 10-bit path is refused rather than quietly flattened. This is
-    // the same call, under the same condition, that `getVideoEditCommand` makes; doing it here
-    // as well keeps the refusal ahead of ensureFolders, where nothing has been disturbed yet.
+
     if (qualification.layout && requiresFloatIntermediate(qualification.layout, qualification.transfer)) {
       const masterConfig = getEditedMasterFfmpegConfig(config, videoStream);
       selectEncoderPixelFormat({
@@ -2691,40 +2741,7 @@ export class MediaService extends BaseService {
     return colorDecision;
   }
 
-  /** FL-537: whether the graphics card is known to have failed, read once per process. */
-  private videoCardFailed?: boolean;
-
-  /**
-   * FL-537: keep when the graphics card stopped helping the video converter (a copy had to be made on
-   * the processor), and clear it once a copy is made on the card again. Written only when it changes.
-   */
-  private async noteVideoCard(worked: boolean, accel: TranscodeHardwareAcceleration) {
-    if (worked && this.videoCardFailed === false) {
-      return;
-    }
-    try {
-      const state = await this.systemMetadataRepository.get(SystemMetadataKey.VideoCardState);
-      if (worked && state?.failedAt) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.VideoCardState, {
-          ...state,
-          failedAt: null,
-          accel: null,
-        });
-      } else if (!worked && !state?.failedAt) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.VideoCardState, {
-          ...state,
-          lastTest: state?.lastTest ?? null,
-          failedAt: new Date().toISOString(),
-          accel,
-        });
-      }
-      this.videoCardFailed = !worked;
-    } catch (error) {
-      this.logger.warn(`Could not record the graphics card state: ${error}`);
-    }
-  }
-
-  /** Renders an edited master, falling back to software once when a hardware plan fails. */
+  /** Renders an edited master with a single software fallback when hardware acceleration fails. */
   private async transcodeEditedMaster({
     assetId,
     input,
@@ -2786,20 +2803,16 @@ export class MediaService extends BaseService {
       try {
         await this.mediaRepository.transcode(input, output, fallbackPlan.command);
         return true;
-      } catch (error: any) {
-        this.logger.error(`Error occurred during software video edit generation fallback: ${error?.message ?? error}`);
+      } catch (fallbackError: any) {
+        this.logger.error(
+          `Error occurred during software video edit generation fallback: ${fallbackError?.message ?? fallbackError}`,
+        );
         return false;
       }
     }
   }
 
-  /**
-   * FL-39: renders one retained video version. The master is rendered from the version's own
-   * original with the current media policy, validated by probing it, and a separate playback
-   * proxy is transcoded from it — so master and proxy have independent paths and qualities.
-   * Nothing is referenced until {@link AssetEditRepository.publishVideoVersion} accepts the result;
-   * every file this render created is removed when it does not.
-   */
+  /** FL-39: renders one retained video version into independent master, proxy, and thumbnail artifacts. */
   private async renderVideoVersion(
     version: VideoEditVersion,
     asset: VideoThumbnailAsset & { files: Array<{ path: string; type: AssetFileType; isEdited: boolean }> },
@@ -2807,8 +2820,6 @@ export class MediaService extends BaseService {
     run?: EditOperationRun,
     currentOriginalPath?: string,
   ): Promise<JobStatus> {
-    // FL-721 (spec §8.2): the version's source is the original it was saved against; when that is
-    // the current original, its plain copy (asset.originalPath here) is already open
     if (currentOriginalPath && version.sourcePath === currentOriginalPath) {
       return this.renderVideoVersionFrom(version, asset, config, asset.originalPath, run);
     }
@@ -2825,24 +2836,20 @@ export class MediaService extends BaseService {
     run?: EditOperationRun,
   ): Promise<JobStatus> {
     const suffix = `${version.id}_${randomUUID()}`;
-    // FL-43: a version is published only under its job's claim. A run that lost its claim, or whose
-    // job was cancelled, stops before publishing: its files are removed below and the version that
-    // is current stays current.
     const mayPublish = async () => !run || (await run.validate());
     const { dir, name } = path.parse(this.getEditedEncodedVideoPath(asset));
     const master = attemptOutputPath(path.join(dir, `${name}.${suffix}.master.mp4`));
     const proxy = attemptOutputPath(path.join(dir, `${name}.${suffix}.proxy.mp4`));
     const candidates: string[] = [];
     let published = false;
+
     try {
-      // Bounds, orientation and audio come from the original this version was saved against,
-      // never from the current (possibly edited) asset metadata.
       const original = await this.mediaRepository.probe(sourcePath);
       const videoStream = original.videoStreams[0];
       if (!videoStream) {
         throw new Error('Original video metadata is unavailable');
       }
-      // The main track, then the others in the order the file has them.
+
       const [audioStream, ...others] = readableAudioTracks(original.audioStreams);
       const extraAudio = others.sort((a, b) => a.index - b.index);
       const source = { ...asset, videoStream, format: original.format };
@@ -2861,7 +2868,7 @@ export class MediaService extends BaseService {
             thumbhash: originalPreview
               ? await this.mediaRepository.generateThumbhash(originalPreview.path, {
                   colorspace: config.image.colorspace,
-                  processInvalidImages: readAliasedEnv('FRAMELEAF_PROCESS_INVALID_IMAGES') === 'true',
+                  processInvalidImages: process.env.FRAMELEAF_PROCESS_INVALID_IMAGES === 'true',
                 })
               : null,
             ...this.getVideoEditDimensions([], videoStream),
@@ -2897,13 +2904,14 @@ export class MediaService extends BaseService {
 
       candidates.push(master, getEditedMasterLineagePath(master), proxy);
       this.storageCore.ensureFolders(master);
+
       const copySource = { edits, videoStream, audioStream, extraAudio, format: original.format };
       const metadataRotation = qualifyMetadataOnlyRotation(copySource);
       const packetCopy = !!metadataRotation || !!qualifyStreamCopyTrim(copySource);
-      // a copied picture keeps its own pixels, so only its orientation changes the size
       const dimensions = metadataRotation
         ? this.getDisplayRaster({ ...videoStream, rotation: metadataRotation.displayRotation })
         : this.getVideoEditDimensions(edits, videoStream);
+
       const renderMaster = async (ffmpeg: ConfigFFmpegDto) => {
         const rendered = await this.transcodeEditedMaster({
           assetId: asset.id,
@@ -2921,43 +2929,42 @@ export class MediaService extends BaseService {
           throw new Error('Edited master render failed');
         }
 
-        // FL-39: probe the master before anything can reference it.
         const masterInfo = await this.mediaRepository.probe(master);
         const masterVideo = masterInfo.videoStreams[0];
         validateVideoMaster({
           source: videoStream,
           output: masterVideo,
           dimensions,
-          // a copied trim keeps the orientation the original carries (FL-2136)
           expectedRotation: metadataRotation?.displayRotation ?? (packetCopy ? videoStream.rotation : 0),
           colorDecision,
           packetCopy,
         });
-        // FL-102: the audio survives too: every track, same layout and rate, and ending with the
-        // picture as closely as the original's does.
+
         const masterPackets = await this.mediaRepository.probePackets(master, masterVideo.index);
-        // A copied trim also holds pictures past its end that the container hides, so only a re-encode
-        // is measured by its packets.
         const outputVideo = packetCopy
           ? masterVideo
           : { ...masterVideo, duration: measuredVideoDuration(masterVideo, masterPackets) };
         const masterAudio = masterInfo.audioStreams.toSorted((a, b) => a.index - b.index);
-        // Slowing a video down stretches the gap its streams end with.
         const slowest = Math.min(
           1,
           ...edits.filter(isEditAction(AssetEditAction.Speed)).map((edit) => edit.parameters.rate),
         );
-        for (const [track, source] of (audioStream ? [audioStream, ...extraAudio] : []).entries()) {
+        const muted = edits.some((edit) => edit.action === AssetEditAction.Audio && !!edit.parameters.muted);
+
+        for (const [track, trackSource] of (audioStream ? [audioStream, ...extraAudio] : []).entries()) {
           validateAudioMaster({
-            source,
+            source: trackSource,
             output: masterAudio[track],
             outputVideo,
-            muted: edits.some((edit) => edit.action === AssetEditAction.Audio && !!edit.parameters.muted),
-            sourceGap: source.duration && videoStream.duration ? (source.duration - videoStream.duration) / slowest : 0,
+            muted,
+            sourceGap:
+              trackSource.duration && videoStream.duration
+                ? (trackSource.duration - videoStream.duration) / slowest
+                : 0,
           });
         }
-        // Only full-clip timing-preserving recipes: trim/speed retain their separate semantics.
-        if (edits.every((edit) => !(edit.action === AssetEditAction.Trim || edit.action === AssetEditAction.Speed))) {
+
+        if (edits.every((edit) => edit.action !== AssetEditAction.Trim && edit.action !== AssetEditAction.Speed)) {
           const sourcePackets = await this.mediaRepository.probePackets(sourcePath, videoStream.index);
           const sourceCount = sourcePackets?.presentation
             ? undefined
@@ -2973,8 +2980,7 @@ export class MediaService extends BaseService {
       try {
         masterInfo = await renderMaster(config.ffmpeg);
       } catch (error) {
-        // FL-2136: a graphics card can finish a file that does not pass these checks. Software gets one
-        // try before the edit fails; a copied picture used no encoder, so it would only fail again.
+        // FL-2136: retry once in software when hardware encoding violates master validation invariants.
         const accelerated = config.ffmpeg.accel !== TranscodeHardwareAcceleration.Disabled;
         if (!(error instanceof MediaPolicyError) || !accelerated || packetCopy) {
           throw error;
@@ -2998,9 +3004,6 @@ export class MediaService extends BaseService {
         decode: qualifySourceDecode(videoStream, config.ffmpeg),
       });
 
-      // The playback proxy follows the playback policy. A packet-preserving master keeps its
-      // rotation in the display matrix, which hardware decoders do not apply, so it is decoded in
-      // software and auto-rotated into the proxy.
       await this.transcodePlaybackProxy(master, proxy, masterInfo, config.ffmpeg);
       const proxyInfo = await this.mediaRepository.probe(proxy);
       if (!proxyInfo.videoStreams[0]?.width || !proxyInfo.videoStreams[0]?.height) {
@@ -3027,12 +3030,7 @@ export class MediaService extends BaseService {
         }
         published = await this.publishVideoVersion(
           version,
-          {
-            masterPath: master,
-            files: [proxyFile],
-            ...dimensions,
-            duration,
-          },
+          { masterPath: master, files: [proxyFile], ...dimensions, duration },
           run,
           candidates,
         );
@@ -3073,10 +3071,6 @@ export class MediaService extends BaseService {
     }
   }
 
-  /**
-   * Publishes a rendered version and queues any edited files it released (a pre-history edit's
-   * proxy, thumbnails and lineage) for deletion. FileDelete re-checks references under the path lock.
-   */
   private async publishVideoVersion(
     version: VideoEditVersion,
     result: Parameters<AssetEditRepository['publishVideoVersion']>[1],
@@ -3089,7 +3083,9 @@ export class MediaService extends BaseService {
         const publication = await this.assetEditRepository.publishVideoVersion(version, result);
         adopted = publication.published;
         if (!adopted) {
-          if (!publication.superseded) throw new Error('Video version changed before publication');
+          if (!publication.superseded) {
+            throw new Error('Video version changed before publication');
+          }
           if (candidates.length > 0) {
             await afterJobCommit(async () => {
               await Promise.all(candidates.map((candidate) => this.storageRepository.unlink(candidate)));
@@ -3106,10 +3102,9 @@ export class MediaService extends BaseService {
       if (run && !(await run.complete(() => (adopted ? version.assetId : null)))) {
         throw new Error('Edit operation lost its claim before publication');
       }
-      // Keep private candidates until the enclosing queue and operation claims accept them.
-      // A rejected transaction leaves no canonical references and cannot delete prior output.
       return true;
     }
+
     const { published, releasedPaths } = await this.assetEditRepository.publishVideoVersion(version, result);
     if (releasedPaths.length > 0) {
       await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: releasedPaths } });
@@ -3145,7 +3140,7 @@ export class MediaService extends BaseService {
   }
 
   private isVideoThumbnailFile(type: AssetFileType) {
-    return [AssetFileType.Preview, AssetFileType.Thumbnail].includes(type);
+    return VIDEO_THUMBNAIL_FILE_TYPES.has(type);
   }
 
   private toExistingAssetFiles(
@@ -3169,11 +3164,7 @@ export class MediaService extends BaseService {
     return path.join(dir, `${name}_edited${ext}`);
   }
 
-  /**
-   * Writes the lineage sidecar that identifies an edited master (FL-39). A failure to write it is
-   * logged and does not fail the job: the master itself is already on disk and the original is
-   * untouched either way.
-   */
+  /** FL-39: writes the provenance sidecar beside an edited master (best-effort, non-fatal). */
   private async writeEditedMasterLineage({
     masterPath,
     assetId,
@@ -3189,7 +3180,6 @@ export class MediaService extends BaseService {
     checksum?: Buffer | null;
     edits: AssetEditActionItem[];
     colorDecision: EditedMasterColorDecision;
-    /** FL-101: the source's decode qualification, recorded for video masters. */
     decode?: DecodeQualification;
   }) {
     const lineage = buildEditedMasterLineage({
@@ -3213,6 +3203,10 @@ export class MediaService extends BaseService {
     return lineage;
   }
 
+  // --------------------------------------------------------------------------
+  // Video Edit Filter Graph & Timeline Builders
+  // --------------------------------------------------------------------------
+
   private getVideoEditCommandPlan(
     config: ConfigFFmpegDto,
     edits: AssetEditActionItem[],
@@ -3223,9 +3217,6 @@ export class MediaService extends BaseService {
     extraAudio: AudioStreamInfo[] = [],
   ): VideoEditCommandPlan {
     const hasCpuVideoFilters = this.hasCpuVideoEditFilters(edits) || videoStream.rotation !== 0;
-    // FL-101: a CPU filter graph forces software decoding, and so does a source the
-    // fixed-function decoder cannot hand back faithfully. The qualification is recomputed from
-    // the stream rather than passed in, so no caller of this helper can skip it.
     const decodeAcceleration = selectDecodeAcceleration(config, qualifySourceDecode(videoStream, config));
     const planConfig =
       config.accel === TranscodeHardwareAcceleration.Disabled || !hasCpuVideoFilters
@@ -3293,24 +3284,20 @@ export class MediaService extends BaseService {
   }
 
   private hasCpuVideoEditFilters(edits: AssetEditActionItem[]) {
-    return edits.some((edit) => cpuVideoEditActions.has(edit.action));
+    return edits.some((edit) => CPU_VIDEO_EDIT_ACTIONS.has(edit.action));
   }
 
   private getVideoEditTimeline(edits: AssetEditActionItem[], format: VideoFormat): VideoEditTimeline {
     const trim = edits.find(isEditAction(AssetEditAction.Trim));
     const knownDurationMs = Math.round(format.duration * 1000);
-    const lastSegmentEndMs = Math.max(
-      0,
-      ...edits.filter(isEditAction(AssetEditAction.Speed)).map((edit) => edit.parameters.endMs ?? 0),
-    );
+    const speedEdits = edits.filter(isEditAction(AssetEditAction.Speed));
+    const lastSegmentEndMs = Math.max(0, ...speedEdits.map((edit) => edit.parameters.endMs ?? 0));
     const startMs = trim?.parameters.startMs ?? 0;
     const endMs = trim?.parameters.endMs ?? Math.max(knownDurationMs, lastSegmentEndMs);
-    const globalSpeed = edits
-      .filter(isEditAction(AssetEditAction.Speed))
-      .find((edit) => edit.parameters.startMs === undefined && edit.parameters.endMs === undefined);
-    // The whole-clip rate plays everywhere a speed range does not (FL-113, `develop.mjs` speedAt).
+    const globalSpeed = speedEdits.find(
+      (edit) => edit.parameters.startMs === undefined && edit.parameters.endMs === undefined,
+    );
     const intervals = this.getSpeedIntervals(edits, startMs, endMs, globalSpeed?.parameters.rate ?? 1);
-
     return { startMs, endMs, intervals };
   }
 
@@ -3320,14 +3307,11 @@ export class MediaService extends BaseService {
       if (timeMs <= interval.startMs) {
         return Math.round(elapsedMs);
       }
-
       if (timeMs <= interval.endMs) {
         return Math.round(elapsedMs + (timeMs - interval.startMs) / interval.rate);
       }
-
       elapsedMs += (interval.endMs - interval.startMs) / interval.rate;
     }
-
     return Math.round(elapsedMs);
   }
 
@@ -3342,22 +3326,17 @@ export class MediaService extends BaseService {
   ): TranscodeCommand {
     const videoFilters: string[] = [];
     const audioFilters: string[] = [];
-    // FL-39: the general playback transcode settings describe a proxy. They must not cap the
-    // edited master's resolution, quality target, bitrate or bit depth.
     const masterConfig = getEditedMasterFfmpegConfig(config, videoStream);
     const transcodeConfig = BaseConfig.create(masterConfig, this.videoInterfaces) as BaseConfig;
-
     const tracks = audioStream ? [audioStream, ...extraAudio] : [];
 
-    // FL-39: a recipe that only turns the picture by a right angle needs no re-encode at all. When
-    // it qualifies, every packet is preserved and the rotation lives in the container's display
-    // matrix instead. This is a fidelity choice, never a change of what the edit means.
+    // FL-39: packet-preserving right-angle rotation via display matrix when eligible.
     const metadataRotation = qualifyMetadataOnlyRotation({ edits, videoStream, audioStream, extraAudio, format });
     if (metadataRotation) {
       return this.getMetadataOnlyRotationCommand(metadataRotation, videoStream, tracks);
     }
 
-    // FL-113: a fast trim with nothing else in the recipe copies the packets between keyframes.
+    // FL-113: keyframe-snapped fast trim via stream copy when eligible.
     const streamCopyTrim = qualifyStreamCopyTrim({ edits, videoStream, audioStream, extraAudio, format });
     if (streamCopyTrim) {
       return this.getStreamCopyTrimCommand(streamCopyTrim, videoStream, tracks);
@@ -3374,16 +3353,7 @@ export class MediaService extends BaseService {
       colorDecision,
     );
 
-    // FL-102: the render graph works in floating point, and the step back to integer planes is
-    // stated rather than left to swscale's defaults — a named intermediate, an explicit colour
-    // matrix and range, an explicit dither, and a pixel format chosen for *this* encoder.
-    //
-    // The conversion is inserted only for a preserving render on a software encoder. A
-    // tone-mapped render already ends in `tonemapx=…:format=yuv420p`, which is the deliberate
-    // reduction FL-39 chose; re-expanding that to float and quantising again would add dither
-    // noise to a picture that is already 8-bit. A hardware render's own filter chain owns the
-    // conversion and the device upload, so the plan there only names the surface format and
-    // supplies the refusal. `-pix_fmt` is still stated on every software command.
+    // FL-102: explicit float intermediate and encoder pixel-format plan for high-bit-depth preservation.
     const qualification = qualifySourceDecode(videoStream, config);
     let encodePlan: EncoderPixelFormatPlan | null = null;
     if (qualification.layout && requiresFloatIntermediate(qualification.layout, qualification.transfer)) {
@@ -3400,7 +3370,7 @@ export class MediaService extends BaseService {
       }
     }
 
-    const trim = edits.find((edit) => edit.action === AssetEditAction.Trim);
+    const trim = edits.find(isEditAction(AssetEditAction.Trim));
     const speedEdits = edits.filter(isEditAction(AssetEditAction.Speed));
     const speedSegments = speedEdits.filter(
       (edit) => edit.parameters.startMs !== undefined && edit.parameters.endMs !== undefined,
@@ -3415,11 +3385,8 @@ export class MediaService extends BaseService {
         edit.parameters.startMs === undefined && edit.parameters.endMs === undefined && edit.parameters.rate !== 1,
     );
     const speedTimescale = globalSpeed || speedSegments.length > 0 ? getSpeedTimescale(videoStream) : null;
-    // With speed ranges the segmented graph carries the whole-clip rate in its gaps (FL-113), so
-    // the whole-clip rate is applied here only when there are no ranges.
+
     if (globalSpeed && speedSegments.length === 0) {
-      // The recipe spans the container timeline, including audio after the last picture.
-      // Hold that picture before changing speed so the source audio tail survives.
       if (
         !trim &&
         audioStream &&
@@ -3445,13 +3412,13 @@ export class MediaService extends BaseService {
       videoFilters.push(`scale=${this.toEvenDimension(width)}:${this.toEvenDimension(height)}`, 'setsar=1');
     }
 
-    const crop = edits.find((edit) => edit.action === AssetEditAction.Crop);
+    const crop = edits.find(isEditAction(AssetEditAction.Crop));
     if (crop) {
       const { x, y, width, height } = crop.parameters;
       videoFilters.push(`crop=${this.toEvenDimension(width)}:${this.toEvenDimension(height)}:${x}:${y}`);
     }
 
-    const rotate = edits.find((edit) => edit.action === AssetEditAction.Rotate);
+    const rotate = edits.find(isEditAction(AssetEditAction.Rotate));
     if (rotate) {
       switch (rotate.parameters.angle) {
         case 90: {
@@ -3469,34 +3436,29 @@ export class MediaService extends BaseService {
       }
     }
 
-    const straighten = edits.find((edit) => edit.action === AssetEditAction.Straighten);
+    const straighten = edits.find(isEditAction(AssetEditAction.Straighten));
     if (straighten && straighten.parameters.angle !== 0) {
       videoFilters.push(`rotate=${this.roundFilterNumber(straighten.parameters.angle)}*PI/180:fillcolor=black`);
-      // `fill` (FL-113 quick editor): scale the straightened picture to cover its own frame, as the
-      // prototype and the still renderer do (`straightenScale`). Recipes without it keep their
-      // black corners, so an earlier save re-renders exactly as it did.
       const { width, height } = this.getVideoEditDimensions(edits, videoStream);
       const cover = straightenScale(width, height, straighten.parameters.angle);
       if (straighten.parameters.fill && cover > 1) {
         videoFilters.push(
           `scale=trunc(iw*${this.roundFilterNumber(cover)}/2)*2:trunc(ih*${this.roundFilterNumber(cover)}/2)*2`,
           `crop=${width}:${height}`,
-          // the even-sized zoom above leaves the pixels very slightly non-square
           'setsar=1',
         );
       }
     }
 
-    const mirrors = edits.filter((edit) => edit.action === AssetEditAction.Mirror);
-    for (const mirror of mirrors) {
-      videoFilters.push(mirror.parameters.axis === 'horizontal' ? 'hflip' : 'vflip');
+    for (const edit of edits) {
+      if (edit.action === AssetEditAction.Mirror) {
+        videoFilters.push(edit.parameters.axis === 'horizontal' ? 'hflip' : 'vflip');
+      }
     }
 
     const stabilize = edits.find(isEditAction(AssetEditAction.Stabilize));
     if (stabilize?.parameters.enabled) {
       videoFilters.push('deshake');
-      // `cropEdges` (FL-113, `Editor.jsx` Stabilize: "Edges are cropped slightly to hide the
-      // correction"): crop 4% and scale back to the frame. Earlier recipes render as before.
       if (stabilize.parameters.cropEdges) {
         const { width, height } = this.getVideoEditDimensions(edits, videoStream);
         videoFilters.push('crop=trunc(iw*0.96/2)*2:trunc(ih*0.96/2)*2', `scale=${width}:${height}`, 'setsar=1');
@@ -3507,7 +3469,7 @@ export class MediaService extends BaseService {
       videoFilters.push('eq=contrast=1.08:saturation=1.08:gamma=1.02');
     }
 
-    const adjust = edits.find((edit) => edit.action === AssetEditAction.Adjust);
+    const adjust = edits.find(isEditAction(AssetEditAction.Adjust));
     if (adjust) {
       videoFilters.push(
         ...(adjust.parameters.model === VideoAdjustModel.Develop
@@ -3516,17 +3478,17 @@ export class MediaService extends BaseService {
       );
     }
 
-    const looks = edits.filter(
-      (edit) => edit.action === AssetEditAction.Filter || edit.action === AssetEditAction.Effect,
-    );
-    for (const look of looks) {
-      const filter = this.getLookFilter(look.parameters.name, look.parameters.intensity);
+    for (const edit of edits) {
+      if (edit.action !== AssetEditAction.Filter && edit.action !== AssetEditAction.Effect) {
+        continue;
+      }
+      const filter = this.getLookFilter(edit.parameters.name, edit.parameters.intensity);
       if (filter) {
         videoFilters.push(filter);
       }
     }
 
-    const overlays = edits.filter((edit) => edit.action === AssetEditAction.TextOverlay);
+    const overlays = edits.filter(isEditAction(AssetEditAction.TextOverlay));
     const outputDimensions = overlays.length > 0 ? this.getVideoEditDimensions(edits, videoStream) : null;
     for (const overlay of overlays) {
       videoFilters.push(this.getTextOverlayFilter(overlay.parameters, timeline, outputDimensions!));
@@ -3534,11 +3496,10 @@ export class MediaService extends BaseService {
 
     videoFilters.push(...transcodeFilters);
 
-    const audioEdit = edits.find((edit) => edit.action === AssetEditAction.Audio);
+    const audioEdit = edits.find(isEditAction(AssetEditAction.Audio));
     const muted = !!audioEdit?.parameters.muted;
     if (audioEdit?.parameters.volume !== undefined && !muted) {
       audioFilters.push(`volume=${this.roundFilterNumber(audioEdit.parameters.volume)}`);
-      // `limit` (FL-113, `Editor.jsx` Audio): gain above 100% is limited so it cannot clip.
       if (audioEdit.parameters.limit && audioEdit.parameters.volume > 1) {
         audioFilters.push('alimiter=limit=0.98');
       }
@@ -3547,14 +3508,10 @@ export class MediaService extends BaseService {
     let outputOptions = [
       ...transcodeConfig.getBaseOutputOptions(TranscodeTarget.All, videoStream, muted ? undefined : audioStream),
     ];
-
     if (!muted) {
       outputOptions.push(...extraAudio.flatMap((track) => ['-map', `0:${track.index}`]));
     }
 
-    // FL-16: the shared playback output options force a stereo downmix, which is acceptable for a
-    // proxy and never for a master. Strip it, and stream-copy the source track when the recipe
-    // leaves audio alone so the channel layout and sample rate survive exactly.
     const audioPolicy = applyEditedMasterAudioPolicy(outputOptions, {
       audioStream,
       extraAudio,
@@ -3592,13 +3549,10 @@ export class MediaService extends BaseService {
       ...transcodeConfig.getOutputThreadOptions(),
       ...transcodeConfig.getBitrateOptions(),
       ...audioPolicy.args,
-      // FL-102: the encoder's input pixel format, stated on the command for a software encoder.
       ...(encodePlan?.args ?? []),
-      // FL-16: rational timing and any variable-frame-rate mapping survive the render.
       ...getEditedMasterTimingArgs(
         speedTimescale ? { timeBase: speedTimescale, timeBaseRational: { num: 1, den: speedTimescale } } : videoStream,
       ),
-      // FL-16: the master's colour intent is tagged explicitly, never inferred.
       ...getEditedMasterColorArgs(
         videoStream,
         colorDecision,
@@ -3614,11 +3568,6 @@ export class MediaService extends BaseService {
     };
   }
 
-  /**
-   * The packet-preserving master for a qualified right-angle rotation (FL-39): the picture is not
-   * decoded at all, so quality, timing, variable frame rate and audio are preserved exactly, and
-   * the rotation is written into the container's display matrix.
-   */
   private getMetadataOnlyRotationCommand(
     rotation: { angle: number; displayRotation: number },
     videoStream: VideoStreamInfo,
@@ -3631,8 +3580,6 @@ export class MediaService extends BaseService {
     outputOptions.push('-movflags', 'faststart');
 
     return {
-      // `-display_rotation` is an input option: it replaces the stream's display matrix and turns
-      // off the decoder's auto-rotation, so the packets are copied through untouched.
       inputOptions: ['-display_rotation', String(rotation.displayRotation)],
       outputOptions,
       twoPass: false,
@@ -3640,10 +3587,6 @@ export class MediaService extends BaseService {
     };
   }
 
-  /**
-   * The keyframe-snapped fast trim (FL-113): the input is opened at the keyframe at or before the in
-   * point and every packet up to the out point is copied, so nothing is decoded or re-encoded.
-   */
   private getStreamCopyTrimCommand(
     trim: { startMs: number; endMs: number },
     videoStream: VideoStreamInfo,
@@ -3681,7 +3624,6 @@ export class MediaService extends BaseService {
     timescale: number | null,
   ) {
     const filters: string[] = [];
-    // The first track keeps the plain labels; every further one is numbered.
     const suffix = (track: number) => (track === 0 ? '' : `t${track}`);
 
     for (const [index, interval] of intervals.entries()) {
@@ -3738,11 +3680,9 @@ export class MediaService extends BaseService {
       if (segmentEndMs <= segmentStartMs) {
         continue;
       }
-
       if (segmentStartMs > cursorMs) {
         intervals.push({ startMs: cursorMs, endMs: segmentStartMs, rate: baseRate });
       }
-
       intervals.push({ startMs: segmentStartMs, endMs: segmentEndMs, rate: segment.parameters.rate });
       cursorMs = segmentEndMs;
     }
@@ -3750,7 +3690,6 @@ export class MediaService extends BaseService {
     if (cursorMs < endMs) {
       intervals.push({ startMs: cursorMs, endMs, rate: baseRate });
     }
-
     return intervals;
   }
 
@@ -3761,10 +3700,8 @@ export class MediaService extends BaseService {
         index++;
         continue;
       }
-
       filteredOptions.push(outputOptions[index]);
     }
-
     return [...filteredOptions, ...maps.flatMap((map) => ['-map', map])];
   }
 
@@ -3860,44 +3797,27 @@ export class MediaService extends BaseService {
     const { x, y } = parameters.position
       ? this.getTextOverlayAnchor(parameters.position)
       : { x: `w*${this.roundFilterNumber(parameters.x)}`, y: `h*${this.roundFilterNumber(parameters.y)}` };
-    // The prototype's shadow is `0 2px 6px` at its preview size; drawtext has no blur, so it is an
-    // offset shadow of the same proportion.
     const shadow = parameters.shadow
       ? `:shadowcolor=black@0.7:shadowx=0:shadowy=${Math.max(1, Math.round(output.height / 360))}`
       : '';
     return `drawtext=text='${this.escapeFfmpegText(parameters.text)}':x=${x}:y=${y}:fontsize=h*${this.roundFilterNumber(parameters.size)}:fontcolor=${color}${shadow}${enable}`;
   }
 
-  /**
-   * Text aligned on the prototype's 3 × 3 grid (`Editor.jsx` `.ed-text-layer`, padding 4% of the
-   * width on every side).
-   */
   private getTextOverlayAnchor(position: TextOverlayPosition) {
     const margin = 'w*0.04';
     const column = position.endsWith('left') ? 0 : position.endsWith('right') ? 2 : 1;
     const row = position.startsWith('top') ? 0 : position.startsWith('bottom') ? 2 : 1;
-    const x = [margin, '(w-text_w)/2', `w-text_w-${margin}`][column];
-    const y = [margin, '(h-text_h)/2', `h-text_h-${margin}`][row];
-    return { x, y };
+    return {
+      x: [margin, '(w-text_w)/2', `w-text_w-${margin}`][column],
+      y: [margin, '(h-text_h)/2', `h-text_h-${margin}`][row],
+    };
   }
 
-  /**
-   * FL-2136: crop, rotate, straighten and stabilize work in the display raster the editor shows, so a
-   * source with non-square pixels is brought to it (at an even size the encoders take) before them.
-   */
+  /** FL-2136: normalizes non-square-pixel video to display raster before spatial edit filters. */
   private needsDisplayRaster(edits: AssetEditActionItem[], { codedWidth, width }: VideoStreamInfo) {
-    return (
-      !!codedWidth &&
-      codedWidth !== width &&
-      edits.some(({ action }) =>
-        [AssetEditAction.Crop, AssetEditAction.Rotate, AssetEditAction.Straighten, AssetEditAction.Stabilize].includes(
-          action,
-        ),
-      )
-    );
+    return !!codedWidth && codedWidth !== width && edits.some(({ action }) => DISPLAY_RASTER_EDIT_ACTIONS.has(action));
   }
 
-  /** The source's picture size as it is shown: square pixels, the right way up. */
   private getDisplayRaster({ width, height, rotation }: VideoStreamInfo): ImageDimensions {
     return Math.abs(rotation) === 90 ? { width: height, height: width } : { width, height };
   }
@@ -3908,25 +3828,20 @@ export class MediaService extends BaseService {
       [width, height] = [this.toEvenDimension(width), this.toEvenDimension(height)];
     }
 
-    const crop = edits.find((edit) => edit.action === AssetEditAction.Crop);
+    const crop = edits.find(isEditAction(AssetEditAction.Crop));
     if (crop) {
       width = this.toEvenDimension(crop.parameters.width);
       height = this.toEvenDimension(crop.parameters.height);
     }
 
-    const rotate = edits.find((edit) => edit.action === AssetEditAction.Rotate);
-    if (rotate && [90, 270].includes(rotate.parameters.angle)) {
+    const rotate = edits.find(isEditAction(AssetEditAction.Rotate));
+    if (rotate && SWAP_DIMENSION_ROTATION_ANGLES.has(rotate.parameters.angle)) {
       [width, height] = [height, width];
     }
 
     return { width, height };
   }
 
-  /**
-   * The rendered length to record. A stream-copied fast trim starts at the keyframe at or before
-   * the in point, so it runs longer than out minus in (FL-113): its length is read from the file
-   * that was written. Every other render is exactly the recipe's timeline.
-   */
   private async getRenderedVideoDurationMs(
     edits: AssetEditActionItem[],
     source: {
@@ -3950,9 +3865,10 @@ export class MediaService extends BaseService {
   private getVideoEditDurationMs(edits: AssetEditActionItem[], format: VideoFormat) {
     const timeline = this.getVideoEditTimeline(edits, format);
     return Math.round(
-      timeline.intervals.reduce((durationMs, interval) => {
-        return durationMs + (interval.endMs - interval.startMs) / interval.rate;
-      }, 0),
+      timeline.intervals.reduce(
+        (durationMs, interval) => durationMs + (interval.endMs - interval.startMs) / interval.rate,
+        0,
+      ),
     );
   }
 
@@ -3981,13 +3897,8 @@ export class MediaService extends BaseService {
   }
 
   /**
-   * FL-93: a filter's time argument is produced by an exact decimal expansion of the
-   * millisecond value rather than by `toFixed` on a float division. For whole milliseconds the
-   * two agree exactly, so no existing command changes; what it buys is that a boundary derived
-   * from a cadence — a speed segment, a trim snapped to a frame — is rounded once, by the
-   * pinned half-away-from-zero rule, instead of inheriting whatever the float landed on. A
-   * fractional input is taken to microsecond precision, which is finer than any time base the
-   * fork encodes to.
+   * FL-93: formats filter time arguments using exact rational expansion to microsecond precision
+   * with pinned half-away-from-zero rounding.
    */
   private msToSeconds(milliseconds: number) {
     return toDisplaySeconds(rational(Math.round(milliseconds * 1000), 1_000_000), FILTER_DECIMAL_PLACES);
@@ -4001,17 +3912,15 @@ export class MediaService extends BaseService {
     return Math.max(2, value - (value % 2));
   }
 
-  /**
-   * FL-1285: when the file says it was recorded in Log, return the stream with a Rec.709 conversion
-   * attached (a generated LUT); otherwise return it unchanged. Reads only the file's own markers
-   * (see `detectLogVideo`). Best effort: a file that cannot be read for this is left as it is, and
-   * the job carries on exactly as before.
-   */
+  // --------------------------------------------------------------------------
+  // Log Color Conversion, 360° Stitching & Transcode Policy Helpers
+  // --------------------------------------------------------------------------
+
+  /** FL-1285: attaches a Rec.709 LUT conversion to detected Log video streams (best-effort). */
   private async attachLogConversion(
-    path: string,
+    filePath: string,
     videoStream: VideoStreamInfo,
-    /** The library original whose `.SRT` sidecar may name the DJI colour mode; null when `path` is not it. */
-    sidecarOriginal: string | null = path,
+    sidecarOriginal: string | null = filePath,
   ): Promise<VideoStreamInfo> {
     if (videoStream.logConversion || isHdrTransfer(videoStream.colorTransfer)) {
       return videoStream;
@@ -4019,17 +3928,19 @@ export class MediaService extends BaseService {
     try {
       const readTags = async () => {
         try {
-          return await this.metadataRepository.readLogVideoTags(path);
+          return await this.metadataRepository.readLogVideoTags(filePath);
         } catch (error) {
-          this.logger.debug(`Could not read camera tags of ${path} for Log detection: ${error}`);
+          this.logger.debug(`Could not read camera tags of ${filePath} for Log detection: ${error}`);
           return null;
         }
       };
+
       const [container, tags, djiColorMode] = await Promise.all([
-        this.mediaRepository.readContainerLogSignals(path),
+        this.mediaRepository.readContainerLogSignals(filePath),
         readTags(),
         sidecarOriginal ? this.readDjiColorMode(sidecarOriginal) : null,
       ]);
+
       const detection = detectLogVideo({
         colorPrimaries: videoStream.colorPrimaries,
         colorTransfer: videoStream.colorTransfer,
@@ -4042,11 +3953,10 @@ export class MediaService extends BaseService {
         return videoStream;
       }
 
-      // Persisted streams do not carry the range; Log is rare, so ask ffprobe only now.
       let colorRange = videoStream.colorRange;
       if (colorRange === undefined) {
         try {
-          const probed = await this.mediaRepository.probe(path);
+          const probed = await this.mediaRepository.probe(filePath);
           colorRange = probed?.videoStreams?.find((stream) => stream.index === videoStream.index)?.colorRange ?? null;
         } catch {
           colorRange = null;
@@ -4054,37 +3964,38 @@ export class MediaService extends BaseService {
       }
       const inputRange = colorRange === 'pc' ? 'pc' : 'tv';
       const vendored = detection.vendoredLut;
-      // a maker LUT works on full-scale RGB, which ffmpeg hands lut3d for either input range
       const lutPath = vendored
         ? await this.mediaRepository.ensureColorLut(getVendoredLutFileName(vendored), () => readVendoredLut(vendored))
         : await this.mediaRepository.ensureColorLut(getLogLutFileName(detection.profile, inputRange), () =>
             buildLogLut(detection.profile, inputRange),
           );
+
       if (!isSafeFilterPath(lutPath)) {
-        this.logger.warn(`Not converting Log video ${path}: the LUT folder ${lutPath} cannot be used in ffmpeg`);
+        this.logger.warn(`Not converting Log video ${filePath}: the LUT folder ${lutPath} cannot be used in ffmpeg`);
         return videoStream;
       }
+
       const label = vendored ? VENDORED_LUTS[vendored].label : getLogProfileLabel(detection.profile);
       this.logger.log(
-        `${path} is ${label} Log video (${detection.signal}, ${detection.confidence} confidence); converting to Rec.709`,
+        `${filePath} is ${label} Log video (${detection.signal}, ${detection.confidence} confidence); converting to Rec.709`,
       );
-      // The stream's own Y'CbCr matrix when it states one; otherwise BT.2020 for Apple Log (what
-      // iPhone writes) and BT.709 for every other camera.
+
       let inputMatrix: 'bt709' | 'bt2020' = detection.profile.curve === 'apple-log' ? 'bt2020' : 'bt709';
       if (videoStream.colorMatrix === ColorMatrix.Bt709) {
         inputMatrix = 'bt709';
       } else if (videoStream.colorMatrix === ColorMatrix.Bt2020Nc || videoStream.colorMatrix === ColorMatrix.Bt2020C) {
         inputMatrix = 'bt2020';
       }
+
       return { ...videoStream, logConversion: { label, lutPath, inputMatrix, inputRange } };
     } catch (error) {
       executionSignal()?.throwIfAborted();
-      this.logger.warn(`Could not check whether ${path} is Log video: ${error}`);
+      this.logger.warn(`Could not check whether ${filePath} is Log video: ${error}`);
       return videoStream;
     }
   }
 
-  /** FL-1285: the `color_md` of a DJI `.SRT` sidecar beside the original, when there is one. */
+  /** FL-1285: extracts `color_md` from a sibling DJI `.SRT` telemetry sidecar if present. */
   private async readDjiColorMode(originalPath: string): Promise<string | null> {
     for (const candidate of getDjiSrtCandidates(originalPath)) {
       try {
@@ -4097,16 +4008,12 @@ export class MediaService extends BaseService {
           return parseDjiSrtColorMode(head.toString('utf8'));
         }
       } catch {
-        // no sidecar under this name
+        // Sidecar absent under this candidate name.
       }
     }
     return null;
   }
 
-  /**
-   * FL-1285: the Log conversion runs on the CPU, so a Log clip is decoded in software. Hardware
-   * encoding is kept: frames are uploaded after the conversion, as they are after `tonemapx`.
-   */
   private withSoftwareDecodeForLog(ffmpeg: ConfigFFmpegDto, assetId: string): ConfigFFmpegDto {
     if (!ffmpeg.accelDecode) {
       return ffmpeg;
@@ -4126,22 +4033,15 @@ export class MediaService extends BaseService {
     if (isAudioTranscodeRequired && isVideoTranscodeRequired) {
       return TranscodeTarget.All;
     }
-
     if (isAudioTranscodeRequired) {
       return TranscodeTarget.Audio;
     }
-
     if (isVideoTranscodeRequired) {
       return TranscodeTarget.Video;
     }
-
     return TranscodeTarget.None;
   }
 
-  /**
-   * FL-968: a stitched copy always re-encodes the picture; the sound is copied when the policy would
-   * keep it and the container can carry it, so even a disabled policy yields a playable file.
-   */
   private getStitchedTranscodeTarget(config: ConfigFFmpegDto, audioStream?: AudioStreamInfo): TranscodeTarget {
     const audioRequired =
       !!audioStream &&
@@ -4150,10 +4050,6 @@ export class MediaService extends BaseService {
     return audioRequired ? TranscodeTarget.All : TranscodeTarget.Video;
   }
 
-  /**
-   * FL-968: how a raw 360° original is stitched, from a fresh probe of every video track (the stored
-   * metadata keeps only the first). Undefined when the asset is not one or its tracks do not fit.
-   */
   private async planVideoStitch(
     input: string,
     asset: { id: string; projectionType: string | null; make: string | null; model: string | null },
@@ -4172,7 +4068,6 @@ export class MediaService extends BaseService {
     return plan;
   }
 
-  /** FL-968: the encode of a stitched playback copy, at most 3840×1920 unless the target is Original. */
   private async getStitchedVideoCommand(
     input: string,
     asset: { id: string; projectionType: string | null; make: string | null; model: string | null },
@@ -4200,7 +4095,6 @@ export class MediaService extends BaseService {
     if (!stream) {
       return false;
     }
-
     switch (ffmpegConfig.transcode) {
       case TranscodePolicy.Disabled: {
         return false;
@@ -4227,8 +4121,6 @@ export class MediaService extends BaseService {
     const isLargerThanTargetBitrate = maxBitrate > 0 && stream.bitrate > maxBitrate;
 
     const isTargetVideoCodec = ffmpegConfig.acceptedVideoCodecs.includes(stream.codecName as VideoCodec);
-    // FL-1285: Log footage played as it is looks flat and grey, so its playback copy is always made
-    // (unless playback copies are switched off altogether).
     const isRequired =
       !isTargetVideoCodec ||
       !stream.pixelFormat.endsWith('420p') ||
@@ -4261,14 +4153,8 @@ export class MediaService extends BaseService {
     if (ffmpegConfig.transcode === TranscodePolicy.Disabled) {
       return false;
     }
-
-    const formatLongNameMapping: Record<string, VideoContainer> = {
-      'QuickTime / MOV': VideoContainer.Mov,
-      'Matroska / WebM': VideoContainer.Webm,
-    };
-
-    const name = (formatLongName ? formatLongNameMapping[formatLongName] : undefined) ?? (formatName as VideoContainer);
-
+    const name =
+      (formatLongName ? FORMAT_LONG_NAME_TO_CONTAINER[formatLongName] : undefined) ?? (formatName as VideoContainer);
     return name !== VideoContainer.Mp4 && !ffmpegConfig.acceptedContainers.includes(name);
   }
 
@@ -4282,47 +4168,62 @@ export class MediaService extends BaseService {
     bitsPerSample: number | null;
   }): boolean {
     if (colorspace || profileDescription) {
-      return [colorspace, profileDescription].some((s) => s?.toLowerCase().includes('srgb'));
+      return [colorspace, profileDescription].some((value) => value?.toLowerCase().includes('srgb'));
     }
     if (bitsPerSample) {
-      // assume sRGB for 8-bit images with no color profile or colorspace metadata
       return bitsPerSample === 8;
     }
-    // assume sRGB for images with no relevant metadata
     return true;
   }
 
   private parseBitrateToBps(bitrateString: string) {
     const bitrateValue = Number.parseInt(bitrateString);
-
     if (Number.isNaN(bitrateValue)) {
       this.logger.log(`Maximum bitrate '${bitrateString} is not a number and will be ignored.`);
       return 0;
     }
-
-    if (bitrateString.toLowerCase().endsWith('k')) {
-      return bitrateValue * 1000; // Kilobits per second to bits per second
+    const lower = bitrateString.toLowerCase();
+    if (lower.endsWith('k')) {
+      return bitrateValue * 1000;
     }
-    if (bitrateString.toLowerCase().endsWith('m')) {
-      return bitrateValue * 1_000_000; // Megabits per second to bits per second
+    if (lower.endsWith('m')) {
+      return bitrateValue * 1_000_000;
     }
     return bitrateValue;
   }
 
   private async shouldUseExtractedImage(extractedPathOrBuffer: string | Buffer, targetSize: number) {
     const { width, height } = await this.mediaRepository.getImageMetadata(extractedPathOrBuffer);
-    const extractedSize = Math.min(width, height);
-    return extractedSize >= targetSize;
+    return Math.min(width, height) >= targetSize;
+  }
+
+  // --------------------------------------------------------------------------
+  // Generated File Sync & Physical Deduplication
+  // --------------------------------------------------------------------------
+
+  private async getSharedGeneratedFileTypes(asset: { id: string; files: AssetFile[] }): Promise<Set<AssetFileType>> {
+    const shared = new Set<AssetFileType>();
+    for (const file of asset.files ?? []) {
+      if (file.isEdited) {
+        continue;
+      }
+      if (!file.physicalFileId) {
+        const primaryAssetId = await this.physicalFileRepository.getGeneratedPathPrimaryAssetId(file.path);
+        if (primaryAssetId && primaryAssetId !== asset.id) {
+          shared.add(file.type);
+        }
+        continue;
+      }
+      const physicalFile = await this.physicalFileRepository.getPhysicalFile(file.physicalFileId);
+      if (physicalFile && physicalFile.canonicalAssetId !== asset.id) {
+        shared.add(file.type);
+      }
+    }
+    return shared;
   }
 
   private async syncFiles(oldFiles: ExistingAssetFile[], newFiles: UpsertFileOptions[]) {
-    if (
-      [
-        JobName.AssetGenerateThumbnails,
-        JobName.AssetEditThumbnailGeneration,
-        JobName.AssetVideoEditGeneration,
-      ].includes(queueExecution.getStore()?.claim.name as JobName)
-    ) {
+    if (STAGED_FILE_JOB_NAMES.has(queueExecution.getStore()?.claim.name as JobName)) {
       await this.stageGeneratedFiles(oldFiles, newFiles);
       return;
     }
@@ -4330,18 +4231,24 @@ export class MediaService extends BaseService {
     const toUpsert: UpsertFileOptions[] = [];
     const pathsToDelete: string[] = [];
     const toDelete = new Set(oldFiles);
+    const existingBySlot = new Map<string, ExistingAssetFile>();
+    for (const file of oldFiles) {
+      const slot = assetFileSlotKey(file);
+      if (!existingBySlot.has(slot)) {
+        existingBySlot.set(slot, file);
+      }
+    }
 
     for (const inputFile of newFiles) {
       const { file: newFile, pathToDelete } = await this.applyPhysicalDeduplicationToGeneratedFile(inputFile);
       if (pathToDelete) {
         pathsToDelete.push(pathToDelete);
       }
-      const existingFile = oldFiles.find((file) => file.type === newFile.type && file.isEdited === newFile.isEdited);
+      const existingFile = existingBySlot.get(assetFileSlotKey(newFile));
       if (existingFile) {
         toDelete.delete(existingFile);
       }
 
-      // upsert new file path
       if (
         existingFile?.path !== newFile.path ||
         existingFile.isProgressive !== newFile.isProgressive ||
@@ -4349,8 +4256,6 @@ export class MediaService extends BaseService {
         (existingFile.renditionIdentity ?? null) !== (newFile.renditionIdentity ?? null)
       ) {
         toUpsert.push(newFile);
-
-        // delete old file from disk
         if (existingFile && existingFile.path !== newFile.path) {
           this.logger.debug(
             `Deleting old ${newFile.type} image for asset ${newFile.assetId} in favor of a replacement`,
@@ -4377,13 +4282,14 @@ export class MediaService extends BaseService {
     }
   }
 
-  /** Hash/stat happen without a connection. Only accepted output references enter the final SQL commit. */
+  /** Performs hashing and stat outside DB transactions; only accepted outputs commit inside `deferJobAdoption`. */
   private async stageGeneratedFiles(oldFiles: ExistingAssetFile[], newFiles: UpsertFileOptions[]) {
     const prepared: Array<{
       file: UpsertFileOptions;
       physical: { id: string; checksum: Buffer; size: number; type: PhysicalFileType } | undefined;
     }> = [];
     const discarded: string[] = [];
+
     for (const input of newFiles) {
       const original = await this.physicalFileRepository.getOriginalPhysicalFile(input.assetId);
       const canonical =
@@ -4412,8 +4318,11 @@ export class MediaService extends BaseService {
         prepared.push({ file: { ...input, physicalFileId: physical?.id ?? null }, physical });
       }
     }
+
     const retained = new Set(prepared.map(({ file }) => file.path));
+    const replacedSlots = new Set(prepared.map(({ file }) => assetFileSlotKey(file)));
     const obsolete = oldFiles.filter((file) => !retained.has(file.path));
+
     deferJobAdoption(async (tx) => {
       for (const { file, physical } of prepared) {
         if (physical) {
@@ -4430,16 +4339,13 @@ export class MediaService extends BaseService {
         );
       }
       for (const file of obsolete) {
-        if (
-          prepared.every(
-            ({ file: replacement }) => replacement.type !== file.type || replacement.isEdited !== file.isEdited,
-          )
-        ) {
+        if (!replacedSlots.has(assetFileSlotKey(file))) {
           await sql`delete from asset_file where id = ${file.id}::uuid and type = ${file.type}
             and "isEdited" = ${file.isEdited} and path = ${file.path}`.execute(tx);
         }
       }
     });
+
     const paths = [...discarded, ...obsolete.map((file) => file.path)];
     if (paths.length > 0) {
       await this.jobRepository.collectFollowups(() =>
@@ -4455,7 +4361,6 @@ export class MediaService extends BaseService {
       return { file };
     }
 
-    // universal storage is always on: a copy linked to another asset's original shares its generated files
     const canonical = await this.physicalFileRepository.getCanonicalGeneratedFile(
       file.assetId,
       file.type,
@@ -4486,96 +4391,15 @@ export class MediaService extends BaseService {
   }
 
   private isPhysicalDeduplicationGeneratedFile(type: AssetFileType) {
-    return [
-      AssetFileType.Thumbnail,
-      AssetFileType.Preview,
-      AssetFileType.FullSize,
-      AssetFileType.HdrPreview,
-      AssetFileType.HdrFullSize,
-      AssetFileType.EncodedVideo,
-    ].includes(type);
+    return DEDUPLICATED_GENERATED_FILE_TYPES.has(type);
   }
 
-  private toPhysicalFileType(type: AssetFileType) {
-    switch (type) {
-      case AssetFileType.Thumbnail: {
-        return PhysicalFileType.Thumbnail;
-      }
-      case AssetFileType.HdrPreview: {
-        return PhysicalFileType.HdrPreview;
-      }
-      case AssetFileType.HdrFullSize: {
-        return PhysicalFileType.HdrFullSize;
-      }
-      case AssetFileType.Preview: {
-        return PhysicalFileType.Preview;
-      }
-      case AssetFileType.FullSize: {
-        return PhysicalFileType.FullSize;
-      }
-      case AssetFileType.EncodedVideo: {
-        return PhysicalFileType.EncodedVideo;
-      }
-      default: {
-        throw new Error(`Unsupported physical file type: ${type}`);
-      }
+  private toPhysicalFileType(type: AssetFileType): PhysicalFileType {
+    const physicalType = ASSET_FILE_TO_PHYSICAL_TYPE[type];
+    if (!physicalType) {
+      throw new Error(`Unsupported physical file type: ${type}`);
     }
-  }
-
-  private async generateEditedThumbnails(asset: ThumbnailAsset, config: SystemConfig, run?: EditOperationRun) {
-    if (asset.type !== AssetType.Image || (asset.files.length === 0 && asset.edits.length === 0)) {
-      return;
-    }
-
-    const generated = asset.edits.length > 0 ? await this.generateImageThumbnails(asset, config, true) : undefined;
-
-    // FL-39: a still edited master records the same lineage as a video one. The highest-fidelity
-    // edited output is the master; the smaller renditions beside it are replaceable previews.
-    const editedMaster =
-      generated?.files.find((file) => file.isEdited && file.type === AssetFileType.FullSize) ??
-      generated?.files.find((file) => file.isEdited && file.type === AssetFileType.Preview);
-    if (editedMaster) {
-      await this.writeEditedMasterLineage({
-        masterPath: editedMaster.path,
-        assetId: asset.id,
-        originalPath: asset.originalPath,
-        checksum: asset.checksum,
-        edits: asset.edits,
-        colorDecision: {
-          policy: EditedMasterColorPolicy.Preserve,
-          reason: `Still develop recipe rendered from the original into ${config.image.fullsize.format}.`,
-        },
-      });
-    }
-
-    const crop = asset.edits.find((e) => e.action === AssetEditAction.Crop);
-    const cropBox = crop
-      ? {
-          x1: crop.parameters.x,
-          y1: crop.parameters.y,
-          x2: crop.parameters.x + crop.parameters.width,
-          y2: crop.parameters.y + crop.parameters.height,
-        }
-      : undefined;
-
-    // A cancelled/lost edit returns Skipped. It must not leave visibility changes queued for
-    // the enclosing job's successful completion after the operation itself refused publication.
-    if (run && !(await run.validate())) {
-      return;
-    }
-    await publishJobResult(async () => {
-      const originalDimensions = getDimensions(asset.exifInfo!);
-      const assetFaces = await this.personRepository.getFaces(asset.id, { viewingUserId: asset.ownerId });
-      const ocrData = await this.ocrRepository.getByAssetId(asset.id, {});
-
-      const faceStatuses = checkFaceVisibility(assetFaces, originalDimensions, cropBox);
-      await this.personRepository.updateVisibility(faceStatuses.visible, faceStatuses.hidden);
-
-      const ocrStatuses = checkOcrVisibility(ocrData, originalDimensions, cropBox);
-      await this.ocrRepository.updateOcrVisibilities(asset.id, ocrStatuses.visible, ocrStatuses.hidden);
-    });
-
-    return generated;
+    return physicalType;
   }
 
   private warnOnTransparencyLoss(isTransparent: boolean, format: ImageFormat, assetId: string) {
@@ -4586,93 +4410,18 @@ export class MediaService extends BaseService {
     }
   }
 
-  /**
-   * FL-1359: a font in Boards. Its facts are read once and kept, and its thumbnail and preview are a
-   * specimen picture set in the font. A font that cannot be read or drawn keeps its name and gets a
-   * plain tile: it is never reported as damaged, and the job never fails on what the file holds.
-   */
-  private async generateFontThumbnails(asset: ThumbnailAsset, { image }: SystemConfig) {
-    const name = asset.originalFileName;
-    let facts = fontFactsFromName(name);
-    let sample = facts.family;
-    let readable = false;
-    try {
-      const { size } = await this.storageRepository.stat(asset.originalPath);
-      if (size <= FONT_PARSE_LIMIT) {
-        readable = true;
-        if (/\.pf[ab]$/i.test(name)) {
-          // Type 1: ExifTool reads its header
-          const tags = (await this.metadataRepository.readTags(asset.originalPath)) as Record<string, unknown>;
-          const text = (key: string) => (typeof tags[key] === 'string' ? (tags[key] as string).slice(0, 300) : '');
-          const weight = text('Weight');
-          facts = fontFactsFromName(text('FamilyName') || text('FullName') || text('FontName') || name, {
-            style: weight || 'Regular',
-            italic: Number(tags.ItalicAngle) !== 0 && Number.isFinite(Number(tags.ItalicAngle)),
-          });
-          facts.license = text('Notice') || text('Copyright') || null;
-          sample = 'Aa Bb Cc\nHandgloves 0123';
-        } else {
-          ({ facts, sample } = await this.mediaRepository.readFontFacts(asset.originalPath, name));
-        }
-      }
-    } catch (error) {
-      executionSignal()?.throwIfAborted();
-      this.logger.warn(`Font ${asset.id} could not be read, keeping its name only: ${error}`);
-    }
-    // kept only if the job's result is: a file that changed underneath it leaves no facts behind
-    await publishJobResult(() => this.assetRepository.upsertFont(asset.id, facts));
-
-    const files = ([AssetFileType.Preview, AssetFileType.Thumbnail] as const).map((fileType) => {
-      const { format, quality, size } = fileType === AssetFileType.Preview ? image.preview : image.thumbnail;
-      const file = this.getImageFile(asset, {
-        fileType,
-        format,
-        isEdited: false,
-        isProgressive: false,
-        isTransparent: false,
-      });
-      assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
-      return { file, output: { path: file.path, size, format, quality } };
-    });
-    this.storageCore.ensureFolders(files[0].file.path);
-    const outputs = files.map(({ output }) => output);
-    let thumbhash: Buffer;
-    try {
-      if (!readable) throw new Error('The font file was not read');
-      thumbhash = await this.mediaRepository.renderFontSpecimen(
-        asset.originalPath,
-        { family: facts.family, text: sample },
-        outputs,
-      );
-    } catch (error) {
-      executionSignal()?.throwIfAborted();
-      this.logger.warn(`Font ${asset.id} gets a plain tile: its specimen could not be drawn: ${error}`);
-      thumbhash = await this.mediaRepository.renderFontSpecimen(
-        null,
-        { family: facts.family, text: facts.family },
-        outputs,
-      );
-    }
-    // The asset's size is its specimen picture's: a font has no size of its own.
-    return { files: files.map(({ file }) => file), thumbhash, fullsizeDimensions: FONT_SPECIMEN };
-  }
-
   private getImageFile(
     asset: ThumbnailPathEntity,
     options: ImagePathOptions & { isProgressive: boolean; isTransparent: boolean },
   ) {
     const originalPath = StorageCore.getImagePath(asset, options);
-    const path = [
-      JobName.AssetGenerateThumbnails,
-      JobName.AssetEditThumbnailGeneration,
-      JobName.AssetVideoEditGeneration,
-    ].includes(queueExecution.getStore()?.claim.name as JobName)
+    const outputPath = STAGED_FILE_JOB_NAMES.has(queueExecution.getStore()?.claim.name as JobName)
       ? attemptOutputPath(originalPath)
       : originalPath;
     return {
       assetId: asset.id,
       type: options.fileType,
-      path,
+      path: outputPath,
       isEdited: options.isEdited,
       isProgressive: options.isProgressive,
       isTransparent: options.isTransparent,

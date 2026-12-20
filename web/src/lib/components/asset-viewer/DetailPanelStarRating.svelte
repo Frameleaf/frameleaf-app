@@ -1,138 +1,158 @@
 <script lang="ts">
   /**
-   * The information panel's inline rating (FL-36), ported from the design's Rating section.
-   *
-   * The write is the production `updateAsset` change endpoint; clearing is the same call with no
-   * rating (`null`), which the star control emits when the current value is picked again and the
-   * Clear button sends (`RatingStars`, MediaViewer.jsx:2053-2085, audit V-20). As in the template the
-   * section is the owner's, and not for an item in the trash (MediaViewer.jsx:2383-2388). A failure
-   * states itself in place and offers the recovery that can work.
+   * Information panel inline star rating editor (FL-36, FL-83, audit V-20).
+   * Shown for owned, non-trashed items when ratings are enabled in user preferences.
    */
-  import { getExifRating } from '$lib/frameleaf/rating';
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
-  import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
   import StarRating, { type Rating } from '$lib/elements/StarRating.svelte';
+  import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
+  import { getExifRating } from '$lib/frameleaf/rating';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { getAssetInfo, updateAsset, type AssetResponseDto } from '@frameleaf/sdk';
   import { Text } from '@frameleaf/ui';
   import { t } from 'svelte-i18n';
-  import { onDestroy } from 'svelte';
 
-  interface Props {
+  type DetailPanelStarRatingProps = {
     asset: AssetResponseDto;
     isOwner: boolean;
     onAssetRefresh?: (asset: AssetResponseDto) => void;
+  };
+
+  const { asset, isOwner, onAssetRefresh }: DetailPanelStarRatingProps = $props();
+
+  const currentRating = $derived(getExifRating(asset.exifInfo) as Rating);
+  const canRender = $derived(
+    isOwner &&
+      !asset.isTrashed &&
+      !authManager.isSharedLink &&
+      authManager.authenticated &&
+      authManager.preferences.ratings.enabled,
+  );
+
+  let editError = $state<InlineEditFailure | null>(null);
+  let saving = $state(false);
+  let retryValue = $state<Rating | null>(null);
+
+  let mounted = true;
+  let viewEpoch = 0;
+  let trackedAssetId: string | undefined;
+
+  $effect(() => () => {
+    mounted = false;
+  });
+
+  $effect.pre(() => {
+    const currentId = asset.id;
+    if (currentId === trackedAssetId) {
+      return;
+    }
+    trackedAssetId = currentId;
+    viewEpoch += 1;
+    editError = null;
+    retryValue = null;
+    saving = false;
+  });
+
+  function guardActiveView() {
+    const epoch = viewEpoch;
+    const targetId = asset.id;
+    const isSameSession = authManager.captureSession();
+    return () => mounted && epoch === viewEpoch && asset.id === targetId && isSameSession();
   }
 
-  let { asset, isOwner, onAssetRefresh }: Props = $props();
+  async function saveRating(nextRating: Rating) {
+    const isStillCurrent = guardActiveView();
+    saving = true;
+    retryValue = nextRating;
 
-  let rating = $derived(getExifRating(asset.exifInfo)) as Rating;
-  let failure = $state<InlineEditFailure | null>(null);
-  let isSaving = $state(false);
-  /** The last value chosen, so a retryable failure replays that value and not the stored one. */
-  let pending = $state<Rating | null>(null);
-  let destroyed = false;
-  onDestroy(() => (destroyed = true));
-  let displayedAssetId = asset.id;
-  $effect(() => {
-    if (displayedAssetId !== asset.id) {
-      displayedAssetId = asset.id;
-      failure = null;
-      pending = null;
-      isSaving = false;
-    }
-  });
-  const captureView = () => {
-    const id = asset.id;
-    const isCurrentSession = authManager.captureSession();
-    return () => !destroyed && asset.id === id && isCurrentSession();
-  };
-
-  const handleChangeRating = async (next: Rating) => {
-    const isCurrent = captureView();
-    isSaving = true;
-    pending = next;
     try {
-      await updateAsset({ id: asset.id, updateAssetDto: { rating: next } });
-      if (!isCurrent()) {
+      await updateAsset({ id: asset.id, updateAssetDto: { rating: nextRating } });
+      if (!isStillCurrent()) {
         return;
       }
-      failure = null;
-      pending = null;
-      // The top row's Rating tool reads the viewer's asset, so hand it the stored value.
-      onAssetRefresh?.({ ...asset, exifInfo: { ...asset.exifInfo, rating: next, isRejected: next === -1 } });
+      editError = null;
+      retryValue = null;
+      onAssetRefresh?.({
+        ...asset,
+        exifInfo: { ...asset.exifInfo, rating: nextRating, isRejected: nextRating === -1 },
+      });
     } catch (error) {
-      if (!isCurrent()) {
+      if (!isStillCurrent()) {
         return;
       }
-      failure = classifyInlineEditError(error);
+      editError = classifyInlineEditError(error);
       handleError(error, $t('errors.cant_apply_changes'));
     } finally {
-      if (isCurrent()) {
-        isSaving = false;
+      if (isStillCurrent()) {
+        saving = false;
       }
     }
-  };
+  }
 
-  const reload = async () => {
-    const isCurrent = captureView();
+  async function reloadAsset() {
+    const isStillCurrent = guardActiveView();
     try {
-      const updated = await getAssetInfo({ id: asset.id });
-      if (!isCurrent()) {
+      const refreshed = await getAssetInfo({ id: asset.id });
+      if (!isStillCurrent()) {
         return;
       }
-      failure = null;
-      pending = null;
-      onAssetRefresh?.(updated);
+      editError = null;
+      retryValue = null;
+      onAssetRefresh?.(refreshed);
     } catch (error) {
-      if (isCurrent()) {
+      if (isStillCurrent()) {
         handleError(error, $t('frameleaf_info_error_reload_failed'));
       }
     }
-  };
+  }
+
+  const recoveryAction = $derived(editError ? inlineEditRecovery(editError) : null);
+  const retryHandler = $derived.by(() => {
+    const pendingRating = retryValue;
+    if (recoveryAction !== 'retry' || pendingRating === null) {
+      return undefined;
+    }
+    return () => handlePromiseError(saveRating(pendingRating));
+  });
 </script>
 
-{#if isOwner && !asset.isTrashed && !authManager.isSharedLink && authManager.authenticated && authManager.preferences.ratings.enabled}
+{#if canRender}
   <section data-testid="frameleaf-info-rating">
     <div class="fl-info-heading-row">
       <h3 class="fl-info-heading">{$t('frameleaf_info_rating')}</h3>
     </div>
+
     <div class="flex items-center gap-2">
-      {#if rating === -1}
+      {#if currentRating === -1}
         <Text color="muted">{$t('frameleaf_library_rating_rejected')}</Text>
       {/if}
       {#key asset.id}
-        <StarRating {rating} onRating={(value) => handlePromiseError(handleChangeRating(value))} />
+        <StarRating rating={currentRating} onRating={(value) => handlePromiseError(saveRating(value))} />
       {/key}
       <button
         type="button"
         class="fl-stars-clear"
-        disabled={!rating || isSaving}
-        onclick={() => handlePromiseError(handleChangeRating(null))}
+        disabled={!currentRating || saving}
+        onclick={() => handlePromiseError(saveRating(null))}
       >
         {$t('clear')}
       </button>
     </div>
-    {#if failure}
+
+    {#if editError}
       <ViewerInlineEditError
-        {failure}
-        busy={isSaving}
-        onRetry={inlineEditRecovery(failure) === 'retry' && pending !== null
-          ? () => handlePromiseError(handleChangeRating(pending as Rating))
-          : undefined}
-        onReload={inlineEditRecovery(failure) === 'reload' ? () => handlePromiseError(reload()) : undefined}
+        failure={editError}
+        busy={saving}
+        onRetry={retryHandler}
+        onReload={recoveryAction === 'reload' ? () => handlePromiseError(reloadAsset()) : undefined}
       />
     {/if}
   </section>
 {/if}
 
 <style>
-  /*
-   * .mv-stars (media-viewer.css:204-228): 34px stars, muted until set, set stars in the warm
-   * star colour; a star grows a little under the pointer.
-   */
   [data-testid='frameleaf-info-rating'] :global([data-testid='star-container']) {
     gap: var(--fl-space-half);
   }
@@ -171,7 +191,6 @@
     }
   }
 
-  /* .mv-stars-clear (media-viewer.css:229-240). */
   .fl-stars-clear {
     margin-inline-start: var(--fl-space-2);
     min-height: 30px;

@@ -1,5 +1,13 @@
 export { UUID_REGEX } from './uuid';
 
+export type SharedLinkTab = 'all' | 'album' | 'individual';
+
+export interface Lang {
+  name: string;
+  code: string;
+  rtl?: boolean;
+}
+
 export enum AssetAction {
   ARCHIVE = 'archive',
   UNARCHIVE = 'unarchive',
@@ -16,8 +24,6 @@ export enum AssetAction {
   RATING = 'rating',
 }
 
-export type SharedLinkTab = 'all' | 'album' | 'individual';
-
 export enum ProjectionType {
   EQUIRECTANGULAR = 'EQUIRECTANGULAR',
   CUBEMAP = 'CUBEMAP',
@@ -27,10 +33,78 @@ export enum ProjectionType {
   CUBESTRIP_STEREO = 'CUBESTRIP_STEREO',
   CYLINDER = 'CYLINDER',
   NONE = 'NONE',
-  /** FL-968: raw two-lens 360° video (Insta360, DJI Osmo 360); the server plays a stitched copy. */
+  /** FL-968: dual-lens 360° video stitched server-side for playback. */
   DUAL_FISHEYE = 'DUAL_FISHEYE',
-  /** FL-968: raw GoPro MAX 360° video; the server plays a stitched copy. */
+  /** FL-968: equiangular cubemap 360° video stitched server-side for playback. */
   EQUIANGULAR_CUBEMAP = 'EQUIANGULAR_CUBEMAP',
+}
+
+export enum QueryParameter {
+  ACTION = 'action',
+  ASSET_ID = 'assetId',
+  ID = 'id',
+  IS_OPEN = 'isOpen',
+  IS_SAVED = 'isSaved',
+  OPEN_SETTING = 'openSetting',
+  PREVIOUS_ROUTE = 'previousRoute',
+  QUERY = 'query',
+  SEARCHED_PEOPLE = 'searchedPeople',
+  SMART_SEARCH = 'smartSearch',
+  PAGE = 'page',
+  PATH = 'path',
+}
+
+export enum SessionStorageKey {
+  SCROLL_POSITION = 'scrollPosition',
+}
+
+export enum OpenQueryParam {
+  OAUTH = 'oauth',
+  JOB = 'job',
+  STORAGE_TEMPLATE = 'storage-template',
+  NOTIFICATIONS = 'notifications',
+  PURCHASE_SETTINGS = 'user-purchase-settings',
+  SHARING = 'sharing',
+  /** FL-47: trash retention settings section. */
+  TRASH = 'trash',
+  /** FL-59: image description and enrichment settings section. */
+  IMAGE_DESCRIPTION = 'descriptions',
+  /** FL-74: originals and preservation settings section. */
+  PRESERVATION = 'preservation',
+}
+
+export enum QueryType {
+  SMART = 'smart',
+  METADATA = 'metadata',
+  DESCRIPTION = 'description',
+  FULL_PATH = 'fullPath',
+  OCR = 'ocr',
+}
+
+export enum SettingInputFieldType {
+  EMAIL = 'email',
+  TEXT = 'text',
+  NUMBER = 'number',
+  PASSWORD = 'password',
+  COLOR = 'color',
+  NAME = 'name',
+}
+
+export enum MediaType {
+  All = 'all',
+  Image = 'image',
+  Video = 'video',
+}
+
+export enum ProgressBarStatus {
+  Playing = 'playing',
+  Paused = 'paused',
+}
+
+export enum BackupFileStatus {
+  OK,
+  DifferentVersion,
+  UnknownVersion,
 }
 
 export const dateFormats = {
@@ -52,68 +126,29 @@ export const dateFormats = {
   } satisfies Intl.DateTimeFormatOptions,
 };
 
-export enum QueryParameter {
-  ACTION = 'action',
-  ASSET_ID = 'assetId',
-  ID = 'id',
-  IS_OPEN = 'isOpen',
-  IS_SAVED = 'isSaved',
-  OPEN_SETTING = 'openSetting',
-  PREVIOUS_ROUTE = 'previousRoute',
-  QUERY = 'query',
-  SEARCHED_PEOPLE = 'searchedPeople',
-  SMART_SEARCH = 'smartSearch',
-  PAGE = 'page',
-  PATH = 'path',
-}
-
-export enum SessionStorageKey {
-  SCROLL_POSITION = 'scrollPosition',
-}
-
-// TODO split into user settings vs system settings
-export enum OpenQueryParam {
-  OAUTH = 'oauth',
-  JOB = 'job',
-  STORAGE_TEMPLATE = 'storage-template',
-  NOTIFICATIONS = 'notifications',
-  PURCHASE_SETTINGS = 'user-purchase-settings',
-  SHARING = 'sharing',
-  /** The trash retention settings, from the Trash page (FL-47). */
-  TRASH = 'trash',
-  /** The image description / enrichment settings, from the Jobs manager's Enrichment tasks entry (FL-59). */
-  IMAGE_DESCRIPTION = 'descriptions',
-  /** Originals & preservation, from Library Care's preservation verification (FL-74). */
-  PRESERVATION = 'preservation',
-}
-
-// time to load the map before displaying the loading spinner
-export const timeToLoadTheMap: number = 100;
-
-export const timeBeforeShowLoadingSpinner: number = 100;
-
-export const timeDebounceOnSearch: number = 300;
-
-export const fallbackLocale = {
-  code: 'en-US',
-  name: 'English (US)',
-};
-
-export enum QueryType {
-  SMART = 'smart',
-  METADATA = 'metadata',
-  DESCRIPTION = 'description',
-  FULL_PATH = 'fullPath',
-  OCR = 'ocr',
-}
-
-export const validQueryTypes = new Set([
+export const validQueryTypes = new Set<QueryType>([
   QueryType.SMART,
   QueryType.METADATA,
   QueryType.DESCRIPTION,
   QueryType.FULL_PATH,
   QueryType.OCR,
 ]);
+
+export const timeToLoadTheMap: number = 100;
+export const timeBeforeShowLoadingSpinner: number = 100;
+export const timeDebounceOnSearch: number = 300;
+export const assetViewerFadeDuration: number = 150;
+
+/** Debounce window and upper bound for coalescing live WebSocket asset additions. */
+export const LIVE_ADDITIONS_QUIET_MS = 3000;
+export const LIVE_ADDITIONS_MAX_WAIT_MS = 30_000;
+
+export const fallbackLocale = {
+  code: 'en-US',
+  name: 'English (US)',
+};
+
+export const defaultLang: Lang = { name: 'English', code: 'en' };
 
 export const locales = [
   { code: 'af-ZA', name: 'Afrikaans (South Africa)' },
@@ -251,47 +286,3 @@ export const locales = [
   { code: 'xh-ZA', name: 'Xhosa (South Africa)' },
   { code: 'zu-ZA', name: 'Zulu (South Africa)' },
 ];
-
-export interface Lang {
-  name: string;
-  code: string;
-  rtl?: boolean;
-}
-
-export const defaultLang: Lang = { name: 'English', code: 'en' };
-
-export enum SettingInputFieldType {
-  EMAIL = 'email',
-  TEXT = 'text',
-  NUMBER = 'number',
-  PASSWORD = 'password',
-  COLOR = 'color',
-  NAME = 'name',
-}
-
-export enum MediaType {
-  All = 'all',
-  Image = 'image',
-  Video = 'video',
-}
-
-export enum ProgressBarStatus {
-  Playing = 'playing',
-  Paused = 'paused',
-}
-
-export enum BackupFileStatus {
-  OK,
-  DifferentVersion,
-  UnknownVersion,
-}
-
-export const assetViewerFadeDuration: number = 150;
-
-/**
- * New uploads reload a library view at once for the first, then once they stop arriving, not once per
- * photo. Live events reach the timeline in 2.5 s batches (WebsocketSupport), so quiet has to outlast one;
- * maxWait keeps a long import showing progress.
- */
-export const LIVE_ADDITIONS_QUIET_MS = 3000;
-export const LIVE_ADDITIONS_MAX_WAIT_MS = 30_000;

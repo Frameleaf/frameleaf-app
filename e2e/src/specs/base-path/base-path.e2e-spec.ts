@@ -213,7 +213,7 @@ describe.each(PROXIES)('Frameleaf under /frameleaf behind $name (FL-962)', ({ or
       body: JSON.stringify({ url: back.location, state, codeVerifier }),
     });
     expect(callback.status).toBe(201);
-    const session = cookiesOf(callback).find((cookie) => cookie.startsWith('immich_access_token='));
+    const session = cookiesOf(callback).find((cookie) => cookie.startsWith('frameleaf_access_token='));
     expect(session).toMatch(UNDER_PATH);
   });
 

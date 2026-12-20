@@ -6,19 +6,18 @@ import { VersionService } from 'src/services/version.service.js';
   description: 'Print Frameleaf version',
 })
 export class VersionCommand extends CommandRunner {
-  constructor(private service: VersionService) {
+  constructor(private readonly versions: VersionService) {
     super();
   }
 
   run(): Promise<void> {
     try {
-      const version = this.service.getVersion();
-      console.log(`v${version.major}.${version.minor}.${version.patch}`);
+      const { major, minor, patch } = this.versions.getVersion();
+      console.log(`v${major}.${minor}.${patch}`);
     } catch (error) {
       console.error(error);
       console.error('Unable to get version');
     }
-
     return Promise.resolve();
   }
 }

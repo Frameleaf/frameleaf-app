@@ -1,98 +1,100 @@
-import { ChokidarOptions } from 'chokidar';
-import { Mocked, vitest } from 'vitest';
+import { type Mocked, vi } from 'vitest';
+import type { ChokidarOptions } from 'chokidar';
+import type { StorageRepository, WatchEvents } from 'src/repositories/storage.repository.js';
 import type { RepositoryInterface } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { StorageRepository, WatchEvents } from 'src/repositories/storage.repository.js';
+
+type WatcherEventKind = 'add' | 'change' | 'unlink' | 'error';
 
 interface MockWatcherOptions {
-  items?: Array<{ event: 'change' | 'add' | 'unlink' | 'error'; value: string }>;
+  items?: Array<{ event: WatcherEventKind; value: string }>;
   close?: () => Promise<void>;
 }
 
-export const makeMockWatcher =
-  ({ items, close }: MockWatcherOptions) =>
-  (paths: string[], options: ChokidarOptions, events: Partial<WatchEvents>) => {
-    events.onReady?.();
-    for (const item of items ?? []) {
-      switch (item.event) {
-        case 'add': {
-          events.onAdd?.(item.value);
-          break;
-        }
-        case 'change': {
-          events.onChange?.(item.value);
-          break;
-        }
-        case 'unlink': {
-          events.onUnlink?.(item.value);
-          break;
-        }
-        case 'error': {
-          events.onError?.(new Error(item.value));
-          break;
-        }
-      }
-    }
+async function* emptyAsyncStream(): AsyncGenerator<never> {}
 
-    if (close) {
-      return () => close();
-    }
-
-    return () => Promise.resolve();
+function dispatchWatcherEvent(event: WatcherEventKind, payload: string, handlers: Partial<WatchEvents>): void {
+  const dispatcher: Record<WatcherEventKind, () => void> = {
+    add: () => handlers.onAdd?.(payload),
+    change: () => handlers.onChange?.(payload),
+    unlink: () => handlers.onUnlink?.(payload),
+    error: () => handlers.onError?.(new Error(payload)),
   };
+  dispatcher[event]();
+}
 
-export const newStorageRepositoryMock = (): Mocked<RepositoryInterface<StorageRepository>> => {
+export function makeMockWatcher({ items, close }: MockWatcherOptions) {
+  return (_paths: string[], _options: ChokidarOptions, handlers: Partial<WatchEvents>) => {
+    handlers.onReady?.();
+    for (const entry of items ?? []) {
+      dispatchWatcherEvent(entry.event, entry.value, handlers);
+    }
+
+    return close ? () => close() : () => Promise.resolve();
+  };
+}
+
+export function newStorageRepositoryMock(): Mocked<RepositoryInterface<StorageRepository>> {
   StorageCore.reset();
   StorageCore.setMediaLocation('/data');
 
   return {
-    createZipStream: vitest.fn(),
-    createPlainReadStream: vitest.fn(),
-    createReadStream: vitest.fn(),
-    createGzip: vitest.fn(),
-    createGunzip: vitest.fn(),
-    readFile: vitest.fn(),
-    readJsonFile: vitest.fn() as Mocked<StorageRepository>['readJsonFile'],
-    readdirWithTypes: vitest.fn(),
-    openForRandomRead: vitest.fn(),
-    createFile: vitest.fn(),
-    createWriteStream: vitest.fn(),
-    createWriteStreamInFolder: vitest.fn(),
-    createOrOverwriteFile: vitest.fn(),
-    existsSync: vitest.fn(),
-    overwriteFile: vitest.fn(),
-    unlink: vitest.fn().mockResolvedValue(void 0),
-    unlinkIfExists: vitest.fn().mockResolvedValue(void 0),
-    unlinkDir: vitest.fn().mockResolvedValue(true),
-    mkdtemp: vitest.fn(),
-    removeEmptyDirs: vitest.fn(),
-    removeDirIfEmpty: vitest.fn().mockResolvedValue(false),
-    checkFileExists: vitest.fn(),
-    accessError: vitest.fn(),
-    mkdirSync: vitest.fn(),
-    checkDiskUsage: vitest.fn(),
-    getFolderBytes: vitest.fn().mockResolvedValue(0),
-    getDevice: vitest.fn().mockResolvedValue(null),
-    readdir: vitest.fn(),
-    realpath: vitest.fn().mockImplementation((filepath: string) => Promise.resolve(filepath)),
-    stat: vitest.fn(),
-    crawl: vitest.fn(),
-    walk: vitest.fn().mockImplementation(async function* () {}),
-    walkLibrary: vitest.fn().mockImplementation(async function* () {}),
-    walkByteOrder: vitest.fn().mockImplementation(async function* () {}),
-    walkFiles: vitest.fn().mockImplementation(async function* () {}),
-    walkWithCursor: vitest.fn().mockImplementation((cursor) => {
+    // Streams & compression
+    createZipStream: vi.fn(),
+    createPlainReadStream: vi.fn(),
+    createReadStream: vi.fn(),
+    createGzip: vi.fn(),
+    createGunzip: vi.fn(),
+    createWriteStream: vi.fn(),
+    createWriteStreamInFolder: vi.fn(),
+
+    // File reads & writes
+    readFile: vi.fn(),
+    readJsonFile: vi.fn() as Mocked<StorageRepository>['readJsonFile'],
+    openForRandomRead: vi.fn(),
+    createFile: vi.fn(),
+    createOrOverwriteFile: vi.fn(),
+    overwriteFile: vi.fn(),
+    copyFile: vi.fn(),
+    rename: vi.fn(),
+    link: vi.fn(),
+    isOtherLinkOf: vi.fn(),
+    utimes: vi.fn(),
+    syncFile: vi.fn().mockResolvedValue(undefined),
+    syncDirectory: vi.fn().mockResolvedValue(undefined),
+
+    // Deletion & directories
+    unlink: vi.fn().mockResolvedValue(undefined),
+    unlinkIfExists: vi.fn().mockResolvedValue(undefined),
+    unlinkDir: vi.fn().mockResolvedValue(true),
+    mkdtemp: vi.fn(),
+    mkdirSync: vi.fn(),
+    removeEmptyDirs: vi.fn(),
+    removeDirIfEmpty: vi.fn().mockResolvedValue(false),
+
+    // Inspection & traversal
+    existsSync: vi.fn(),
+    checkFileExists: vi.fn(),
+    accessError: vi.fn(),
+    checkDiskUsage: vi.fn(),
+    getFolderBytes: vi.fn().mockResolvedValue(0),
+    getDevice: vi.fn().mockResolvedValue(null),
+    readdir: vi.fn(),
+    readdirWithTypes: vi.fn(),
+    realpath: vi.fn().mockImplementation((filepath: string) => Promise.resolve(filepath)),
+    stat: vi.fn(),
+    crawl: vi.fn(),
+    walk: vi.fn().mockImplementation(emptyAsyncStream),
+    walkLibrary: vi.fn().mockImplementation(emptyAsyncStream),
+    walkByteOrder: vi.fn().mockImplementation(emptyAsyncStream),
+    walkFiles: vi.fn().mockImplementation(emptyAsyncStream),
+    walkWithCursor: vi.fn().mockImplementation((cursor: unknown[]) => {
       cursor.length = 0;
-      return (async function* () {})();
+      return emptyAsyncStream();
     }),
-    rename: vitest.fn(),
-    copyFile: vitest.fn(),
-    syncFile: vitest.fn().mockResolvedValue(void 0),
-    syncDirectory: vitest.fn().mockResolvedValue(void 0),
-    link: vitest.fn(),
-    isOtherLinkOf: vitest.fn(),
-    utimes: vitest.fn(),
-    watch: vitest.fn().mockImplementation(makeMockWatcher({})),
-    watchDir: vitest.fn().mockImplementation(() => ({ close: vitest.fn(), on: vitest.fn() })),
+
+    // Watchers
+    watch: vi.fn().mockImplementation(makeMockWatcher({})),
+    watchDir: vi.fn().mockImplementation(() => ({ close: vi.fn(), on: vi.fn() })),
   };
-};
+}

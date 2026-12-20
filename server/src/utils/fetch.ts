@@ -1,15 +1,16 @@
 import { serverVersion } from 'src/constants.js';
 
-export function configureUserAgent() {
-  const originalFetch = fetch;
+export function configureUserAgent(): void {
+  const baseFetch = fetch;
+  const defaultAgent = `frameleaf-server/${serverVersion}`;
+
   // eslint-disable-next-line unicorn/no-global-object-property-assignment
   globalThis.fetch = (input, init) => {
-    const headers = new Headers(
-      init?.headers === undefined && input instanceof Request ? input.headers : init?.headers,
-    );
+    const sourceHeaders = init?.headers === undefined && input instanceof Request ? input.headers : init?.headers;
+    const headers = new Headers(sourceHeaders);
     if (!headers.has('User-Agent')) {
-      headers.set('User-Agent', `frameleaf-server/${serverVersion}`);
+      headers.set('User-Agent', defaultAgent);
     }
-    return originalFetch(input, { ...init, headers });
+    return baseFetch(input, { ...init, headers });
   };
 }

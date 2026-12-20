@@ -5,7 +5,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import { UserAdmin } from 'src/database.js';
+import type { UserAdmin } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { UserVisibility } from 'src/dtos/config.dto.js';
 import {
@@ -20,37 +20,42 @@ import {
   UserMetadataKey,
   UserStatus,
 } from 'src/enum.js';
-import { UserService, describePreferenceChanges } from 'src/services/user.service.js';
+import { UserService as UserSvc, describePreferenceChanges } from 'src/services/user.service.js';
 import { UserMetadataItem } from 'src/types.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { getPreferences, getPreferencesRevision } from 'src/utils/preferences.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
-import { AuthFactory } from 'test/factories/auth.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
-import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
-import { userStub } from 'test/fixtures/user.stub.js';
+import * as authFactoryMod from 'test/factories/auth.factory.js';
+import * as userFactoryMod from 'test/factories/user.factory.js';
+import * as authFixtureMod from 'test/fixtures/auth.stub.js';
+import * as configStubMod from 'test/fixtures/system-config.stub.js';
+import * as userFixtureMod from 'test/fixtures/user.stub.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-const makeDeletedAt = (daysAgo: number) => {
-  const deletedAt = new Date();
-  deletedAt.setDate(deletedAt.getDate() - daysAgo);
-  return deletedAt;
-};
+const { AuthFactory } = authFactoryMod;
+const { UserFactory } = userFactoryMod;
+const { authStub } = authFixtureMod;
+const { systemConfigStub } = configStubMod;
+const { userStub } = userFixtureMod;
 
-describe(UserService.name, () => {
-  let sut: UserService;
-  let mocks: ServiceMocks;
+const makeDeletedAt = (daysBack: number) => new Date(Date.now() - daysBack * 86_400_000);
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(UserService));
-    mocks.user.get.mockImplementation((userId) =>
-      Promise.resolve([userStub.admin, userStub.user1].find((user) => user.id === userId) ?? undefined),
-    );
-  });
+describe('UserService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: UserSvc, mocks: ServiceMocks;
+  let service: UserSvc, deps: ServiceMocks;
 
+  const initHarness = () => {
+    const harness = newTestService(UserSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+    const knownUsers = [userStub.admin, userStub.user1];
+    deps.user.get.mockImplementation((targetId) => Promise.resolve(knownUsers.find(({ id }) => id === targetId)));
+  };
+
+  beforeEach(initHarness);
   describe('getUnseenCount (FL-1748)', () => {
     const filter = {
       userId: authStub.admin.user.id,
@@ -305,34 +310,33 @@ describe(UserService.name, () => {
     });
   });
 
-  describe('getAll', () => {
-    it('admin should get all users', async () => {
-      const user = UserFactory.create({ isAdmin: true });
-      const auth = AuthFactory.create(user);
+  describe('user search visibility', suiteBlock_2);
+  function suiteBlock_2() {
+    it('returns full active user list with emails to an administrator', specCase_3);
+    async function specCase_3() {
+      const admin = UserFactory.create({ isAdmin: true });
+      const caller = AuthFactory.create(admin);
+      deps.user.getList.mockResolvedValue([admin]);
 
-      mocks.user.getList.mockResolvedValue([user]);
+      const found = await service.search(caller);
+      expect(found).toEqual([expect.objectContaining({ id: admin.id, email: admin.email })]);
+      expect(deps.user.getList).toHaveBeenCalledWith({ withDeleted: false });
+    }
 
-      await expect(sut.search(auth)).resolves.toEqual([expect.objectContaining({ id: user.id, email: user.email })]);
+    it('returns all names with redacted peer emails to a non-admin when publicUsers is on (FL-1871)', specCase_4);
+    async function specCase_4() {
+      const self = UserFactory.create();
+      const peer = UserFactory.create();
+      deps.user.getList.mockResolvedValue([self, peer]);
+      deps.systemMetadata.get.mockResolvedValue({ server: { publicUsers: true } });
 
-      expect(mocks.user.getList).toHaveBeenCalledWith({ withDeleted: false });
-    });
-
-    it("non-admin gets everyone's name but only their own email when publicUsers is enabled (FL-1871)", async () => {
-      const user = UserFactory.create();
-      const other = UserFactory.create();
-      const auth = AuthFactory.create(user);
-
-      mocks.user.getList.mockResolvedValue([user, other]);
-      mocks.systemMetadata.get.mockResolvedValue({ server: { publicUsers: true } });
-
-      await expect(sut.search(auth)).resolves.toEqual([
-        expect.objectContaining({ id: user.id, email: user.email }),
-        expect.objectContaining({ id: other.id, name: other.name, email: '' }),
+      const found = await service.search(AuthFactory.create(self));
+      expect(found).toEqual([
+        expect.objectContaining({ id: self.id, email: self.email }),
+        expect.objectContaining({ id: peer.id, name: peer.name, email: '' }),
       ]);
-
-      expect(mocks.user.getList).toHaveBeenCalledWith({ withDeleted: false });
-    });
-
+      expect(deps.user.getList).toHaveBeenCalledWith({ withDeleted: false });
+    }
     it('lists everyone when the administrator chose everyone (FL-865)', async () => {
       const user = UserFactory.create();
       const other = UserFactory.create();
@@ -413,38 +417,31 @@ describe(UserService.name, () => {
       await expect(sut.search(authStub.user1, { email: 'nobody@example.test' })).resolves.toEqual([]);
     });
 
-    it('non-admin user should only receive itself when publicUsers is disabled', async () => {
-      mocks.user.get.mockResolvedValue(userStub.user1);
-      mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.publicUsersDisabled);
-
-      await expect(sut.search(authStub.user1)).resolves.toEqual([
-        expect.objectContaining({
-          id: authStub.user1.user.id,
-          email: authStub.user1.user.email,
-        }),
-      ]);
-
-      expect(mocks.user.getList).not.toHaveBeenCalled();
-      expect(mocks.user.getVisibleUsers).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('get', () => {
-    it('should get a user by id', async () => {
-      mocks.user.get.mockResolvedValue(userStub.admin);
-
-      await sut.get(authStub.admin, authStub.admin.user.id);
-
-      expect(mocks.user.get).toHaveBeenCalledWith(authStub.admin.user.id, { withDeleted: false });
-    });
-
-    it('should throw an error if a user is not found', async () => {
-      mocks.user.get.mockResolvedValue(void 0);
-
-      await expect(sut.get(authStub.admin, authStub.admin.user.id)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.user.get).toHaveBeenCalledWith(authStub.admin.user.id, { withDeleted: false });
-    });
+    it('returns only the signed-in user when publicUsers is disabled', specCase_5);
+    async function specCase_5() {
+      deps.user.get.mockResolvedValue(userStub.user1);
+      deps.systemMetadata.get.mockResolvedValue(systemConfigStub.publicUsersDisabled);
+      const found = await service.search(authStub.user1);
+      const expectedSelf = [expect.objectContaining({ id: authStub.user1.user.id, email: authStub.user1.user.email })];
+      expect(found).toEqual(expectedSelf);
+      expect(deps.user.getList).not.toHaveBeenCalled();
+      expect(deps.user.getVisibleUsers).not.toHaveBeenCalled();
+    }
+  }
+  describe('single user lookup', suiteBlock_6);
+  function suiteBlock_6() {
+    it('fetches an active user by identifier', specCase_7);
+    async function specCase_7() {
+      deps.user.get.mockResolvedValue(userStub.admin);
+      await service.get(authStub.admin, authStub.admin.user.id);
+      expect(deps.user.get).toHaveBeenCalledWith(authStub.admin.user.id, { withDeleted: false });
+    }
+    it('throws BadRequestException when no active user matches the id', specCase_8);
+    async function specCase_8() {
+      deps.user.get.mockResolvedValue(undefined);
+      await expect(service.get(authStub.admin, authStub.admin.user.id)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.user.get).toHaveBeenCalledWith(authStub.admin.user.id, { withDeleted: false });
+    }
 
     it("keeps another person's email from a non-admin, even while users are public (FL-1743, FL-1871)", async () => {
       mocks.user.get.mockResolvedValue(userStub.admin);
@@ -454,8 +451,7 @@ describe(UserService.name, () => {
         email: '',
       });
     });
-  });
-
+  }
   describe('child and guest accounts (FL-814)', () => {
     const child = { ...userStub.user1, id: 'child-id', name: 'Kid', accountKind: 'child' };
 
@@ -519,15 +515,13 @@ describe(UserService.name, () => {
     });
   });
 
-  describe('getMe', () => {
-    it("should get the auth user's info", async () => {
-      const user = authStub.admin.user;
-
-      await expect(sut.getMe(authStub.admin)).resolves.toMatchObject({
-        id: user.id,
-        email: user.email,
-      });
-    });
+  describe('current user profile', suiteBlock_9);
+  function suiteBlock_9() {
+    it('returns the authenticated user id and email', specCase_10);
+    async function specCase_10() {
+      const current = authStub.admin.user;
+      await expect(sut.getMe(authStub.admin)).resolves.toMatchObject({ id: current.id, email: current.email });
+    }
 
     describe('role on this server (FL-235)', () => {
       const linkTo = (accountId: string | undefined) => {
@@ -581,8 +575,7 @@ describe(UserService.name, () => {
         await expect(sut.getMe(auth)).resolves.toMatchObject({ serverRole: ServerRole.User, canUpload: false });
       });
     });
-  });
-
+  }
   describe('getCalendarHeatmap', () => {
     it('should leave Locked media out of an ordinary session', async () => {
       const auth = AuthFactory.create();
@@ -609,70 +602,57 @@ describe(UserService.name, () => {
     });
   });
 
-  describe('createProfileImage', () => {
-    it('should throw an error if the user does not exist', async () => {
-      const file = { path: '/profile/path' } as Express.Multer.File;
-
-      mocks.user.get.mockResolvedValue(void 0);
-      mocks.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: file.path });
-
-      await expect(sut.createProfileImage(authStub.admin, file)).rejects.toThrowError(BadRequestException);
-      expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [file.path] } }]]);
-    });
-
-    it('should throw an error if the user profile could not be updated with the new image', async () => {
-      const file = { path: '/profile/path' } as Express.Multer.File;
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
-      mocks.user.get.mockResolvedValue(user);
-      mocks.user.update.mockRejectedValue(new InternalServerErrorException('mocked error'));
-
-      await expect(sut.createProfileImage(authStub.admin, file)).rejects.toThrowError(InternalServerErrorException);
-
-      const { profileImagePath } = mocks.user.update.mock.calls[0][1];
-      expect(profileImagePath).toEqual(expect.any(String));
-      expect(mocks.job.queue.mock.calls).toEqual([
-        [{ name: JobName.FileDelete, data: { files: [file.path, profileImagePath] } }],
-      ]);
-    });
-
-    it('should throw BadRequestException and clean up raw upload when thumbnail processing fails', async () => {
-      const file = { path: '/profile/path' } as Express.Multer.File;
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.media.generateThumbnail.mockRejectedValue(new Error('not an image'));
-
-      await expect(sut.createProfileImage(authStub.admin, file)).rejects.toThrowError(BadRequestException);
-
-      expect(mocks.user.update).not.toHaveBeenCalled();
-      expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [file.path] } }]]);
-    });
-
-    it('should delete the raw upload and the previous profile image', async () => {
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
-      const file = { path: '/profile/path' } as Express.Multer.File;
-
-      mocks.user.get.mockResolvedValue(user);
-      mocks.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: file.path });
-
-      await sut.createProfileImage(authStub.admin, file);
-
-      expect(mocks.job.queue.mock.calls).toEqual([
-        [{ name: JobName.FileDelete, data: { files: [file.path, user.profileImagePath] } }],
-      ]);
-    });
-
-    it('should delete only the raw upload if no previous profile image is set', async () => {
-      const file = { path: '/profile/path' } as Express.Multer.File;
-
-      mocks.user.get.mockResolvedValue(userStub.admin);
-      mocks.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: file.path });
-
-      await sut.createProfileImage(authStub.admin, file);
-
-      expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [file.path] } }]]);
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-    });
+  describe('profile image creation', suiteBlock_11);
+  function suiteBlock_11() {
+    const upload = { path: '/profile/path' } as Express.Multer.File;
+    it('rejects and deletes the uploaded temp file when the user is missing', specCase_12);
+    async function specCase_12() {
+      mocks.user.get.mockResolvedValue(undefined);
+      mocks.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: upload.path });
+      await expect(sut.createProfileImage(authStub.admin, upload)).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [upload.path] } }]]);
+    }
+    it('deletes both uploaded and generated files if persisting the new profile path fails', specCase_13);
+    async function specCase_13() {
+      const account = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
+      deps.user.get.mockResolvedValue(account);
+      deps.user.update.mockRejectedValue(new InternalServerErrorException('mocked error'));
+      await expect(service.createProfileImage(authStub.admin, upload)).rejects.toBeInstanceOf(
+        InternalServerErrorException,
+      );
+      const { profileImagePath: generatedPath } = deps.user.update.mock.calls[0][1];
+      expect(generatedPath).toEqual(expect.any(String));
+      const cleanupCall = [{ name: JobName.FileDelete, data: { files: [upload.path, generatedPath] } }];
+      expect(deps.job.queue.mock.calls).toEqual([cleanupCall]);
+    }
+    it('throws BadRequestException and cleans up the upload when thumbnailing fails', specCase_14);
+    async function specCase_14() {
+      const account = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
+      deps.user.get.mockResolvedValue(account);
+      deps.media.generateThumbnail.mockRejectedValue(new Error('not an image'));
+      await expect(service.createProfileImage(authStub.admin, upload)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.user.update).not.toHaveBeenCalled();
+      expect(deps.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [upload.path] } }]]);
+    }
+    it('queues deletion of the raw upload and the replaced profile picture', specCase_15);
+    async function specCase_15() {
+      const account = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
+      deps.user.get.mockResolvedValue(account);
+      deps.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: upload.path });
+      await service.createProfileImage(authStub.admin, upload);
+      const expectedQueueCalls = [
+        [{ name: JobName.FileDelete, data: { files: [upload.path, account.profileImagePath] } }],
+      ];
+      expect(deps.job.queue.mock.calls).toEqual(expectedQueueCalls);
+    }
+    it('queues deletion of only the raw upload when replacing an unset profile picture', specCase_16);
+    async function specCase_16() {
+      deps.user.get.mockResolvedValue(userStub.admin);
+      deps.user.update.mockResolvedValue({ ...userStub.admin, profileImagePath: upload.path });
+      await service.createProfileImage(authStub.admin, upload);
+      expect(deps.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [upload.path] } }]]);
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+    }
 
     it('records nothing as the source of an uploaded picture', async () => {
       const file = { path: '/profile/path' } as Express.Multer.File;
@@ -772,110 +752,81 @@ describe(UserService.name, () => {
       expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
       expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files: [file.path] } }]]);
     });
-  });
-
-  describe('deleteProfileImage', () => {
-    it('should send an http error has no profile image', async () => {
-      mocks.user.get.mockResolvedValue(userStub.admin);
-
-      await expect(sut.deleteProfileImage(authStub.admin)).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
-    });
-
-    it('should delete the profile image if user has one', async () => {
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
-      const files = [user.profileImagePath];
-
-      mocks.user.get.mockResolvedValue(user);
-
-      await sut.deleteProfileImage(authStub.admin);
-
-      expect(mocks.job.queue.mock.calls).toEqual([[{ name: JobName.FileDelete, data: { files } }]]);
-      expect(mocks.user.update).toHaveBeenCalledWith(
+  }
+  describe('profile image deletion and download', suiteBlock_17);
+  function suiteBlock_17() {
+    it('throws BadRequestException when deleting a missing profile image', specCase_18);
+    async function specCase_18() {
+      deps.user.get.mockResolvedValue(userStub.admin);
+      await expect(service.deleteProfileImage(authStub.admin)).rejects.toBeInstanceOf(BadRequestException);
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).not.toHaveBeenCalled();
+    }
+    it('clears profile image fields and queues FileDelete when present', specCase_19);
+    async function specCase_19() {
+      const account = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
+      deps.user.get.mockResolvedValue(account);
+      await service.deleteProfileImage(authStub.admin);
+      expect(deps.job.queue.mock.calls).toEqual([
+        [{ name: JobName.FileDelete, data: { files: [account.profileImagePath] } }],
+      ]);
+      expect(deps.user.update).toHaveBeenCalledWith(
         authStub.admin.user.id,
         expect.objectContaining({ profileImagePath: '', profileImageAssetId: null }),
       );
-    });
-  });
+    }
+    it('throws NotFoundException when fetching a profile image for a missing user', specCase_20);
+    async function specCase_20() {
+      deps.user.get.mockResolvedValue(undefined);
+      await expect(service.getProfileImage(userStub.admin.id)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.user.get).toHaveBeenCalledWith(userStub.admin.id, {});
+    }
+    it('throws NotFoundException when the user has no profile picture configured', specCase_21);
+    async function specCase_21() {
+      deps.user.get.mockResolvedValue(userStub.admin);
+      await expect(service.getProfileImage(userStub.admin.id)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.user.get).toHaveBeenCalledWith(userStub.admin.id, {});
+    }
 
-  describe('getUserProfileImage', () => {
-    it('should throw an error if the user does not exist', async () => {
-      mocks.user.get.mockResolvedValue(void 0);
+    it.each([
+      { path: '/path/to/profile.jpg', contentType: 'image/jpeg' },
+      { path: '/path/to/profile.webp', contentType: 'image/webp' },
+    ])('serves $path with matching contentType $contentType', async ({ path, contentType }) => {
+      const account = UserFactory.create({ profileImagePath: path });
+      deps.user.get.mockResolvedValue(account);
 
-      await expect(sut.getProfileImage(userStub.admin.id)).rejects.toBeInstanceOf(NotFoundException);
-
-      expect(mocks.user.get).toHaveBeenCalledWith(userStub.admin.id, {});
-    });
-
-    it('should throw an error if the user does not have a picture', async () => {
-      mocks.user.get.mockResolvedValue(userStub.admin);
-
-      await expect(sut.getProfileImage(userStub.admin.id)).rejects.toBeInstanceOf(NotFoundException);
-
-      expect(mocks.user.get).toHaveBeenCalledWith(userStub.admin.id, {});
-    });
-
-    it('should return the profile picture', async () => {
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
-      mocks.user.get.mockResolvedValue(user);
-
-      await expect(sut.getProfileImage(user.id)).resolves.toEqual(
-        new FileDownloadResponse({
-          path: '/path/to/profile.jpg',
-          contentType: 'image/jpeg',
-          cacheControl: CacheControl.None,
-        }),
-      );
-
-      expect(mocks.user.get).toHaveBeenCalledWith(user.id, {});
+      const response = await service.getProfileImage(account.id);
+      expect(response).toEqual(new FileDownloadResponse({ path, contentType, cacheControl: CacheControl.None }));
+      expect(deps.user.get).toHaveBeenCalledWith(account.id, {});
     });
 
-    it('never serves a picture copied from a photo that became Locked (FL-53)', async () => {
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
-      mocks.user.get.mockResolvedValue(user);
-      mocks.user.hasLockedProfileImageSource.mockResolvedValue(true);
-
-      await expect(sut.getProfileImage(user.id)).rejects.toBeInstanceOf(NotFoundException);
-
-      expect(mocks.user.hasLockedProfileImageSource).toHaveBeenCalledWith(user.id);
-    });
-
-    it('should return the profile picture with the content-type matching the stored file', async () => {
-      const user = UserFactory.create({ profileImagePath: '/path/to/profile.webp' });
-      mocks.user.get.mockResolvedValue(user);
-
-      await expect(sut.getProfileImage(user.id)).resolves.toEqual(
-        new FileDownloadResponse({
-          path: '/path/to/profile.webp',
-          contentType: 'image/webp',
-          cacheControl: CacheControl.None,
-        }),
-      );
-    });
-  });
-
-  describe('handleQueueUserDelete', () => {
-    it('should skip users not ready for deletion', async () => {
-      mocks.user.getDeletedAfter.mockResolvedValue([]);
-
-      await sut.handleUserDeleteCheck();
-
-      expect(mocks.user.getDeletedAfter).toHaveBeenCalled();
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([]);
-    });
-
-    it('should queue user ready for deletion', async () => {
-      const user = UserFactory.create();
-      mocks.user.getDeletedAfter.mockResolvedValue([{ id: user.id }]);
-
-      await sut.handleUserDeleteCheck();
-
-      expect(mocks.user.getDeletedAfter).toHaveBeenCalled();
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.UserDelete, data: { id: user.id } }]);
-    });
+    it('refuses serving a profile picture sourced from a Locked photo (FL-53)', specCase_22);
+    async function specCase_22() {
+      const account = UserFactory.create({ profileImagePath: '/path/to/profile.jpg' });
+      deps.user.get.mockResolvedValue(account);
+      deps.user.hasLockedProfileImageSource.mockResolvedValue(true);
+      await expect(service.getProfileImage(account.id)).rejects.toBeInstanceOf(NotFoundException);
+      expect(deps.user.hasLockedProfileImageSource).toHaveBeenCalledWith(account.id);
+    }
+  }
+  describe('scheduled user deletion sweep', suiteBlock_23);
+  function suiteBlock_23() {
+    it('queues an empty list when no soft-deleted users have passed the retention delay', specCase_24);
+    async function specCase_24() {
+      deps.user.getDeletedAfter.mockResolvedValue([]);
+      await service.handleUserDeleteCheck();
+      expect(deps.user.getDeletedAfter).toHaveBeenCalled();
+      expect(deps.job.queue).not.toHaveBeenCalled();
+      expect(deps.job.queueAll).toHaveBeenCalledWith([]);
+    }
+    it('queues UserDelete jobs for accounts past the deletion delay', specCase_25);
+    async function specCase_25() {
+      const dueAccount = UserFactory.create();
+      deps.user.getDeletedAfter.mockResolvedValue([{ id: dueAccount.id }]);
+      await service.handleUserDeleteCheck();
+      expect(deps.user.getDeletedAfter).toHaveBeenCalled();
+      expect(deps.job.queueAll).toHaveBeenCalledWith([{ name: JobName.UserDelete, data: { id: dueAccount.id } }]);
+    }
 
     it('sweeps fork rows of removed accounts, and warns while the fork schema is not writable (FL-71)', async () => {
       mocks.user.getDeletedAfter.mockResolvedValue([]);
@@ -901,25 +852,22 @@ describe(UserService.name, () => {
       await sut.handleUserDeleteCheck();
       expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('not swept'));
     });
-  });
-
-  describe('handleUserDelete', () => {
+  }
+  describe('permanent user deletion handler', suiteBlock_26);
+  function suiteBlock_26() {
     beforeEach(() => {
       mocks.albumUser.forgetRecipient.mockResolvedValue();
       mocks.user.deletePreferenceHistory.mockResolvedValue(true);
     });
 
-    it('should skip users not ready for deletion', async () => {
-      const user = { id: 'user-1', deletedAt: makeDeletedAt(5) } as UserAdmin;
-
-      mocks.user.get.mockResolvedValue(user);
-
-      await expect(sut.handleUserDelete({ id: user.id })).resolves.toBe(JobStatus.Skipped);
-
-      expect(mocks.storage.unlinkDir).not.toHaveBeenCalled();
-      expect(mocks.user.delete).not.toHaveBeenCalled();
-    });
-
+    it('skips accounts still within the deletion grace window', specCase_27);
+    async function specCase_27() {
+      const recentAccount = { id: 'user-1', deletedAt: makeDeletedAt(5) } as UserAdmin;
+      deps.user.get.mockResolvedValue(recentAccount);
+      await expect(service.handleUserDelete({ id: recentAccount.id })).resolves.toBe(JobStatus.Skipped);
+      expect(deps.storage.unlinkDir).not.toHaveBeenCalled();
+      expect(deps.user.delete).not.toHaveBeenCalled();
+    }
     it('defers account deletion before files or assets when import cleanup still owns paths', async () => {
       const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
       mocks.user.get.mockResolvedValue(user);
@@ -930,46 +878,33 @@ describe(UserService.name, () => {
       expect(mocks.user.delete).not.toHaveBeenCalled();
     });
 
-    it('should delete the user and associated assets', async () => {
-      const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
-      const options = { force: true, recursive: true };
-
-      mocks.user.get.mockResolvedValue(user);
-
-      await sut.handleUserDelete({ id: user.id });
-
-      // FL-44: media folders are emptied file by file through the reference guard, never recursively
-      for (const folder of ['library', 'upload', 'thumbs', 'encoded-video', 'exports']) {
-        expect(mocks.storage.walkFiles).toHaveBeenCalledWith(expect.stringContaining(`/data/${folder}/deleted-user`));
-        expect(mocks.storage.removeEmptyDirs).toHaveBeenCalledWith(
-          expect.stringContaining(`/data/${folder}/deleted-user`),
-          true,
-        );
+    it('removes account rows before safely sweeping per-user media and profile folders', specCase_28);
+    async function specCase_28() {
+      const expiredAccount = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
+      mocks.user.get.mockResolvedValue(expiredAccount);
+      await sut.handleUserDelete({ id: expiredAccount.id });
+      for (const tree of ['library', 'upload', 'thumbs', 'encoded-video', 'exports']) {
+        const expectedSegment = `/data/${tree}/deleted-user`;
+        expect(mocks.storage.walkFiles).toHaveBeenCalledWith(expect.stringContaining(expectedSegment));
+        expect(mocks.storage.removeEmptyDirs).toHaveBeenCalledWith(expect.stringContaining(expectedSegment), true);
         expect(mocks.storage.unlinkDir).not.toHaveBeenCalledWith(
-          expect.stringContaining(`/data/${folder}/deleted-user`),
+          expect.stringContaining(expectedSegment),
           expect.anything(),
         );
       }
-      expect(mocks.storage.unlinkDir).toHaveBeenCalledWith(
-        expect.stringContaining('/data/profile/deleted-user'),
-        options,
-      );
-      expect(mocks.storage.unlinkDir).not.toHaveBeenCalledWith(
-        expect.stringContaining('/data/exports/deleted-user'),
-        expect.anything(),
-      );
-      expect(mocks.album.deleteAll).toHaveBeenCalledWith(user.id);
-      // FL-55: the account's recipient groups go, and it leaves everyone else's.
-      expect(mocks.albumUser.forgetRecipient).toHaveBeenCalledWith(user.id);
-      // FL-71 (CC-10): and its own preference history.
-      expect(mocks.user.deletePreferenceHistory).toHaveBeenCalledWith(user.id);
-      expect(mocks.asset.deleteAll).toHaveBeenCalledWith(user.id, expect.any(Function));
-      expect(mocks.user.delete).toHaveBeenCalledWith(user, true);
+      expect(mocks.storage.unlinkDir).toHaveBeenCalledWith(expect.stringContaining('/data/profile/deleted-user'), {
+        force: true,
+        recursive: true,
+      });
+      expect(mocks.album.deleteAll).toHaveBeenCalledWith(expiredAccount.id);
+      expect(mocks.albumUser.forgetRecipient).toHaveBeenCalledWith(expiredAccount.id);
+      expect(mocks.user.deletePreferenceHistory).toHaveBeenCalledWith(expiredAccount.id);
+      expect(mocks.asset.deleteAll).toHaveBeenCalledWith(expiredAccount.id, expect.any(Function));
+      expect(mocks.user.delete).toHaveBeenCalledWith(expiredAccount, true);
       expect(mocks.asset.deleteAll.mock.invocationCallOrder[0]).toBeLessThan(
         mocks.user.delete.mock.invocationCallOrder[0]!,
       );
-    });
-
+    }
     it('queues the iPhone companions it read before the assets went (FL-1036)', async () => {
       const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
       mocks.user.get.mockResolvedValue(user);
@@ -1045,16 +980,13 @@ describe(UserService.name, () => {
       }
     });
 
-    it('should delete the library path for a storage label', async () => {
-      const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10), storageLabel: 'admin' } as UserAdmin;
-
-      mocks.user.get.mockResolvedValue(user);
-
-      await sut.handleUserDelete({ id: user.id });
-
+    it('walks the storageLabel library directory when one is configured on the user', specCase_29);
+    async function specCase_29() {
+      const labeledAccount = { id: 'deleted-user', deletedAt: makeDeletedAt(10), storageLabel: 'admin' } as UserAdmin;
+      mocks.user.get.mockResolvedValue(labeledAccount);
+      await sut.handleUserDelete({ id: labeledAccount.id });
       expect(mocks.storage.walkFiles).toHaveBeenCalledWith(expect.stringContaining('data/library/admin'));
-    });
-
+    }
     it('keeps files another account still references and deletes the rest (FL-44)', async () => {
       const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
       mocks.user.get.mockResolvedValue(user);
@@ -1177,8 +1109,7 @@ describe(UserService.name, () => {
       expect(mocks.asset.deleteAll).not.toHaveBeenCalled();
       expect(mocks.user.delete).not.toHaveBeenCalled();
     });
-  });
-
+  }
   describe('updateMyPreferences (FL-77 admin casting permission)', () => {
     const castTurnedOff = [
       { key: UserMetadataKey.Preferences, value: { cast: { gCastEnabled: true, adminDisabled: true } } },
@@ -1362,12 +1293,13 @@ describe(UserService.name, () => {
     });
   });
 
-  describe('handleUserSyncUsage', () => {
-    it('should sync usage', async () => {
-      await sut.handleUserSyncUsage();
-
-      expect(mocks.user.syncUsage).toHaveBeenCalledTimes(1);
-    });
+  describe('usage synchronization job', suiteBlock_30);
+  function suiteBlock_30() {
+    it('invokes repository syncUsage when develop usage sync does not claim it', specCase_31);
+    async function specCase_31() {
+      await service.handleUserSyncUsage();
+      expect(deps.user.syncUsage).toHaveBeenCalledTimes(1);
+    }
 
     it('recounts with develop artifacts where the fork schema can be used, and the photos alone elsewhere (FL-304)', async () => {
       mocks.assetDevelop.syncUsage.mockResolvedValue(true);
@@ -1379,7 +1311,7 @@ describe(UserService.name, () => {
       await sut.handleUserSyncUsage();
       expect(mocks.user.syncUsage).toHaveBeenCalledExactlyOnceWith(undefined);
     });
-  });
+  }
 
   describe('preference history (FL-71 CC-10)', () => {
     beforeEach(() => {
@@ -1520,4 +1452,4 @@ describe(UserService.name, () => {
       expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Preference history not recorded'));
     });
   });
-});
+}

@@ -1,23 +1,17 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { TrashBookmarkFilter, TrashItemSort, UtilityActivityAction, UtilityActivityTool } from 'src/dtos/trash.dto.js';
 import { AssetStatus, AssetType, JobName, JobStatus } from 'src/enum.js';
-import { TrashService } from 'src/services/trash.service.js';
+import { TrashService as TrashSvc } from 'src/services/trash.service.js';
 import {
   TrashReviewAction,
   type TrashReviewRow,
   type TrashScopeRow,
   trashReviewToken,
 } from 'src/utils/trash-review.js';
-import { authStub } from 'test/fixtures/auth.stub.js';
+import * as authFixtureModule from 'test/fixtures/auth.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
-async function* makeAssetIdStream(count: number): AsyncIterableIterator<{ id: string }> {
-  for (let i = 0; i < count; i++) {
-    await Promise.resolve();
-    yield { id: `asset-${i + 1}` };
-  }
-}
-
+const { authStub } = authFixtureModule;
 const trashedAt = new Date('2026-09-20T10:00:00.000Z');
 
 const scopeRow = (id: string, overrides: Partial<TrashScopeRow> = {}): TrashScopeRow => ({
@@ -37,19 +31,20 @@ const reviewRow = (id: string, overrides: Partial<TrashReviewRow> = {}): TrashRe
   ...overrides,
 });
 
-describe(TrashService.name, () => {
-  let sut: TrashService;
-  let mocks: ServiceMocks;
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(TrashService));
+describe('TrashService', registerTrashServiceSpecs);
+function registerTrashServiceSpecs() {
+  let sut: TrashSvc, mocks: ServiceMocks;
+  const initHarness = () => {
+    const harness = newTestService(TrashSvc);
+    sut = harness.sut;
+    mocks = harness.mocks;
     mocks.trash.getBookmarkSummary.mockResolvedValue({ count: 0, oldestDeletedAt: null });
-  });
-
+  };
+  beforeEach(initHarness);
+  it('constructs the service instance', specCase_1);
+  function specCase_1() {
+    expect(sut).toBeDefined();
+  }
   /** Apply the service's verify callback to `rows`, as the repository does inside its transaction. */
   const applyAgainst = (rows: TrashScopeRow[]) =>
     mocks.trash.applyReviewed.mockImplementation((_userId, _action, _ids, _options, verify) =>
@@ -112,20 +107,8 @@ describe(TrashService.name, () => {
     expect(mocks.trash.getItems).not.toHaveBeenCalled();
   });
 
-  describe('restoreAssets', () => {
-    it('should require asset restore access for all ids', async () => {
-      await expect(
-        sut.restoreAssets(authStub.user1, {
-          ids: ['asset-1'],
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it('should handle an empty list', async () => {
-      await expect(sut.restoreAssets(authStub.user1, { ids: [] })).resolves.toEqual({ count: 0 });
-      expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
-    });
-
+  describe('restoring sequenced assets', suiteBlock_2);
+  function suiteBlock_2() {
     it('C2 awaits durable wake and suppresses broad restore only for the committed sequenced IDs', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['sequenced', 'ordinary']));
       mocks.trash.restoreAll.mockImplementation((_ids, _auth, capture) => {
@@ -140,86 +123,7 @@ describe(TrashService.name, () => {
         userId: authStub.user1.user.id,
       });
     });
-
-    it('should restore a batch of assets', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
-      mocks.trash.restoreAll.mockResolvedValue(['asset1', 'asset2']);
-
-      await expect(sut.restoreAssets(authStub.user1, { ids: ['asset1', 'asset2'] })).resolves.toEqual({ count: 2 });
-
-      expect(mocks.trash.restoreAll).toHaveBeenCalledWith(['asset1', 'asset2'], authStub.user1, expect.any(Function));
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetRestoreAll', {
-        assetIds: ['asset1', 'asset2'],
-        userId: 'user-id',
-      });
-      expect(mocks.job.queue.mock.calls).toEqual([]);
-    });
-
-    it('should report only the items that were still in the trash (stale restore)', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
-      mocks.trash.restoreAll.mockResolvedValue(['asset2']);
-
-      await expect(sut.restoreAssets(authStub.user1, { ids: ['asset1', 'asset2'] })).resolves.toEqual({ count: 1 });
-
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetRestoreAll', { assetIds: ['asset2'], userId: 'user-id' });
-    });
-
-    it('should not announce a restore that changed nothing', async () => {
-      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1']));
-      mocks.trash.restoreAll.mockResolvedValue([]);
-
-      await expect(sut.restoreAssets(authStub.user1, { ids: ['asset1'] })).resolves.toEqual({ count: 0 });
-
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('restore', () => {
-    it('should handle an empty trash', async () => {
-      mocks.trash.applyReviewed.mockResolvedValue([]);
-      await expect(sut.restore(authStub.user1)).resolves.toEqual({ count: 0 });
-      expect(mocks.trash.applyReviewed).toHaveBeenCalledWith(
-        'user-id',
-        TrashReviewAction.RestoreAll,
-        undefined,
-        { privacy: {} },
-        expect.any(Function),
-        authStub.user1,
-        expect.any(Function),
-      );
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-    });
-
-    it('should restore', async () => {
-      mocks.trash.applyReviewed.mockResolvedValue(['asset-1']);
-      await expect(sut.restore(authStub.user1)).resolves.toEqual({ count: 1 });
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetRestoreAll', { assetIds: ['asset-1'], userId: 'user-id' });
-    });
-  });
-
-  describe('empty', () => {
-    it('should handle an empty trash', async () => {
-      mocks.trash.applyReviewed.mockResolvedValue([]);
-      await expect(sut.empty(authStub.user1)).resolves.toEqual({ count: 0 });
-      expect(mocks.event.emit).not.toHaveBeenCalled();
-      expect(mocks.job.queue).not.toHaveBeenCalled();
-    });
-
-    it('should empty the trash', async () => {
-      mocks.trash.applyReviewed.mockResolvedValue(['asset-1']);
-      await expect(sut.empty(authStub.user1)).resolves.toEqual({ count: 1 });
-      expect(mocks.trash.applyReviewed).toHaveBeenCalledWith(
-        'user-id',
-        TrashReviewAction.Empty,
-        undefined,
-        { privacy: {} },
-        expect.any(Function),
-      );
-      // the empty-trash job is queued by the AssetDeleteAll listener
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetDeleteAll', { assetIds: ['asset-1'], userId: 'user-id' });
-    });
-  });
-
+  }
   describe('Locked media (FL-34)', () => {
     it('should restore and empty Locked media in the trash only from an elevated session', async () => {
       const elevated = authStub.adminWithElevatedPermission;
@@ -742,23 +646,126 @@ describe(TrashService.name, () => {
     });
   });
 
-  describe('onAssetsDelete', () => {
-    it('should queue the empty trash job', async () => {
-      await expect(sut.onAssetsDelete()).resolves.toBeUndefined();
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.AssetEmptyTrash, data: {} });
-    });
-  });
+  describe('restoring and emptying trashed assets', () =>
+    registerTrashMutationSpecs(() => ({ service: sut, deps: mocks })));
+  describe('background trash deletion jobs', () => registerTrashJobSpecs(() => ({ service: sut, deps: mocks })));
+}
+function registerTrashMutationSpecs(getCtx: () => { service: TrashSvc; deps: ServiceMocks }) {
+  it('rejects batch restore when owner access is missing', specCase_3);
+  async function specCase_3() {
+    const { service } = getCtx();
+    await expect(service.restoreAssets(authStub.user1, { ids: ['asset-1'] })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  }
+  it('returns count zero without checking ownership for an empty id list', specCase_4);
+  async function specCase_4() {
+    const { service, deps } = getCtx();
+    const res = await service.restoreAssets(authStub.user1, { ids: [] });
+    expect(res).toEqual({ count: 0 });
+    expect(deps.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
+  }
+  it('restores authorized ids and broadcasts AssetRestoreAll without queuing extra jobs', specCase_2);
+  async function specCase_2() {
+    const { service, deps } = getCtx();
+    const targetIds = ['asset1', 'asset2'];
+    deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set(targetIds));
+    deps.trash.restoreAll.mockResolvedValue(targetIds);
 
-  describe('handleQueueEmptyTrash', () => {
-    it('should queue asset delete jobs', async () => {
-      mocks.trash.getDeletedIds.mockReturnValue(makeAssetIdStream(1));
-      await expect(sut.handleEmptyTrash()).resolves.toEqual(JobStatus.Success);
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        {
-          name: JobName.AssetDelete,
-          data: { id: 'asset-1', deleteOnDisk: true },
-        },
-      ]);
-    });
-  });
-});
+    const res = await service.restoreAssets(authStub.user1, { ids: targetIds });
+    expect(res).toEqual({ count: 2 });
+    expect(deps.trash.restoreAll).toHaveBeenCalledWith(targetIds, authStub.user1, expect.any(Function));
+    expect(deps.event.emit).toHaveBeenCalledWith('AssetRestoreAll', { assetIds: targetIds, userId: 'user-id' });
+    expect(deps.job.queue).not.toHaveBeenCalled();
+  }
+  it('reports only assets still present in trash during stale batch restores', specCase_5);
+  async function specCase_5() {
+    const { service, deps } = getCtx();
+    deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1', 'asset2']));
+    deps.trash.restoreAll.mockResolvedValue(['asset2']);
+    const res = await service.restoreAssets(authStub.user1, { ids: ['asset1', 'asset2'] });
+    expect(res).toEqual({ count: 1 });
+    expect(deps.event.emit).toHaveBeenCalledWith('AssetRestoreAll', { assetIds: ['asset2'], userId: 'user-id' });
+  }
+  it('omits AssetRestoreAll when no requested ids were restored', specCase_6);
+  async function specCase_6() {
+    const { service, deps } = getCtx();
+    deps.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset1']));
+    deps.trash.restoreAll.mockResolvedValue([]);
+    const res = await service.restoreAssets(authStub.user1, { ids: ['asset1'] });
+    expect(res).toEqual({ count: 0 });
+    expect(deps.event.emit).not.toHaveBeenCalled();
+  }
+  it('returns zero without emitting when restoring an empty trash', specCase_7);
+  async function specCase_7() {
+    const { service, deps } = getCtx();
+    deps.trash.applyReviewed.mockResolvedValue([]);
+    const res = await service.restore(authStub.user1);
+    expect(res).toEqual({ count: 0 });
+    expect(deps.trash.applyReviewed).toHaveBeenCalledWith(
+      'user-id',
+      TrashReviewAction.RestoreAll,
+      undefined,
+      { privacy: {} },
+      expect.any(Function),
+      authStub.user1,
+      expect.any(Function),
+    );
+    expect(deps.event.emit).not.toHaveBeenCalled();
+  }
+  it('restores all trashed items and emits AssetRestoreAll', specCase_8);
+  async function specCase_8() {
+    const { service, deps } = getCtx();
+    deps.trash.applyReviewed.mockResolvedValue(['asset-1']);
+    const res = await service.restore(authStub.user1);
+    expect(res).toEqual({ count: 1 });
+    expect(deps.event.emit).toHaveBeenCalledWith('AssetRestoreAll', { assetIds: ['asset-1'], userId: 'user-id' });
+  }
+  it('returns zero without side effects when emptying an already-empty trash', specCase_9);
+  async function specCase_9() {
+    const { service, deps } = getCtx();
+    deps.trash.applyReviewed.mockResolvedValue([]);
+    const res = await service.empty(authStub.user1);
+    expect(res).toEqual({ count: 0 });
+    expect(deps.event.emit).not.toHaveBeenCalled();
+    expect(deps.job.queue).not.toHaveBeenCalled();
+  }
+  it('empties trash via applyReviewed and emits AssetDeleteAll', specCase_10);
+  async function specCase_10() {
+    const { service, deps } = getCtx();
+    deps.trash.applyReviewed.mockResolvedValue(['asset-1']);
+    const res = await service.empty(authStub.user1);
+    expect(res).toEqual({ count: 1 });
+    expect(deps.trash.applyReviewed).toHaveBeenCalledWith(
+      'user-id',
+      TrashReviewAction.Empty,
+      undefined,
+      { privacy: {} },
+      expect.any(Function),
+    );
+    expect(deps.event.emit).toHaveBeenCalledWith('AssetDeleteAll', { assetIds: ['asset-1'], userId: 'user-id' });
+  }
+}
+function registerTrashJobSpecs(getCtx: () => { service: TrashSvc; deps: ServiceMocks }) {
+  it('queues AssetEmptyTrash when onAssetsDelete fires', specCase_11);
+  async function specCase_11() {
+    const { service, deps } = getCtx();
+    await expect(service.onAssetsDelete()).resolves.toBeUndefined();
+    expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.AssetEmptyTrash, data: {} });
+  }
+  it('streams deleted asset ids and queues AssetDelete jobs with deleteOnDisk', specCase_12);
+  async function specCase_12() {
+    const { service, deps } = getCtx();
+    deps.trash.getDeletedIds.mockReturnValue(streamAssetIds(1));
+    await expect(service.handleEmptyTrash()).resolves.toEqual(JobStatus.Success);
+    expect(deps.job.queueAll).toHaveBeenCalledWith([
+      { name: JobName.AssetDelete, data: { id: 'asset-1', deleteOnDisk: true } },
+    ]);
+  }
+}
+async function* streamAssetIds(total: number): AsyncIterableIterator<{ id: string }> {
+  for (let idx = 1; idx <= total; idx += 1) {
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    yield { id: `asset-${idx}` };
+  }
+}

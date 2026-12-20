@@ -5,37 +5,57 @@ import { errorDto } from 'test/medium/responses.js';
 import { factory } from 'test/small.factory.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
 
-describe(StackController.name, () => {
-  let ctx: ControllerContext;
-  const service = mockBaseService(StackService);
+function createStackHarness() {
+  const stackService = mockBaseService(StackService);
+  let context: ControllerContext;
+
+  const init = async () => {
+    context = await controllerSetup(StackController, [{ provide: StackService, useValue: stackService }]);
+  };
+
+  const dispose = () => context.close();
+  const reset = () => {
+    stackService.resetAllMocks();
+    context.reset();
+  };
+  const client = () => request(context.getHttpServer());
+
+  return { client, dispose, init, reset, stackService };
+}
+
+describe('StackController', () => {
+  const harness = createStackHarness();
 
   beforeAll(async () => {
-    ctx = await controllerSetup(StackController, [{ provide: StackService, useValue: service }]);
-    return () => ctx.close();
+    await harness.init();
+    return () => harness.dispose();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
-    ctx.reset();
+    harness.reset();
   });
 
   describe('POST /stacks', () => {
-    it('should require at least two assets', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
+    it('rejects stack creation payloads with fewer than two asset IDs', async () => {
+      const response = await harness
+        .client()
         .post('/stacks')
         .send({ assetIds: [factory.uuid()] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
         errorDto.validationError([{ path: ['assetIds'], message: 'Too small: expected array to have >=2 items' }]),
       );
     });
 
-    it('should require a valid id', async () => {
-      const { status, body } = await request(ctx.getHttpServer())
+    it('rejects stack creation payloads with malformed asset UUIDs', async () => {
+      const response = await harness
+        .client()
         .post('/stacks')
         .send({ assetIds: ['invalid', 'invalid'] });
-      expect(status).toBe(400);
-      expect(body).toEqual(
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(
         errorDto.validationError([
           { path: ['assetIds', 0], message: 'Invalid UUID' },
           { path: ['assetIds', 1], message: 'Invalid UUID' },

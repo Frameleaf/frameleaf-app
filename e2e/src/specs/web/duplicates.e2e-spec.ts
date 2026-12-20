@@ -1,493 +1,432 @@
 import {
-  AdminConfigDto,
-  AssetMediaResponseDto,
+  type AdminConfigDto,
+  type AssetMediaResponseDto,
   AssetTypeEnum,
   DuplicateDecisionKind,
   DuplicateGroupKind,
   getDuplicateDecisions,
   getDuplicateReview,
-  LoginResponseDto,
+  type LoginResponseDto,
   updateAssets,
   updateConfig,
   VideoCodec,
 } from '@frameleaf/sdk';
-import { expect, Page } from '@playwright/test';
-import crypto from 'node:crypto';
+import { expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { app, asBearerAuth, baseUrl, utils } from 'src/utils.js';
 import { test } from 'src/web-test.js';
 
-const byId = (a: string[], b: string[]) => a[0].localeCompare(b[0]);
-const sorted = (ids: string[]) => ids.toSorted((a, b) => a.localeCompare(b));
+const IDENTICAL_TIMESTAMP = '2025-08-12T06:42:10.000Z';
 
-/** FL-558: capture times decide the lane. One instant reads as copies of one photo. */
-const SAME_INSTANT = '2025-08-12T06:42:10.000Z';
+const sortLex = (values: string[]) => values.toSorted((a, b) => a.localeCompare(b));
+const comparePairs = (left: string[], right: string[]) => left[0].localeCompare(right[0]);
+const captureTimeDto = (iso: string) => ({ fileCreatedAt: iso, fileModifiedAt: iso });
 
-/**
- * A test photo with its capture time set at upload. These PNGs carry no EXIF date, so the server reads
- * the file time; setting it afterwards would re-run metadata on the server and can dissolve the group.
- */
-const takenAt = (taken: string) => ({ fileCreatedAt: taken, fileModifiedAt: taken });
+const selectReviewLane = (page: Page, label: 'Same photo' | 'Look-alikes') =>
+  page.getByRole('tab', { name: new RegExp(`^${label}`) }).click();
 
-/** Opens a review lane by its tab: "Same photo" or "Look-alikes". */
-const openLane = (page: Page, lane: 'Same photo' | 'Look-alikes') =>
-  page.getByRole('tab', { name: new RegExp(`^${lane}`) }).click();
-
-/**
- * FL-144: Playwright's Linux arm64 Chromium has no H.264 decoder (the server's default transcode
- * target), so a plain H.264 upload never plays there even though it plays fine on amd64/macOS.
- * The server negotiates no per-client codec (`playbackVideo()` just serves whatever file already
- * exists), so scope a VP9 target/accepted-codec override to this one test only, restore the
- * previous config afterwards (the web project runs workers:1, so this is safe), and assert the
- * served file is genuinely the VP9 transcode rather than trusting playback success alone.
- */
-const withVp9TranscodeTarget = async (accessToken: string, run: () => Promise<void>) => {
-  const previous = await utils.getSystemConfig(accessToken);
-  const next: AdminConfigDto = {
-    ...previous,
-    ffmpeg: { ...previous.ffmpeg, targetVideoCodec: VideoCodec.Vp9, acceptedVideoCodecs: [VideoCodec.Vp9] },
+const runWithVp9Codec = async (token: string, action: () => Promise<void>) => {
+  const originalCfg = await utils.getSystemConfig(token);
+  const vp9Cfg: AdminConfigDto = {
+    ...originalCfg,
+    ffmpeg: { ...originalCfg.ffmpeg, targetVideoCodec: VideoCodec.Vp9, acceptedVideoCodecs: [VideoCodec.Vp9] },
   };
-  await updateConfig({ adminConfigDto: next }, { headers: asBearerAuth(accessToken) });
-  const applied = await utils.getSystemConfig(accessToken);
-  expect(applied.ffmpeg.targetVideoCodec).toBe(VideoCodec.Vp9);
+  await updateConfig({ adminConfigDto: vp9Cfg }, { headers: asBearerAuth(token) });
+  expect((await utils.getSystemConfig(token)).ffmpeg.targetVideoCodec).toBe(VideoCodec.Vp9);
+
   try {
-    await run();
+    await action();
   } finally {
-    await updateConfig({ adminConfigDto: previous }, { headers: asBearerAuth(accessToken) });
+    await updateConfig({ adminConfigDto: originalCfg }, { headers: asBearerAuth(token) });
   }
 };
 
-/** Fetches the bytes the browser would actually be served and confirms they carry the VP9 sample
- *  entry (`vp09`), not an H.264 one (`avc1`/`avc3`) — proof the transcode config took effect,
- *  independent of whether this host's own browser can decode it. */
-const expectVp9Playback = async (page: Page, assetId: string) => {
-  const cookies = await page.context().cookies(baseUrl);
-  const response = await page.request.get(`${app}/assets/${assetId}/video/playback`, {
-    headers: { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; ') },
+const verifyVp9Stream = async (page: Page, assetId: string) => {
+  const jar = await page.context().cookies(baseUrl);
+  const res = await page.request.get(`${app}/assets/${assetId}/video/playback`, {
+    headers: { Cookie: jar.map((entry) => `${entry.name}=${entry.value}`).join('; ') },
   });
-  expect(response.ok()).toBe(true);
-  const body = await response.body();
-  expect(body.includes(Buffer.from('vp09'))).toBe(true);
-  expect(body.includes(Buffer.from('avc1'))).toBe(false);
-  expect(body.includes(Buffer.from('avc3'))).toBe(false);
+  expect(res.ok()).toBe(true);
+  const payload = await res.body();
+  expect(payload.includes(Buffer.from('vp09'))).toBe(true);
+  expect(payload.includes(Buffer.from('avc1'))).toBe(false);
+  expect(payload.includes(Buffer.from('avc3'))).toBe(false);
 };
 
-test.describe('Duplicate review', () => {
-  let admin: LoginResponseDto;
-  let firstAsset: AssetMediaResponseDto;
-  let secondAsset: AssetMediaResponseDto;
+test.describe('Duplicate review workflow', () => {
+  let owner: LoginResponseDto;
+  let itemA: AssetMediaResponseDto;
+  let itemB: AssetMediaResponseDto;
+
+  const listGroups = () => getDuplicateReview({}, { headers: asBearerAuth(owner.accessToken) });
+
+  const seedIdenticalPair = async (prefix?: string) => {
+    const [first, second] = await Promise.all([
+      utils.createAsset(owner.accessToken, {
+        ...captureTimeDto(IDENTICAL_TIMESTAMP),
+        ...(prefix ? { assetData: { filename: `${prefix}-1.png` } } : {}),
+      }),
+      utils.createAsset(owner.accessToken, {
+        ...captureTimeDto(IDENTICAL_TIMESTAMP),
+        ...(prefix ? { assetData: { filename: `${prefix}-2.png` } } : {}),
+      }),
+    ]);
+    const groupId = randomUUID();
+    await updateAssets(
+      { assetBulkUpdateDto: { ids: [first.id, second.id], duplicateId: groupId } },
+      { headers: asBearerAuth(owner.accessToken) },
+    );
+    return { first, second, groupId };
+  };
+
+  const fetchAppliedDecision = async (duplicateId: string) => {
+    const log = await getDuplicateDecisions({ headers: asBearerAuth(owner.accessToken) });
+    const found = log.recent.flatMap((batch) => batch.groups).find((entry) => entry.duplicateId === duplicateId);
+    return found?.applied ? { kind: found.decision, keepAssetIds: sortLex(found.keepAssetIds) } : null;
+  };
 
   test.beforeAll(async () => {
     utils.initSdk();
     await utils.resetDatabase();
-    admin = await utils.adminSetup();
+    owner = await utils.adminSetup();
   });
 
   test.beforeEach(async ({ context }) => {
-    await utils.setAuthCookies(context, admin.accessToken);
+    await utils.setAuthCookies(context, owner.accessToken);
   });
 
-  const createDefaultGroup = async () => {
-    [firstAsset, secondAsset] = await Promise.all([
-      utils.createAsset(admin.accessToken, takenAt(SAME_INSTANT)),
-      utils.createAsset(admin.accessToken, takenAt(SAME_INSTANT)),
-    ]);
+  test('opens a duplicate in the viewer and steps between copies via arrow keys', async ({ page }) => {
+    const seeded = await seedIdenticalPair();
+    itemA = seeded.first;
+    itemB = seeded.second;
 
-    await updateAssets(
-      {
-        assetBulkUpdateDto: {
-          ids: [firstAsset.id, secondAsset.id],
-          duplicateId: crypto.randomUUID(),
-        },
-      },
-      { headers: asBearerAuth(admin.accessToken) },
-    );
-  };
-
-  const reviewGroups = () => getDuplicateReview({}, { headers: asBearerAuth(admin.accessToken) });
-
-  /** The applied decision of one group, as the server recorded it, or null while it runs. */
-  const appliedDecision = async (duplicateId: string) => {
-    const history = await getDuplicateDecisions({ headers: asBearerAuth(admin.accessToken) });
-    const decision = history.recent.flatMap((batch) => batch.groups).find((group) => group.duplicateId === duplicateId);
-    return decision?.applied ? { kind: decision.decision, keepAssetIds: sorted(decision.keepAssetIds) } : null;
-  };
-
-  test('opens a copy in the viewer and steps through its group with the arrow keys', async ({ page }) => {
-    await createDefaultGroup();
     await page.goto('/utilities/duplicates');
     await page
       .getByRole('button', { name: /^Open / })
       .first()
       .click();
-    const viewer = page.locator('#immich-asset-viewer');
-    await viewer.waitFor();
 
-    // The review lives in Settings -> Utilities (UtilitiesManager.jsx), so the viewer opens over it
-    // without an asset URL of its own; it names the item it shows.
-    const getViewedAssetId = async () => (await viewer.getAttribute('data-asset-id')) ?? '';
-    const initialAssetId = await getViewedAssetId();
-    expect([firstAsset.id, secondAsset.id]).toContain(initialAssetId);
+    const viewer = page.locator('#frameleaf-asset-viewer');
+    await viewer.waitFor();
+    const readActiveId = async () => (await viewer.getAttribute('data-asset-id')) ?? '';
+
+    const startId = await readActiveId();
+    expect([itemA.id, itemB.id]).toContain(startId);
 
     await page.keyboard.press('ArrowRight');
-    await expect.poll(getViewedAssetId).not.toBe(initialAssetId);
+    await expect.poll(readActiveId).not.toBe(startId);
 
     await page.keyboard.press('ArrowLeft');
-    await expect.poll(getViewedAssetId).toBe(initialAssetId);
+    await expect.poll(readActiveId).toBe(startId);
   });
 
-  test('keeps every copy with one key, without a confirmation, and undoes it after a reload', async ({ page }) => {
-    await createDefaultGroup();
-    const initialGroups = await reviewGroups();
-    const before = initialGroups.length;
-    await page.goto('/utilities/duplicates');
-    const review = page.getByTestId('frameleaf-duplicate-review');
-    await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
+  test('keeps all copies with key A without confirmation and supports Undo after reload', async ({ page }) => {
+    await seedIdenticalPair();
+    const initialCount = (await listGroups()).length;
 
-    // A: keep all. No dialog; the decision runs as a durable job and the group leaves the review.
+    await page.goto('/utilities/duplicates');
+    const workspace = page.getByTestId('frameleaf-duplicate-review');
+    await expect(workspace.getByRole('heading', { level: 2 })).toBeVisible();
+
     await page.keyboard.press('a');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect
-      .poll(
-        async () => {
-          const groups = await reviewGroups();
-          return groups.length;
-        },
-        { timeout: 30_000 },
-      )
-      .toBe(before - 1);
+    await expect.poll(async () => (await listGroups()).length, { timeout: 30_000 }).toBe(initialCount - 1);
 
-    // the undo survives a reload: the server keeps the decision history
     await page.reload();
-    const undo = page.getByRole('button', { name: /^Undo/ }).first();
-    await expect(undo).toBeEnabled();
-    await undo.click();
-    await expect
-      .poll(
-        async () => {
-          const groups = await reviewGroups();
-          return groups.length;
-        },
-        { timeout: 30_000 },
-      )
-      .toBe(before);
+    const undoBtn = page.getByRole('button', { name: /^Undo/ }).first();
+    await expect(undoBtn).toBeEnabled();
+    await undoBtn.click();
+    await expect.poll(async () => (await listGroups()).length, { timeout: 30_000 }).toBe(initialCount);
   });
 
-  test('keeps two look-alikes from a contact sheet with keyboard shortcuts', async ({ page }) => {
-    // retakes minutes apart: a look-alike group, reviewed on a contact sheet
-    const retakes = await Promise.all(
-      ['06:40', '06:43', '06:46'].map((time) =>
-        utils.createAsset(admin.accessToken, takenAt(`2025-08-12T${time}:10.000Z`)),
+  test('picks two keepers on the Look-alikes contact sheet using shortcuts and undoes after reload', async ({
+    page,
+  }) => {
+    const shots = await Promise.all(
+      ['06:40', '06:43', '06:46'].map((hhmm) =>
+        utils.createAsset(owner.accessToken, captureTimeDto(`2025-08-12T${hhmm}:10.000Z`)),
       ),
     );
-    const duplicateId = crypto.randomUUID();
+    const groupId = randomUUID();
     await updateAssets(
-      { assetBulkUpdateDto: { ids: retakes.map((asset) => asset.id), duplicateId } },
-      { headers: asBearerAuth(admin.accessToken) },
+      { assetBulkUpdateDto: { ids: shots.map((item) => item.id), duplicateId: groupId } },
+      { headers: asBearerAuth(owner.accessToken) },
     );
 
-    const updatedGroups = await reviewGroups();
-    const group = updatedGroups.find((group) => group.duplicateId === duplicateId);
+    const group = (await listGroups()).find((candidate) => candidate.duplicateId === groupId);
     if (!group || group.assets.length !== 3 || !group.lookAlike) {
       throw new Error('Expected a three-photo look-alike group');
     }
 
     await page.goto('/utilities/duplicates');
-    const review = page.getByTestId('frameleaf-duplicate-review');
-    await openLane(page, 'Look-alikes');
-    await review.locator('input[type="search"]').fill(duplicateId);
-    await review.getByRole('heading', { level: 2 }).focus();
+    const workspace = page.getByTestId('frameleaf-duplicate-review');
+    await selectReviewLane(page, 'Look-alikes');
+    await workspace.locator('input[type="search"]').fill(groupId);
+    await workspace.getByRole('heading', { level: 2 }).focus();
+
     await page.keyboard.press('1');
     await page.keyboard.press('2');
 
-    const sheet = review.getByRole('group', { name: 'Group contact sheet' });
-    await expect(sheet.getByRole('button', { name: 'Keep frame 1' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(sheet.getByRole('button', { name: 'Keep frame 2' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(sheet.getByRole('button', { name: 'Keep frame 3' })).toHaveAttribute('aria-pressed', 'false');
-    // the photos as the page shows them, whatever order the server listed them in
-    const keepAssetIds = await Promise.all(
+    const contactSheet = workspace.getByRole('group', { name: 'Group contact sheet' });
+    await expect(contactSheet.getByRole('button', { name: 'Keep frame 1' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(contactSheet.getByRole('button', { name: 'Keep frame 2' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(contactSheet.getByRole('button', { name: 'Keep frame 3' })).toHaveAttribute('aria-pressed', 'false');
+
+    const chosenKeepers = await Promise.all(
       ['Keep frame 1', 'Keep frame 2'].map(
-        async (name) => (await sheet.getByRole('button', { name }).getAttribute('data-asset-id')) ?? '',
+        async (label) => (await contactSheet.getByRole('button', { name: label }).getAttribute('data-asset-id')) ?? '',
       ),
     );
     await page.keyboard.press('e');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await expect
-      .poll(() => appliedDecision(duplicateId), { timeout: 30_000 })
-      .toEqual({ kind: DuplicateDecisionKind.Keepers, keepAssetIds: sorted(keepAssetIds) });
+      .poll(() => fetchAppliedDecision(groupId), { timeout: 30_000 })
+      .toEqual({ kind: DuplicateDecisionKind.Keepers, keepAssetIds: sortLex(chosenKeepers) });
 
     await page.reload();
-    const undo = review.getByRole('button', { name: /^Undo/ }).first();
-    await expect(undo).toBeEnabled();
-    await undo.click();
+    const undoBtn = workspace.getByRole('button', { name: /^Undo/ }).first();
+    await expect(undoBtn).toBeEnabled();
+    await undoBtn.click();
+
     await expect
       .poll(
         async () => {
-          const groups = await reviewGroups();
-          return groups
-            .find((candidate) => candidate.duplicateId === duplicateId)
-            ?.assets.map((asset) => asset.id)
-            .toSorted((a, b) => a.localeCompare(b));
+          const restored = (await listGroups()).find((candidate) => candidate.duplicateId === groupId);
+          return restored ? sortLex(restored.assets.map((entry) => entry.id)) : undefined;
         },
         { timeout: 30_000 },
       )
-      .toEqual(group.assets.map((asset) => asset.id).toSorted((a, b) => a.localeCompare(b)));
+      .toEqual(sortLex(group.assets.map((entry) => entry.id)));
   });
 
-  test('keeps copies from the same-photo lane with Keep in the same place for every group (FL-558)', async ({
-    page,
-  }) => {
-    const seeded: string[] = [];
-    for (const name of ['triage-a', 'triage-b']) {
-      const [first, second] = await Promise.all([
-        utils.createAsset(admin.accessToken, { ...takenAt(SAME_INSTANT), assetData: { filename: `${name}-1.png` } }),
-        utils.createAsset(admin.accessToken, { ...takenAt(SAME_INSTANT), assetData: { filename: `${name}-2.png` } }),
-      ]);
-      const duplicateId = crypto.randomUUID();
-      await updateAssets(
-        { assetBulkUpdateDto: { ids: [first.id, second.id], duplicateId } },
-        { headers: asBearerAuth(admin.accessToken) },
-      );
-      seeded.push(duplicateId);
-    }
-    const all = await reviewGroups();
-    const groups = all.filter((group) => seeded.includes(group.duplicateId));
-    expect(groups.map((group) => group.kind)).toEqual([DuplicateGroupKind.Duplicates, DuplicateGroupKind.Duplicates]);
+  test('keeps the Keep button stationary across Same photo triage and accepts number + Enter', async ({ page }) => {
+    const pairA = await seedIdenticalPair('triage-a');
+    const pairB = await seedIdenticalPair('triage-b');
+    const seededIds: string[] = [pairA.groupId, pairB.groupId];
+
+    const matchedGroups = (await listGroups()).filter((entry) => seededIds.includes(entry.duplicateId));
+    expect(matchedGroups.map((entry) => entry.kind)).toEqual([
+      DuplicateGroupKind.Duplicates,
+      DuplicateGroupKind.Duplicates,
+    ]);
 
     await page.goto('/utilities/duplicates');
-    const review = page.getByTestId('frameleaf-duplicate-review');
-    await openLane(page, 'Same photo');
-    await review.locator('input[type="search"]').fill('triage-');
-    const heading = review.getByRole('heading', { level: 2 });
-    const keep = review.getByTestId('frameleaf-duplicate-keep');
-    // the copies as the page shows them, whatever order the server listed them in
-    const copyId = async (index: number) =>
-      (await review
+    const workspace = page.getByTestId('frameleaf-duplicate-review');
+    await selectReviewLane(page, 'Same photo');
+    await workspace.locator('input[type="search"]').fill('triage-');
+
+    const titleHeading = workspace.getByRole('heading', { level: 2 });
+    const keepBtn = workspace.getByTestId('frameleaf-duplicate-keep');
+    const displayedCopyId = async (idx: number) =>
+      (await workspace
         .locator('[data-testid="frameleaf-duplicate-compare"] [data-asset-id]')
-        .nth(index)
+        .nth(idx)
         .getAttribute('data-asset-id')) ?? '';
-    // wait for the search to narrow the review to a seeded group before reading it
-    const seededAssetIds = new Set(groups.flatMap((group) => group.assets.map((asset) => asset.id)));
-    await expect.poll(async () => seededAssetIds.has(await copyId(0)), { timeout: 30_000 }).toBe(true);
-    const headingText = await heading.textContent();
-    const firstTitle = headingText?.trim() ?? '';
-    const firstCopy = await copyId(0);
-    // test files carry no quality evidence, so choose the copy rather than rely on a suggestion
-    await review.getByRole('radio').first().click();
-    await expect(keep).toBeEnabled();
-    const before = await keep.boundingBox();
 
-    // one click keeps it, and the next group arrives with Keep under the pointer
-    await keep.click();
-    await expect(heading).not.toHaveText(firstTitle);
-    await expect(keep).toBeEnabled();
-    expect(await keep.boundingBox()).toEqual(before);
+    const knownAssetIds = new Set(matchedGroups.flatMap((entry) => entry.assets.map((a) => a.id)));
+    await expect.poll(async () => knownAssetIds.has(await displayedCopyId(0)), { timeout: 30_000 }).toBe(true);
 
-    const decided = groups.find((group) => group.assets.some((asset) => asset.id === firstCopy));
-    const next = groups.find((group) => group !== decided);
-    if (!decided || !next) {
+    const firstHeadingText = ((await titleHeading.textContent()) ?? '').trim();
+    const firstSelectedId = await displayedCopyId(0);
+    await workspace.getByRole('radio').first().click();
+    await expect(keepBtn).toBeEnabled();
+    const buttonBoxBefore = await keepBtn.boundingBox();
+
+    await keepBtn.click();
+    await expect(titleHeading).not.toHaveText(firstHeadingText);
+    await expect(keepBtn).toBeEnabled();
+    expect(await keepBtn.boundingBox()).toEqual(buttonBoxBefore);
+
+    const resolvedGroup = matchedGroups.find((entry) => entry.assets.some((a) => a.id === firstSelectedId));
+    const remainingGroup = matchedGroups.find((entry) => entry !== resolvedGroup);
+    if (!resolvedGroup || !remainingGroup) {
       throw new Error('Expected both seeded groups in the review');
     }
     await expect
-      .poll(() => appliedDecision(decided.duplicateId), { timeout: 30_000 })
-      .toEqual({ kind: DuplicateDecisionKind.Keepers, keepAssetIds: [firstCopy] });
+      .poll(() => fetchAppliedDecision(resolvedGroup.duplicateId), { timeout: 30_000 })
+      .toEqual({ kind: DuplicateDecisionKind.Keepers, keepAssetIds: [firstSelectedId] });
 
-    // another copy, by number, then Enter
-    const secondCopy = await copyId(1);
-    await heading.focus();
+    const secondSelectedId = await displayedCopyId(1);
+    await titleHeading.focus();
     await page.keyboard.press('2');
     await page.keyboard.press('Enter');
     await expect
-      .poll(() => appliedDecision(next.duplicateId), { timeout: 30_000 })
-      .toEqual({ kind: DuplicateDecisionKind.Keepers, keepAssetIds: [secondCopy] });
+      .poll(() => fetchAppliedDecision(remainingGroup.duplicateId), { timeout: 30_000 })
+      .toEqual({ kind: DuplicateDecisionKind.Keepers, keepAssetIds: [secondSelectedId] });
   });
 
-  test('plays two real duplicate videos side by side while keeping keyboard focus', async ({ page, assetReady }) => {
+  test('plays two VP9-transcoded duplicate videos in sync without losing button focus', async ({
+    assetReady,
+    page,
+  }) => {
     test.setTimeout(300_000);
-    await withVp9TranscodeTarget(admin.accessToken, async () => {
-      const [kayakBytes, forestBytes] = await Promise.all([
+    await runWithVp9Codec(owner.accessToken, async () => {
+      const [clipABytes, clipBBytes] = await Promise.all([
         readFile(new URL('../../fixtures/frameleaf-media/kayak-demo.mp4', import.meta.url)),
         readFile(new URL('../../fixtures/frameleaf-media/forest-demo.mp4', import.meta.url)),
       ]);
-      const [kayak, forest] = await Promise.all([
-        utils.createAsset(admin.accessToken, {
-          assetData: {
-            filename: 'duplicate-kayak.mp4',
-            bytes: kayakBytes,
-          },
-        }),
-        utils.createAsset(admin.accessToken, {
-          assetData: {
-            filename: 'duplicate-forest.mp4',
-            bytes: forestBytes,
-          },
-        }),
+      const [clipA, clipB] = await Promise.all([
+        utils.createAsset(owner.accessToken, { assetData: { filename: 'duplicate-kayak.mp4', bytes: clipABytes } }),
+        utils.createAsset(owner.accessToken, { assetData: { filename: 'duplicate-forest.mp4', bytes: clipBBytes } }),
       ]);
-      // Both clips share the existing 200s conversion budget and the enclosing test's cancellation.
-      const signal = AbortSignal.any([assetReady.signal, AbortSignal.timeout(200_000)]);
-      assetReady.onCleanup(() => utils.settlePendingWaits(signal));
-      await utils.waitForAssetReady(admin.accessToken, kayak.id, { video: true, timeout: 200_000, signal });
-      await utils.waitForAssetReady(admin.accessToken, forest.id, { video: true, timeout: 200_000, signal });
-      await expectVp9Playback(page, kayak.id);
-      await expectVp9Playback(page, forest.id);
 
-      const duplicateId = crypto.randomUUID();
+      const budgetSignal = AbortSignal.any([assetReady.signal, AbortSignal.timeout(200_000)]);
+      assetReady.onCleanup(() => utils.settlePendingWaits(budgetSignal));
+      await utils.waitForAssetReady(owner.accessToken, clipA.id, {
+        video: true,
+        timeout: 200_000,
+        signal: budgetSignal,
+      });
+      await utils.waitForAssetReady(owner.accessToken, clipB.id, {
+        video: true,
+        timeout: 200_000,
+        signal: budgetSignal,
+      });
+      await verifyVp9Stream(page, clipA.id);
+      await verifyVp9Stream(page, clipB.id);
+
+      const groupId = randomUUID();
       await updateAssets(
-        { assetBulkUpdateDto: { ids: [kayak.id, forest.id], duplicateId } },
-        { headers: asBearerAuth(admin.accessToken) },
+        { assetBulkUpdateDto: { ids: [clipA.id, clipB.id], duplicateId: groupId } },
+        { headers: asBearerAuth(owner.accessToken) },
       );
-      const groups = await reviewGroups();
-      const group = groups.find((candidate) => candidate.duplicateId === duplicateId);
-      expect(group?.assets.map((asset) => [asset.id, asset.type]).toSorted(byId)).toEqual(
+
+      const group = (await listGroups()).find((candidate) => candidate.duplicateId === groupId);
+      expect(group?.assets.map((entry) => [entry.id, entry.type]).toSorted(comparePairs)).toEqual(
         [
-          [kayak.id, AssetTypeEnum.Video],
-          [forest.id, AssetTypeEnum.Video],
-        ].toSorted(byId),
+          [clipA.id, AssetTypeEnum.Video],
+          [clipB.id, AssetTypeEnum.Video],
+        ].toSorted(comparePairs),
       );
 
       await page.goto('/utilities/duplicates');
-      const review = page.getByTestId('frameleaf-duplicate-review');
-      await review.locator('input[type="search"]').fill(duplicateId);
-      const videos = review.getByTestId('frameleaf-duplicate-compare').locator('video');
-      await expect(videos).toHaveCount(2);
+      const workspace = page.getByTestId('frameleaf-duplicate-review');
+      await workspace.locator('input[type="search"]').fill(groupId);
+
+      const players = workspace.getByTestId('frameleaf-duplicate-compare').locator('video');
+      await expect(players).toHaveCount(2);
       await expect
-        .poll(
-          () =>
-            videos.evaluateAll((elements) =>
-              elements.every((element) => (element as HTMLVideoElement).readyState >= 1),
-            ),
-          { timeout: 15_000 },
-        )
+        .poll(() => players.evaluateAll((nodes) => nodes.every((node) => (node as HTMLVideoElement).readyState >= 1)), {
+          timeout: 15_000,
+        })
         .toBe(true);
 
-      // Accessible name is the button's actual copy (frameleaf_duplicates_play_together in i18n),
-      // not the paraphrase this spec previously used — the mismatch made the locator never resolve.
-      const playTogether = review.getByRole('button', { name: 'Play both from the start' });
-      await playTogether.focus();
+      const syncPlayBtn = workspace.getByRole('button', { name: 'Play both from the start' });
+      await syncPlayBtn.focus();
       await page.keyboard.press('Enter');
+
       await expect
         .poll(
           () =>
-            videos.evaluateAll((elements) =>
-              elements.every((element) => {
-                const video = element as HTMLVideoElement;
+            players.evaluateAll((nodes) =>
+              nodes.every((node) => {
+                const video = node as HTMLVideoElement;
                 return !video.paused && video.currentTime > 0.25;
               }),
             ),
           { timeout: 15_000 },
         )
         .toBe(true);
-      await expect(playTogether).toBeFocused();
+      await expect(syncPlayBtn).toBeFocused();
     });
   });
 
-  test('keeps keyboard focus through a virtualized queue and decides the offscreen group', async ({ page }) => {
+  test('preserves keyboard focus across a virtualized duplicate queue and resolves an offscreen group', async ({
+    page,
+  }) => {
     test.setTimeout(180_000);
-    const seededIds = new Set<string>();
-    for (let start = 0; start < 24; start += 4) {
-      const ids = await Promise.all(
-        Array.from({ length: 4 }, async (_, offset) => {
-          const index = start + offset;
-          const [first, second] = await Promise.all([
-            utils.createAsset(admin.accessToken, {
-              ...takenAt(SAME_INSTANT),
-              assetData: { filename: `queue-${index}-first.png` },
-            }),
-            utils.createAsset(admin.accessToken, {
-              ...takenAt(SAME_INSTANT),
-              assetData: { filename: `queue-${index}-second.png` },
-            }),
-          ]);
-          const duplicateId = crypto.randomUUID();
-          await updateAssets(
-            { assetBulkUpdateDto: { ids: [first.id, second.id], duplicateId } },
-            { headers: asBearerAuth(admin.accessToken) },
-          );
-          return duplicateId;
-        }),
+    const createdGroupIds = new Set<string>();
+
+    for (let batchStart = 0; batchStart < 24; batchStart += 4) {
+      const batchResults = await Promise.all(
+        Array.from({ length: 4 }, (_, offset) => seedIdenticalPair(`queue-${batchStart + offset}`)),
       );
-      for (const id of ids) {
-        seededIds.add(id);
+      for (const entry of batchResults) {
+        createdGroupIds.add(entry.groupId);
       }
     }
 
-    const groups = await reviewGroups();
-    const seededGroups = groups.filter((group) => seededIds.has(group.duplicateId));
+    const allGroups = await listGroups();
+    const seededGroups = allGroups.filter((entry) => createdGroupIds.has(entry.duplicateId));
     expect(seededGroups).toHaveLength(24);
-    const groupByTitle = new Map(
-      seededGroups.flatMap((group) =>
-        group.assets.map((asset) => [asset.originalFileName.replace(/\.[^.]+$/, ''), group] as const),
+
+    const lookupByStem = new Map(
+      seededGroups.flatMap((entry) =>
+        entry.assets.map((asset) => [asset.originalFileName.replace(/\.[^.]+$/, ''), entry] as const),
       ),
     );
 
     await page.goto('/utilities/duplicates');
-    const review = page.getByTestId('frameleaf-duplicate-review');
-    await openLane(page, 'Same photo');
-    const heading = review.getByRole('heading', { level: 2 });
-    const queue = review.locator('.fl-dr-queue-scroll');
-    await expect(heading).toBeVisible();
-    const renderedRowCount = await queue.locator('.fl-dr-queue-row').count();
-    const renderedTitles = await queue.locator('.fl-dr-queue-row strong').allTextContents();
-    const initiallyRendered = new Set(renderedTitles.map((title) => title.trim()));
-    expect(renderedRowCount).toBeGreaterThan(0);
-    expect(renderedRowCount).toBeLessThan(groups.length);
+    const workspace = page.getByTestId('frameleaf-duplicate-review');
+    await selectReviewLane(page, 'Same photo');
 
-    await heading.focus();
-    let target: (typeof seededGroups)[number] | undefined;
-    let targetTitle = '';
-    for (let step = 0; step < groups.length; step++) {
+    const titleHeading = workspace.getByRole('heading', { level: 2 });
+    const queueScroller = workspace.locator('.fl-dr-queue-scroll');
+    await expect(titleHeading).toBeVisible();
+
+    const visibleRows = await queueScroller.locator('.fl-dr-queue-row').count();
+    const initialStems = new Set(
+      (await queueScroller.locator('.fl-dr-queue-row strong').allTextContents()).map((text) => text.trim()),
+    );
+    expect(visibleRows).toBeGreaterThan(0);
+    expect(visibleRows).toBeLessThan(allGroups.length);
+
+    await titleHeading.focus();
+    let offscreenGroup: (typeof seededGroups)[number] | undefined;
+    let offscreenStem = '';
+
+    for (let step = 0; step < allGroups.length; step++) {
       await page.keyboard.press('ArrowRight');
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-      const headingText = await heading.textContent();
-      targetTitle = headingText?.trim() ?? '';
-      const candidate = groupByTitle.get(targetTitle);
-      if (candidate && !initiallyRendered.has(targetTitle)) {
-        target = candidate;
+      offscreenStem = ((await titleHeading.textContent()) ?? '').trim();
+      const hit = lookupByStem.get(offscreenStem);
+      if (hit && !initialStems.has(offscreenStem)) {
+        offscreenGroup = hit;
         break;
       }
     }
-    if (!target) {
+
+    if (!offscreenGroup) {
       throw new Error('Keyboard navigation did not reach a seeded group outside the initial virtual window');
     }
-    const decidedGroup = target;
-    expect(decidedGroup.editable).toBe(true);
-    await expect(heading).toBeFocused();
-    await expect(queue.locator('.fl-dr-queue-row button[aria-current="true"]')).toContainText(targetTitle);
+
+    const resolvedTarget = offscreenGroup;
+    expect(resolvedTarget.editable).toBe(true);
+    await expect(titleHeading).toBeFocused();
+    await expect(queueScroller.locator('.fl-dr-queue-row button[aria-current="true"]')).toContainText(offscreenStem);
 
     await page.keyboard.press('a');
-    await expect(heading).not.toHaveText(targetTitle);
-    await expect(heading).toBeFocused();
+    await expect(titleHeading).not.toHaveText(offscreenStem);
+    await expect(titleHeading).toBeFocused();
+
     await expect
       .poll(
         async () => {
-          const history = await getDuplicateDecisions({ headers: asBearerAuth(admin.accessToken) });
-          const decision = history.recent
+          const log = await getDuplicateDecisions({ headers: asBearerAuth(owner.accessToken) });
+          const entry = log.recent
             .flatMap((batch) => batch.groups)
-            .find((group) => group.duplicateId === decidedGroup.duplicateId);
-          return decision?.applied
-            ? {
-                kind: decision.decision,
-                memberIds: decision.memberIds.toSorted((a, b) => a.localeCompare(b)),
-              }
-            : null;
+            .find((candidate) => candidate.duplicateId === resolvedTarget.duplicateId);
+          return entry?.applied ? { kind: entry.decision, memberIds: sortLex(entry.memberIds) } : null;
         },
         { timeout: 30_000 },
       )
       .toEqual({
         kind: DuplicateDecisionKind.KeepAll,
-        memberIds: decidedGroup.assets.map((asset) => asset.id).toSorted((a, b) => a.localeCompare(b)),
+        memberIds: sortLex(resolvedTarget.assets.map((asset) => asset.id)),
       });
   });
 
-  test('lists only the signed-in account’s groups, each complete', async () => {
-    await createDefaultGroup();
-    const groups = await reviewGroups();
-    const ids = groups.flatMap((group) => group.assets.map((asset) => asset.id));
-    expect(ids).toEqual(expect.arrayContaining([firstAsset.id, secondAsset.id]));
-    for (const group of groups) {
-      expect(group.hiddenMemberCount).toBe(0);
-      expect(group.editable).toBe(true);
+  test('returns complete editable duplicate groups scoped to the signed-in owner', async () => {
+    const seeded = await seedIdenticalPair();
+    const groups = await listGroups();
+    const allAssetIds = groups.flatMap((entry) => entry.assets.map((asset) => asset.id));
+
+    expect(allAssetIds).toEqual(expect.arrayContaining([seeded.first.id, seeded.second.id]));
+    for (const entry of groups) {
+      expect(entry.hiddenMemberCount).toBe(0);
+      expect(entry.editable).toBe(true);
     }
   });
 });

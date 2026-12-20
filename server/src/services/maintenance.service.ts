@@ -1,18 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { MaintenanceModeState } from 'src/types.js';
-import { OnEvent } from 'src/decorators.js';
-import {
+import type {
   MaintenanceAuthDto,
   MaintenanceDetectInstallResponseDto,
   MaintenanceStatusResponseDto,
   SetMaintenanceModeDto,
 } from 'src/dtos/maintenance.dto.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { MaintenanceModeState } from 'src/types.js';
+import type { SetupClient } from 'src/utils/frameleaf-setup-gate.js';
+import { OnEvent } from 'src/decorators.js';
 import { MaintenanceAction, SystemMetadataKey } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { buddyMaintenancePath } from 'src/utils/buddy-backup-maintenance.js';
 import { writeBuddyFile } from 'src/utils/buddy-backup-vault.js';
-import { type SetupClient, whileClaimable } from 'src/utils/frameleaf-setup-gate.js';
+import { whileClaimable } from 'src/utils/frameleaf-setup-gate.js';
 import {
   createMaintenanceLoginUrl,
   detectPriorInstall,
@@ -20,23 +21,20 @@ import {
   signMaintenanceJwt,
 } from 'src/utils/maintenance.js';
 
+const INACTIVE_MAINTENANCE_STATE: MaintenanceModeState = { isMaintenanceMode: false };
+
 /**
- * This service is available outside of maintenance mode to manage maintenance mode
+ * Manages maintenance mode transitions outside of maintenance mode.
  */
 @Injectable()
 export class MaintenanceService extends BaseService {
-  getMaintenanceMode(): Promise<MaintenanceModeState> {
-    return this.systemMetadataRepository
-      .get(SystemMetadataKey.MaintenanceMode)
-
-      .then((state) => state ?? { isMaintenanceMode: false });
+  async getMaintenanceMode(): Promise<MaintenanceModeState> {
+    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.MaintenanceMode);
+    return stored ?? INACTIVE_MAINTENANCE_STATE;
   }
 
   getMaintenanceStatus(): MaintenanceStatusResponseDto {
-    return {
-      active: false,
-      action: MaintenanceAction.End,
-    };
+    return { active: false, action: MaintenanceAction.End };
   }
 
   detectPriorInstall(): Promise<MaintenanceDetectInstallResponseDto> {
@@ -45,59 +43,47 @@ export class MaintenanceService extends BaseService {
 
   async startMaintenance(action: SetMaintenanceModeDto, username: string): Promise<{ jwt: string }> {
     const secret = generateMaintenanceSecret();
-    if (action.buddyRecoveryId) {
-      await writeBuddyFile(
-        buddyMaintenancePath(this.configRepository),
-        JSON.stringify({ isMaintenanceMode: true, secret, action }),
-      );
-    }
-    await this.systemMetadataRepository.set(SystemMetadataKey.MaintenanceMode, {
-      isMaintenanceMode: true,
-      secret,
-      action,
-    });
+    const nextState: MaintenanceModeState = { isMaintenanceMode: true, secret, action };
 
+    if (action.buddyRecoveryId) {
+      const recoveryFile = buddyMaintenancePath(this.configRepository);
+      await writeBuddyFile(recoveryFile, JSON.stringify(nextState));
+    }
+
+    await this.systemMetadataRepository.set(SystemMetadataKey.MaintenanceMode, nextState);
     await this.eventRepository.emit('AppRestart', { isMaintenanceMode: true });
 
-    return {
-      jwt: await signMaintenanceJwt(secret, {
-        username,
-      }),
-    };
+    const jwt = await signMaintenanceJwt(secret, { username });
+    return { jwt };
   }
 
   async startRestoreFlow(client: SetupClient): Promise<{ jwt: string }> {
     return whileClaimable(this.setupGate, client, () =>
-      this.startMaintenance(
-        {
-          action: MaintenanceAction.SelectDatabaseRestore,
-        },
-        'admin',
-      ),
+      this.startMaintenance({ action: MaintenanceAction.SelectDatabaseRestore }, 'admin'),
     );
   }
 
   @OnEvent({ name: 'AppRestart', server: true, priority: 100 })
-  async onRestart(event: ArgOf<'AppRestart'>, ack?: (ok: 'ok') => void): Promise<void> {
-    this.logger.log(`Restarting due to event... ${JSON.stringify(event)}`);
-
-    await this.websocketRepository.acknowledgeRestart(ack);
+  async onRestart(payload: ArgOf<'AppRestart'>, acknowledge?: (ok: 'ok') => void): Promise<void> {
+    this.logger.log(`Restarting due to event... ${JSON.stringify(payload)}`);
+    await this.websocketRepository.acknowledgeRestart(acknowledge);
     this.appRepository.exitApp();
   }
 
-  async createLoginUrl(auth: MaintenanceAuthDto, secret?: string): Promise<string> {
+  async createLoginUrl(credentials: MaintenanceAuthDto, explicitSecret?: string): Promise<string> {
     const { server } = await this.getConfig({ withCache: true });
-    const baseUrl = await this.getPublicUrl(server);
+    const publicBaseUrl = await this.getPublicUrl(server);
+    const signingSecret = explicitSecret ?? (await this.resolveActiveSecret());
 
-    if (!secret) {
-      const state = await this.getMaintenanceMode();
-      if (!state.isMaintenanceMode) {
-        throw new Error('Not in maintenance mode');
-      }
+    return createMaintenanceLoginUrl(publicBaseUrl, credentials, signingSecret);
+  }
 
-      secret = state.secret;
+  private async resolveActiveSecret(): Promise<string> {
+    const currentState = await this.getMaintenanceMode();
+    if (!currentState.isMaintenanceMode) {
+      throw new Error('Not in maintenance mode');
     }
 
-    return await createMaintenanceLoginUrl(baseUrl, auth, secret);
+    return currentState.secret;
   }
 }

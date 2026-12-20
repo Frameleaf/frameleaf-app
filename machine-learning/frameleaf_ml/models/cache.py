@@ -1,3 +1,7 @@
+"""Bounded LRU + TTL in-memory cache for resident Frameleaf ML model instances."""
+
+from __future__ import annotations
+
 import asyncio
 import gc
 import sys
@@ -12,31 +16,27 @@ from aiocache.backends.memory import SimpleMemoryCache
 from frameleaf_ml import allocator
 from frameleaf_ml.models import from_model_type
 from frameleaf_ml.models.base import InferenceModel
+from frameleaf_ml.schemas import ImageDescriptionAcceleration, ModelTask, ModelType
 
-from ..schemas import ImageDescriptionAcceleration, ModelTask, ModelType
+type ModelCacheKey = tuple[str, str, str, str, str]
 
-ModelCacheKey = tuple[str, str, str, str, str]
-
-# Resident model instances before the least recently used one is dropped. Every library task has a
-# handful of instances; the bound stops caller-supplied device strings or model names from keeping an
-# unbounded number of them alive when unloading is disabled.
 DEFAULT_MAX_ENTRIES = 32
+_EXPLICIT_ACCELERATIONS = frozenset({ImageDescriptionAcceleration.CUDA, ImageDescriptionAcceleration.OPENVINO})
 
 
 def normalize_identity(value: Any) -> str:
-    """A cache identity field as the caller supplied it, less case and whitespace: "CPU" and " cpu " are one device."""
+    """Normalize a caller-provided identity field (trimmed, lowercase)."""
     return str(value or "").strip().lower()
 
 
 def acceleration_identity(value: Any) -> str:
-    """Models read anything but CUDA and OpenVINO as automatic, so those values must share one loaded instance."""
-    acceleration = normalize_identity(value)
-    explicit = (ImageDescriptionAcceleration.CUDA, ImageDescriptionAcceleration.OPENVINO)
-    return acceleration if acceleration in explicit else ""
+    """Collapse non-explicit acceleration modes to automatic so they share one cached instance."""
+    normalized = normalize_identity(value)
+    return normalized if normalized in _EXPLICIT_ACCELERATIONS else ""
 
 
 class ModelCache:
-    """Fetches a model from an in-memory cache, instantiating it if it's missing."""
+    """Async in-memory model instance cache with bounded LRU eviction and TTL memory reclamation."""
 
     def __init__(
         self,
@@ -44,19 +44,10 @@ class ModelCache:
         timeout: int | None = None,
         max_entries: int = DEFAULT_MAX_ENTRIES,
     ) -> None:
-        """
-        Args:
-            revalidate: Resets TTL on cache hit. Useful to keep models in memory while active. Defaults to False.
-            timeout: Maximum allowed time for model to load. Disabled if None. Defaults to None.
-            max_entries: Resident instances kept; beyond it the least recently used is dropped.
-        """
-
         self.should_revalidate = revalidate
         self.max_entries = max(1, max_entries)
         self._create_lock = Lock()
-        # Keys in order of last use, for the eviction of the least recently used entry.
         self._recent: OrderedDict[ModelCacheKey, None] = OrderedDict()
-
         self.cache = SimpleMemoryCache(timeout=timeout, namespace=None)
 
     async def get(
@@ -76,20 +67,18 @@ class ModelCache:
             acceleration_identity(model_kwargs.get("acceleration")),
         )
         ttl = model_kwargs.get("ttl")
+
         model: InferenceModel | None = await self.cache.get(key)
         if model is not None and self._expired(model):
-            # The instance asked to be replaced (it no longer runs where its key says); the next request
-            # constructs one on the configured device again.
             await self.cache.delete(key)
             self._recent.pop(key, None)
             model = None
             self._release_evicted_memory()
+
         if model is None:
-            # Serialize synchronous construction and publication, but leave cache hits unlocked.
             async with self._create_lock:
                 model = await self.cache.get(key)
                 if model is None:
-                    # Constructors can import torch or a native runtime, which would stall the event loop.
                     if factory is not None:
                         model = await asyncio.to_thread(factory)
                     else:
@@ -101,6 +90,7 @@ class ModelCache:
                     self._touch(key)
                     await self._evict_surplus()
                     return model
+
         self._touch(key)
         if self.should_revalidate:
             await self.revalidate(key, ttl)
@@ -114,9 +104,9 @@ class ModelCache:
     def _attach_ttl_cleanup(self, key: ModelCacheKey, ttl: int | float | None) -> None:
         if not ttl or key not in self.cache._handlers:
             return
-        handle = self.cache._handlers.pop(key, None)
-        if handle:
-            handle.cancel()
+        existing = self.cache._handlers.pop(key, None)
+        if existing is not None:
+            existing.cancel()
         loop = asyncio.get_running_loop()
         self.cache._handlers[key] = loop.call_later(ttl, self._on_ttl_expire, key)
 
@@ -132,15 +122,16 @@ class ModelCache:
             self._release_evicted_memory()
 
     async def _evict_surplus(self) -> None:
-        # Entries dropped outside _on_ttl_expire are also forgotten and trigger memory cleanup.
         stale = [key for key in self._recent if key not in self.cache._cache]
         for key in stale:
             del self._recent[key]
+
         evicted = bool(stale)
         while len(self._recent) > self.max_entries:
-            key, _ = self._recent.popitem(last=False)
-            await self.cache.delete(key)
+            oldest, _ = self._recent.popitem(last=False)
+            await self.cache.delete(oldest)
             evicted = True
+
         if evicted:
             self._release_evicted_memory()
 

@@ -15,9 +15,13 @@ import { UUIDParamDto } from 'src/validation.js';
 @Controller('asset-files')
 export class AssetFilesController {
   constructor(
-    private service: AssetFileService,
-    private logger: LoggingRepository,
+    private readonly assetFileService: AssetFileService,
+    private readonly logger: LoggingRepository,
   ) {}
+
+  // =========================================================================
+  // Asset File Discovery & Metadata
+  // =========================================================================
 
   @Get()
   @Authenticated({ permission: Permission.AssetFileRead })
@@ -26,8 +30,8 @@ export class AssetFilesController {
     description: 'Returns all matching asset files.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  searchAssetFiles(@Auth() auth: AuthDto, @Query() dto: AssetFileSearchDto): Promise<AssetFileResponseDto[]> {
-    return this.service.search(auth, dto);
+  searchAssetFiles(@Auth() auth: AuthDto, @Query() criteria: AssetFileSearchDto): Promise<AssetFileResponseDto[]> {
+    return this.assetFileService.search(auth, criteria);
   }
 
   @Get(':id')
@@ -37,21 +41,13 @@ export class AssetFilesController {
     description: 'Returns metadata about a specific asset file.',
     history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
   })
-  getAssetFile(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetFileResponseDto> {
-    return this.service.get(auth, id);
+  getAssetFile(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetFileResponseDto> {
+    return this.assetFileService.get(auth, params.id);
   }
 
-  @Delete(':id')
-  @Authenticated({ permission: Permission.AssetFileDelete })
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Endpoint({
-    summary: 'Delete an asset file',
-    description: 'Delete a file and remove it from the database.',
-    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
-  })
-  deleteAssetFile(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.delete(auth, id);
-  }
+  // =========================================================================
+  // File Transfer & Deletion
+  // =========================================================================
 
   @Get(':id/download')
   @FileResponse()
@@ -63,10 +59,22 @@ export class AssetFilesController {
   })
   async downloadAssetFile(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Res() res: Response,
+    @Param() params: UUIDParamDto,
+    @Res() response: Response,
     @Next() next: NextFunction,
   ) {
-    await sendFile(res, next, () => this.service.download(auth, id), this.logger);
+    await sendFile(response, next, () => this.assetFileService.download(auth, params.id), this.logger);
+  }
+
+  @Delete(':id')
+  @Authenticated({ permission: Permission.AssetFileDelete })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Delete an asset file',
+    description: 'Delete a file and remove it from the database.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  deleteAssetFile(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.assetFileService.delete(auth, params.id);
   }
 }

@@ -11,97 +11,113 @@ import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let sharedDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
-  return newMediumService(ApiKeyService, {
-    database: db || defaultDatabase,
-    // FL-367: "last used" is read from system metadata
+const createHarness = (database?: Kysely<DB>) =>
+  newMediumService(ApiKeyService, {
+    database: database ?? sharedDb,
+    // SystemMetadataRepository provides the persisted last-used timestamp metadata.
     real: [ApiKeyRepository, CryptoRepository, SystemMetadataRepository],
     mock: [LoggingRepository, WebsocketRepository],
   });
+
+const provisionOwnerAndKey = async (
+  harness: ReturnType<typeof createHarness>,
+  permissions: Permission[] = [Permission.All],
+) => {
+  const { user: owner } = await harness.ctx.newUser();
+  const ownerAuth = factory.auth({ user: owner });
+  const created = await harness.sut.create(ownerAuth, { permissions });
+  return { owner, ownerAuth, ...created };
 };
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
 describe(ApiKeyService.name, () => {
   describe('getById', () => {
-    it('should not return an api key of another user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-      const { apiKey } = await sut.create(factory.auth({ user }), { permissions: [Permission.All] });
+    it('denies reading an API key owned by a different user', async () => {
+      const harness = createHarness();
+      const { apiKey } = await provisionOwnerAndKey(harness);
+      const { user: intruder } = await harness.ctx.newUser();
 
-      await expect(sut.getById(factory.auth({ user: otherUser }), apiKey.id)).rejects.toThrow('API Key not found');
-    });
-  });
-
-  describe('update', () => {
-    it('should not update an api key of another user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-      const { apiKey } = await sut.create(factory.auth({ user }), { permissions: [Permission.All] });
-
-      await expect(sut.update(factory.auth({ user: otherUser }), apiKey.id, { name: 'new name' })).rejects.toThrow(
+      await expect(harness.sut.getById(factory.auth({ user: intruder }), apiKey.id)).rejects.toThrow(
         'API Key not found',
       );
     });
   });
 
-  describe('delete', () => {
-    it('should not delete an api key of another user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-      const { apiKey } = await sut.create(factory.auth({ user }), { permissions: [Permission.All] });
+  describe('update', () => {
+    it('denies modifying an API key owned by a different user', async () => {
+      const harness = createHarness();
+      const { apiKey } = await provisionOwnerAndKey(harness);
+      const { user: intruder } = await harness.ctx.newUser();
 
-      await expect(sut.delete(factory.auth({ user: otherUser }), apiKey.id)).rejects.toThrow('API Key not found');
-      await expect(sut.getById(factory.auth({ user }), apiKey.id)).resolves.toEqual(
+      await expect(
+        harness.sut.update(factory.auth({ user: intruder }), apiKey.id, { name: 'renamed-key' }),
+      ).rejects.toThrow('API Key not found');
+    });
+  });
+
+  describe('delete', () => {
+    it('denies deleting an API key owned by a different user and leaves it intact', async () => {
+      const harness = createHarness();
+      const { ownerAuth, apiKey } = await provisionOwnerAndKey(harness);
+      const { user: intruder } = await harness.ctx.newUser();
+
+      await expect(harness.sut.delete(factory.auth({ user: intruder }), apiKey.id)).rejects.toThrow(
+        'API Key not found',
+      );
+      await expect(harness.sut.getById(ownerAuth, apiKey.id)).resolves.toEqual(
         expect.objectContaining({ id: apiKey.id }),
       );
     });
   });
 
   describe('rotate', () => {
-    it('should not rotate an api key of another user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: otherUser } = await ctx.newUser();
-      const { apiKey } = await sut.create(factory.auth({ user }), { permissions: [Permission.All] });
+    it('denies rotating an API key owned by a different user', async () => {
+      const harness = createHarness();
+      const { apiKey } = await provisionOwnerAndKey(harness);
+      const { user: intruder } = await harness.ctx.newUser();
 
-      await expect(sut.rotate(factory.auth({ user: otherUser }), apiKey.id)).rejects.toThrow('API Key not found');
+      await expect(harness.sut.rotate(factory.auth({ user: intruder }), apiKey.id)).rejects.toThrow(
+        'API Key not found',
+      );
     });
 
-    it('should not rotate a key with permissions the caller does not have', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { apiKey } = await sut.create(factory.auth({ user }), { permissions: [Permission.All] });
-      const auth = factory.auth({ user, apiKey: { permissions: [Permission.ApiKeyRotate] } });
+    it('rejects rotation when the target key grants permissions the caller lacks', async () => {
+      const harness = createHarness();
+      const { owner, apiKey } = await provisionOwnerAndKey(harness, [Permission.All]);
+      const restrictedAuth = factory.auth({
+        user: owner,
+        apiKey: { permissions: [Permission.ApiKeyRotate] },
+      });
 
-      await expect(sut.rotate(auth, apiKey.id)).rejects.toThrow(
+      await expect(harness.sut.rotate(restrictedAuth, apiKey.id)).rejects.toThrow(
         'Cannot rotate an API Key with permissions you do not have',
       );
     });
 
-    it('should replace the secret of an api key', async () => {
-      const { sut, ctx } = setup();
-      const apiKeyRepo = ctx.get(ApiKeyRepository);
-      const crypto = ctx.get(CryptoRepository);
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
-      const { apiKey, secret } = await sut.create(auth, { permissions: [Permission.All] });
+    it('issues a new secret hash while preserving key identity and permissions', async () => {
+      const harness = createHarness();
+      const keyRepo = harness.ctx.get(ApiKeyRepository);
+      const cryptoRepo = harness.ctx.get(CryptoRepository);
+      const { ownerAuth, apiKey, secret: originalSecret } = await provisionOwnerAndKey(harness);
 
-      const rotated = await sut.rotate(auth, apiKey.id);
+      const rotationResult = await harness.sut.rotate(ownerAuth, apiKey.id);
 
-      expect(rotated.secret).not.toEqual(secret);
-      expect(rotated.apiKey).toEqual(
-        expect.objectContaining({ id: apiKey.id, name: apiKey.name, permissions: [Permission.All] }),
+      expect(rotationResult.secret).not.toEqual(originalSecret);
+      expect(rotationResult.apiKey).toEqual(
+        expect.objectContaining({
+          id: apiKey.id,
+          name: apiKey.name,
+          permissions: [Permission.All],
+        }),
       );
-      await expect(apiKeyRepo.getKey(crypto.hashSha256(secret))).resolves.toBeUndefined();
-      await expect(apiKeyRepo.getKey(crypto.hashSha256(rotated.secret))).resolves.toEqual(
+
+      await expect(keyRepo.getKey(cryptoRepo.hashSha256(originalSecret))).resolves.toBeUndefined();
+      await expect(keyRepo.getKey(cryptoRepo.hashSha256(rotationResult.secret))).resolves.toEqual(
         expect.objectContaining({ id: apiKey.id }),
       );
     });

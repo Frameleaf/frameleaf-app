@@ -1,13 +1,14 @@
+<script module lang="ts">
+  export type Rating = -1 | 1 | 2 | 3 | 4 | 5 | null;
+</script>
+
 <script lang="ts">
-  import { focusOutside } from '$lib/actions/focus-outside';
-  import { shortcuts } from '$lib/actions/shortcut';
-  import { generateId } from '$lib/utils/generate-id';
   import { Icon } from '@frameleaf/ui';
   import { mdiStar, mdiStarOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import { onDestroy } from 'svelte';
-
-  export type Rating = -1 | 1 | 2 | 3 | 4 | 5 | null;
+  import { focusOutside } from '$lib/actions/focus-outside';
+  import { shortcuts } from '$lib/actions/shortcut';
+  import { generateId } from '$lib/utils/generate-id';
 
   interface Props {
     count?: number;
@@ -16,54 +17,53 @@
     onRating: (rating: Rating) => void | undefined;
   }
 
+  const DEBOUNCE_MS = 300;
+
   let { count = 5, rating, readOnly = false, onRating }: Props = $props();
 
-  let ratingSelection = $derived(rating);
-  let hoverRating: Rating = $state(null);
-  let focusRating: Rating = $state(null);
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(timeoutId));
+  let selectedRating = $derived(rating);
+  let hoveredRating = $state<Rating>(null);
+  let focusedRating = $state<Rating>(null);
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const id = generateId();
+  const groupId = generateId();
 
-  const handleSelect = (newRating: Rating) => {
-    if (readOnly) {
+  $effect(() => () => {
+    clearTimeout(pendingTimer);
+  });
+
+  const commitRating = (nextRating: Rating) => {
+    if (readOnly || nextRating === rating) {
       return;
     }
+    selectedRating = nextRating;
+    onRating(nextRating);
+  };
 
-    if (newRating === rating) {
-      return;
+  const scheduleRatingChange = (nextRating: Rating) => {
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => {
+      commitRating(nextRating);
+    }, DEBOUNCE_MS);
+  };
+
+  const updateHover = (value: Rating) => {
+    if (!readOnly) {
+      hoveredRating = value;
     }
-
-    ratingSelection = newRating;
-    onRating(newRating);
   };
 
-  const setHoverRating = (value: Rating) => {
-    if (readOnly) {
-      return;
-    }
-    hoverRating = value;
-  };
-
-  const reset = () => {
-    setHoverRating(null);
-    focusRating = null;
-  };
-
-  const handleSelectDebounced = (value: Rating) => {
-    clearTimeout(timeoutId);
-    timeoutId = setTimeout(() => {
-      handleSelect(value);
-    }, 300);
+  const clearInteractionState = () => {
+    hoveredRating = null;
+    focusedRating = null;
   };
 </script>
 
 <!-- svelte-ignore a11y_mouse_events_have_key_events -->
 <fieldset
   class="w-fit cursor-default text-primary"
-  onmouseleave={() => setHoverRating(null)}
-  use:focusOutside={{ onFocusOut: reset }}
+  onmouseleave={() => updateHover(null)}
+  use:focusOutside={{ onFocusOut: clearInteractionState }}
   use:shortcuts={[
     { shortcut: { key: 'ArrowLeft' }, preventDefault: false, onShortcut: (event) => event.stopPropagation() },
     { shortcut: { key: 'ArrowRight' }, preventDefault: false, onShortcut: (event) => event.stopPropagation() },
@@ -72,34 +72,33 @@
   <legend class="sr-only">{$t('rating')}</legend>
   <div class="flex flex-row" data-testid="star-container">
     {#each { length: count } as _, index (index)}
-      {@const value = index + 1}
-      {@const filled = hoverRating === null ? (ratingSelection ?? 0) >= value : hoverRating >= value}
-      {@const starId = `${id}-${value}`}
+      {@const starValue = (index + 1) as Rating}
+      {@const activeLevel = hoveredRating ?? selectedRating ?? 0}
+      {@const filled = activeLevel >= index + 1}
+      {@const inputId = `${groupId}-${index + 1}`}
       <!-- svelte-ignore a11y_mouse_events_have_key_events -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <label
-        for={starId}
+        for={inputId}
         class:cursor-pointer={!readOnly}
-        class:ring-2={focusRating === value}
+        class:ring-2={focusedRating === starValue}
         class:filled
-        onmouseover={() => setHoverRating(value as Rating)}
+        onmouseover={() => updateHover(starValue)}
         tabindex={-1}
         data-testid="star"
       >
-        <span class="sr-only">{$t('rating_count', { values: { count: value } })}</span>
+        <span class="sr-only">{$t('rating_count', { values: { count: index + 1 } })}</span>
         <Icon icon={filled ? mdiStar : mdiStarOutline} size="1.5em" aria-hidden />
       </label>
       <input
         type="radio"
         name="stars"
-        {value}
-        id={starId}
-        bind:group={ratingSelection}
+        value={index + 1}
+        id={inputId}
+        bind:group={selectedRating}
         disabled={readOnly}
-        onfocus={() => {
-          focusRating = value as Rating;
-        }}
-        onchange={() => handleSelectDebounced(value as Rating)}
+        onfocus={() => (focusedRating = starValue)}
+        onchange={() => scheduleRatingChange(starValue)}
         class="sr-only"
       />
     {/each}

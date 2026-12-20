@@ -89,6 +89,7 @@ describe('/auth/onboarding (FL-176)', () => {
 
   it('shows "Your library is safe" to a signed-in administrator of an existing library', () => {
     render(Page, {
+      params: {},
       data: {
         mode: 'setup',
         flow: 'existing',

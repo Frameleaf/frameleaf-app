@@ -18,22 +18,27 @@ export type MemoryYearConfig = {
   assetCount: number;
 };
 
+const sortAssetsDescending = (items: MockTimelineAsset[]): MockTimelineAsset[] =>
+  items.toSorted(
+    (left, right) => DateTime.fromISO(right.fileCreatedAt).toMillis() - DateTime.fromISO(left.fileCreatedAt).toMillis(),
+  );
+
 export function generateMemory(config: MemoryConfig, assets: MockTimelineAsset[]): MemoryResponseDto {
-  const now = new Date().toISOString();
-  const memoryId = config.id ?? faker.string.uuid();
+  const timestamp = new Date().toISOString();
+  const data: OnThisDayDto = { year: config.year };
 
   return {
-    id: memoryId,
-    assets: assets.map((asset) => toAssetResponseDto(asset)),
-    data: { year: config.year } as OnThisDayDto,
+    id: config.id ?? faker.string.uuid(),
+    ownerId: config.ownerId,
+    type: MemoryType.OnThisDay,
+    data,
     memoryAt: config.memoryAt,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: timestamp,
+    updatedAt: timestamp,
     isSaved: config.isSaved ?? false,
     isHidden: false,
     title: null,
-    ownerId: config.ownerId,
-    type: MemoryType.OnThisDay,
+    assets: assets.map((entry) => toAssetResponseDto(entry)),
   };
 }
 
@@ -41,48 +46,29 @@ export function generateMemoriesFromTimeline(
   timelineAssets: MockTimelineAsset[],
   ownerId: string,
   memoryConfigs: MemoryYearConfig[],
-  seed: number = 42,
+  seed = 42,
 ): MemoryResponseDto[] {
   const rng = new SeededRandom(seed);
-  const memories: MemoryResponseDto[] = [];
-  const usedAssetIds = new Set<string>();
+  const claimedIds = new Set<string>();
+  const builtMemories: MemoryResponseDto[] = [];
 
-  for (const config of memoryConfigs) {
-    const yearAssets = timelineAssets.filter((asset) => {
-      const assetYear = DateTime.fromISO(asset.fileCreatedAt).year;
-      return assetYear === config.year && !usedAssetIds.has(asset.id);
-    });
-
-    if (yearAssets.length === 0) {
+  for (const spec of memoryConfigs) {
+    const candidates = timelineAssets.filter(
+      (entry) => !claimedIds.has(entry.id) && DateTime.fromISO(entry.fileCreatedAt).year === spec.year,
+    );
+    if (candidates.length === 0) {
       continue;
     }
 
-    const countToSelect = Math.min(config.assetCount, yearAssets.length);
-    const selectedAssets = selectRandomMultiple(yearAssets, countToSelect, rng);
-
-    for (const asset of selectedAssets) {
-      usedAssetIds.add(asset.id);
+    const pickCount = Math.min(spec.assetCount, candidates.length);
+    const chosen = sortAssetsDescending(selectRandomMultiple(candidates, pickCount, rng));
+    for (const entry of chosen) {
+      claimedIds.add(entry.id);
     }
 
-    selectedAssets.sort(
-      (a, b) => DateTime.fromISO(b.fileCreatedAt).diff(DateTime.fromISO(a.fileCreatedAt)).milliseconds,
-    );
-
-    const memoryAt = DateTime.now().set({ year: config.year }).toISO()!;
-
-    memories.push(
-      generateMemory(
-        {
-          ownerId,
-          year: config.year,
-          memoryAt,
-        },
-        selectedAssets,
-      ),
-    );
+    const memoryAt = DateTime.now().set({ year: spec.year }).toISO()!;
+    builtMemories.push(generateMemory({ ownerId, year: spec.year, memoryAt }, chosen));
   }
 
-  memories.sort((a, b) => new Date(b.memoryAt).getTime() - new Date(a.memoryAt).getTime());
-
-  return memories;
+  return builtMemories.toSorted((left, right) => Date.parse(right.memoryAt) - Date.parse(left.memoryAt));
 }

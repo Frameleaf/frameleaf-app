@@ -2,7 +2,7 @@ import { getMyUser, Permission } from '@frameleaf/sdk';
 import { existsSync } from 'node:fs';
 import { mkdir, unlink } from 'node:fs/promises';
 import {
-  BaseOptions,
+  type BaseOptions,
   connect,
   getAuthFilePath,
   logError,
@@ -11,10 +11,10 @@ import {
   writeAuthFile,
 } from 'src/utils';
 
-export const login = async (url: string, key: string, options: BaseOptions) => {
+export const login = async (url: string, key: string, options: BaseOptions): Promise<void> => {
   console.log(`Logging in to ${url}`);
 
-  const { configDirectory: configDir } = options;
+  const { configDirectory } = options;
 
   await connect(url, key);
   await requirePermissions([Permission.UserRead]);
@@ -27,20 +27,16 @@ export const login = async (url: string, key: string, options: BaseOptions) => {
 
   console.log(`Logged in as ${user.email}`);
 
-  await mkdir(configDir, { recursive: true });
+  await mkdir(configDirectory, { recursive: true });
+  await writeAuthFile(configDirectory, { url, key });
 
-  await writeAuthFile(configDir, { url, key });
-
-  console.log(`Wrote auth info to ${getAuthFilePath(configDir)}`);
+  console.log(`Wrote auth info to ${getAuthFilePath(configDirectory)}`);
 };
 
-export const logout = async (options: BaseOptions) => {
+export const logout = async (options: BaseOptions): Promise<void> => {
   console.log('Logging out...');
 
-  const { configDirectory: configDir } = options;
-
-  const authFile = getAuthFilePath(configDir);
-
+  const authFile = getAuthFilePath(options.configDirectory);
   if (existsSync(authFile)) {
     await unlink(authFile);
     console.log(`Removed auth file: ${authFile}`);

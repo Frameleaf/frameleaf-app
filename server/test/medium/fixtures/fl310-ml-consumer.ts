@@ -10,7 +10,7 @@ import { readConfig } from '../../../src/utils/config.js';
 import { getKyselyConfig } from '../../../src/utils/database.js';
 
 // Fresh OS process, actual configuration/repository consumer; no inherited cache or fabricated receipt.
-const db = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: process.env.IMMICH_TEST_POSTGRES_URL! }));
+const db = new Kysely<DB>(getKyselyConfig({ connectionType: 'url', url: process.env.FRAMELEAF_TEST_POSTGRES_URL! }));
 try {
   const configRepo = new ConfigRepository();
   const logger = LoggingRepository.create();

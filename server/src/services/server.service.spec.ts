@@ -1,12 +1,14 @@
-import { SystemMetadataKey } from 'src/enum.js';
-import { ServerService } from 'src/services/server.service.js';
+import * as enumMod from 'src/enum.js';
+import { ServerService as ServerSvc } from 'src/services/server.service.js';
 import { FRAMELEAF_HOME_ADDRESS_KEY, type FrameleafLicense, type FrameleafLicenseClaims } from 'src/types.js';
 import * as frameleafCloudGateway from 'src/utils/frameleaf-cloud-gateway.js';
 import * as frameleafRemoteAccess from 'src/utils/frameleaf-remote-access.js';
 import { UserFactory } from 'test/factories/user.factory.js';
-import { mockEnvData } from 'test/repositories/config.repository.mock.js';
+import * as configRepoMock from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
+const { SystemMetadataKey } = enumMod;
+const { mockEnvData } = configRepoMock;
 /** A stored licence certificate for specs (FL-156); only the claims matter to the state. */
 const license = (claims: Partial<FrameleafLicenseClaims>, iat: number): FrameleafLicense => ({
   certificate: 'x.y.z',
@@ -27,18 +29,21 @@ const license = (claims: Partial<FrameleafLicenseClaims>, iat: number): Framelea
   verifiedAt: new Date(iat * 1000).toISOString(),
 });
 
-describe(ServerService.name, () => {
-  let sut: ServerService;
-  let mocks: ServiceMocks;
+describe('ServerService', suiteBlock_1);
+function suiteBlock_1() {
+  let sut: ServerSvc, mocks: ServiceMocks;
+  let service: ServerSvc, deps: ServiceMocks;
+  const initHarness = () => {
+    const harness = newTestService(ServerSvc);
+    sut = service = harness.sut;
+    mocks = deps = harness.mocks;
+  };
+  beforeEach(initHarness);
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(ServerService));
-  });
-
-  it('should work', () => {
-    expect(sut).toBeDefined();
-  });
-
+  it('constructs the service instance', specCase_2);
+  function specCase_2() {
+    expect(service).toBeDefined();
+  }
   describe('onBootstrap', () => {
     it('still loads the identity key when the startup summary cannot be gathered', async () => {
       const loadIdentity = vi
@@ -159,114 +164,37 @@ describe(ServerService.name, () => {
     });
   });
 
-  describe('getStorage', () => {
-    it('should return the disk space as B', async () => {
-      mocks.storage.checkDiskUsage.mockResolvedValue({ free: 200, available: 300, total: 500 });
-
-      await expect(sut.getStorage()).resolves.toEqual({
-        diskAvailable: '300 B',
-        diskAvailableRaw: 300,
-        diskSize: '500 B',
-        diskSizeRaw: 500,
-        diskUsagePercentage: 60,
-        diskUse: '300 B',
-        diskUseRaw: 300,
-      });
-
-      expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
-    });
-
-    it('should return the disk space as KB (decimal, D5)', async () => {
-      mocks.storage.checkDiskUsage.mockResolvedValue({ free: 200_000, available: 300_000, total: 500_000 });
-
-      await expect(sut.getStorage()).resolves.toEqual({
-        diskAvailable: '300.0 KB',
-        diskAvailableRaw: 300_000,
-        diskSize: '500.0 KB',
-        diskSizeRaw: 500_000,
-        diskUsagePercentage: 60,
-        diskUse: '300.0 KB',
-        diskUseRaw: 300_000,
-      });
-
-      expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
-    });
-
-    it('should return the disk space as MB', async () => {
-      mocks.storage.checkDiskUsage.mockResolvedValue({ free: 200_000_000, available: 300_000_000, total: 500_000_000 });
-
-      await expect(sut.getStorage()).resolves.toEqual({
-        diskAvailable: '300.0 MB',
-        diskAvailableRaw: 300_000_000,
-        diskSize: '500.0 MB',
-        diskSizeRaw: 500_000_000,
-        diskUsagePercentage: 60,
-        diskUse: '300.0 MB',
-        diskUseRaw: 300_000_000,
-      });
-
-      expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
-    });
-
-    it('should return the disk space as GB', async () => {
-      mocks.storage.checkDiskUsage.mockResolvedValue({
-        free: 200_000_000_000,
-        available: 300_000_000_000,
-        total: 500_000_000_000,
-      });
-
-      await expect(sut.getStorage()).resolves.toEqual({
-        diskAvailable: '300.0 GB',
-        diskAvailableRaw: 300_000_000_000,
-        diskSize: '500.0 GB',
-        diskSizeRaw: 500_000_000_000,
-        diskUsagePercentage: 60,
-        diskUse: '300.0 GB',
-        diskUseRaw: 300_000_000_000,
-      });
-
-      expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
-    });
-
-    it('should return the disk space as TB', async () => {
-      mocks.storage.checkDiskUsage.mockResolvedValue({
-        free: 200_000_000_000_000,
-        available: 300_000_000_000_000,
-        total: 500_000_000_000_000,
-      });
-
-      await expect(sut.getStorage()).resolves.toEqual({
-        diskAvailable: '300.0 TB',
-        diskAvailableRaw: 300_000_000_000_000,
-        diskSize: '500.0 TB',
-        diskSizeRaw: 500_000_000_000_000,
-        diskUsagePercentage: 60,
-        diskUse: '300.0 TB',
-        diskUseRaw: 300_000_000_000_000,
-      });
-
-      expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
-    });
-
-    it('should return the disk space as PB', async () => {
-      mocks.storage.checkDiskUsage.mockResolvedValue({
-        free: 200_000_000_000_000_000,
-        available: 300_000_000_000_000_000,
-        total: 500_000_000_000_000_000,
-      });
-
-      await expect(sut.getStorage()).resolves.toEqual({
-        diskAvailable: '300.0 PB',
-        diskAvailableRaw: 300_000_000_000_000_000,
-        diskSize: '500.0 PB',
-        diskSizeRaw: 500_000_000_000_000_000,
-        diskUsagePercentage: 60,
-        diskUse: '300.0 PB',
-        diskUseRaw: 300_000_000_000_000_000,
-      });
-
-      expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
-    });
+  describe('storage reporting', suiteBlock_3);
+  function suiteBlock_3() {
+    const unitCases = [
+      { unit: 'B', scale: 1, suffix: '' },
+      { unit: 'KB', scale: 1e3, suffix: '.0' },
+      { unit: 'MB', scale: 1e6, suffix: '.0' },
+      { unit: 'GB', scale: 1e9, suffix: '.0' },
+      { unit: 'TB', scale: 1e12, suffix: '.0' },
+      { unit: 'PB', scale: 1e15, suffix: '.0' },
+    ];
+    for (const { unit, scale, suffix } of unitCases) {
+      it(`formats disk capacity and usage in decimal ${unit}`, runUnitCase);
+      async function runUnitCase() {
+        const free = 200 * scale;
+        const available = 300 * scale;
+        const total = 500 * scale;
+        deps.storage.checkDiskUsage.mockResolvedValue({ free, available, total });
+        const storageInfo = await service.getStorage();
+        const expected = {
+          diskAvailable: `300${suffix} ${unit}`,
+          diskAvailableRaw: available,
+          diskSize: `500${suffix} ${unit}`,
+          diskSizeRaw: total,
+          diskUsagePercentage: 300 / 5,
+          diskUse: `300${suffix} ${unit}`,
+          diskUseRaw: available,
+        };
+        expect(storageInfo).toEqual(expected);
+        expect(deps.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
+      }
+    }
 
     it('includes a cached category breakdown when user stats and folder sizes are available', async () => {
       mocks.storage.checkDiskUsage.mockResolvedValue({
@@ -310,8 +238,7 @@ describe(ServerService.name, () => {
       expect(second.breakdown).toEqual(first.breakdown);
       expect(mocks.storage.getFolderBytes).toHaveBeenCalledTimes(3);
     });
-  });
-
+  }
   describe('app releases', () => {
     it('offers the two store listings, and never a direct download (FL-1200)', () => {
       mocks.config.getEnv.mockReturnValue(
@@ -374,7 +301,8 @@ describe(ServerService.name, () => {
     });
   });
 
-  describe('ping (FL-229)', () => {
+  describe('ping (FL-229)', suiteBlock_4);
+  function suiteBlock_4() {
     const setupPing = (options: {
       linked?: boolean;
       instanceId?: string | null;
@@ -485,15 +413,18 @@ describe(ServerService.name, () => {
       expect(mocks.systemMetadata.set).toHaveBeenCalledTimes(2);
     });
 
-    it('falls back to a default display name when none is set', async () => {
+    it('falls back to a default display name when none is set', specCase_5);
+    async function specCase_5() {
       setupPing({ linked: false, storedServerId: { id: 'stored-id-1', createdAt: '2026-01-01T00:00:00.000Z' } });
       await expect(sut.ping()).resolves.toMatchObject({ name: 'Frameleaf server' });
-    });
-  });
+    }
+  }
 
-  describe('getFeatures', () => {
-    it('should respond the server features', async () => {
-      await expect(sut.getFeatures()).resolves.toEqual({
+  describe('feature flags', suiteBlock_6);
+  function suiteBlock_6() {
+    it('returns the baseline feature capability set', specCase_7);
+    async function specCase_7() {
+      const expectedFeatures = {
         imageCapabilities: {
           experimentalEnabled: false,
           qualified: false,
@@ -504,40 +435,50 @@ describe(ServerService.name, () => {
           export: [],
           unavailable: ['apple-gain-map-heic', 'iso-adaptive-heif', 'hdr-heic'],
         },
-        smartSearch: true,
-        askSearch: true,
-        assistant: true,
-        duplicateDetection: true,
-        facialRecognition: true,
-        importFaces: false,
-        map: true,
-        reverseGeocoding: true,
-        oauth: false,
-        oauthAutoLaunch: false,
-        ocr: true,
-        imageDescription: true,
-        nsfwDetection: false,
-        videoUnderstanding: false,
-        nsfwHiding: false,
-        passwordLogin: true,
-        physicalDeduplication: true,
-        search: true,
-        sidecar: true,
-        configFile: false,
-        trash: true,
-        email: false,
-        realtimeTranscoding: false,
-        frameleafCloud: false,
-        remoteAccess: false,
-        cloudMl: false,
-        cloudBackup: false,
-        supporter: false,
-        // FL-754: a released server has no prints until a print partner is set up
-        prints: false,
+        ...Object.fromEntries(
+          [
+            'askSearch',
+            'assistant',
+            'duplicateDetection',
+            'facialRecognition',
+            'imageDescription',
+            'map',
+            'ocr',
+            'passwordLogin',
+            'physicalDeduplication',
+            'reverseGeocoding',
+            'search',
+            'sidecar',
+            'smartSearch',
+            'trash',
+          ].map((flag) => [flag, true]),
+        ),
+        ...Object.fromEntries(
+          [
+            'cloudBackup',
+            'cloudMl',
+            'configFile',
+            'email',
+            'frameleafCloud',
+            'importFaces',
+            'nsfwDetection',
+            'nsfwHiding',
+            'oauth',
+            'oauthAutoLaunch',
+            'prints',
+            'realtimeTranscoding',
+            'remoteAccess',
+            'supporter',
+            'videoUnderstanding',
+          ].map((flag) => [flag, false]),
+        ),
         jobCapacity: { value: 8, fromEnvironment: false },
-      });
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-    });
+      };
+
+      const actualFeatures = await service.getFeatures();
+      expect(actualFeatures).toEqual(expectedFeatures);
+      expect(deps.systemMetadata.get).toHaveBeenCalled();
+    }
 
     it('says when FRAMELEAF_JOB_CAPACITY sets the job capacity (FL-1265)', async () => {
       mocks.job.getExecutionCapacity.mockReturnValue({ value: 4, source: 'environment' });
@@ -648,9 +589,9 @@ describe(ServerService.name, () => {
         supporter: true,
       });
     });
-  });
-
-  describe('getSystemConfig', () => {
+  }
+  describe('public server configuration', suiteBlock_8);
+  function suiteBlock_8() {
     // FL-402: the web app explains missing place names while the worker puts them back
     it('reports places being put back while the reverse geocoding state says so', async () => {
       mocks.systemMetadata.get.mockImplementation((key) =>
@@ -678,32 +619,14 @@ describe(ServerService.name, () => {
       await expect(sut.getSystemConfig()).resolves.toEqual(expect.objectContaining({ serverName: 'Home archive' }));
     });
 
-    it('should respond the server configuration', async () => {
-      const result = await sut.getSystemConfig();
-      const { defaultImageDescriptionRawPromptTemplate, ...rest } = result;
-      expect(rest).toEqual({
-        loginPageMessage: '',
-        loginPageMessageFormat: 'plain',
-        serverName: '',
-        serverLogo: '',
+    it('returns the default public configuration DTO', specCase_9);
+    async function specCase_9() {
+      const configDto = await sut.getSystemConfig();
+      const { defaultImageDescriptionRawPromptTemplate, ...fields } = configDto;
+      const expectedFields = {
         accountRequests: false,
-        oauthButtonText: 'Sign in with your provider',
-        oauthAccountManagementUrl: '',
-        trashDays: 30,
-        sharedLinkDefaultExpiryDays: null,
-        userDeleteDelay: 7,
-        isInitialized: false,
-        isOnboarded: false,
-        isNewServerSetup: false,
-        externalDomain: '',
         basePath: '',
-        publicUsers: false,
-        userVisibility: 'sharedWith',
-        mapDarkStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/dark.json',
-        mapLightStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/light.json',
-        maintenanceMode: false,
-        placesRestoring: false,
-        minFaces: 3,
+        externalDomain: '',
         frameleaf: {
           via: null,
           cloudConfigured: false,
@@ -711,20 +634,38 @@ describe(ServerService.name, () => {
           signInRequired: false,
           publicUrl: null,
         },
-      });
-      expect(defaultImageDescriptionRawPromptTemplate).toContain('{schema}');
-      expect(defaultImageDescriptionRawPromptTemplate).toContain('{names}');
-      expect(defaultImageDescriptionRawPromptTemplate).toContain('{style_hint}');
-      expect(defaultImageDescriptionRawPromptTemplate).toContain('{vocabulary}');
-      expect(mocks.systemMetadata.get).toHaveBeenCalled();
-    });
-
-    it('should be initialized once an admin exists', async () => {
-      mocks.user.hasAdmin.mockResolvedValue(true);
-
-      await expect(sut.getSystemConfig()).resolves.toMatchObject({ isInitialized: true });
-    });
-
+        isInitialized: false,
+        isNewServerSetup: false,
+        isOnboarded: false,
+        loginPageMessage: '',
+        loginPageMessageFormat: 'plain',
+        maintenanceMode: false,
+        mapDarkStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/dark.json',
+        mapLightStyleUrl: 'https://tiles.frameleaf.cloud/v1/style/light.json',
+        minFaces: 3,
+        oauthAccountManagementUrl: '',
+        oauthButtonText: 'Sign in with your provider',
+        placesRestoring: false,
+        publicUsers: false,
+        serverLogo: '',
+        serverName: '',
+        sharedLinkDefaultExpiryDays: null,
+        trashDays: 30,
+        userDeleteDelay: 7,
+        userVisibility: 'sharedWith',
+      };
+      expect(fields).toEqual(expectedFields);
+      for (const placeholder of ['{schema}', '{names}', '{style_hint}', '{vocabulary}']) {
+        expect(defaultImageDescriptionRawPromptTemplate).toContain(placeholder);
+      }
+      expect(deps.systemMetadata.get).toHaveBeenCalled();
+    }
+    it('marks isInitialized true once an administrator account exists', specCase_10);
+    async function specCase_10() {
+      deps.user.hasAdmin.mockResolvedValue(true);
+      const publicCfg = await service.getSystemConfig();
+      expect(publicCfg).toMatchObject({ isInitialized: true });
+    }
     it('says how a request arrived and what remote access asks of it (FL-161)', async () => {
       const env = mockEnvData({});
       mocks.config.getEnv.mockReturnValue({
@@ -766,114 +707,69 @@ describe(ServerService.name, () => {
       });
     });
 
-    it('should be initialized when setup is disabled', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ setup: { allow: false } }));
-      mocks.user.hasAdmin.mockResolvedValue(false);
+    it('marks isInitialized true when initial setup is disabled by environment', specCase_11);
+    async function specCase_11() {
+      deps.config.getEnv.mockReturnValue(mockEnvData({ setup: { allow: false } }));
+      deps.user.hasAdmin.mockResolvedValue(false);
 
-      await expect(sut.getSystemConfig()).resolves.toMatchObject({ isInitialized: true });
-    });
-  });
+      const publicCfg = await service.getSystemConfig();
+      expect(publicCfg).toMatchObject({ isInitialized: true });
+    }
+  }
 
-  describe('getStats', () => {
-    it('should total up usage by user, counting a partner copy once', async () => {
-      mocks.user.getUserStats.mockResolvedValue([
-        {
-          userId: 'user1',
-          userName: '1 User',
-          photos: 10,
-          videos: 11,
-          usage: 12_345,
-          usagePhotos: 1,
-          usageVideos: 11_345,
-          copyPhotos: 0,
-          copyVideos: 0,
-          copyUsage: 0,
-          copyUsagePhotos: 0,
-          copyUsageVideos: 0,
-          quotaSizeInBytes: 0,
-          lastActiveAt: new Date('2026-11-04T08:12:00.000Z'),
-        },
-        {
-          userId: 'user2',
-          userName: '2 User',
-          photos: 10,
-          videos: 20,
-          usage: 123_456,
-          usagePhotos: 100,
-          usageVideos: 23_456,
-          // a partner holds copies of 4 photos and 5 videos still in user1's library
-          copyPhotos: 4,
-          copyVideos: 5,
-          copyUsage: 3000,
-          copyUsagePhotos: 40,
-          copyUsageVideos: 2960,
-          quotaSizeInBytes: 0,
-          lastActiveAt: null,
-        },
-        {
-          userId: 'user3',
-          userName: '3 User',
-          photos: 100,
-          videos: 0,
-          usage: 987_654,
-          usagePhotos: 900,
-          usageVideos: 87_654,
-          copyPhotos: 0,
-          copyVideos: 0,
-          copyUsage: 0,
-          copyUsagePhotos: 0,
-          copyUsageVideos: 0,
-          quotaSizeInBytes: 0,
-          lastActiveAt: null,
-        },
-      ]);
+  describe('server usage statistics', suiteBlock_12);
+  function suiteBlock_12() {
+    it('aggregates totals across users while deduplicating partner copies', specCase_13);
+    async function specCase_13() {
+      const activeTimestamp = new Date('2026-11-04T08:12:00.000Z');
+      const zeroCopies = { photos: 0, videos: 0, usage: 0, usagePhotos: 0, usageVideos: 0 };
+      const makeUserStats = (
+        userId: string,
+        name: string,
+        counts: [number, number, number, number, number],
+        lastActiveAt: Date | null = null,
+      ) => ({
+        userId,
+        userName: name,
+        photos: counts[0],
+        videos: counts[1],
+        usage: counts[2],
+        usagePhotos: counts[3],
+        usageVideos: counts[4],
+        quotaSizeInBytes: 0,
+        lastActiveAt,
+      });
 
-      await expect(sut.getStatistics()).resolves.toEqual({
-        // the totals count each partner copy once; each account's row still shows its copies
+      const toRepoRow = (base: ReturnType<typeof makeUserStats>, copy: typeof zeroCopies = zeroCopies) => ({
+        ...base,
+        copyPhotos: copy.photos,
+        copyVideos: copy.videos,
+        copyUsage: copy.usage,
+        copyUsagePhotos: copy.usagePhotos,
+        copyUsageVideos: copy.usageVideos,
+      });
+
+      const u1 = makeUserStats('user1', '1 User', [10, 11, 12_345, 1, 11_345], activeTimestamp);
+      const u2 = makeUserStats('user2', '2 User', [10, 20, 123_456, 100, 23_456]);
+      const u3 = makeUserStats('user3', '3 User', [100, 0, 987_654, 900, 87_654]);
+
+      const repoRows = [
+        toRepoRow(u1),
+        toRepoRow(u2, { photos: 4, videos: 5, usage: 3000, usagePhotos: 40, usageVideos: 2960 }),
+        toRepoRow(u3),
+      ];
+      deps.user.getUserStats.mockResolvedValue(repoRows);
+      const stats = await service.getStatistics();
+      const expectedStats = {
         photos: 116,
         videos: 26,
         usage: 1_120_455,
         usagePhotos: 961,
         usageVideos: 119_495,
-        usageByUser: [
-          {
-            photos: 10,
-            quotaSizeInBytes: 0,
-            usage: 12_345,
-            usagePhotos: 1,
-            usageVideos: 11_345,
-            userName: '1 User',
-            userId: 'user1',
-            videos: 11,
-            // when a signed-in device of the account was last used, for "Last active" on Users
-            lastActiveAt: new Date('2026-11-04T08:12:00.000Z'),
-          },
-          {
-            photos: 10,
-            quotaSizeInBytes: 0,
-            usage: 123_456,
-            usagePhotos: 100,
-            usageVideos: 23_456,
-            userName: '2 User',
-            userId: 'user2',
-            videos: 20,
-            lastActiveAt: null,
-          },
-          {
-            photos: 100,
-            quotaSizeInBytes: 0,
-            usage: 987_654,
-            usagePhotos: 900,
-            usageVideos: 87_654,
-            userName: '3 User',
-            userId: 'user3',
-            videos: 0,
-            lastActiveAt: null,
-          },
-        ],
-      });
-
-      expect(mocks.user.getUserStats).toHaveBeenCalled();
-    });
-  });
-});
+        usageByUser: [u1, u2, u3],
+      };
+      expect(stats).toEqual(expectedStats);
+      expect(deps.user.getUserStats).toHaveBeenCalled();
+    }
+  }
+}

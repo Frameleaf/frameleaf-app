@@ -19,26 +19,29 @@ export class ErrorInterceptor implements NestInterceptor {
   }
 
   intercept(context: ExecutionContext, next: CallHandler<any>): Observable<any> {
-    const req = context.switchToHttp().getRequest<Request>();
-    const res = context.switchToHttp().getResponse<Response>();
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
 
-    return next.handle().pipe(
-      catchError((error) =>
-        throwError(() => {
-          if (isHttpException(error)) {
-            return error;
-          }
-          // FL-721 (spec §8): a request that needs a Locked key that isn't loaded answers 423
-          if (error instanceof LockedKeyUnavailableError) {
-            return lockedKeyHttpException(error);
-          }
+    return next
+      .handle()
+      .pipe(
+        catchError((error) =>
+          throwError(() => this.translateError(error, request, response, context.getHandler().name)),
+        ),
+      );
+  }
 
-          onRouteError(req, res, error, this.logger);
+  private translateError(error: any, request: Request, response: Response, handlerName: string): Error {
+    if (isHttpException(error)) {
+      return error;
+    }
 
-          const message = routeToErrorMessage(context.getHandler().name);
-          return new InternalServerErrorException(message);
-        }),
-      ),
-    );
+    if (error instanceof LockedKeyUnavailableError) {
+      return lockedKeyHttpException(error);
+    }
+
+    onRouteError(request, response, error, this.logger);
+    return new InternalServerErrorException(routeToErrorMessage(handlerName));
   }
 }

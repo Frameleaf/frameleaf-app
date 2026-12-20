@@ -25,7 +25,6 @@ import {
   MediaIntegrityService,
 } from 'src/services/media-integrity.service.js';
 import { getDiskUsageBigInt } from 'src/utils/disk-usage.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { appleFingerprintHash, isAppleFingerprint } from 'src/utils/icloud-identity.js';
 import {
   ValidationInputEnvelope,
@@ -506,7 +505,7 @@ export class ICloudScheduledStagingService {
         throw new Error('scheduled_audit_fresh_receipt_invalid');
       }
       const free = await this.step(input, () => getDiskUsageBigInt(directory), signal);
-      const watermark = BigInt(readAliasedEnv('FRAMELEAF_ICLOUD_FREE_SPACE_BYTES') ?? 1024 ** 3);
+      const watermark = BigInt(process.env.FRAMELEAF_ICLOUD_FREE_SPACE_BYTES || 1024 ** 3);
       if (free.available < BigInt(admission.resource.expectedSize) + watermark) {
         throw new Error('scheduled_audit_staging_full');
       }
@@ -823,7 +822,7 @@ export class ICloudScheduledStagingService {
           envelope = stored;
         };
         const disk = await this.step(input, () => getDiskUsageBigInt(directory), signal);
-        const minimum = BigInt(readAliasedEnv('FRAMELEAF_ICLOUD_FREE_SPACE_BYTES') ?? 1024 ** 3);
+        const minimum = BigInt(process.env.FRAMELEAF_ICLOUD_FREE_SPACE_BYTES || 1024 ** 3);
         if (minimum < 0n || disk.available - BigInt(planned.payload.current.payload.reservedInputBytes) < minimum) {
           throw new Error('scheduled_audit_disk_full');
         }

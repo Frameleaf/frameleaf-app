@@ -1,7 +1,7 @@
 import { AssetType } from 'src/enum.js';
 import { getFilenameExtension } from 'src/utils/file.js';
 
-const raw = {
+const RAW_MIME_MAP = {
   '.3fr': ['image/3fr', 'image/x-hasselblad-3fr'],
   '.ari': ['image/ari', 'image/x-arriflex-ari'],
   '.arw': ['image/arw', 'image/x-sony-arw'],
@@ -13,7 +13,6 @@ const raw = {
   '.dng': ['image/dng', 'image/x-adobe-dng'],
   '.erf': ['image/erf', 'image/x-epson-erf'],
   '.fff': ['image/fff', 'image/x-hasselblad-fff'],
-  // FL-1355: GoPro. LibRaw does not read it without the Adobe DNG SDK; the second decoder (darktable) does.
   '.gpr': ['image/gpr', 'image/x-gopro-gpr'],
   '.iiq': ['image/iiq', 'image/x-phaseone-iiq'],
   '.k25': ['image/k25', 'image/x-kodak-k25'],
@@ -36,11 +35,7 @@ const raw = {
   '.x3f': ['image/x3f', 'image/x-sigma-x3f'],
 };
 
-/**
- * Design files (FL-1358): kept whole, shown by a rendering or by the preview the file carries, and never
- * decoded as sensor data. An extension is listed only with a fixture in `test/fixtures/formats/design`.
- */
-const design: Record<string, string[]> = {
+const DESIGN_MIME_MAP: Record<string, string[]> = {
   '.ai': ['application/illustrator', 'application/postscript', 'application/pdf'],
   '.cdr': ['application/vnd.corel-draw', 'application/x-cdr'],
   '.eps': ['application/postscript', 'application/eps', 'image/x-eps'],
@@ -56,13 +51,7 @@ const design: Record<string, string[]> = {
   '.xd': ['application/vnd.adobe.xd', 'application/zip'],
 };
 
-/**
- * list of supported image extensions from https://developer.mozilla.org/en-US/docs/Web/Media/Formats/Image_types excluding svg,
- * plus `.avifs` (an AVIF image sequence, served as `image/avif`)
- * @TODO share with the client
- * @see {@link web/src/lib/utils/asset-utils.ts#L329}
- **/
-const webSupportedImage = {
+const WEB_IMAGE_MIME_MAP = {
   '.apng': ['image/apng'],
   '.avif': ['image/avif'],
   '.avifs': ['image/avif'],
@@ -80,13 +69,10 @@ const webSupportedImage = {
   '.webp': ['image/webp'],
 };
 
-// FL-1356: every extension below `...raw` has a fixture in server/test/fixtures/formats/manifest.json that
-// decodes in the built image. Add one only together with its fixture.
-const webUnsupportedImage = {
-  ...raw,
-  ...design,
+const NON_WEB_IMAGE_MIME_MAP = {
+  ...RAW_MIME_MAP,
+  ...DESIGN_MIME_MAP,
   '.btf': ['image/tiff'],
-  // Kodak Cineon film scans. Not sensor data: FL-1356 moved it out of the RAW list.
   '.cin': ['image/cin', 'image/cineon'],
   '.cur': ['image/vnd.microsoft.icon'],
   '.dds': ['image/vnd-ms.dds'],
@@ -106,7 +92,6 @@ const webUnsupportedImage = {
   '.jp2': ['image/jp2'],
   '.jpc': ['image/j2c'],
   '.jpf': ['image/jpx'],
-  // a stereo pair, side by side in one JPEG
   '.jps': ['image/jpeg'],
   '.jpx': ['image/jpx'],
   '.jxl': ['image/jxl'],
@@ -131,12 +116,12 @@ const webUnsupportedImage = {
   '.wdp': ['image/vnd.ms-photo'],
 };
 
-const image: Record<string, string[]> = {
-  ...webSupportedImage,
-  ...webUnsupportedImage,
+const ALL_IMAGE_MIME_MAP: Record<string, string[]> = {
+  ...WEB_IMAGE_MIME_MAP,
+  ...NON_WEB_IMAGE_MIME_MAP,
 };
 
-const possiblyAnimatedImageExtensions = new Set([
+const ANIMATED_CANDIDATE_EXTENSIONS = new Set([
   '.apng',
   '.avif',
   '.avifs',
@@ -149,9 +134,9 @@ const possiblyAnimatedImageExtensions = new Set([
   '.webp',
 ]);
 
-const heifImageExtensions = new Set(['.avif', '.avifs', '.heic', '.heics', '.heif', '.hif']);
+const HEIF_FAMILY_EXTENSIONS = new Set(['.avif', '.avifs', '.heic', '.heics', '.heif', '.hif']);
 
-const transparentCapableExtensions = new Set([
+const ALPHA_CAPABLE_EXTENSIONS = new Set([
   '.apng',
   '.avif',
   '.avifs',
@@ -174,23 +159,27 @@ const transparentCapableExtensions = new Set([
   '.webp',
 ]);
 
-const heicExtensions = new Set(['.heic', '.heics', '.heif', '.hif']);
+const HEIC_EXTENSIONS = new Set(['.heic', '.heics', '.heif', '.hif']);
 
-const profileExtensions = new Set(['.avif', '.dng', '.heic', '.heif', '.jpeg', '.jpg', '.png', '.webp', '.svg']);
-const profile: Record<string, string[]> = Object.fromEntries(
-  Object.entries(image).filter(([key]) => profileExtensions.has(key)),
+const PROFILE_ALLOWED_EXTENSIONS = new Set([
+  '.avif',
+  '.dng',
+  '.heic',
+  '.heif',
+  '.jpeg',
+  '.jpg',
+  '.png',
+  '.webp',
+  '.svg',
+]);
+
+const PROFILE_MIME_MAP: Record<string, string[]> = Object.fromEntries(
+  Object.entries(ALL_IMAGE_MIME_MAP).filter(([ext]) => PROFILE_ALLOWED_EXTENSIONS.has(ext)),
 );
 
-/**
- * FL-1357: cinema camera RAW. No open decoder exists for these (owner 2026-11-10: no closed SDKs), so they are
- * kept safe as videos (stored, checksummed, searchable, downloadable) and are never promised to play.
- * ARRIRAW `.ari` frames stay with the RAW photos above, where LibRaw opens them.
- */
-const cinemaRaw = new Set(['.arx', '.braw', '.crm', '.nev', '.r3d']);
+const CINEMA_RAW_EXTENSIONS = new Set(['.arx', '.braw', '.crm', '.nev', '.r3d']);
 
-// DJI `.lrf` and GoPro `.lrv` preview files are left out on purpose (FL-968): they duplicate the real recording.
-const video: Record<string, string[]> = {
-  // FL-968: GoPro MAX 360° recordings (two cubemap tracks in an MP4 container)
+const VIDEO_MIME_MAP: Record<string, string[]> = {
   '.360': ['video/mp4'],
   '.3g2': ['video/3gpp2'],
   '.3gp': ['video/3gpp'],
@@ -239,7 +228,6 @@ const video: Record<string, string[]> = {
   '.nut': ['video/x-nut'],
   '.ogm': ['video/ogg'],
   '.ogv': ['video/ogg'],
-  // FL-968: DJI Osmo 360 recordings (dual fisheye in an MP4 container)
   '.osv': ['video/mp4'],
   '.qt': ['video/quicktime'],
   '.r3d': ['video/x-red-r3d'],
@@ -258,15 +246,11 @@ const video: Record<string, string[]> = {
   '.y4m': ['video/x-yuv4mpeg'],
 };
 
-const sidecar: Record<string, string[]> = {
+const SIDECAR_MIME_MAP: Record<string, string[]> = {
   '.xmp': ['application/xml', 'text/xml'],
 };
 
-/**
- * FL-1359: fonts are Boards items. They are deliberately not part of `isAsset`: only an upload into
- * Boards takes one, so no library scan, import or duplicate check treats a font as a photo or video.
- */
-const font: Record<string, string[]> = {
+const FONT_MIME_MAP: Record<string, string[]> = {
   '.dfont': ['application/x-dfont'],
   '.otc': ['font/collection'],
   '.otf': ['font/otf'],
@@ -278,7 +262,7 @@ const font: Record<string, string[]> = {
   '.woff2': ['font/woff2'],
 };
 
-const boardAudio: Record<string, string> = {
+const BOARD_AUDIO_MAP: Record<string, string> = {
   '.aac': 'audio/aac',
   '.flac': 'audio/flac',
   '.m4a': 'audio/mp4',
@@ -287,67 +271,72 @@ const boardAudio: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
-const types = { ...image, ...video, ...sidecar, ...font };
+const COMBINED_MIME_MAP: Record<string, string[]> = {
+  ...ALL_IMAGE_MIME_MAP,
+  ...VIDEO_MIME_MAP,
+  ...SIDECAR_MIME_MAP,
+  ...FONT_MIME_MAP,
+};
 
-const isType = (filename: string, r: Record<string, string[]>) =>
-  Object.hasOwn(r, getFilenameExtension(filename).toLowerCase());
+const normalizedExt = (filename: string): string => getFilenameExtension(filename).toLowerCase();
 
-const lookup = (filename: string) =>
-  types[getFilenameExtension(filename).toLowerCase()]?.[0] ?? 'application/octet-stream';
+const hasMatchingExt = (filename: string, table: Record<string, string[]>): boolean =>
+  Object.hasOwn(table, normalizedExt(filename));
 
-const isBoardOriginal = (filename: string) =>
-  !isType(filename, image) && !isType(filename, video) && !isType(filename, font);
+const lookupMimeType = (filename: string): string =>
+  COMBINED_MIME_MAP[normalizedExt(filename)]?.[0] ?? 'application/octet-stream';
+
+const isBoardOriginalFile = (filename: string): boolean => {
+  const ext = normalizedExt(filename);
+  return (
+    !Object.hasOwn(ALL_IMAGE_MIME_MAP, ext) && !Object.hasOwn(VIDEO_MIME_MAP, ext) && !Object.hasOwn(FONT_MIME_MAP, ext)
+  );
+};
 
 export const mimeTypes = {
-  image,
-  profile,
-  sidecar,
-  video,
-  raw,
-  font,
-  design,
-  webUnsupportedImage,
+  image: ALL_IMAGE_MIME_MAP,
+  profile: PROFILE_MIME_MAP,
+  sidecar: SIDECAR_MIME_MAP,
+  video: VIDEO_MIME_MAP,
+  raw: RAW_MIME_MAP,
+  font: FONT_MIME_MAP,
+  design: DESIGN_MIME_MAP,
+  webUnsupportedImage: NON_WEB_IMAGE_MIME_MAP,
 
-  isAsset: (filename: string) => {
-    const extension = getFilenameExtension(filename).toLowerCase();
-    return Object.hasOwn(image, extension) || Object.hasOwn(video, extension);
+  isAsset: (filename: string): boolean => {
+    const ext = normalizedExt(filename);
+    return Object.hasOwn(ALL_IMAGE_MIME_MAP, ext) || Object.hasOwn(VIDEO_MIME_MAP, ext);
   },
-  isImage: (filename: string) => isType(filename, image),
-  isWebSupportedImage: (filename: string) => isType(filename, webSupportedImage),
-  isHeifImage: (filename: string) => heifImageExtensions.has(getFilenameExtension(filename).toLowerCase()),
-  isPossiblyAnimatedImage: (filename: string) =>
-    possiblyAnimatedImageExtensions.has(getFilenameExtension(filename).toLowerCase()),
-  isProfile: (filename: string) => isType(filename, profile),
-  isSidecar: (filename: string) => isType(filename, sidecar),
-  isVideo: (filename: string) => isType(filename, video),
-  isBoardOriginal,
-  boardAudioType: (filename: string): string | undefined => boardAudio[getFilenameExtension(filename).toLowerCase()],
-  uploadExtension: (filename: string) => (isBoardOriginal(filename) ? '.bin' : getFilenameExtension(filename)),
-  isFont: (filename: string) => isType(filename, font),
-  canBeTransparent: (filename: string) =>
-    transparentCapableExtensions.has(getFilenameExtension(filename).toLowerCase()),
-  isRaw: (filename: string) => isType(filename, raw),
-  isDesign: (filename: string) => isType(filename, design),
-  isCinemaRaw: (filename: string) => cinemaRaw.has(getFilenameExtension(filename).toLowerCase()),
-  isHeic: (filename: string) => heicExtensions.has(getFilenameExtension(filename).toLowerCase()),
-  lookup,
-  assetType: (filename: string) => {
-    const contentType = lookup(filename);
-    // A design file is an image whatever its own type says (a PDF is "application/pdf").
-    if (contentType.startsWith('image/') || isType(filename, design)) {
+  isImage: (filename: string): boolean => hasMatchingExt(filename, ALL_IMAGE_MIME_MAP),
+  isWebSupportedImage: (filename: string): boolean => hasMatchingExt(filename, WEB_IMAGE_MIME_MAP),
+  isHeifImage: (filename: string): boolean => HEIF_FAMILY_EXTENSIONS.has(normalizedExt(filename)),
+  isPossiblyAnimatedImage: (filename: string): boolean => ANIMATED_CANDIDATE_EXTENSIONS.has(normalizedExt(filename)),
+  isProfile: (filename: string): boolean => hasMatchingExt(filename, PROFILE_MIME_MAP),
+  isSidecar: (filename: string): boolean => hasMatchingExt(filename, SIDECAR_MIME_MAP),
+  isVideo: (filename: string): boolean => hasMatchingExt(filename, VIDEO_MIME_MAP),
+  isBoardOriginal: isBoardOriginalFile,
+  boardAudioType: (filename: string): string | undefined => BOARD_AUDIO_MAP[normalizedExt(filename)],
+  uploadExtension: (filename: string): string =>
+    isBoardOriginalFile(filename) ? '.bin' : getFilenameExtension(filename),
+  isFont: (filename: string): boolean => hasMatchingExt(filename, FONT_MIME_MAP),
+  canBeTransparent: (filename: string): boolean => ALPHA_CAPABLE_EXTENSIONS.has(normalizedExt(filename)),
+  isRaw: (filename: string): boolean => hasMatchingExt(filename, RAW_MIME_MAP),
+  isDesign: (filename: string): boolean => hasMatchingExt(filename, DESIGN_MIME_MAP),
+  isCinemaRaw: (filename: string): boolean => CINEMA_RAW_EXTENSIONS.has(normalizedExt(filename)),
+  isHeic: (filename: string): boolean => HEIC_EXTENSIONS.has(normalizedExt(filename)),
+  lookup: lookupMimeType,
+  assetType: (filename: string): AssetType => {
+    const mime = lookupMimeType(filename);
+    if (mime.startsWith('image/') || hasMatchingExt(filename, DESIGN_MIME_MAP)) {
       return AssetType.Image;
     }
-
-    if (contentType === 'application/mxf' || contentType.startsWith('video/')) {
+    if (mime === 'application/mxf' || mime.startsWith('video/')) {
       return AssetType.Video;
     }
-
     return AssetType.Other;
   },
-  // ponytail: folders Frameleaf watches or walks keep to photos and videos (and .psd, as before), so an
-  // upgrade does not pull every PDF beside the photos into the library. Design files arrive by upload or import.
-  getSupportedFileExtensions: () => [
-    ...Object.keys(image).filter((extension) => extension === '.psd' || !Object.hasOwn(design, extension)),
-    ...Object.keys(video),
+  getSupportedFileExtensions: (): string[] => [
+    ...Object.keys(ALL_IMAGE_MIME_MAP).filter((ext) => ext === '.psd' || !Object.hasOwn(DESIGN_MIME_MAP, ext)),
+    ...Object.keys(VIDEO_MIME_MAP),
   ],
 };

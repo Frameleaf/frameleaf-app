@@ -43,7 +43,7 @@ const captured: CompiledQuery[] = [];
 beforeAll(async () => {
   db = await getActiveForkKyselyDB();
   const { rows } = await sql<{ name: string }>`SELECT current_database() AS name`.execute(db);
-  const url = process.env.IMMICH_TEST_POSTGRES_URL!.replace(/\/[^/]+$/, () => `/${rows[0].name}`);
+  const url = process.env.FRAMELEAF_TEST_POSTGRES_URL!.replace(/\/[^/]+$/, () => `/${rows[0].name}`);
   logged = new Kysely<DB>({
     ...getKyselyConfig({ connectionType: 'url', url }),
     log: (event) => {

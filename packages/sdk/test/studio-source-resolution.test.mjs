@@ -8,7 +8,7 @@ import {
 
 const schema = JSON.parse(
   await readFile(
-    new URL("../../../open-api/immich-openapi-specs.json", import.meta.url),
+    new URL("../../../open-api/frameleaf-openapi.json", import.meta.url),
     "utf8",
   ),
 );

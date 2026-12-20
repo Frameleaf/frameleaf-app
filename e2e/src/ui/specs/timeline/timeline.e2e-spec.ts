@@ -1,16 +1,16 @@
 import { faker } from '@faker-js/faker';
-import { expect, Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { DateTime } from 'luxon';
 import {
-  Changes,
+  type Changes,
   createDefaultTimelineConfig,
   generateTimelineData,
   getAsset,
   SeededRandom,
   selectRandom,
   selectRandomMultiple,
-  TimelineAssetConfig,
-  TimelineData,
+  type TimelineAssetConfig,
+  type TimelineData,
 } from 'src/ui/generators/timeline';
 import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
 import { setupSocketMock } from 'src/ui/mock-network/socket-network.js';
@@ -35,474 +35,509 @@ import {
   timelineUtils,
 } from './utils';
 
-/**
- * The library timeline as the prototype defines it (`TimelineLibrary.jsx`, `App.jsx` layouts and
- * key handling, `shortcuts.mjs`, `SelectionBar.jsx`): Browse is the default layout, D/M/Y group by
- * day, month or year, G goes to a date through the month scrubber, the arrow keys move focus
- * between tiles, and bulk actions run from the selection bar.
- */
+const railDestination = (page: Page, label: string) =>
+  page.getByTestId('sidebar-parent').getByRole('link', { name: label, exact: true });
+
+const measureTileRect = async (page: Page, assetId: string) => {
+  const rect = await thumbnailUtils.withAssetId(page, assetId).boundingBox();
+  return rect!;
+};
+
+const measureTileWidth = async (page: Page, assetId: string) => (await measureTileRect(page, assetId)).width;
+
+const verticalCenter = (rect: { y: number; height: number } | null) => rect!.y + rect!.height / 2;
+
+const waitTwoFrames = (page: Page) =>
+  page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+
+const openTimelineDays = async (page: Page) => {
+  await pageUtils.openPhotosPage(page);
+  await timelineUtils.setLayout(page, 'Timeline');
+  await groupingUtils.expectMode(page, 'Days');
+  await expect(groupingUtils.dayHeadings(page).first()).toBeVisible();
+};
+
+const capturedUtc = (catalog: TimelineAssetConfig[], assetId: string) => {
+  const match = catalog.find((entry) => entry.id === assetId)!;
+  return DateTime.fromISO(match.fileCreatedAt!, { zone: 'utc' });
+};
+
+const yearMonthKey = (catalog: TimelineAssetConfig[], assetId: string) => {
+  const dt = capturedUtc(catalog, assetId);
+  return `${dt.year}-${dt.month}`;
+};
+
+const restoreTrashedTile = async (page: Page, assetId: string) => {
+  const card = page.locator('article', { has: page.locator(`img[src*="${assetId}"]`) });
+  await expect(card).toBeVisible();
+  const applyPromise = pageRoutePromise(page, '**/api/trash/apply', async (route) => {
+    await route.fallback();
+  });
+  await card.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(applyPromise).resolves.toEqual({
+    action: 'restore',
+    ids: [assetId],
+    token: expect.stringMatching(/^timeline-review-\d+$/),
+  });
+  await expect(card).toHaveCount(0);
+};
+
 test.describe.configure({ mode: 'parallel' });
-test.describe('Timeline', () => {
-  let adminUserId: string;
-  let timelineRestData: TimelineData;
-  const assets: TimelineAssetConfig[] = [];
-  const yearMonths: string[] = [];
-  const testContext = new TimelineTestContext();
-  const changes: Changes = {
+
+test.describe('Library timeline', () => {
+  const timelineCtx = new TimelineTestContext();
+  const mutations: Changes = {
     albumAdditions: [],
     assetDeletions: [],
     assetArchivals: [],
     assetFavorites: [],
   };
 
-  test.beforeAll(async () => {
-    test.fail(
-      process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS !== '1',
-      'This test requires env var: PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1',
-    );
+  let ownerId: string;
+  let timelineData: TimelineData;
+  const catalog: TimelineAssetConfig[] = [];
+  const monthKeys: string[] = [];
+
+  test.beforeAll(() => {
+    const swEnabled = process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS === '1';
+    test.fail(!swEnabled, 'Missing PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 environment variable');
+
     utils.initSdk();
-    adminUserId = faker.string.uuid();
-    testContext.adminId = adminUserId;
-    timelineRestData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId: adminUserId });
-    // beforeAll can run more than once in a worker (a repeat or a new suite run); start from empty
-    // lists so the assets and months of an earlier run are not listed twice
-    assets.length = 0;
-    yearMonths.length = 0;
-    for (const timeBucket of timelineRestData.buckets.values()) {
-      assets.push(...timeBucket);
-    }
-    for (const yearMonth of timelineRestData.buckets.keys()) {
-      const [year, month] = yearMonth.split('-', 2);
-      yearMonths.push(`${year}-${Number(month)}`);
-    }
+    ownerId = faker.string.uuid();
+    timelineCtx.adminId = ownerId;
+    timelineData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId });
+
+    catalog.splice(0, catalog.length, ...[...timelineData.buckets.values()].flat());
+    monthKeys.splice(
+      0,
+      monthKeys.length,
+      ...[...timelineData.buckets.keys()].map((bucketKey) => {
+        const [yr, mo] = bucketKey.split('-', 2);
+        return `${yr}-${Number(mo)}`;
+      }),
+    );
   });
 
   test.beforeEach(async ({ context }) => {
-    await setupBaseMockApiRoutes(context, adminUserId);
-    const { purge } = await setupTimelineMockApiRoutes(context, timelineRestData, changes, testContext);
-    await setupTrashMockApiRoutes(context, timelineRestData, changes, purge);
+    await setupBaseMockApiRoutes(context, ownerId);
+    const { purge } = await setupTimelineMockApiRoutes(context, timelineData, mutations, timelineCtx);
+    await setupTrashMockApiRoutes(context, timelineData, mutations, purge);
   });
 
   test.afterEach(() => {
-    testContext.slowBucket = false;
-    changes.albumAdditions = [];
-    changes.assetDeletions = [];
-    changes.assetArchivals = [];
-    changes.assetFavorites = [];
+    timelineCtx.slowBucket = false;
+    mutations.albumAdditions = [];
+    mutations.assetDeletions = [];
+    mutations.assetArchivals = [];
+    mutations.assetFavorites = [];
   });
 
-  let finishProfile: (() => Promise<void>) | undefined;
-  test.beforeEach(async ({ page, browserName }, info) => {
-    finishProfile = await startTimelineProfile(page, info, browserName);
+  let stopProfiler: (() => Promise<void>) | undefined;
+  test.beforeEach(async ({ page, browserName }, testInfo) => {
+    stopProfiler = await startTimelineProfile(page, testInfo, browserName);
   });
   test.afterEach(async () => {
-    await finishProfile?.();
-    finishProfile = undefined;
+    await stopProfiler?.();
+    stopProfiler = undefined;
   });
 
-  const assetsInMonth = (yearMonth: string) => assets.filter((asset) => getYearMonth(assets, asset.id) === yearMonth);
+  const itemsForMonth = (ym: string) => catalog.filter((entry) => yearMonthKey(catalog, entry.id) === ym);
+  const formatMonthLabel = (id: string) =>
+    capturedUtc(catalog, id).setLocale('en').toLocaleString({ month: 'long', year: 'numeric' });
+  const formatYearLabel = (id: string) => String(capturedUtc(catalog, id).year);
+  const topYear = () => capturedUtc(catalog, catalog[0].id).year;
+  const countInYear = (yr: number) => catalog.filter((entry) => capturedUtc(catalog, entry.id).year === yr).length;
+  const scrolledCatalog = () => catalog.slice(100);
 
-  /** Group titles as the prototype writes them (`explore-timeline.mjs` `timelineGroups`). */
-  const monthTitle = (assetId: string) =>
-    captured(assets, assetId).setLocale('en').toLocaleString({ month: 'long', year: 'numeric' });
-  const yearTitle = (assetId: string) => String(captured(assets, assetId).year);
-  const newestYear = () => captured(assets, assets[0].id).year;
-  const inYear = (year: number) => assets.filter((asset) => captured(assets, asset.id).year === year).length;
+  const assertContinuousRowsAcrossMonths = async (page: Page, scrollStepPx = 50) => {
+    const finalAssetId = catalog.at(-1)!.id;
+    let boundaryCrossings = 0;
+    let verifiedRows = 0;
 
-  /** Assets deep enough in the library that showing one always scrolls the timeline. */
-  const deepAssets = () => assets.slice(100);
-
-  /**
-   * FL-143: scroll down the library and check that every row on screen is full — a row runs on from
-   * one month into the next, so only the library's last row may end short — and that at least one
-   * row holds the end of one month and the start of the next.
-   *
-   * The steps are small (`stepPx`, well under the 480px that must be loaded) and every month the
-   * timeline has requested (within 500px) is loaded before the next step, so a month always loads
-   * while the row it finishes is still below the viewport, whatever order or timing the bucket
-   * responses have.
-   */
-  const expectRowsRunOn = async (page: Page, stepPx = 50) => {
-    const lastId = assets.at(-1)!.id;
-    let crossing = 0;
-    let checked = 0;
-    for (let step = 0; step < 240 && (crossing === 0 || step < 16); step++) {
+    for (let tick = 0; tick < 240 && (boundaryCrossings === 0 || tick < 16); tick++) {
       await expect.poll(() => flowUtils.skeletonsNear(page, 480)).toBe(0);
-      const rows = await flowUtils.rowsOnScreen(page);
-      const right = Math.max(...rows.map((row) => row.at(-1)!.right));
-      const complete = rows.filter((candidate) => candidate.every(({ id }) => id !== lastId));
-      for (const row of complete) {
-        expect(row.at(-1)!.right).toBeGreaterThan(right - 2);
-        checked++;
-        if (new Set(row.map(({ id }) => getYearMonth(assets, id))).size > 1) {
-          crossing++;
+      const visibleRows = await flowUtils.rowsOnScreen(page);
+      const maxRightEdge = Math.max(...visibleRows.map((row) => row.at(-1)!.right));
+
+      for (const row of visibleRows) {
+        if (row.some(({ id }) => id === finalAssetId)) {
+          continue;
+        }
+        expect(row.at(-1)!.right).toBeGreaterThan(maxRightEdge - 2);
+        verifiedRows++;
+        if (new Set(row.map(({ id }) => yearMonthKey(catalog, id))).size > 1) {
+          boundaryCrossings++;
         }
       }
-      await timelineUtils.locator(page).evaluate((scroller, by) => scroller.scrollBy(0, by), stepPx);
+
+      await timelineUtils.locator(page).evaluate((el, dy) => el.scrollBy(0, dy), scrollStepPx);
     }
-    expect(checked).toBeGreaterThan(0);
-    // At least one row holds the end of one month and the start of the next.
-    expect(crossing).toBeGreaterThan(0);
+
+    expect(verifiedRows).toBeGreaterThan(0);
+    expect(boundaryCrossings).toBeGreaterThan(0);
   };
 
-  /**
-   * FL-143: land in a month with the month above it held back, then let that month load. Nothing on
-   * screen may move; once that stretch has been scrolled away, the month above ends in a full row.
-   */
-  const expectNothingMovesWhenTheMonthAboveLoads = async (
+  const assertViewportStableWhenMonthAboveLoads = async (
     page: Page,
-    open: () => Promise<void>,
-    // FL-1457: Browse has no year scrubber, so it lands on the month another way (a deep link).
-    land: (target: string) => Promise<void> = (target) => scrubberUtils.clickMonth(page, target),
+    openView: () => Promise<void>,
+    jumpToMonth: (ym: string) => Promise<void> = (ym) => scrubberUtils.clickMonth(page, ym),
   ) => {
-    // The month the scrubber lands on, deep enough that the month above it is not loaded from the
-    // top of the library, and the month above it, whose bucket is held back until released.
-    const index = yearMonths.findIndex(
-      (yearMonth, position) =>
-        position >= 2 &&
-        assets.indexOf(assetsInMonth(yearMonths[position - 1])[0]) >= 150 &&
-        assetsInMonth(yearMonth).length >= 10,
+    const chosenIdx = monthKeys.findIndex(
+      (ym, idx) =>
+        idx >= 2 && catalog.indexOf(itemsForMonth(monthKeys[idx - 1])[0]) >= 150 && itemsForMonth(ym).length >= 10,
     );
-    expect(index).toBeGreaterThan(0);
-    const target = yearMonths[index];
-    const above = yearMonths[index - 1];
-    const heldBucket = padYearMonth(above);
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let requested = false;
+    expect(chosenIdx).toBeGreaterThan(0);
+
+    const targetMonth = monthKeys[chosenIdx];
+    const priorMonth = monthKeys[chosenIdx - 1];
+    const gatedBucket = padYearMonth(priorMonth);
+
+    let unblock!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    let bucketRequested = false;
+
     await page.route('**/api/timeline/bucket?*', async (route, request) => {
-      if (new URL(request.url()).searchParams.get('timeBucket')?.startsWith(heldBucket)) {
-        requested = true;
-        await released;
+      if (new URL(request.url()).searchParams.get('timeBucket')?.startsWith(gatedBucket)) {
+        bucketRequested = true;
+        await gate;
       }
       await route.fallback();
     });
 
-    // The page's clock decides when rows on screen have settled (300 ms); the test moves it on
-    // instead of waiting.
     await page.clock.install();
-    await open();
-    await land(target);
+    await openView();
+    await jumpToMonth(targetMonth);
     await expect
-      .poll(() => thumbnailUtils.someInViewport(page, (assetId) => getYearMonth(assets, assetId) === target))
+      .poll(() => thumbnailUtils.someInViewport(page, (id) => yearMonthKey(catalog, id) === targetMonth))
       .toBe(true);
-    // Landing puts us inside the month; move up until the month above comes near enough to load.
-    for (let step = 0; step < 60 && !requested; step++) {
-      await timelineUtils.locator(page).evaluate((scroller) => scroller.scrollBy(0, -200));
+
+    for (let step = 0; step < 60 && !bucketRequested; step++) {
+      await timelineUtils.locator(page).evaluate((el) => el.scrollBy(0, -200));
       await page.waitForTimeout(100);
     }
-    expect(requested).toBe(true);
+    expect(bucketRequested).toBe(true);
     await expect
-      .poll(() => thumbnailUtils.someInViewport(page, (assetId) => getYearMonth(assets, assetId) === target))
+      .poll(() => thumbnailUtils.someInViewport(page, (id) => yearMonthKey(catalog, id) === targetMonth))
       .toBe(true);
-    // Past the moment rows that load together may still join up: what is on screen has settled.
+
     await page.clock.fastForward(1000);
-    const before = await flowUtils.placesOnScreen(page);
-    expect(Object.keys(before).length).toBeGreaterThan(0);
+    const snapshotBefore = await flowUtils.placesOnScreen(page);
+    expect(Object.keys(snapshotBefore).length).toBeGreaterThan(0);
 
-    release();
-    const lastAbove = assetsInMonth(above).at(-1)!;
-    await expect(thumbnailUtils.withAssetId(page, lastAbove.id)).toHaveCount(1);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const after = await flowUtils.placesOnScreen(page);
-    for (const [id, place] of Object.entries(before)) {
-      expect(after[id], id).toBeDefined();
-      expect(Math.abs(after[id].top - place.top), id).toBeLessThanOrEqual(1);
-      expect(Math.abs(after[id].left - place.left), id).toBeLessThanOrEqual(1);
-      expect(Math.abs(after[id].width - place.width), id).toBeLessThanOrEqual(1);
+    unblock();
+    const trailingAbove = itemsForMonth(priorMonth).at(-1)!;
+    await expect(thumbnailUtils.withAssetId(page, trailingAbove.id)).toHaveCount(1);
+    await waitTwoFrames(page);
+
+    const snapshotAfter = await flowUtils.placesOnScreen(page);
+    for (const [id, box] of Object.entries(snapshotBefore)) {
+      expect(snapshotAfter[id], id).toBeDefined();
+      expect(Math.abs(snapshotAfter[id].top - box.top), id).toBeLessThanOrEqual(1);
+      expect(Math.abs(snapshotAfter[id].left - box.left), id).toBeLessThanOrEqual(1);
+      expect(Math.abs(snapshotAfter[id].width - box.width), id).toBeLessThanOrEqual(1);
     }
 
-    // Once that stretch is off screen the rows run on: the month above ends in a full row. Scroll on
-    // until the month on screen has gone above the viewport (the scroll lets the held rows join),
-    // then come back. Leaving the neighbourhood (to the top, then the scrubber) would load the month
-    // above late again, and whether it joins would depend on the runner's speed.
-    const lastTarget = assetsInMonth(target).at(-1)!;
-    const targetAboveViewport = () =>
-      timelineUtils.locator(page).evaluate((scroller, id) => {
-        const tile = scroller.querySelector(`[data-asset-id="${CSS.escape(id)}"]`);
-        return !!tile && tile.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top;
-      }, lastTarget.id);
-    for (let step = 0; step < 60 && !(await targetAboveViewport()); step++) {
-      await timelineUtils.locator(page).evaluate((scroller) => scroller.scrollBy(0, 300));
+    const trailingTarget = itemsForMonth(targetMonth).at(-1)!;
+    const isTargetScrolledPast = () =>
+      timelineUtils.locator(page).evaluate((el, id) => {
+        const node = el.querySelector(`[data-asset-id="${CSS.escape(id)}"]`);
+        return Boolean(node && node.getBoundingClientRect().bottom < el.getBoundingClientRect().top);
+      }, trailingTarget.id);
+
+    for (let step = 0; step < 60 && !(await isTargetScrolledPast()); step++) {
+      await timelineUtils.locator(page).evaluate((el) => el.scrollBy(0, 300));
       await page.waitForTimeout(100);
     }
-    expect(await targetAboveViewport()).toBe(true);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    for (let step = 0; step < 60 && (await thumbnailUtils.withAssetId(page, lastAbove.id).count()) === 0; step++) {
-      await timelineUtils.locator(page).evaluate((scroller) => scroller.scrollBy(0, -200));
+    expect(await isTargetScrolledPast()).toBe(true);
+    await waitTwoFrames(page);
+
+    for (let step = 0; step < 60 && (await thumbnailUtils.withAssetId(page, trailingAbove.id).count()) === 0; step++) {
+      await timelineUtils.locator(page).evaluate((el) => el.scrollBy(0, -200));
       await page.waitForTimeout(100);
     }
-    await thumbnailUtils.withAssetId(page, lastAbove.id).scrollIntoViewIfNeeded();
+    await thumbnailUtils.withAssetId(page, trailingAbove.id).scrollIntoViewIfNeeded();
     await expect.poll(() => flowUtils.skeletonsNear(page)).toBe(0);
+
     const rows = await flowUtils.rowsOnScreen(page);
-    const right = Math.max(...rows.map((row) => row.at(-1)!.right));
-    const boundaryRow = rows.find((row) => row.some(({ id }) => id === lastAbove.id));
-    expect(boundaryRow).toBeDefined();
-    expect(boundaryRow!.at(-1)!.right).toBeGreaterThan(right - 2);
+    const maxRight = Math.max(...rows.map((row) => row.at(-1)!.right));
+    const seamRow = rows.find((row) => row.some(({ id }) => id === trailingAbove.id));
+    expect(seamRow).toBeDefined();
+    expect(seamRow!.at(-1)!.right).toBeGreaterThan(maxRight - 2);
   };
 
-  const trashFromSelection = async (page: Page, assetId: string) => {
+  const trashSelectedAsset = async (page: Page, assetId: string) => {
     await thumbnailUtils.ensureSelected(page, assetId);
-    const deleteRequest = pageRoutePromise(page, '**/api/assets', async (route, request) => {
-      const requestJson = request.postDataJSON();
-      changes.assetDeletions.push(...requestJson.ids);
+    const pendingDelete = pageRoutePromise(page, '**/api/assets', async (route, request) => {
+      const body = request.postDataJSON();
+      mutations.assetDeletions.push(...body.ids);
       await route.fulfill({ status: 204 });
     });
     await selectionBarUtils.action(page, 'Delete').click();
-    // FL-1986: a trash asked from Photos says so, so an item that is also in Boards stays there
-    await expect(deleteRequest).resolves.toEqual({ force: false, ids: [assetId], libraryScope: 'personal' });
+    await expect(pendingDelete).resolves.toEqual({ force: false, ids: [assetId], libraryScope: 'personal' });
   };
 
-  const archiveRequest = (page: Page, visibility: 'archive' | 'timeline') =>
+  const interceptVisibilityUpdate = (page: Page, visibility: 'archive' | 'timeline') =>
     pageRoutePromise(page, '**/api/assets', async (route, request) => {
-      const requestJson = request.postDataJSON();
-      if (requestJson.visibility !== visibility) {
-        return await route.fallback();
+      const body = request.postDataJSON();
+      if (body.visibility !== visibility) {
+        return route.fallback();
       }
       if (visibility === 'archive') {
-        changes.assetArchivals.push(...requestJson.ids);
+        mutations.assetArchivals.push(...body.ids);
       } else {
-        changes.assetArchivals = changes.assetArchivals.filter((id) => !requestJson.ids.includes(id));
+        mutations.assetArchivals = mutations.assetArchivals.filter((id) => !body.ids.includes(id));
       }
       await route.fulfill({ status: 204 });
     });
 
-  const favoriteRequest = (page: Page) =>
+  const interceptFavoriteUpdate = (page: Page) =>
     pageRoutePromise(page, '**/api/assets', async (route, request) => {
-      const requestJson = request.postDataJSON();
-      if (requestJson.isFavorite === undefined) {
-        return await route.fallback();
+      const body = request.postDataJSON();
+      if (body.isFavorite === undefined) {
+        return route.fallback();
       }
-      if (requestJson.isFavorite) {
-        changes.assetFavorites.push(...requestJson.ids);
+      if (body.isFavorite) {
+        mutations.assetFavorites.push(...body.ids);
       } else {
-        changes.assetFavorites = changes.assetFavorites.filter((id) => !requestJson.ids.includes(id));
+        mutations.assetFavorites = mutations.assetFavorites.filter((id) => !body.ids.includes(id));
       }
       await route.fulfill({ status: 204 });
     });
 
-  test.describe('/photos', () => {
-    test('Persists the initial library view only after the router is ready', async ({ page }) => {
-      const routingErrors: string[] = [];
-      page.on('pageerror', (error) => {
-        if (error.message.includes('before router is initialized')) {
-          routingErrors.push(error.message);
+  test.describe('Photos route (/photos)', () => {
+    test('writes initial view query only after router initialization', async ({ page }) => {
+      const routerErrors: string[] = [];
+      page.on('pageerror', (err) => {
+        if (err.message.includes('before router is initialized')) {
+          routerErrors.push(err.message);
         }
       });
+
       await page.goto('/photos');
       await expect(page.getByRole('button', { name: 'Browse', exact: true })).toBeVisible();
       await expect.poll(() => new URL(page.url()).searchParams.has('fl')).toBe(true);
       await expect(page.getByTestId('frameleaf-show-more')).toHaveCount(0);
-      expect(routingErrors).toEqual([]);
+      expect(routerErrors).toEqual([]);
     });
 
-    test('Open /photos', async ({ page }) => {
-      await page.goto(`/photos`);
+    test('opens /photos in Browse layout with visible assets', async ({ page }) => {
+      await page.goto('/photos');
       await timelineUtils.waitForTimelineLoad(page);
-      // Browse is the default layout (prototype `App.jsx` session.layout).
       await expect(timelineUtils.layoutButton(page, 'Browse')).toHaveAttribute('aria-pressed', 'true');
       await thumbnailUtils.expectTimelineHasOnScreenAssets(page);
     });
 
-    test('Deep link to last photo', async ({ page }) => {
-      const lastAsset = assets.at(-1)!;
-      await pageUtils.deepLinkPhotosPage(page, lastAsset.id);
+    test('deep links directly to the final photo with keyboard focus', async ({ page }) => {
+      const finalItem = catalog.at(-1)!;
+      await pageUtils.deepLinkPhotosPage(page, finalItem.id);
       await thumbnailUtils.expectTimelineHasOnScreenAssets(page);
-      await thumbnailUtils.expectInViewport(page, lastAsset.id);
-      // The linked item takes keyboard focus, so the arrow keys continue from it.
-      await assetViewerUtils.expectActiveAssetToBe(page, lastAsset.id);
+      await thumbnailUtils.expectInViewport(page, finalItem.id);
+      await assetViewerUtils.expectActiveAssetToBe(page, finalItem.id);
     });
 
-    const rng = new SeededRandom(529);
-    for (let i = 0; i < 10; i++) {
-      test('Deep link to random asset ' + i, async ({ page }) => {
-        const asset = selectRandom(assets, rng);
-        await pageUtils.deepLinkPhotosPage(page, asset.id);
+    const deepLinkRng = new SeededRandom(529);
+    for (let sample = 0; sample < 10; sample++) {
+      test(`deep links to sampled asset #${sample}`, async ({ page }) => {
+        const picked = selectRandom(catalog, deepLinkRng);
+        await pageUtils.deepLinkPhotosPage(page, picked.id);
         await thumbnailUtils.expectTimelineHasOnScreenAssets(page);
-        await thumbnailUtils.expectInViewport(page, asset.id);
+        await thumbnailUtils.expectInViewport(page, picked.id);
       });
     }
 
-    test('Open /photos, open asset-viewer, browser back', async ({ page }) => {
-      const rng = new SeededRandom(22);
-      const asset = selectRandom(deepAssets(), rng);
-      await pageUtils.deepLinkPhotosPage(page, asset.id);
-      const scrollTopBefore = await timelineUtils.getScrollTop(page);
-      await thumbnailUtils.clickAssetId(page, asset.id);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+    test('restores scroll position after opening the viewer and navigating back', async ({ page }) => {
+      const target = selectRandom(scrolledCatalog(), new SeededRandom(22));
+      await pageUtils.deepLinkPhotosPage(page, target.id);
+      const initialScroll = await timelineUtils.getScrollTop(page);
+
+      await thumbnailUtils.clickAssetId(page, target.id);
+      await assetViewerUtils.waitForViewerLoad(page, target);
       await page.goBack();
       await timelineUtils.waitForTimelineLoad(page);
-      await expect.poll(() => timelineUtils.getScrollTop(page)).toBe(scrollTopBefore);
+      await expect.poll(() => timelineUtils.getScrollTop(page)).toBe(initialScroll);
     });
 
-    test('Open /photos, open asset-viewer, next photo, browser back, back', async ({ page }) => {
-      const rng = new SeededRandom(49);
-      const asset = selectRandom(deepAssets(), rng);
-      const nextAsset = assets[assets.indexOf(asset) + 1];
-      await pageUtils.deepLinkPhotosPage(page, asset.id);
-      const scrollTopBefore = await timelineUtils.getScrollTop(page);
-      await thumbnailUtils.clickAssetId(page, asset.id);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${asset.id}`);
+    test('restores scroll after stepping forward in viewer and pressing Back twice', async ({ page }) => {
+      const target = selectRandom(scrolledCatalog(), new SeededRandom(49));
+      const following = catalog[catalog.indexOf(target) + 1];
+      await pageUtils.deepLinkPhotosPage(page, target.id);
+      const initialScroll = await timelineUtils.getScrollTop(page);
+
+      await thumbnailUtils.clickAssetId(page, target.id);
+      await assetViewerUtils.waitForViewerLoad(page, target);
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${target.id}`);
+
       await page.getByLabel('View next asset').click();
-      await assetViewerUtils.waitForViewerLoad(page, nextAsset);
-      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${nextAsset.id}`);
+      await assetViewerUtils.waitForViewerLoad(page, following);
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${following.id}`);
+
       await page.goBack();
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+      await assetViewerUtils.waitForViewerLoad(page, target);
       await page.goBack();
       await expect.poll(() => new URL(page.url()).pathname).toBe('/photos');
       await timelineUtils.waitForTimelineLoad(page);
-      await expect
-        .poll(async () => Math.abs((await timelineUtils.getScrollTop(page)) - scrollTopBefore))
-        .toBeLessThan(5);
+      await expect.poll(async () => Math.abs((await timelineUtils.getScrollTop(page)) - initialScroll)).toBeLessThan(5);
     });
 
-    test('Open /photos, open asset-viewer, next photo 15x, backwardsArrow', async ({ page }) => {
-      await pageUtils.deepLinkPhotosPage(page, assets[0].id);
-      // Browse's dense grid shows many items at once: step past everything on screen, at least 15.
-      const onScreen = new Set(await thumbnailUtils.idsInViewport(page));
-      await thumbnailUtils.clickAssetId(page, assets[0].id);
-      await assetViewerUtils.waitForViewerLoad(page, assets[0]);
-      let index = 0;
-      while (index < 15 || onScreen.has(assets[index].id)) {
-        index++;
+    test('scrolls timeline bottom to the active item after advancing 15+ steps in viewer', async ({ page }) => {
+      await pageUtils.deepLinkPhotosPage(page, catalog[0].id);
+      const visibleAtStart = new Set(await thumbnailUtils.idsInViewport(page));
+
+      await thumbnailUtils.clickAssetId(page, catalog[0].id);
+      await assetViewerUtils.waitForViewerLoad(page, catalog[0]);
+
+      let pos = 0;
+      while (pos < 15 || visibleAtStart.has(catalog[pos].id)) {
+        pos++;
         await page.getByLabel('View next asset').click();
-        await assetViewerUtils.waitForViewerLoad(page, assets[index]);
+        await assetViewerUtils.waitForViewerLoad(page, catalog[pos]);
       }
+
       await page.getByRole('button', { name: /^(Go back|Close viewer)$/ }).click();
       await expect.poll(() => new URL(page.url()).pathname).toBe('/photos');
-      await thumbnailUtils.expectInViewport(page, assets[index].id);
-      await thumbnailUtils.expectBottomIsTimelineBottom(page, assets[index].id);
+      await thumbnailUtils.expectInViewport(page, catalog[pos].id);
+      await thumbnailUtils.expectBottomIsTimelineBottom(page, catalog[pos].id);
     });
 
-    test('Open /photos, open asset-viewer, previous photo 15x, backwardsArrow', async ({ page }) => {
-      const lastAsset = assets.at(-1)!;
-      await pageUtils.deepLinkPhotosPage(page, lastAsset.id);
-      // Browse's dense grid shows many items at once: step past everything on screen, at least 15.
-      const onScreen = new Set(await thumbnailUtils.idsInViewport(page));
-      await thumbnailUtils.clickAssetId(page, lastAsset.id);
-      await assetViewerUtils.waitForViewerLoad(page, lastAsset);
-      let back = 0;
-      while (back < 15 || onScreen.has(assets.at(-1 - back)!.id)) {
-        back++;
+    test('scrolls timeline top to the active item after stepping back 15+ items from the end', async ({ page }) => {
+      const tail = catalog.at(-1)!;
+      await pageUtils.deepLinkPhotosPage(page, tail.id);
+      const visibleAtStart = new Set(await thumbnailUtils.idsInViewport(page));
+
+      await thumbnailUtils.clickAssetId(page, tail.id);
+      await assetViewerUtils.waitForViewerLoad(page, tail);
+
+      let offset = 0;
+      while (offset < 15 || visibleAtStart.has(catalog.at(-1 - offset)!.id)) {
+        offset++;
         await page.getByLabel('View previous asset').click();
-        await assetViewerUtils.waitForViewerLoad(page, assets.at(-1 - back)!);
+        await assetViewerUtils.waitForViewerLoad(page, catalog.at(-1 - offset)!);
       }
+
       await page.getByRole('button', { name: /^(Go back|Close viewer)$/ }).click();
       await expect.poll(() => new URL(page.url()).pathname).toBe('/photos');
-      await thumbnailUtils.expectInViewport(page, assets.at(-1 - back)!.id);
-      await thumbnailUtils.expectTopIsTimelineTop(page, assets.at(-1 - back)!.id);
+      const landed = catalog.at(-1 - offset)!;
+      await thumbnailUtils.expectInViewport(page, landed.id);
+      await thumbnailUtils.expectTopIsTimelineTop(page, landed.id);
     });
 
-    test('Layout switch keeps the anchored item in view, and reload restores the layout', async ({ page }) => {
-      const rng = new SeededRandom(311);
-      const asset = selectRandom(deepAssets(), rng);
-      await pageUtils.deepLinkPhotosPage(page, asset.id);
-      await thumbnailUtils.expectInViewport(page, asset.id);
+    test('preserves anchored tile across layout switches and restores chosen layout on reload', async ({ page }) => {
+      const target = selectRandom(scrolledCatalog(), new SeededRandom(311));
+      await pageUtils.deepLinkPhotosPage(page, target.id);
+      await thumbnailUtils.expectInViewport(page, target.id);
+
       for (const layout of ['Timeline', 'Work', 'Browse'] as const) {
         await timelineUtils.setLayout(page, layout);
-        await thumbnailUtils.expectInViewport(page, asset.id);
+        await thumbnailUtils.expectInViewport(page, target.id);
       }
+
       await timelineUtils.setLayout(page, 'Timeline');
       await page.reload();
       await timelineUtils.waitForTimelineLoad(page);
-      // Layout is device-local and survives a reload (prototype `App.jsx` saved session.layout).
       await expect(timelineUtils.layoutButton(page, 'Timeline')).toHaveAttribute('aria-pressed', 'true');
     });
   });
 
-  test.describe('library session (FL-31, FL-33)', () => {
-    test('Layout switches keep the selection', async ({ page }) => {
+  test.describe('Library session continuity', () => {
+    test('retains selected items across layout switches', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.ensureSelected(page, assets[0].id);
-      await thumbnailUtils.ensureSelected(page, assets[1].id);
+      await thumbnailUtils.ensureSelected(page, catalog[0].id);
+      await thumbnailUtils.ensureSelected(page, catalog[1].id);
       await expect(selectionBarUtils.locator(page)).toContainText('2 selected');
+
       for (const layout of ['Timeline', 'Work', 'Browse'] as const) {
         await timelineUtils.setLayout(page, layout);
         await expect(selectionBarUtils.locator(page)).toContainText('2 selected');
       }
     });
 
-    test('The library keys come back once the viewer has closed', async ({ page }) => {
+    test('restores library keyboard shortcuts after leaving the viewer', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      const asset = assets[0];
-      await thumbnailUtils.clickAssetId(page, asset.id);
-      await assetViewerUtils.waitForViewerLoad(page, asset);
+      const first = catalog[0];
+      await thumbnailUtils.clickAssetId(page, first.id);
+      await assetViewerUtils.waitForViewerLoad(page, first);
       await page.goBack();
       await timelineUtils.waitForTimelineLoad(page);
-      await expect(page.locator('#immich-asset-viewer')).toHaveCount(0);
-      const before = await tileWidth(page, asset.id);
+      await expect(page.locator('#frameleaf-asset-viewer')).toHaveCount(0);
+
+      const widthBefore = await measureTileWidth(page, first.id);
       await timelineUtils.locator(page).hover();
-      for (let step = 0; step < 3; step++) {
+      for (let i = 0; i < 3; i++) {
         await page.keyboard.press('+');
       }
-      await expect.poll(() => tileWidth(page, asset.id)).toBeGreaterThan(before);
+      await expect.poll(() => measureTileWidth(page, first.id)).toBeGreaterThan(widthBefore);
     });
 
-    test('A link to an item that is gone opens the library without it', async ({ page }) => {
-      const gone = assets[3];
-      await page.route(`**/api/assets/${gone.id}`, (route) =>
+    test('falls back cleanly to the library when a deep-linked asset returns 404', async ({ page }) => {
+      const missing = catalog[3];
+      await page.route(`**/api/assets/${missing.id}`, (route) =>
         route.fulfill({ status: 404, json: { message: 'Not found', statusCode: 404 } }),
       );
-      await page.goto(`/photos/${gone.id}`);
+      await page.goto(`/photos/${missing.id}`);
       await expect(page).toHaveURL(/\/photos(?:\?|$)/);
       await timelineUtils.waitForTimelineLoad(page);
-      await expect(page.locator('#immich-asset-viewer')).toHaveCount(0);
+      await expect(page.locator('#frameleaf-asset-viewer')).toHaveCount(0);
     });
 
-    test('Layout switches never change the query in the link', async ({ page }) => {
+    test('keeps the portable query fields untouched when switching layouts', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await expect.poll(() => new URL(page.url()).searchParams.get('fl')).not.toBeNull();
-      const query = () => JSON.parse(new URL(page.url()).searchParams.get('fl')!) as Record<string, unknown>;
-      // Grouping is presentation: Timeline turns "All" into days, as the prototype does (`App.jsx`).
-      const portable = () => {
-        const { scope, query: structured, sort } = query();
-        return { scope, query: structured, sort };
+
+      const extractPortable = () => {
+        const parsed = JSON.parse(new URL(page.url()).searchParams.get('fl')!) as Record<string, unknown>;
+        return { scope: parsed.scope, query: parsed.query, sort: parsed.sort };
       };
-      const before = portable();
+
+      const baseline = extractPortable();
       for (const layout of ['Timeline', 'Work', 'Browse', 'Timeline'] as const) {
         await timelineUtils.setLayout(page, layout);
-        expect(portable()).toEqual(before);
+        expect(extractPortable()).toEqual(baseline);
       }
     });
 
-    test('An item trashed or deleted on another device leaves the selection', async ({ context, page }) => {
+    test('prunes items from selection when trashed or deleted over WebSocket', async ({ context, page }) => {
       const socket = await setupSocketMock(context);
       await pageUtils.openPhotosPage(page);
       await expect.poll(() => socket.connected()).toBe(1);
-      await thumbnailUtils.ensureSelected(page, assets[0].id);
-      await thumbnailUtils.ensureSelected(page, assets[1].id);
-      await thumbnailUtils.ensureSelected(page, assets[2].id);
+
+      for (const idx of [0, 1, 2]) {
+        await thumbnailUtils.ensureSelected(page, catalog[idx].id);
+      }
       await expect(selectionBarUtils.locator(page)).toContainText('3 selected');
 
-      // Notifications follow committed server changes, which refreshed pages must also see.
-      changes.assetDeletions.push(assets[1].id);
-      socket.emit('on_asset_trash', [assets[1].id]);
-      await expect(thumbnailUtils.withAssetId(page, assets[1].id)).toHaveCount(0);
+      mutations.assetDeletions.push(catalog[1].id);
+      socket.emit('on_asset_trash', [catalog[1].id]);
+      await expect(thumbnailUtils.withAssetId(page, catalog[1].id)).toHaveCount(0);
       await expect(selectionBarUtils.locator(page)).toContainText('2 selected');
 
-      changes.assetDeletions.push(assets[2].id);
-      socket.emit('on_asset_delete', assets[2].id);
-      await expect(thumbnailUtils.withAssetId(page, assets[2].id)).toHaveCount(0);
+      mutations.assetDeletions.push(catalog[2].id);
+      socket.emit('on_asset_delete', catalog[2].id);
+      await expect(thumbnailUtils.withAssetId(page, catalog[2].id)).toHaveCount(0);
       await expect(selectionBarUtils.locator(page)).toContainText('1 selected');
-      await expect(thumbnailUtils.selectButton(page, assets[0].id)).toBeChecked();
+      await expect(thumbnailUtils.selectButton(page, catalog[0].id)).toBeChecked();
     });
 
-    test('A filter that matches nothing says so, and clearing it brings the library back', async ({ page }) => {
-      // One tag is a condition the time buckets apply themselves (`library-query-options.ts`).
-      const tagId = faker.string.uuid();
+    test('shows empty filter state and restores library when cleared', async ({ page }) => {
+      const emptyTagId = faker.string.uuid();
       await page.route('**/api/timeline/buckets?*', (route, request) =>
-        new URL(request.url()).searchParams.get('tagId') === tagId ? route.fulfill({ json: [] }) : route.fallback(),
+        new URL(request.url()).searchParams.get('tagId') === emptyTagId
+          ? route.fulfill({ json: [] })
+          : route.fallback(),
       );
+
       await pageUtils.openPhotosPage(page);
       await expect.poll(() => new URL(page.url()).searchParams.get('fl')).not.toBeNull();
-      const state = JSON.parse(new URL(page.url()).searchParams.get('fl')!);
-      state.query = { ...state.query, filter: { tagIds: { any: [tagId] } } };
-      const filtered = new URL(page.url());
-      filtered.searchParams.set('fl', JSON.stringify(state));
 
-      // The link restores the query: the grid narrows to it, and it matches nothing.
-      await page.goto(filtered.pathname + filtered.search);
+      const rawState = JSON.parse(new URL(page.url()).searchParams.get('fl')!);
+      rawState.query = { ...rawState.query, filter: { tagIds: { any: [emptyTagId] } } };
+      const nextUrl = new URL(page.url());
+      nextUrl.searchParams.set('fl', JSON.stringify(rawState));
+
+      await page.goto(nextUrl.pathname + nextUrl.search);
       await expect(page.getByText('No matching photos or videos')).toBeVisible();
       await expect(thumbnailUtils.locator(page)).toHaveCount(0);
 
@@ -511,64 +546,63 @@ test.describe('Timeline', () => {
       await expect.poll(() => JSON.parse(new URL(page.url()).searchParams.get('fl')!).query?.filter ?? {}).toEqual({});
     });
 
-    test('Favorites with nothing in it shows the Frameleaf empty state', async ({ page }) => {
+    test('renders empty Favorites state without library toolbar or upload actions', async ({ page }) => {
       await page.route('**/api/timeline/buckets?*', (route, request) =>
         new URL(request.url()).searchParams.get('isFavorite') === 'true'
           ? route.fulfill({ json: [] })
           : route.fallback(),
       );
       await page.goto('/favorites');
-      // It says how items get here, and offers no upload: that belongs to an empty library only.
+
       await expect(page.getByRole('heading', { name: 'No favorites yet' })).toBeVisible();
       await expect(page.getByText('Heart a photo or video to keep it here.', { exact: false })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add photos' })).toHaveCount(0);
-      // FL-1412: an empty page has no toolbar and no Thumbnail size bar.
       await expect(page.getByTestId('frameleaf-results-toolbar')).toHaveCount(0);
       await expect(page.getByTestId('library-status-bar')).toHaveCount(0);
     });
   });
 
-  test.describe('September 24 chrome', () => {
+  test.describe('Responsive chrome and sticky layout', () => {
     for (const layout of ['Timeline', 'Browse', 'Work'] as const) {
-      test(`${layout}: rows start right below the header content, not a header height lower`, async ({ page }) => {
+      test(`${layout}: aligns initial rows directly beneath header content`, async ({ page }) => {
         await pageUtils.openPhotosPage(page);
         await timelineUtils.setLayout(page, layout);
-        const end = page.locator('.fl-timeline-top-end');
-        const month = page.locator('.fl-month').first();
-        await expect(month).toBeVisible();
-        // Months are placed by their transform from the body's top, just below where the header
-        // content ends; the header block itself spans the scroll height for the sticky toolbar.
+
+        const headerEnd = page.locator('.fl-timeline-top-end');
+        const firstMonth = page.locator('.fl-month').first();
+        await expect(firstMonth).toBeVisible();
+
         await expect
           .poll(async () => {
-            const [endBox, monthBox] = await Promise.all([end.boundingBox(), month.boundingBox()]);
-            return Math.abs(Math.round((monthBox?.y ?? Infinity) - (endBox?.y ?? 0)));
+            const [endRect, monthRect] = await Promise.all([headerEnd.boundingBox(), firstMonth.boundingBox()]);
+            return Math.abs(Math.round((monthRect?.y ?? Infinity) - (endRect?.y ?? 0)));
           })
           .toBeLessThanOrEqual(24);
       });
     }
 
-    test('the frosted results toolbar stays at the top while the photos scroll', async ({ page }) => {
+    test('keeps the frosted results toolbar pinned during scroll', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       const scroller = page.locator('.fl-timeline-scroll');
       const toolbar = page.getByTestId('frameleaf-results-toolbar');
-      const before = await toolbar.boundingBox();
-      await scroller.evaluate((element) => element.scrollBy(0, 3000));
+      const rectBefore = await toolbar.boundingBox();
+
+      await scroller.evaluate((el) => el.scrollBy(0, 3000));
       await expect(toolbar).toBeInViewport();
-      const [after, scrollerBox] = await Promise.all([toolbar.boundingBox(), scroller.boundingBox()]);
-      expect(after!.y).toBeLessThanOrEqual(before!.y);
-      expect(Math.abs(after!.y - scrollerBox!.y)).toBeLessThanOrEqual(1);
-      // The group headers stick below it, not under it.
-      const offset = await page
+      const [rectAfter, scrollerRect] = await Promise.all([toolbar.boundingBox(), scroller.boundingBox()]);
+      expect(rectAfter!.y).toBeLessThanOrEqual(rectBefore!.y);
+      expect(Math.abs(rectAfter!.y - scrollerRect!.y)).toBeLessThanOrEqual(1);
+
+      const stickyOffset = await page
         .getByTestId('frameleaf-library')
-        .evaluate((element) =>
-          Number(getComputedStyle(element).getPropertyValue('--fl-sticky-offset').replace('px', '')),
-        );
-      expect(offset).toBeGreaterThan(0);
+        .evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--fl-sticky-offset').replace('px', '')));
+      expect(stickyOffset).toBeGreaterThan(0);
     });
 
-    test('a brand-new library offers Upload and holds back the chrome that needs photos', async ({ page }) => {
+    test('shows onboarding upload actions and hides photo chrome for an empty library', async ({ page }) => {
       await page.route('**/api/timeline/buckets?*', (route) => route.fulfill({ json: [] }));
       await page.goto('/photos');
+
       await expect(page.getByRole('heading', { name: 'Your library starts here' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add photos' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add a folder' })).toBeVisible();
@@ -577,80 +611,83 @@ test.describe('Timeline', () => {
       await expect(page.getByTestId('library-status-bar')).toHaveCount(0);
     });
 
-    test('on a phone the layouts sit beside the title and the toolbar is one line (UI review #7)', async ({ page }) => {
+    test('renders single-line toolbar and overflow actions on mobile viewport', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await pageUtils.openPhotosPage(page);
+
       const toolbar = page.getByTestId('frameleaf-results-toolbar');
-      const count = toolbar.getByTestId('frameleaf-result-count');
-      await expect(count).toBeVisible();
-      // Timeline, Browse and Work beside the title, as the template does; no separate view menu.
+      const countLabel = toolbar.getByTestId('frameleaf-result-count');
+      const sortPicker = toolbar.getByRole('combobox', { name: 'Sort by' });
+      const overflowBtn = toolbar.getByRole('button', { name: 'More library actions' });
+
+      await expect(countLabel).toBeVisible();
       await expect(page.getByRole('group', { name: 'Layout' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'View options' })).toHaveCount(0);
-      // One line: the count, Filter, Sort as its icon and "…". Slideshow and Grid / List move to "…".
-      const sort = toolbar.getByRole('combobox', { name: 'Sort by' });
-      const more = toolbar.getByRole('button', { name: 'More library actions' });
-      await expect(sort).toBeVisible();
-      await expect(more).toBeVisible();
+      await expect(sortPicker).toBeVisible();
+      await expect(overflowBtn).toBeVisible();
       await expect(toolbar.getByRole('button', { name: 'List view' })).toBeHidden();
-      const [countBox, moreBox, sortBox] = await Promise.all([
-        count.boundingBox(),
-        more.boundingBox(),
-        sort.boundingBox(),
-      ]);
-      expect(Math.abs(middle(countBox) - middle(moreBox))).toBeLessThanOrEqual(12);
-      expect(Math.abs(middle(countBox) - middle(sortBox))).toBeLessThanOrEqual(12);
 
-      await more.click();
-      const sheet = page.getByRole('menu', { name: 'More library actions' });
-      await expect(sheet.getByRole('menuitem', { name: 'Slideshow' })).toBeVisible();
-      await sheet.getByRole('menuitem', { name: 'List view' }).click();
+      const [countRect, overflowRect, sortRect] = await Promise.all([
+        countLabel.boundingBox(),
+        overflowBtn.boundingBox(),
+        sortPicker.boundingBox(),
+      ]);
+      expect(Math.abs(verticalCenter(countRect) - verticalCenter(overflowRect))).toBeLessThanOrEqual(12);
+      expect(Math.abs(verticalCenter(countRect) - verticalCenter(sortRect))).toBeLessThanOrEqual(12);
+
+      await overflowBtn.click();
+      const menu = page.getByRole('menu', { name: 'More library actions' });
+      await expect(menu.getByRole('menuitem', { name: 'Slideshow' })).toBeVisible();
+      await menu.getByRole('menuitem', { name: 'List view' }).click();
       await expect(page).toHaveURL(/%22view%22%3A%22list%22/);
 
       await timelineUtils.setLayout(page, 'Timeline');
       await expect(page.getByTestId('frameleaf-library')).toHaveAttribute('data-layout', 'timeline');
     });
 
-    test('on a phone the drawer ends above the tab bar and its footer stays reachable', async ({ page }) => {
+    test('stops the mobile navigation drawer above the bottom tab bar', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await pageUtils.openPhotosPage(page);
-      const tabBar = page.getByRole('navigation', { name: 'Sections' });
-      await expect(tabBar).toBeVisible();
+
+      const bottomTabs = page.getByRole('navigation', { name: 'Sections' });
+      await expect(bottomTabs).toBeVisible();
       await page.getByRole('button', { name: 'Main menu' }).click();
-      // The tab bar stays; the drawer stops above it (template `.sidebar.mobile-open`).
-      await expect(tabBar).toBeVisible();
-      const [drawer, bar] = await Promise.all([page.getByTestId('sidebar-parent').boundingBox(), tabBar.boundingBox()]);
-      expect(drawer!.y + drawer!.height).toBeLessThanOrEqual(bar!.y);
-      const settings = railLink(page, 'Settings');
-      await settings.scrollIntoViewIfNeeded();
-      await settings.click();
+      await expect(bottomTabs).toBeVisible();
+
+      const [drawerRect, tabsRect] = await Promise.all([
+        page.getByTestId('sidebar-parent').boundingBox(),
+        bottomTabs.boundingBox(),
+      ]);
+      expect(drawerRect!.y + drawerRect!.height).toBeLessThanOrEqual(tabsRect!.y);
+
+      const settingsLink = railDestination(page, 'Settings');
+      await settingsLink.scrollIntoViewIfNeeded();
+      await settingsLink.click();
       await expect(page).toHaveURL(/settings/);
     });
 
-    test('Timeline: only the results toolbar stays; the grouping row scrolls away', async ({ page }) => {
+    test('scrolls the Timeline grouping bar out of view while keeping the results toolbar sticky', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.setLayout(page, 'Timeline');
-      const grouping = page.getByRole('group', { name: 'Timeline grouping' });
-      await expect(grouping).toBeVisible();
-      await page.locator('.fl-timeline-scroll').evaluate((element) => element.scrollBy(0, 2000));
-      const toolbar = page.getByTestId('frameleaf-results-toolbar');
-      await expect(toolbar).toBeInViewport();
-      // timeline-library.css: `.tl-toolbar` is not sticky; it has scrolled out above the toolbar.
-      const scrollerBox = await page.locator('.fl-timeline-scroll').boundingBox();
-      const groupingBox = await grouping.boundingBox();
-      expect(groupingBox!.y + groupingBox!.height).toBeLessThanOrEqual(scrollerBox!.y);
+      const groupingBar = page.getByRole('group', { name: 'Timeline grouping' });
+      await expect(groupingBar).toBeVisible();
+
+      await page.locator('.fl-timeline-scroll').evaluate((el) => el.scrollBy(0, 2000));
+      await expect(page.getByTestId('frameleaf-results-toolbar')).toBeInViewport();
+
+      const [scrollerRect, groupingRect] = await Promise.all([
+        page.locator('.fl-timeline-scroll').boundingBox(),
+        groupingBar.boundingBox(),
+      ]);
+      expect(groupingRect!.y + groupingRect!.height).toBeLessThanOrEqual(scrollerRect!.y);
     });
   });
 
-  /**
-   * FL-30 / FL-33 library chrome (prototype `App.jsx` `.results-toolbar`, `ShortcutsHelp.jsx`,
-   * `AssetTile.jsx` `.at-actions`, the library keydown): the toolbar's count, Filter with its
-   * chevron menu, Slideshow, the information panel, Sort and "More library actions"; the "?" sheet;
-   * tile quick actions and the action keys on /photos; no memory strip above the library.
-   */
-  test.describe('library chrome', () => {
-    test('the results toolbar carries the prototype controls', async ({ page }) => {
+  test.describe('Library toolbar and quick actions', () => {
+    test('exposes filter menu, View inspector switch, and overflow menu actions', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       const toolbar = page.getByTestId('frameleaf-results-toolbar');
+
       await expect(toolbar.getByTestId('frameleaf-result-count')).toHaveText(/items$/);
       await expect(toolbar.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
       await toolbar.getByRole('button', { name: 'Choose a filter' }).click();
@@ -660,45 +697,42 @@ test.describe('Timeline', () => {
       await expect(toolbar.getByRole('button', { name: 'Slideshow' })).toBeEnabled();
       await expect(toolbar.getByRole('combobox', { name: 'Sort by' })).toHaveValue('captured-desc');
 
-      // FL-707 item 10: the Information panel switch is in the labelled View menu.
       await toolbar.getByRole('button', { name: 'View', exact: true }).click();
       await toolbar.getByRole('switch', { name: 'Show information panel' }).click();
       await expect(page.getByTestId('frameleaf-work-inspector')).toBeVisible();
 
       await toolbar.getByRole('button', { name: 'More library actions' }).click();
-      // FL-1870: a popover menu like the row's other controls, not a dialog over the app.
-      const actions = page.getByRole('menu', { name: 'More library actions' });
-      await expect(actions).toBeVisible();
+      const overflow = page.getByRole('menu', { name: 'More library actions' });
+      await expect(overflow).toBeVisible();
       await expect(page.getByRole('dialog', { name: 'View actions' })).toHaveCount(0);
-      // Compare lives on the selection bar only; the menu does not repeat it.
-      await expect(actions.getByRole('menuitem', { name: 'Compare selected items' })).toHaveCount(0);
+      await expect(overflow.getByRole('menuitem', { name: 'Compare selected items' })).toHaveCount(0);
     });
 
-    // FL-1390: with a mouse a control is drawn 36px tall and what is pressed is still 44px. The 4px
-    // above and below the drawn box belong to the button; the next pixel out does not.
-    test('a toolbar button is drawn 36px tall inside a 44px click area', async ({ page }) => {
+    test('renders 36px toolbar buttons with an expanded 44px pointer hit target', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       expect(await page.evaluate(() => matchMedia('(pointer: fine)').matches)).toBe(true);
+
       const toolbar = page.getByTestId('frameleaf-results-toolbar');
-      const button = toolbar.getByRole('button', { name: 'View', exact: true });
-      await expect(button).toBeVisible();
-      const hit = await button.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        const x = box.left + box.width / 2;
-        const at = (y: number) => {
-          const found = document.elementFromPoint(x, y);
-          return found === element || element.contains(found);
+      const viewBtn = toolbar.getByRole('button', { name: 'View', exact: true });
+      await expect(viewBtn).toBeVisible();
+
+      const geometry = await viewBtn.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const midX = rect.left + rect.width / 2;
+        const hitsButton = (y: number) => {
+          const hit = document.elementFromPoint(midX, y);
+          return hit === el || el.contains(hit);
         };
         return {
-          height: Math.round(box.height),
-          inside: at(box.top + box.height / 2),
-          above: at(box.top - 3.5),
-          below: at(box.bottom + 3.5),
-          beyondAbove: at(box.top - 5),
-          beyondBelow: at(box.bottom + 5),
+          height: Math.round(rect.height),
+          inside: hitsButton(rect.top + rect.height / 2),
+          above: hitsButton(rect.top - 3.5),
+          below: hitsButton(rect.bottom + 3.5),
+          beyondAbove: hitsButton(rect.top - 5),
+          beyondBelow: hitsButton(rect.bottom + 5),
         };
       });
-      expect(hit).toEqual({
+      expect(geometry).toEqual({
         height: 36,
         inside: true,
         above: true,
@@ -706,23 +740,27 @@ test.describe('Timeline', () => {
         beyondAbove: false,
         beyondBelow: false,
       });
-      // A press 3px above the drawn box still opens the View menu.
-      const box = (await button.boundingBox())!;
-      await page.mouse.click(box.x + box.width / 2, box.y - 3);
+
+      const rect = (await viewBtn.boundingBox())!;
+      await page.mouse.click(rect.x + rect.width / 2, rect.y - 3);
       await expect(toolbar.getByRole('switch', { name: 'Show information panel' })).toBeVisible();
     });
 
-    test('Browse sorts by file name through the flat order, and List shows rows (S-15)', async ({ page }) => {
+    test('supports filename sorting and List view in Browse while restricting Timeline sort options', async ({
+      page,
+    }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.setLayout(page, 'Browse');
       const toolbar = page.getByTestId('frameleaf-results-toolbar');
-      const ordered = page.waitForRequest((request) => request.url().includes('/api/timeline/ordered'));
+
+      const orderedReq = page.waitForRequest((req) => req.url().includes('/api/timeline/ordered'));
       await toolbar.getByRole('combobox', { name: 'Sort by' }).selectOption('filename');
-      await ordered;
-      const first = assets.map((asset) => asset.id).toSorted((a, b) => a.localeCompare(b))[0];
+      await orderedReq;
+
+      const smallestId = catalog.map((item) => item.id).toSorted((a, b) => a.localeCompare(b))[0];
       await expect(page.locator('[data-testid="frameleaf-asset-tile"]').first()).toHaveAttribute(
         'data-asset-id',
-        first,
+        smallestId,
       );
 
       await toolbar.getByRole('button', { name: 'List view' }).click();
@@ -730,22 +768,20 @@ test.describe('Timeline', () => {
       await toolbar.getByRole('button', { name: 'Grid view' }).click();
       await toolbar.getByRole('combobox', { name: 'Sort by' }).selectOption('captured-desc');
 
-      // The Timeline keeps its dates: only newest-first and oldest-first are offered there.
       await timelineUtils.setLayout(page, 'Timeline');
-      // Filename is offered but not choosable here: check the option's own `disabled` property directly.
       await expect(toolbar.getByRole('option', { name: 'Filename' })).toHaveJSProperty('disabled', true);
-      // LIB-P7: Grid and List are in every layout. The Timeline is a grid of dated rows, and List
-      // there opens the rows in Browse.
       await expect(toolbar.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true');
+
       await toolbar.getByRole('button', { name: 'List view' }).click();
       await expect(page.getByTestId('frameleaf-library')).toHaveAttribute('data-layout', 'browse');
       await expect(page.locator('[data-testid="frameleaf-asset-tile"]').first()).toHaveAttribute('data-layout', 'list');
     });
 
-    test('? opens the Frameleaf shortcuts sheet, closed with Done', async ({ page }) => {
+    test('opens the keyboard shortcuts sheet with ? and closes via Done', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.locator(page).hover();
       await page.keyboard.press('Shift+?');
+
       const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
       await expect(sheet).toBeVisible();
       await expect(sheet.getByText('Move focus left or right')).toBeVisible();
@@ -754,123 +790,123 @@ test.describe('Timeline', () => {
       await expect(sheet).toBeHidden();
     });
 
-    test('a tile offers its quick actions on hover, and F favorites the focused item', async ({ page }) => {
+    test('reveals hover actions on a tile and toggles favorite with F', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      const asset = assets.slice(0, 10).find((item) => !item.isFavorite) ?? assets[0];
-      await thumbnailUtils.withAssetId(page, asset.id).hover();
-      const quick = thumbnailUtils.withAssetId(page, asset.id).getByRole('group', { name: /^Actions for / });
-      await expect(quick).toBeVisible();
-      await expect(quick.getByRole('button')).toHaveCount(4);
+      const target = catalog.slice(0, 10).find((entry) => !entry.isFavorite) ?? catalog[0];
+      const tile = thumbnailUtils.withAssetId(page, target.id);
 
-      const favorite = favoriteRequest(page);
-      await thumbnailUtils.openButton(page, asset.id).focus();
+      await tile.hover();
+      const quickBar = tile.getByRole('group', { name: /^Actions for / });
+      await expect(quickBar).toBeVisible();
+      await expect(quickBar.getByRole('button')).toHaveCount(4);
+
+      const favCall = interceptFavoriteUpdate(page);
+      await thumbnailUtils.openButton(page, target.id).focus();
       await page.keyboard.press('f');
-      await expect(favorite).resolves.toEqual({ isFavorite: !asset.isFavorite, ids: [asset.id] });
+      await expect(favCall).resolves.toEqual({ isFavorite: !target.isFavorite, ids: [target.id] });
     });
   });
 
-  test.describe('keyboard', () => {
-    /**
-     * Arrow keys move focus between tiles (prototype `App.jsx` focus-previous / focus-next) and the
-     * focused tile is scrolled the minimum amount: moving forward it lands on the bottom row of the
-     * scroll area, moving back on the top row.
-     */
-    test('Next/previous asset - ArrowRight/ArrowLeft', async ({ page }) => {
+  test.describe('Keyboard navigation', () => {
+    test('moves tile focus left and right with ArrowRight and ArrowLeft', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.openButton(page, assets[0].id).focus();
-      // FL-1457: how many tiles fit above the fold depends on the grid's width (Browse has no scrubber column), so
-      // step until the focus first has to scroll; from there each step lands on the bottom row.
-      const scrollTop = () => timelineUtils.locator(page).evaluate((scroller) => scroller.scrollTop);
-      const top = await scrollTop();
-      let first = 0;
-      while ((await scrollTop()) === top) {
-        first++;
+      await thumbnailUtils.openButton(page, catalog[0].id).focus();
+
+      const readScroll = () => timelineUtils.locator(page).evaluate((el) => el.scrollTop);
+      const startScroll = await readScroll();
+      let threshold = 0;
+
+      while ((await readScroll()) === startScroll) {
+        threshold++;
         await page.keyboard.press('ArrowRight');
-        await assetViewerUtils.expectActiveAssetToBe(page, assets[first].id);
-        expect(first).toBeLessThan(60);
+        await assetViewerUtils.expectActiveAssetToBe(page, catalog[threshold].id);
+        expect(threshold).toBeLessThan(60);
       }
-      for (let i = first; i <= first + 5; i++) {
-        if (i > first) {
+
+      for (let idx = threshold; idx <= threshold + 5; idx++) {
+        if (idx > threshold) {
           await page.keyboard.press('ArrowRight');
-          await assetViewerUtils.expectActiveAssetToBe(page, assets[i].id);
+          await assetViewerUtils.expectActiveAssetToBe(page, catalog[idx].id);
         }
-        await thumbnailUtils.expectBottomIsTimelineBottom(page, assets[i].id);
+        await thumbnailUtils.expectBottomIsTimelineBottom(page, catalog[idx].id);
       }
-      for (let i = first + 4; i > 0; i--) {
+
+      for (let idx = threshold + 4; idx > 0; idx--) {
         await page.keyboard.press('ArrowLeft');
-        await assetViewerUtils.expectActiveAssetToBe(page, assets[i].id);
+        await assetViewerUtils.expectActiveAssetToBe(page, catalog[idx].id);
       }
-      await thumbnailUtils.expectTopIsTimelineTop(page, assets[1].id);
+      await thumbnailUtils.expectTopIsTimelineTop(page, catalog[1].id);
     });
 
-    test('Next/previous row - ArrowDown/ArrowUp', async ({ page }) => {
+    test('moves tile focus across rows with ArrowDown and ArrowUp', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.openButton(page, assets[0].id).focus();
-      const activeIndex = async () => {
+      await thumbnailUtils.openButton(page, catalog[0].id).focus();
+
+      const focusedPos = async () => {
         const id = await thumbnailUtils.activeAssetId(page);
-        return assets.findIndex((asset) => asset.id === id);
+        return catalog.findIndex((entry) => entry.id === id);
       };
-      // Down lands in a later row and up in an earlier one (prototype focus-down / focus-up).
-      let index = await activeIndex();
-      for (let i = 0; i < 6; i++) {
+
+      let pos = await focusedPos();
+      for (let step = 0; step < 6; step++) {
         await page.keyboard.press('ArrowDown');
-        const previous = index;
-        await expect.poll(activeIndex).toBeGreaterThan(previous);
-        index = await activeIndex();
-        await thumbnailUtils.expectInViewport(page, assets[index].id);
+        const prev = pos;
+        await expect.poll(focusedPos).toBeGreaterThan(prev);
+        pos = await focusedPos();
+        await thumbnailUtils.expectInViewport(page, catalog[pos].id);
       }
-      for (let i = 0; i < 6; i++) {
+
+      for (let step = 0; step < 6; step++) {
         await page.keyboard.press('ArrowUp');
-        const previous = index;
-        await expect.poll(activeIndex).toBeLessThan(previous);
-        index = await activeIndex();
-        await thumbnailUtils.expectInViewport(page, assets[index].id);
+        const prev = pos;
+        await expect.poll(focusedPos).toBeLessThan(prev);
+        pos = await focusedPos();
+        await thumbnailUtils.expectInViewport(page, catalog[pos].id);
       }
-      expect(index).toBe(0);
+      expect(pos).toBe(0);
     });
 
-    test('Next/previous asset - Tab/Shift+Tab', async ({ page }) => {
+    test('traverses tiles sequentially with Tab and Shift+Tab', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.openButton(page, assets[0].id).focus();
-      const activeId = () => thumbnailUtils.activeAssetId(page);
-      // Each tile holds two stops, its open button and its select checkbox; Tab visits tiles in order.
-      const walk = async (key: string, count: number) => {
-        const seen: string[] = [];
-        let last = await activeId();
-        while (seen.length < count) {
-          await page.keyboard.press(key);
-          const id = await activeId();
-          if (id && id !== last) {
-            seen.push(id);
+      await thumbnailUtils.openButton(page, catalog[0].id).focus();
+
+      const collectDistinctIds = async (shortcut: string, targetCount: number) => {
+        const visited: string[] = [];
+        let previous = await thumbnailUtils.activeAssetId(page);
+        while (visited.length < targetCount) {
+          await page.keyboard.press(shortcut);
+          const current = await thumbnailUtils.activeAssetId(page);
+          if (current && current !== previous) {
+            visited.push(current);
           }
-          last = id;
+          previous = current;
         }
-        return seen;
+        return visited;
       };
-      expect(await walk('Tab', 20)).toEqual(assets.slice(1, 21).map((asset) => asset.id));
-      expect(await walk('Shift+Tab', 20)).toEqual(
-        assets
+
+      expect(await collectDistinctIds('Tab', 20)).toEqual(catalog.slice(1, 21).map((entry) => entry.id));
+      expect(await collectDistinctIds('Shift+Tab', 20)).toEqual(
+        catalog
           .slice(0, 20)
-          .map((asset) => asset.id)
+          .map((entry) => entry.id)
           .toReversed(),
       );
     });
 
-    for (const [key, grouping] of [
+    for (const [shortcut, unit] of [
       ['d', 'days'],
       ['m', 'months'],
       ['y', 'years'],
     ] as const) {
-      test(`Group by ${grouping} - ${key.toUpperCase()}`, async ({ page }) => {
+      test(`switches grouping to ${unit} via ${shortcut.toUpperCase()}`, async ({ page }) => {
         await pageUtils.openPhotosPage(page);
         await expect(timelineUtils.layoutButton(page, 'Browse')).toHaveAttribute('aria-pressed', 'true');
         await timelineUtils.locator(page).hover();
-        await page.keyboard.press(key);
-        // Prototype `App.jsx` jump(): the Timeline layout, grouped by the key's unit.
+        await page.keyboard.press(shortcut);
+
         await expect(timelineUtils.layoutButton(page, 'Timeline')).toHaveAttribute('aria-pressed', 'true');
-        await expect.poll(() => timelineUtils.grouping(page)).toBe(grouping);
-        // Years and Months are curated cards (September 24); Days shows the tiles.
-        if (grouping === 'days') {
+        await expect.poll(() => timelineUtils.grouping(page)).toBe(unit);
+        if (unit === 'days') {
           await thumbnailUtils.expectTimelineHasOnScreenAssets(page);
         } else {
           await expect(groupingUtils.cards(page).first()).toBeVisible();
@@ -878,241 +914,245 @@ test.describe('Timeline', () => {
       });
     }
 
-    test('Go to a date - G', async ({ page }) => {
+    test('focuses the month scrubber with G and navigates dates via keyboard', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.locator(page).hover();
       await page.keyboard.press('g');
-      // Prototype `App.jsx` go-to-date: the Timeline layout, then the month scrubber takes focus.
+
       await expect(timelineUtils.layoutButton(page, 'Timeline')).toHaveAttribute('aria-pressed', 'true');
-      await expect(scrubberUtils.slider(page)).toBeFocused();
+      const slider = scrubberUtils.slider(page);
+      await expect(slider).toBeFocused();
+
       await page.keyboard.press('End');
       await expect
-        .poll(() => thumbnailUtils.someInViewport(page, (id) => getYearMonth(assets, id) === yearMonths.at(-1)))
+        .poll(() => thumbnailUtils.someInViewport(page, (id) => yearMonthKey(catalog, id) === monthKeys.at(-1)))
         .toBe(true);
+
       await page.keyboard.press('Home');
-      await thumbnailUtils.expectInViewport(page, assets[0].id);
-      const rng = new SeededRandom(4782);
-      for (const index of selectRandomMultiple(
-        Array.from({ length: 20 }, (_, index) => index),
+      await thumbnailUtils.expectInViewport(page, catalog[0].id);
+
+      const sampledIndices = selectRandomMultiple(
+        Array.from({ length: 20 }, (_, i) => i),
         4,
-        rng,
-      ).toSorted((a, b) => a - b)) {
+        new SeededRandom(4782),
+      ).toSorted((a, b) => a - b);
+
+      for (const targetIdx of sampledIndices) {
         await page.keyboard.press('Home');
-        await expect(scrubberUtils.slider(page)).toHaveAttribute('aria-valuenow', '0');
-        for (let step = 1; step <= index; step++) {
+        await expect(slider).toHaveAttribute('aria-valuenow', '0');
+        for (let step = 1; step <= targetIdx; step++) {
           await page.keyboard.press('ArrowDown');
-          await expect(scrubberUtils.slider(page)).toHaveAttribute('aria-valuenow', String(step));
+          await expect(slider).toHaveAttribute('aria-valuenow', String(step));
         }
-        await thumbnailUtils.expectInViewport(page, assetsInMonth(yearMonths[index])[0].id);
+        await thumbnailUtils.expectInViewport(page, itemsForMonth(monthKeys[targetIdx])[0].id);
       }
     });
   });
 
-  /**
-   * Prototype `TimelineLibrary.jsx`, `timeline-highlights.mjs` and the September 24 decisions: Years
-   * and Months are curated cards (key photo, count, top places; months add a highlight strip) and a
-   * card steps into the next level; Days keeps its day headers and All one sticky header over
-   * everything. ⌘/Ctrl+wheel steps between the modes.
-   */
-  test.describe('grouping', () => {
-    const ALL_TITLE = 'All photos and videos';
+  test.describe('Timeline grouping modes', () => {
+    const ALL_HEADING = 'All photos and videos';
 
-    test('Group by month and by year from the grouping control, then back to days', async ({ page }) => {
-      await openTimeline(page);
-      const dayTitles = await groupingUtils.dayHeadings(page).allTextContents();
+    test('cycles Months, Years and Days through the grouping control', async ({ page }) => {
+      await openTimelineDays(page);
+      const initialDayLabels = await groupingUtils.dayHeadings(page).allTextContents();
 
       await groupingUtils.choose(page, 'Months');
       await expect.poll(() => timelineUtils.grouping(page)).toBe('months');
       await expect(page.getByRole('status').filter({ hasText: 'Grouped by months' })).toHaveCount(1);
       await expect(groupingUtils.dayHeadings(page)).toHaveCount(0);
-      const month = groupingUtils.cards(page).first();
-      await expect(month.locator('.fl-tl-card-title')).toHaveText(monthTitle(assets[0].id));
-      await expect(month).toContainText(new RegExp(String.raw`\b${assetsInMonth(yearMonths[0]).length} items`));
-      // Months add a strip of highlights under the key photo.
-      await expect(month.locator('.fl-tl-card-strip img').first()).toBeVisible();
+
+      const firstMonthCard = groupingUtils.cards(page).first();
+      await expect(firstMonthCard.locator('.fl-tl-card-title')).toHaveText(formatMonthLabel(catalog[0].id));
+      await expect(firstMonthCard).toContainText(new RegExp(String.raw`\b${itemsForMonth(monthKeys[0]).length} items`));
+      await expect(firstMonthCard.locator('.fl-tl-card-strip img').first()).toBeVisible();
 
       await groupingUtils.choose(page, 'Years');
       await expect.poll(() => timelineUtils.grouping(page)).toBe('years');
       await expect(groupingUtils.dayHeadings(page)).toHaveCount(0);
-      const year = groupingUtils.cards(page).first();
-      await expect(year.locator('.fl-tl-card-title')).toHaveText(yearTitle(assets[0].id));
-      await expect(year).toContainText(new RegExp(String.raw`\b${inYear(newestYear())} items`));
-      await expect(year.locator('.fl-tl-card-strip')).toHaveCount(0);
+
+      const firstYearCard = groupingUtils.cards(page).first();
+      await expect(firstYearCard.locator('.fl-tl-card-title')).toHaveText(formatYearLabel(catalog[0].id));
+      await expect(firstYearCard).toContainText(new RegExp(String.raw`\b${countInYear(topYear())} items`));
+      await expect(firstYearCard.locator('.fl-tl-card-strip')).toHaveCount(0);
 
       await groupingUtils.choose(page, 'Days');
       await expect.poll(() => timelineUtils.grouping(page)).toBe('days');
       await expect(groupingUtils.cards(page)).toHaveCount(0);
       await expect(groupingUtils.dayHeadings(page).first()).toBeVisible();
-      expect(await groupingUtils.dayHeadings(page).allTextContents()).toEqual(dayTitles);
+      expect(await groupingUtils.dayHeadings(page).allTextContents()).toEqual(initialDayLabels);
     });
 
-    test('A year card opens its months, and a month card opens its days', async ({ page }) => {
-      await openTimeline(page);
+    test('drills down from a year card to its months and from a month card to its days', async ({ page }) => {
+      await openTimelineDays(page);
       await groupingUtils.choose(page, 'Years');
-      const olderYear = Number(
-        yearMonths.find((yearMonth) => !yearMonth.startsWith(`${newestYear()}-`))!.split('-', 1)[0],
-      );
+
+      const olderYr = Number(monthKeys.find((ym) => !ym.startsWith(`${topYear()}-`))!.split('-', 1)[0]);
       await groupingUtils
         .cards(page)
-        .filter({ hasText: String(olderYear) })
+        .filter({ hasText: String(olderYr) })
         .getByRole('button')
         .click();
       await groupingUtils.expectMode(page, 'Months');
-      // The year's newest month card is brought to the top.
-      const olderMonth = yearMonths.find((yearMonth) => yearMonth.startsWith(`${olderYear}-`))!;
-      const monthCard = page.locator(`[data-group-id="${olderMonth.replace(/-(\d)$/, '-0$1')}"]`);
+
+      const firstOlderMonth = monthKeys.find((ym) => ym.startsWith(`${olderYr}-`))!;
+      const monthCard = page.locator(`[data-group-id="${padYearMonth(firstOlderMonth)}"]`);
       await expect(monthCard).toBeInViewport();
       await monthCard.getByRole('button').click();
       await groupingUtils.expectMode(page, 'Days');
       await expect
-        .poll(() => thumbnailUtils.someInViewport(page, (assetId) => getYearMonth(assets, assetId) === olderMonth))
+        .poll(() => thumbnailUtils.someInViewport(page, (id) => yearMonthKey(catalog, id) === firstOlderMonth))
         .toBe(true);
     });
 
-    test('The scrubber stays beside the cards and jumps to a month card', async ({ page }) => {
-      await openTimeline(page);
+    test('uses the scrubber to jump directly to a month card', async ({ page }) => {
+      await openTimelineDays(page);
       await groupingUtils.choose(page, 'Months');
       await expect(scrubberUtils.slider(page)).toBeVisible();
-      const olderMonth = yearMonths.find((yearMonth) => !yearMonth.startsWith(`${newestYear()}-`))!;
+
+      const olderMonth = monthKeys.find((ym) => !ym.startsWith(`${topYear()}-`))!;
       await scrubberUtils.clickMonth(page, olderMonth);
-      await expect(page.locator(`[data-group-id="${olderMonth.replace(/-(\d)$/, '-0$1')}"]`)).toBeInViewport();
+      await expect(page.locator(`[data-group-id="${padYearMonth(olderMonth)}"]`)).toBeInViewport();
     });
 
-    test('Days, then Years, then Days comes back to the same place', async ({ page }) => {
-      await openTimeline(page);
-      const target = deepAssets()[0];
-      await scrubberUtils.clickMonth(page, getYearMonth(assets, target.id));
+    test('returns to the prior scroll position after switching Days -> Years -> Days', async ({ page }) => {
+      await openTimelineDays(page);
+      const anchor = scrolledCatalog()[0];
+      await scrubberUtils.clickMonth(page, yearMonthKey(catalog, anchor.id));
       await expect.poll(() => thumbnailUtils.idsInViewport(page)).not.toEqual([]);
-      const before = await thumbnailUtils.idsInViewport(page);
-      // Y and D switch where the timeline is; the grouping buttons sit above the photos, so reaching
-      // them scrolls to the top first and the top is where Days then comes back to.
+      const visibleBefore = await thumbnailUtils.idsInViewport(page);
+
       await timelineUtils.locator(page).hover();
       await page.keyboard.press('y');
       await groupingUtils.expectMode(page, 'Years');
       await expect(groupingUtils.cards(page).first()).toBeVisible();
+
       await page.keyboard.press('d');
       await groupingUtils.expectMode(page, 'Days');
-      await expect.poll(() => thumbnailUtils.idsInViewport(page)).toContain(before[0]);
+      await expect.poll(() => thumbnailUtils.idsInViewport(page)).toContain(visibleBefore[0]);
     });
 
-    test('The All header comes before its tiles, in reading and Tab order, and names them', async ({ page }) => {
-      // Prototype `TimelineLibrary.jsx`: <section aria-labelledby={headingId}> opens with the header.
-      await openTimeline(page);
+    test('orders the All heading ahead of its tiles in DOM and Tab order', async ({ page }) => {
+      await openTimelineDays(page);
       await groupingUtils.choose(page, 'All');
-      const heading = groupingUtils.groupHeadings(page).filter({ hasText: ALL_TITLE });
-      const tile = thumbnailUtils.withAssetId(page, assets[0].id);
+
+      const heading = groupingUtils.groupHeadings(page).filter({ hasText: ALL_HEADING });
+      const firstTile = thumbnailUtils.withAssetId(page, catalog[0].id);
       await expect(
-        page.getByRole('region', { name: ALL_TITLE, exact: true }).locator(`[data-asset-id="${assets[0].id}"]`),
+        page.getByRole('region', { name: ALL_HEADING, exact: true }).locator(`[data-asset-id="${catalog[0].id}"]`),
       ).toHaveCount(1);
-      const headingFirst = await heading.evaluate((element, id) => {
-        const target = document.querySelector(
-          `[data-testid="frameleaf-asset-tile"][data-asset-id="${CSS.escape(id)}"]`,
-        )!;
-        return Boolean(element.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
-      }, assets[0].id);
-      expect(headingFirst).toBe(true);
-      // From the group's checkbox, Tab moves on to the group's first tile.
-      await page.getByRole('checkbox', { name: `Select all in ${ALL_TITLE}` }).focus();
+
+      const isBeforeTile = await heading.evaluate((el, id) => {
+        const node = document.querySelector(`[data-testid="frameleaf-asset-tile"][data-asset-id="${CSS.escape(id)}"]`)!;
+        return Boolean(el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }, catalog[0].id);
+      expect(isBeforeTile).toBe(true);
+
+      await page.getByRole('checkbox', { name: `Select all in ${ALL_HEADING}` }).focus();
       await page.keyboard.press('Tab');
-      await assetViewerUtils.expectActiveAssetToBe(page, assets[0].id);
-      await expect(tile).toBeVisible();
+      await assetViewerUtils.expectActiveAssetToBe(page, catalog[0].id);
+      await expect(firstTile).toBeVisible();
     });
 
-    test('A focused All checkbox keeps focus as the header moves down the library', async ({ page }) => {
-      await openTimeline(page);
+    test('maintains focus on the All select checkbox while scrolling through virtualized buckets', async ({ page }) => {
+      await openTimelineDays(page);
       await groupingUtils.choose(page, 'All');
-      const checkbox = page.getByRole('checkbox', { name: `Select all in ${ALL_TITLE}` });
-      await checkbox.focus();
-      await expect(checkbox).toBeFocused();
-      const firstHeader = await page.getByTestId('frameleaf-group').first().elementHandle();
+
+      const selectAll = page.getByRole('checkbox', { name: `Select all in ${ALL_HEADING}` });
+      await selectAll.focus();
+      await expect(selectAll).toBeFocused();
+
+      const initialHeader = await page.getByTestId('frameleaf-group').first().elementHandle();
       await expect
         .poll(
           async () => {
-            await timelineUtils.locator(page).evaluate((scroller) => scroller.scrollBy(0, 1000));
-            return firstHeader!.evaluate((element) => element.isConnected);
+            await timelineUtils.locator(page).evaluate((el) => el.scrollBy(0, 1000));
+            return initialHeader!.evaluate((el) => el.isConnected);
           },
           { intervals: [100], timeout: 15_000 },
         )
         .toBe(false);
-      const ids = await thumbnailUtils.idsInViewport(page);
-      expect(ids.length).toBeGreaterThan(0);
-      await expect(checkbox).toBeFocused();
+
+      expect((await thumbnailUtils.idsInViewport(page)).length).toBeGreaterThan(0);
+      await expect(selectAll).toBeFocused();
     });
 
-    test('The All header selects everything, months not yet loaded included', async ({ page }) => {
-      await openTimeline(page);
+    test('selects and clears the entire library via the All header checkbox', async ({ page }) => {
+      await openTimelineDays(page);
       await groupingUtils.choose(page, 'All');
-      const header = page.getByTestId('frameleaf-group').first();
-      await header.getByRole('heading').hover();
-      const checkbox = header.getByRole('checkbox', { name: `Select all in ${ALL_TITLE}` });
-      await checkbox.click();
-      // Every month of the library is loaded one at a time before the selection is made.
-      await expect(selectionBarUtils.locator(page)).toContainText(`${assets.length.toLocaleString('en')} selected`, {
+
+      const groupHeader = page.getByTestId('frameleaf-group').first();
+      await groupHeader.getByRole('heading').hover();
+      const selectAll = groupHeader.getByRole('checkbox', { name: `Select all in ${ALL_HEADING}` });
+      await selectAll.click();
+
+      await expect(selectionBarUtils.locator(page)).toContainText(`${catalog.length.toLocaleString('en')} selected`, {
         timeout: 30_000,
       });
-      await expect(checkbox).toBeChecked();
-      await checkbox.click();
-      await expect(checkbox).not.toBeChecked();
+      await expect(selectAll).toBeChecked();
+
+      await selectAll.click();
+      await expect(selectAll).not.toBeChecked();
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(0);
     });
 
-    /**
-     * FL-143: the prototype justifies the whole All group as one flow (`TimelineLibrary.jsx`
-     * justifiedRows over `group.assets`), so a row runs on from one month into the next and only the
-     * library's last row may end short.
-     */
-    test('All lays the library out as one flow: rows run on across month boundaries', async ({ page }) => {
-      await openTimeline(page);
+    test('flows All rows continuously across month boundaries', async ({ page }) => {
+      await openTimelineDays(page);
       await groupingUtils.choose(page, 'All');
-      // The newest month's 107 photos fill some 25 justified rows (about 6,000px) before the first
-      // row that runs on into the next month; at 50px a step that is over 120 steps, more than the
-      // test's 30 seconds on a slower runner.
-      await expectRowsRunOn(page, 200);
+      await assertContinuousRowsAcrossMonths(page, 200);
     });
 
-    test('All: a month loading above what is on screen does not move it', async ({ page }) => {
-      await expectNothingMovesWhenTheMonthAboveLoads(page, async () => {
-        await openTimeline(page);
+    test('keeps All viewport anchored when an earlier month finishes loading above', async ({ page }) => {
+      await assertViewportStableWhenMonthAboveLoads(page, async () => {
+        await openTimelineDays(page);
         await groupingUtils.choose(page, 'All');
       });
     });
 
-    test('Ctrl+wheel steps the grouping coarser and finer', async ({ page }) => {
-      // The step cooldown reads Date.now(); the test moves the clock instead of waiting.
+    test('steps grouping coarser and finer with Ctrl+wheel without scrolling', async ({ page }) => {
       await page.clock.install();
-      await openTimeline(page);
+      await openTimelineDays(page);
       await timelineUtils.locator(page).hover();
-      const scrollTop = await timelineUtils.locator(page).evaluate((element) => element.scrollTop);
-      const step = async (deltaY: number, mode: 'Years' | 'Months' | 'Days') => {
+      const scrollBefore = await timelineUtils.locator(page).evaluate((el) => el.scrollTop);
+
+      const wheelStep = async (deltaY: number, expectedMode: 'Years' | 'Months' | 'Days') => {
         await page.keyboard.down('Control');
         await page.mouse.wheel(0, deltaY);
         await page.keyboard.up('Control');
-        await groupingUtils.expectMode(page, mode);
-        // The prototype takes no further step for 300 ms after one.
+        await groupingUtils.expectMode(page, expectedMode);
         await page.clock.fastForward(300);
       };
-      // Scrolling down with the modifier held groups more coarsely, scrolling up more finely.
-      await step(120, 'Months');
-      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(monthTitle(assets[0].id));
-      await step(120, 'Years');
-      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(yearTitle(assets[0].id));
-      await step(-120, 'Months');
-      await step(-120, 'Days');
+
+      await wheelStep(120, 'Months');
+      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(
+        formatMonthLabel(catalog[0].id),
+      );
+      await wheelStep(120, 'Years');
+      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(
+        formatYearLabel(catalog[0].id),
+      );
+      await wheelStep(-120, 'Months');
+      await wheelStep(-120, 'Days');
       await expect(groupingUtils.cards(page)).toHaveCount(0);
       await expect(groupingUtils.dayHeadings(page).first()).toBeVisible();
-      // The modified wheel changes the grouping instead of scrolling the timeline.
-      expect(await timelineUtils.locator(page).evaluate((element) => element.scrollTop)).toBe(scrollTop);
+      expect(await timelineUtils.locator(page).evaluate((el) => el.scrollTop)).toBe(scrollBefore);
     });
 
-    test('M and Y show the Months and Years cards, and D brings the day headers back', async ({ page }) => {
+    test('toggles Months, Years and Days with M, Y and D keys', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.locator(page).hover();
+
       await page.keyboard.press('m');
       await groupingUtils.expectMode(page, 'Months');
-      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(monthTitle(assets[0].id));
+      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(
+        formatMonthLabel(catalog[0].id),
+      );
+
       await page.keyboard.press('y');
       await groupingUtils.expectMode(page, 'Years');
-      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(yearTitle(assets[0].id));
+      await expect(groupingUtils.cards(page).first().locator('.fl-tl-card-title')).toHaveText(
+        formatYearLabel(catalog[0].id),
+      );
+
       await page.keyboard.press('d');
       await groupingUtils.expectMode(page, 'Days');
       await expect(groupingUtils.cards(page)).toHaveCount(0);
@@ -1120,116 +1160,100 @@ test.describe('Timeline', () => {
     });
   });
 
-  /**
-   * September 24 grids (`apple-style.css` "grids per tab", `App.jsx` zoomGrid): Browse is a dense
-   * square grid, Work a 3:2 grid with ratings and an optional file name, and + / − step the
-   * per-device Thumbnail size without ever taking ⌘/Ctrl + or −.
-   */
-  test.describe('Browse and Work grids', () => {
-    test('Browse draws square tiles that + and − resize', async ({ page }) => {
+  test.describe('Browse and Work grid layouts', () => {
+    test('resizes Browse square tiles with + and - while ignoring Ctrl+Minus', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await expect(timelineUtils.layoutButton(page, 'Browse')).toHaveAttribute('aria-pressed', 'true');
-      const before = await tileBox(page, assets[0].id);
-      expect(Math.abs(before.width - before.height)).toBeLessThanOrEqual(1);
+
+      const initialRect = await measureTileRect(page, catalog[0].id);
+      expect(Math.abs(initialRect.width - initialRect.height)).toBeLessThanOrEqual(1);
+
       await timelineUtils.locator(page).hover();
-      // Columns are minmax(size × 0.8, 1fr), as in the template: one step may keep the same column
-      // count, so step to the largest size, then to the smallest.
-      for (let step = 0; step < 3; step++) {
+      for (let i = 0; i < 3; i++) {
         await page.keyboard.press('+');
       }
-      await expect.poll(() => tileWidth(page, assets[0].id)).toBeGreaterThan(before.width);
-      for (let step = 0; step < 5; step++) {
+      await expect.poll(() => measureTileWidth(page, catalog[0].id)).toBeGreaterThan(initialRect.width);
+
+      for (let i = 0; i < 5; i++) {
         await page.keyboard.press('-');
       }
-      await expect.poll(() => tileWidth(page, assets[0].id)).toBeLessThan(before.width);
-      // The reflow animation has finished (interactions.js animateGridChange runs 420 ms).
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll('[data-asset-id]')].every((tile) => tile.getAnimations().length === 0),
-      );
-      // Browser zoom keeps Ctrl + and Ctrl −.
-      const settled = await tileWidth(page, assets[0].id);
+      await expect.poll(() => measureTileWidth(page, catalog[0].id)).toBeLessThan(initialRect.width);
+
+      const waitGridIdle = () =>
+        page.waitForFunction(() =>
+          [...document.querySelectorAll('[data-asset-id]')].every((node) => node.getAnimations().length === 0),
+        );
+
+      await waitGridIdle();
+      const widthAfterReflow = await measureTileWidth(page, catalog[0].id);
       await page.keyboard.press('Control+Minus');
-      // give a wrong reflow time to start and finish before measuring
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll('[data-asset-id]')].every((tile) => tile.getAnimations().length === 0),
-      );
-      expect(await tileWidth(page, assets[0].id)).toBe(settled);
+      await waitTwoFrames(page);
+      await waitGridIdle();
+      expect(await measureTileWidth(page, catalog[0].id)).toBe(widthAfterReflow);
     });
 
-    /**
-     * FL-143: the template's Browse and Work are one `.media-grid` over everything, so a month that
-     * ends part-way along a row is followed straight on by the next month's cells.
-     */
-    test('Browse lays the library out as one grid: rows run on across month boundaries', async ({ page }) => {
+    test('flows Browse grid rows across month boundaries', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await expect(timelineUtils.layoutButton(page, 'Browse')).toHaveAttribute('aria-pressed', 'true');
-      await expectRowsRunOn(page);
+      await assertContinuousRowsAcrossMonths(page);
     });
 
-    test('Work lays the library out as one grid: rows run on across month boundaries', async ({ page }) => {
+    test('flows Work grid rows across month boundaries', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.setLayout(page, 'Work');
-      // Work opens its inspector on a wide screen, which leaves the grid two columns wide, and the
-      // newest month holds 107 photos (odd), so the first row that runs on across a month boundary
-      // is about 54 rows (some 13,000px) down: step further than Browse does to reach it.
-      await expectRowsRunOn(page, 200);
+      await assertContinuousRowsAcrossMonths(page, 200);
     });
 
-    test('Browse: a month loading above what is on screen does not move it', async ({ page }) => {
-      await expectNothingMovesWhenTheMonthAboveLoads(
+    test('keeps Browse viewport anchored when an earlier month finishes loading above', async ({ page }) => {
+      await assertViewportStableWhenMonthAboveLoads(
         page,
         async () => {
           await pageUtils.openPhotosPage(page);
           await expect(timelineUtils.layoutButton(page, 'Browse')).toHaveAttribute('aria-pressed', 'true');
         },
-        async (target) => {
-          await pageUtils.deepLinkPhotosPage(page, assetsInMonth(target)[0].id);
+        async (ym) => {
+          await pageUtils.deepLinkPhotosPage(page, itemsForMonth(ym)[0].id);
           await expect(timelineUtils.layoutButton(page, 'Browse')).toHaveAttribute('aria-pressed', 'true');
         },
       );
     });
 
-    test('Work has no file-name button: the View menu holds it, per layout, with the account (FL-1398)', async ({
-      page,
-    }) => {
+    test('persists per-layout View menu switches and supports sub-menu grouping', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.setLayout(page, 'Work');
       await expect(page.getByRole('button', { name: /file names/ })).toHaveCount(0);
 
       const toolbar = page.getByTestId('frameleaf-results-toolbar');
       await toolbar.getByRole('button', { name: 'View', exact: true }).click();
-      const menu = page.getByTestId('frameleaf-view-menu');
-      await expect(menu.getByRole('switch', { name: 'Time taken' })).toBeChecked();
-      const saved = page.waitForRequest(
-        (request) => request.method() === 'PUT' && request.url().includes('/users/me/preferences'),
-      );
-      await menu.getByRole('switch', { name: 'File name' }).check();
-      const request = await saved;
-      expect(request.postDataJSON()).toEqual({ libraryView: { workNames: true } });
+      const viewMenu = page.getByTestId('frameleaf-view-menu');
+      await expect(viewMenu.getByRole('switch', { name: 'Time taken' })).toBeChecked();
 
-      // The menu stays open while its switches are used; Browse keeps its own choice, a bare grid.
-      await expect(menu).toBeVisible();
+      const prefReq = page.waitForRequest(
+        (req) => req.method() === 'PUT' && req.url().includes('/users/me/preferences'),
+      );
+      await viewMenu.getByRole('switch', { name: 'File name' }).check();
+      expect((await prefReq).postDataJSON()).toEqual({ libraryView: { workNames: true } });
+
+      await expect(viewMenu).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
+      await expect(viewMenu).toBeHidden();
+
       await timelineUtils.setLayout(page, 'Browse');
       await toolbar.getByRole('button', { name: 'View', exact: true }).click();
-      await expect(menu.getByRole('switch', { name: 'File name' })).not.toBeChecked();
-      await expect(menu.getByRole('switch', { name: 'Time taken' })).not.toBeChecked();
+      await expect(viewMenu.getByRole('switch', { name: 'File name' })).not.toBeChecked();
+      await expect(viewMenu.getByRole('switch', { name: 'Time taken' })).not.toBeChecked();
 
-      // A chevron row opens a second page, and its first row goes back.
-      await menu.getByRole('button', { name: /^Group by/ }).click();
-      await menu.getByRole('menuitemradio', { name: 'Month' }).click();
+      await viewMenu.getByRole('button', { name: /^Group by/ }).click();
+      await viewMenu.getByRole('menuitemradio', { name: 'Month' }).click();
       await expect(page.getByTestId('frameleaf-group').first()).toBeVisible();
-      await menu.getByRole('button', { name: /Group by$/ }).click();
-      await expect(menu.getByRole('button', { name: /^Group by/ })).toContainText('Month');
+      await viewMenu.getByRole('button', { name: /Group by$/ }).click();
+      await expect(viewMenu.getByRole('button', { name: /^Group by/ })).toContainText('Month');
     });
   });
 
-  test.describe('selection', () => {
-    test('Select day, unselect day', async ({ page }) => {
+  test.describe('Selection interactions', () => {
+    test('toggles an entire day via its header checkbox', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      // Day headers and their select-all live in the Timeline layout.
       await timelineUtils.setLayout(page, 'Timeline');
       await pageUtils.selectDay(page, 'Wednesday, December 11, 2024');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(4);
@@ -1237,415 +1261,356 @@ test.describe('Timeline', () => {
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(0);
     });
 
-    test('Select asset, click asset to select', async ({ page }) => {
+    test('adds another tile by plain click while selection mode is active', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.selectAssetId(page, assets[1].id);
+      await thumbnailUtils.selectAssetId(page, catalog[1].id);
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(1);
-      // While a selection is in progress, a click selects instead of opening.
-      await thumbnailUtils.clickAssetId(page, assets[2].id);
+      await thumbnailUtils.clickAssetId(page, catalog[2].id);
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(2);
     });
 
-    test('Select asset, click unselect asset', async ({ page }) => {
+    test('deselects the only selected tile on plain click', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.selectAssetId(page, assets[1].id);
+      await thumbnailUtils.selectAssetId(page, catalog[1].id);
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(1);
-      await thumbnailUtils.clickAssetId(page, assets[1].id);
+      await thumbnailUtils.clickAssetId(page, catalog[1].id);
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(0);
     });
 
-    test('Select asset, shift-click end', async ({ page }) => {
+    test('selects a contiguous range with Shift+click', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.selectAssetId(page, assets[0].id);
+      await thumbnailUtils.selectAssetId(page, catalog[0].id);
       await page.keyboard.down('Shift');
-      await thumbnailUtils.selectButton(page, assets[2].id).click();
+      await thumbnailUtils.selectButton(page, catalog[2].id).click();
       await page.keyboard.up('Shift');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(3);
     });
 
-    test('Add multiple to selection - Select asset, click, shift-click end', async ({ page }) => {
+    test('combines individual click and Shift+click range selection', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.selectAssetId(page, assets[0].id);
-      await thumbnailUtils.clickAssetId(page, assets[2].id);
+      await thumbnailUtils.selectAssetId(page, catalog[0].id);
+      await thumbnailUtils.clickAssetId(page, catalog[2].id);
       await page.keyboard.down('Shift');
-      await thumbnailUtils.clickAssetId(page, assets[4].id);
+      await thumbnailUtils.clickAssetId(page, catalog[4].id);
       await page.keyboard.up('Shift');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(4);
     });
 
-    test('Chained shift-clicks all range from the first anchor', async ({ page }) => {
+    test('anchors consecutive Shift+clicks to the original starting tile', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.selectAssetId(page, assets[2].id);
+      await thumbnailUtils.selectAssetId(page, catalog[2].id);
       await page.keyboard.down('Shift');
-      await thumbnailUtils.selectButton(page, assets[4].id).click();
+      await thumbnailUtils.selectButton(page, catalog[4].id).click();
       await page.keyboard.up('Shift');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(3);
-      // Deselecting inside the range keeps the anchor on the first item (prototype `nextAnchor`).
-      await thumbnailUtils.clickAssetId(page, assets[3].id);
-      await expect(thumbnailUtils.selectButton(page, assets[3].id)).not.toBeChecked();
-      // A shift-click never moves the anchor (prototype `App.jsx` toggleSelect), so this range runs
-      // from the first item again and brings the deselected one back.
+
+      await thumbnailUtils.clickAssetId(page, catalog[3].id);
+      await expect(thumbnailUtils.selectButton(page, catalog[3].id)).not.toBeChecked();
+
       await page.keyboard.down('Shift');
-      await thumbnailUtils.selectButton(page, assets[5].id).click();
+      await thumbnailUtils.selectButton(page, catalog[5].id).click();
       await page.keyboard.up('Shift');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(4);
-      for (const asset of assets.slice(2, 6)) {
-        await expect(thumbnailUtils.selectButton(page, asset.id)).toBeChecked();
+      for (const entry of catalog.slice(2, 6)) {
+        await expect(thumbnailUtils.selectButton(page, entry.id)).toBeChecked();
       }
     });
 
-    test('Select focused asset - X', async ({ page }) => {
+    test('toggles selection on the focused tile with X', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      await thumbnailUtils.openButton(page, assets[0].id).focus();
+      await thumbnailUtils.openButton(page, catalog[0].id).focus();
       await page.keyboard.press('ArrowRight');
-      await assetViewerUtils.expectActiveAssetToBe(page, assets[1].id);
+      await assetViewerUtils.expectActiveAssetToBe(page, catalog[1].id);
+
       await page.keyboard.press('x');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(1);
-      await expect(thumbnailUtils.selectButton(page, assets[1].id)).toBeChecked();
+      await expect(thumbnailUtils.selectButton(page, catalog[1].id)).toBeChecked();
+
       await page.keyboard.press('x');
       await expect(thumbnailUtils.selectedAsset(page)).toHaveCount(0);
     });
   });
 
-  test.describe('scroll', () => {
-    test('Open /photos, random click scrubber 20x', async ({ page }) => {
+  test.describe('Scrolling and scrubber', () => {
+    test('loads the target month across 20 random scrubber jumps', async ({ page }) => {
       test.slow();
       await pageUtils.openPhotosPage(page);
-      // FL-1457: the year scrubber is Timeline's alone; Browse, the default layout, has none.
       await timelineUtils.setLayout(page, 'Timeline');
-      const rng = new SeededRandom(6637);
-      const selectedMonths = selectRandomMultiple(yearMonths, 20, rng);
-      for (const month of selectedMonths) {
-        await scrubberUtils.clickMonth(page, month);
+
+      const targets = selectRandomMultiple(monthKeys, 20, new SeededRandom(6637));
+      for (const ym of targets) {
+        await scrubberUtils.clickMonth(page, ym);
         await expect
-          .poll(() => thumbnailUtils.someInViewport(page, (assetId) => getYearMonth(assets, assetId) === month))
+          .poll(() => thumbnailUtils.someInViewport(page, (id) => yearMonthKey(catalog, id) === ym))
           .toBe(true);
       }
     });
 
-    test('Deep link to last photo, scroll up', async ({ page }) => {
-      const lastAsset = assets.at(-1)!;
-      await pageUtils.deepLinkPhotosPage(page, lastAsset.id);
-      const lastMonth = yearMonths.at(-1)!;
+    test('loads earlier months when wheel-scrolling upward from the last photo', async ({ page }) => {
+      const tail = catalog.at(-1)!;
+      const tailMonth = monthKeys.at(-1)!;
+      await pageUtils.deepLinkPhotosPage(page, tail.id);
       await timelineUtils.locator(page).hover();
+
       for (let i = 0; i < 100; i++) {
         await page.mouse.wheel(0, -100);
         await page.waitForTimeout(25);
       }
-      // Scrolling loads the newer months above: loaded tiles, all newer than where we started.
+
       await expect
         .poll(async () => {
-          const ids = await thumbnailUtils.idsInViewport(page);
-          return ids.length > 0 && ids.every((id) => getYearMonth(assets, id) !== lastMonth);
+          const visible = await thumbnailUtils.idsInViewport(page);
+          return visible.length > 0 && visible.every((id) => yearMonthKey(catalog, id) !== tailMonth);
         })
         .toBe(true);
     });
 
-    test('Deep link to first bucket, scroll down', async ({ page }) => {
-      await pageUtils.deepLinkPhotosPage(page, assets[0].id);
+    test('loads older months when wheel-scrolling downward from the first bucket', async ({ page }) => {
+      await pageUtils.deepLinkPhotosPage(page, catalog[0].id);
       await timelineUtils.locator(page).hover();
+
       for (let i = 0; i < 100; i++) {
         await page.mouse.wheel(0, 100);
         await page.waitForTimeout(25);
       }
+
       await expect
         .poll(async () => {
-          const ids = await thumbnailUtils.idsInViewport(page);
-          return ids.length > 0 && ids.every((id) => getYearMonth(assets, id) !== yearMonths[0]);
+          const visible = await thumbnailUtils.idsInViewport(page);
+          return visible.length > 0 && visible.every((id) => yearMonthKey(catalog, id) !== monthKeys[0]);
         })
         .toBe(true);
     });
 
-    test('Deep link to last photo, drag scrubber to scroll up', async ({ page }) => {
-      const lastAsset = assets.at(-1)!;
-      await pageUtils.deepLinkPhotosPage(page, lastAsset.id);
+    test('clamps upward scrubber drag to the newest asset', async ({ page }) => {
+      await pageUtils.deepLinkPhotosPage(page, catalog.at(-1)!.id);
       await timelineUtils.setLayout(page, 'Timeline');
+
       const track = (await scrubberUtils.slider(page).boundingBox())!;
-      const x = track.x + track.width / 2;
-      await page.mouse.move(x, track.y + track.height - 1);
+      const centerX = track.x + track.width / 2;
+      await page.mouse.move(centerX, track.y + track.height - 1);
       await page.mouse.down();
-      // Past the end of the track: the pointer is captured, so the position clamps to the newest month.
-      await page.mouse.move(x, track.y - 20, { steps: 100 });
+      await page.mouse.move(centerX, track.y - 20, { steps: 100 });
       await page.mouse.up();
-      await thumbnailUtils.expectInViewport(page, assets[0].id);
+      await thumbnailUtils.expectInViewport(page, catalog[0].id);
     });
 
-    test('Deep link to first bucket, drag scrubber to scroll down', async ({ page }) => {
-      await pageUtils.deepLinkPhotosPage(page, assets[0].id);
+    test('clamps downward scrubber drag to the oldest asset', async ({ page }) => {
+      await pageUtils.deepLinkPhotosPage(page, catalog[0].id);
       await timelineUtils.setLayout(page, 'Timeline');
+
       const track = (await scrubberUtils.slider(page).boundingBox())!;
-      const x = track.x + track.width / 2;
-      await page.mouse.move(x, track.y + 1);
+      const centerX = track.x + track.width / 2;
+      await page.mouse.move(centerX, track.y + 1);
       await page.mouse.down();
-      await page.mouse.move(x, track.y + track.height + 20, { steps: 100 });
+      await page.mouse.move(centerX, track.y + track.height + 20, { steps: 100 });
       await page.mouse.up();
-      await thumbnailUtils.expectInViewport(page, assets.at(-1)!.id);
+      await thumbnailUtils.expectInViewport(page, catalog.at(-1)!.id);
     });
 
-    test('Buckets cancel on scroll', async ({ page }) => {
+    test('aborts in-flight bucket requests when scrubbing past them', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
       await timelineUtils.setLayout(page, 'Timeline');
-      testContext.slowBucket = true;
-      const failedUris: string[] = [];
-      page.on('requestfailed', (request) => {
-        failedUris.push(request.url());
-      });
-      await scrubberUtils.clickMonth(page, yearMonths[12]);
-      await scrubberUtils.clickMonth(page, yearMonths.at(-1)!);
-      const uris = await poll(page, async () => (failedUris.length > 0 ? failedUris : null));
-      expect(uris).toEqual(expect.arrayContaining([expect.stringContaining(padYearMonth(yearMonths[12]))]));
+      timelineCtx.slowBucket = true;
+
+      const abortedUrls: string[] = [];
+      page.on('requestfailed', (req) => abortedUrls.push(req.url()));
+
+      await scrubberUtils.clickMonth(page, monthKeys[12]);
+      await scrubberUtils.clickMonth(page, monthKeys.at(-1)!);
+      const captured = await poll(page, async () => (abortedUrls.length > 0 ? abortedUrls : null));
+      expect(captured).toEqual(expect.arrayContaining([expect.stringContaining(padYearMonth(monthKeys[12]))]));
     });
   });
 
-  test.describe('/albums', () => {
-    test('Open album', async ({ page }) => {
-      const album = timelineRestData.album;
+  test.describe('Album timeline (/albums)', () => {
+    test('renders an album timeline starting at its first asset', async ({ page }) => {
+      const { album } = timelineData;
       await pageUtils.openAlbumPage(page, album.id);
       await thumbnailUtils.expectInViewport(page, album.assetIds[0]);
     });
 
-    test('Deep link to last photo', async ({ page }) => {
-      const album = timelineRestData.album;
-      const lastAsset = album.assetIds.at(-1)!;
-      await pageUtils.deepLinkAlbumPage(page, album.id, lastAsset);
-      await thumbnailUtils.expectInViewport(page, lastAsset);
-      await thumbnailUtils.expectBottomIsTimelineBottom(page, lastAsset);
+    test('deep links to the last asset in an album and aligns its bottom edge', async ({ page }) => {
+      const { album } = timelineData;
+      const tailId = album.assetIds.at(-1)!;
+      await pageUtils.deepLinkAlbumPage(page, album.id, tailId);
+      await thumbnailUtils.expectInViewport(page, tailId);
+      await thumbnailUtils.expectBottomIsTimelineBottom(page, tailId);
     });
   });
 
-  test.describe('/trash', () => {
-    test('open /photos, trash photo, open /trash, restore', async ({ page }) => {
+  test.describe('Trash round-trips (/trash)', () => {
+    test('trashes a photo from /photos, restores from Trash, and sees it back in Library', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      const assetToTrash = assets[0];
-      await trashFromSelection(page, assetToTrash.id);
-      await expect(thumbnailUtils.withAssetId(page, assetToTrash.id)).toHaveCount(0);
-      await railLink(page, 'Trash').click();
-      await restoreFromTrash(page, assetToTrash.id);
-      // FL-1806: Trash stays beside the library rail, so the rail is the way back.
-      await railLink(page, 'Library').click();
-      await thumbnailUtils.expectInViewport(page, assetToTrash.id);
+      const target = catalog[0];
+      await trashSelectedAsset(page, target.id);
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
+      await railDestination(page, 'Trash').click();
+      await restoreTrashedTile(page, target.id);
+      await railDestination(page, 'Library').click();
+      await thumbnailUtils.expectInViewport(page, target.id);
     });
 
-    test('open album, trash photo, open /trash, restore', async ({ page }) => {
-      const album = timelineRestData.album;
+    test('trashes an album photo, restores from /trash, and returns to the album', async ({ page }) => {
+      const { album } = timelineData;
       await pageUtils.openAlbumPage(page, album.id);
-      const assetToTrash = getAsset(timelineRestData, album.assetIds[0])!;
-      await trashFromSelection(page, assetToTrash.id);
-      await expect(thumbnailUtils.withAssetId(page, assetToTrash.id)).toHaveCount(0);
+      const target = getAsset(timelineData, album.assetIds[0])!;
+
+      await trashSelectedAsset(page, target.id);
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
       await page.goto('/trash');
-      await restoreFromTrash(page, assetToTrash.id);
+      await restoreTrashedTile(page, target.id);
       await pageUtils.openAlbumPage(page, album.id);
-      await thumbnailUtils.expectInViewport(page, assetToTrash.id);
+      await thumbnailUtils.expectInViewport(page, target.id);
     });
   });
 
-  test.describe('/archive', () => {
-    test('open /photos, archive photo, open /archive, unarchive', async ({ page }) => {
+  test.describe('Archive workflows (/archive)', () => {
+    test('archives a photo from /photos and unarchives it back from Archive', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      const assetToArchive = assets[0];
-      await thumbnailUtils.ensureSelected(page, assetToArchive.id);
-      const archive = archiveRequest(page, 'archive');
+      const target = catalog[0];
+      await thumbnailUtils.ensureSelected(page, target.id);
+
+      const archiveReq = interceptVisibilityUpdate(page, 'archive');
       await selectionBarUtils.menuAction(page, 'Archive');
-      await expect(archive).resolves.toEqual({ visibility: 'archive', ids: [assetToArchive.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToArchive.id)).toHaveCount(0);
-      await railLink(page, 'Archive').click();
+      await expect(archiveReq).resolves.toEqual({ visibility: 'archive', ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
+      await railDestination(page, 'Archive').click();
       await timelineUtils.waitForTimelineLoad(page);
-      await thumbnailUtils.expectInViewport(page, assetToArchive.id);
-      await thumbnailUtils.ensureSelected(page, assetToArchive.id);
-      const unarchive = archiveRequest(page, 'timeline');
+      await thumbnailUtils.expectInViewport(page, target.id);
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const unarchiveReq = interceptVisibilityUpdate(page, 'timeline');
       await selectionBarUtils.menuAction(page, 'Unarchive');
-      await expect(unarchive).resolves.toEqual({ visibility: 'timeline', ids: [assetToArchive.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToArchive.id)).toHaveCount(0);
-      await railLink(page, 'Library').click();
-      await thumbnailUtils.expectInViewport(page, assetToArchive.id);
+      await expect(unarchiveReq).resolves.toEqual({ visibility: 'timeline', ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
+      await railDestination(page, 'Library').click();
+      await thumbnailUtils.expectInViewport(page, target.id);
     });
 
-    test('open /archive, favorite photo, unfavorite', async ({ page }) => {
-      const assetToFavorite = assets[0];
-      changes.assetArchivals.push(assetToFavorite.id);
+    test('favorites and unfavorites an archived photo in place', async ({ page }) => {
+      const target = catalog[0];
+      mutations.assetArchivals.push(target.id);
       await pageUtils.openArchivePage(page);
-      const favorite = pageRoutePromise(page, '**/api/assets', async (route, request) => {
-        const requestJson = request.postDataJSON();
-        if (requestJson.isFavorite === undefined) {
-          return await route.fallback();
-        }
-        if (requestJson.isFavorite) {
-          changes.assetFavorites.push(...requestJson.ids);
-        }
-        await route.fulfill({ status: 204 });
-      });
-      await thumbnailUtils.ensureSelected(page, assetToFavorite.id);
+
+      const favReq = interceptFavoriteUpdate(page);
+      await thumbnailUtils.ensureSelected(page, target.id);
       await selectionBarUtils.action(page, 'Favorite').click();
-      await expect(favorite).resolves.toEqual({ isFavorite: true, ids: [assetToFavorite.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToFavorite.id)).toHaveCount(1);
-      await thumbnailUtils.expectThumbnailIsFavorite(page, assetToFavorite.id);
-      // The selection stays after an action, and the bar now offers the reverse.
-      const unFavoriteRequest = pageRoutePromise(page, '**/api/assets', async (route, request) => {
-        const requestJson = request.postDataJSON();
-        if (requestJson.isFavorite === undefined) {
-          return await route.fallback();
-        }
-        changes.assetFavorites = changes.assetFavorites.filter((id) => !requestJson.ids.includes(id));
-        await route.fulfill({ status: 204 });
-      });
+      await expect(favReq).resolves.toEqual({ isFavorite: true, ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(1);
+      await thumbnailUtils.expectThumbnailIsFavorite(page, target.id);
+
+      const unfavReq = interceptFavoriteUpdate(page);
       await selectionBarUtils.action(page, 'Remove from favorites').click();
-      await expect(unFavoriteRequest).resolves.toEqual({ isFavorite: false, ids: [assetToFavorite.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToFavorite.id)).toHaveCount(1);
-      await thumbnailUtils.expectThumbnailIsNotFavorite(page, assetToFavorite.id);
+      await expect(unfavReq).resolves.toEqual({ isFavorite: false, ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(1);
+      await thumbnailUtils.expectThumbnailIsNotFavorite(page, target.id);
     });
 
-    test('open album, archive photo, open /archive, unarchive', async ({ page }) => {
-      const album = timelineRestData.album;
+    test('archives an album photo without removing it from the album, then unarchives it', async ({ page }) => {
+      const { album } = timelineData;
       await pageUtils.openAlbumPage(page, album.id);
-      const assetToArchive = getAsset(timelineRestData, album.assetIds[0])!;
-      await thumbnailUtils.ensureSelected(page, assetToArchive.id);
-      const archive = archiveRequest(page, 'archive');
+      const target = getAsset(timelineData, album.assetIds[0])!;
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const archiveReq = interceptVisibilityUpdate(page, 'archive');
       await selectionBarUtils.menuAction(page, 'Archive');
-      await expect(archive).resolves.toEqual({ visibility: 'archive', ids: [assetToArchive.id] });
-      // An archived item stays in its album.
-      await expect(thumbnailUtils.withAssetId(page, assetToArchive.id)).toHaveCount(1);
+      await expect(archiveReq).resolves.toEqual({ visibility: 'archive', ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(1);
+
       await page.goto('/archive');
       await timelineUtils.waitForTimelineLoad(page);
-      await thumbnailUtils.expectInViewport(page, assetToArchive.id);
-      await thumbnailUtils.ensureSelected(page, assetToArchive.id);
-      const unarchive = archiveRequest(page, 'timeline');
+      await thumbnailUtils.expectInViewport(page, target.id);
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const unarchiveReq = interceptVisibilityUpdate(page, 'timeline');
       await selectionBarUtils.menuAction(page, 'Unarchive');
-      await expect(unarchive).resolves.toEqual({ visibility: 'timeline', ids: [assetToArchive.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToArchive.id)).toHaveCount(0);
+      await expect(unarchiveReq).resolves.toEqual({ visibility: 'timeline', ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
       await pageUtils.openAlbumPage(page, album.id);
-      await thumbnailUtils.expectInViewport(page, assetToArchive.id);
+      await thumbnailUtils.expectInViewport(page, target.id);
     });
   });
 
-  test.describe('/favorite', () => {
-    test('open /photos, favorite photo, open /favorites, remove favorite, open /photos', async ({ page }) => {
+  test.describe('Favorites workflows (/favorites)', () => {
+    test('favorites a photo from /photos and removes it inside Favorites', async ({ page }) => {
       await pageUtils.openPhotosPage(page);
-      const assetToFavorite = assets[0];
-      await thumbnailUtils.ensureSelected(page, assetToFavorite.id);
-      const favorite = favoriteRequest(page);
+      const target = catalog[0];
+      await thumbnailUtils.ensureSelected(page, target.id);
+
+      const favReq = interceptFavoriteUpdate(page);
       await selectionBarUtils.action(page, 'Favorite').click();
-      await expect(favorite).resolves.toEqual({ isFavorite: true, ids: [assetToFavorite.id] });
-      // The tile stays and shows the favorite badge.
-      await thumbnailUtils.expectThumbnailIsFavorite(page, assetToFavorite.id);
-      await railLink(page, 'Favorites').click();
+      await expect(favReq).resolves.toEqual({ isFavorite: true, ids: [target.id] });
+      await thumbnailUtils.expectThumbnailIsFavorite(page, target.id);
+
+      await railDestination(page, 'Favorites').click();
       await timelineUtils.waitForTimelineLoad(page);
-      await thumbnailUtils.expectInViewport(page, assetToFavorite.id);
-      await thumbnailUtils.ensureSelected(page, assetToFavorite.id);
-      const unFavorite = favoriteRequest(page);
+      await thumbnailUtils.expectInViewport(page, target.id);
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const unfavReq = interceptFavoriteUpdate(page);
       await selectionBarUtils.action(page, 'Remove from favorites').click();
-      await expect(unFavorite).resolves.toEqual({ isFavorite: false, ids: [assetToFavorite.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToFavorite.id)).toHaveCount(0);
-      await railLink(page, 'Library').click();
-      await thumbnailUtils.expectInViewport(page, assetToFavorite.id);
+      await expect(unfavReq).resolves.toEqual({ isFavorite: false, ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
+      await railDestination(page, 'Library').click();
+      await thumbnailUtils.expectInViewport(page, target.id);
     });
 
-    test('open /favorites, archive photo, unarchive photo', async ({ page }) => {
-      const assetToArchive = assets[0];
-      changes.assetFavorites.push(assetToArchive.id);
+    test('archives a favorited photo and returns it to Favorites after unarchiving', async ({ page }) => {
+      const target = catalog[0];
+      mutations.assetFavorites.push(target.id);
       await pageUtils.openFavorites(page);
-      await thumbnailUtils.ensureSelected(page, assetToArchive.id);
-      const archive = pageRoutePromise(page, '**/api/assets', async (route, request) => {
-        const requestJson = request.postDataJSON();
-        if (requestJson.visibility !== 'archive') {
-          return await route.fallback();
-        }
-        changes.assetArchivals.push(...requestJson.ids);
-        await route.fulfill({ status: 204 });
-      });
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const archiveReq = interceptVisibilityUpdate(page, 'archive');
       await selectionBarUtils.menuAction(page, 'Archive');
-      await expect(archive).resolves.toEqual({ visibility: 'archive', ids: [assetToArchive.id] });
-      await railLink(page, 'Archive').click();
+      await expect(archiveReq).resolves.toEqual({ visibility: 'archive', ids: [target.id] });
+
+      await railDestination(page, 'Archive').click();
       await timelineUtils.waitForTimelineLoad(page);
-      await thumbnailUtils.expectInViewport(page, assetToArchive.id);
-      await thumbnailUtils.expectThumbnailIsFavorite(page, assetToArchive.id);
-      await thumbnailUtils.ensureSelected(page, assetToArchive.id);
-      const unarchive = pageRoutePromise(page, '**/api/assets', async (route, request) => {
-        const requestJson = request.postDataJSON();
-        if (requestJson.visibility !== 'timeline') {
-          return await route.fallback();
-        }
-        changes.assetArchivals = changes.assetArchivals.filter((id) => !requestJson.ids.includes(id));
-        await route.fulfill({ status: 204 });
-      });
+      await thumbnailUtils.expectInViewport(page, target.id);
+      await thumbnailUtils.expectThumbnailIsFavorite(page, target.id);
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const unarchiveReq = interceptVisibilityUpdate(page, 'timeline');
       await selectionBarUtils.menuAction(page, 'Unarchive');
-      await expect(unarchive).resolves.toEqual({ visibility: 'timeline', ids: [assetToArchive.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToArchive.id)).toHaveCount(0);
-      await railLink(page, 'Favorites').click();
-      await thumbnailUtils.expectInViewport(page, assetToArchive.id);
+      await expect(unarchiveReq).resolves.toEqual({ visibility: 'timeline', ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
+      await railDestination(page, 'Favorites').click();
+      await thumbnailUtils.expectInViewport(page, target.id);
     });
 
-    test('Open album, favorite photo, open /favorites, remove favorite, Open album', async ({ page }) => {
-      const album = timelineRestData.album;
+    test('favorites an album photo, removes favorite via /favorites, and verifies album state', async ({ page }) => {
+      const { album } = timelineData;
       await pageUtils.openAlbumPage(page, album.id);
-      const assetToFavorite = getAsset(timelineRestData, album.assetIds[0])!;
-      await thumbnailUtils.ensureSelected(page, assetToFavorite.id);
-      const favorite = favoriteRequest(page);
+      const target = getAsset(timelineData, album.assetIds[0])!;
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const favReq = interceptFavoriteUpdate(page);
       await selectionBarUtils.action(page, 'Favorite').click();
-      await expect(favorite).resolves.toEqual({ isFavorite: true, ids: [assetToFavorite.id] });
-      await thumbnailUtils.expectThumbnailIsFavorite(page, assetToFavorite.id);
-      await page.goto(`/favorites?at=${assetToFavorite.id}`);
+      await expect(favReq).resolves.toEqual({ isFavorite: true, ids: [target.id] });
+      await thumbnailUtils.expectThumbnailIsFavorite(page, target.id);
+
+      await page.goto(`/favorites?at=${target.id}`);
       await timelineUtils.waitForTimelineLoad(page);
-      await thumbnailUtils.expectInViewport(page, assetToFavorite.id);
-      await thumbnailUtils.ensureSelected(page, assetToFavorite.id);
-      const unFavorite = favoriteRequest(page);
+      await thumbnailUtils.expectInViewport(page, target.id);
+
+      await thumbnailUtils.ensureSelected(page, target.id);
+      const unfavReq = interceptFavoriteUpdate(page);
       await selectionBarUtils.action(page, 'Remove from favorites').click();
-      await expect(unFavorite).resolves.toEqual({ isFavorite: false, ids: [assetToFavorite.id] });
-      await expect(thumbnailUtils.withAssetId(page, assetToFavorite.id)).toHaveCount(0);
+      await expect(unfavReq).resolves.toEqual({ isFavorite: false, ids: [target.id] });
+      await expect(thumbnailUtils.withAssetId(page, target.id)).toHaveCount(0);
+
       await pageUtils.openAlbumPage(page, album.id);
-      await thumbnailUtils.expectInViewport(page, assetToFavorite.id);
-      await thumbnailUtils.expectThumbnailIsNotFavorite(page, assetToFavorite.id);
+      await thumbnailUtils.expectInViewport(page, target.id);
+      await thumbnailUtils.expectThumbnailIsNotFavorite(page, target.id);
     });
   });
 });
-
-/** A destination in the library rail (prototype `LibraryRail.jsx`). */
-const railLink = (page: Page, name: string) =>
-  page.getByTestId('sidebar-parent').getByRole('link', { name, exact: true });
-
-/** A tile's on-screen box. */
-const tileBox = async (page: Page, assetId: string) => {
-  const box = await thumbnailUtils.withAssetId(page, assetId).boundingBox();
-  return box!;
-};
-
-const tileWidth = async (page: Page, assetId: string) => {
-  const box = await tileBox(page, assetId);
-  return box.width;
-};
-
-/** The vertical middle of an element's box. */
-const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
-
-/** The library in the Timeline layout, grouped by day as it opens. */
-const openTimeline = async (page: Page) => {
-  await pageUtils.openPhotosPage(page);
-  await timelineUtils.setLayout(page, 'Timeline');
-  await groupingUtils.expectMode(page, 'Days');
-  await expect(groupingUtils.dayHeadings(page).first()).toBeVisible();
-};
-
-/** When an asset was captured, as the timeline files it. */
-const captured = (assets: TimelineAssetConfig[], assetId: string) => {
-  const mockAsset = assets.find((mockAsset) => mockAsset.id === assetId)!;
-  return DateTime.fromISO(mockAsset.fileCreatedAt!, { zone: 'utc' });
-};
-
-const getYearMonth = (assets: TimelineAssetConfig[], assetId: string) => {
-  const dateTime = captured(assets, assetId);
-  return dateTime.year + '-' + dateTime.month;
-};
-
-const restoreFromTrash = async (page: Page, assetId: string) => {
-  const row = page.locator('article', { has: page.locator(`img[src*="${assetId}"]`) });
-  await expect(row).toBeVisible();
-  const restoreRequest = pageRoutePromise(page, '**/api/trash/apply', async (route) => {
-    await route.fallback();
-  });
-  await row.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(restoreRequest).resolves.toEqual({
-    action: 'restore',
-    ids: [assetId],
-    token: expect.stringMatching(/^timeline-review-\d+$/),
-  });
-  await expect(row).toHaveCount(0);
-};

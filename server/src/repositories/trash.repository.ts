@@ -29,7 +29,6 @@ import {
   requireEditFamilyCoverage,
   withEditFamilyTransaction,
 } from 'src/repositories/icloud-edit-transaction.js';
-
 import { DB } from 'src/schema/index.js';
 import { anyUuid, asUuid, withHiddenContentFilter } from 'src/utils/database.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -44,38 +43,38 @@ import {
   trashActionSourceStatus,
   trashActionTargetStatus,
 } from 'src/utils/trash-review.js';
-/**
- * Who is looking (FL-47). Everything this repository reads or changes is one owner's own media, and
- * only what that owner's session may see: Locked media only for the owner's elevated session
- * (`lockedOwnerId`), and nothing the owner's privacy filters hide from an ordinary session.
- */
+
+/** Visibility and ownership scope applied to every trash read and mutation. */
 export type TrashScopeOptions = {
-  /** The owner, when their session is unlocked; their Locked media is then included. */
+  /** Owner id when the current session is PIN-unlocked so locked items are included. */
   lockedOwnerId?: string;
-  /** Suppressed people, pets and tags, and hidden sensitive detections, for an ordinary session. */
+  /** Hidden-content filters applied for non-elevated sessions. */
   privacy?: HiddenContentQueryOptions;
-  /** FL-1986: only items with this scope; a trash asked from Photos never takes an item that is also in Boards. */
+  /** Optional library scope restriction (for example keeping personal and board trash separate). */
   libraryScope?: LibraryScope;
 };
-/** FL-2026: the saved links a reviewed action also covers, read with this session's bookmark rules. */
+
+/** Bookmark participation descriptor for reviewed trash actions. */
 export type TrashBookmarkChange = {
   auth: AuthDto;
-  /** The chosen links; without it every link in the trash the session can see. */
+  /** Selected bookmark ids, or undefined for all visible trashed bookmarks. */
   ids?: string[];
-  /** Told, inside the transaction, which links changed. */
+  /** Callback invoked inside the transaction with the mutated bookmark ids. */
   changed: (bookmarkIds: string[]) => void;
 };
+
 export type TrashItemsOptions = TrashScopeOptions & {
   terms: string[];
   type?: AssetType;
-  /** Only items deleted at or before this moment (those going within a number of days). */
+  /** Restricts results to items deleted at or before this timestamp. */
   deletedBefore?: Date;
   order: TrashItemSort;
   page: number;
   size: number;
-  /** FL-2026: also, or only, this session's saved links. */
+  /** Includes or isolates saved links alongside media items. */
   bookmarks?: { auth: AuthDto; only: boolean };
 };
+
 export type TrashItemRow = {
   id: string;
   originalFileName: string;
@@ -87,69 +86,57 @@ export type TrashItemRow = {
   isOffline: boolean;
   bookmark?: { url: string; previewAssetId: string | null; libraryScope: LibraryScope; albumNames: string[] };
 };
-/** One item of a utility activity entry, as stored: what it was when it was moved. */
+
+/** Recorded metadata for a single item in a utility activity log entry. */
 export type UtilityActivityItem = {
   assetId: string;
   fileName: string;
   bytes: number;
 };
+
 export type UtilityActivityRow = {
   id: string;
   action: UtilityActivityAction;
   createdAt: Date;
   items: UtilityActivityItem[];
 };
-/** How long, and how much, utility activity is kept per owner and tool (FL-47, FL-146). */
+
+/** Retention horizon and entry cap per owner and utility tool. */
 export const UTILITY_ACTIVITY_RETENTION_DAYS = 365;
 export const UTILITY_ACTIVITY_LIMIT = 500;
+
+const SEQUENCED_TRASH_ACTIONS = new Set<TrashReviewAction>([
+  TrashReviewAction.Trash,
+  TrashReviewAction.Restore,
+  TrashReviewAction.RestoreAll,
+]);
+
+const buildCombinedSearchPredicate = (columnExpr: ReturnType<typeof sql>, terms: string[]) =>
+  sql<boolean>`${sql.join(
+    [
+      sql`true`,
+      ...terms.map((term) => sql`f_unaccent(${columnExpr}) ilike '%' || f_unaccent(${escapeLikeTerm(term)}) || '%'`),
+    ],
+    sql` and `,
+  )}`;
+
 export class TrashRepository {
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
   ) {}
-  getDeletedIds(): AsyncIterableIterator<{
-    id: string;
-  }> {
+
+  getDeletedIds(): AsyncIterableIterator<{ id: string }> {
     return this.db.selectFrom('asset').select(['id']).where('status', '=', AssetStatus.Deleted).stream();
   }
-  /**
-   * The owner's items in one lifecycle state, as far as this session may see them. The hidden video
-   * part of a live photo follows its photo and is never listed or changed on its own.
-   *
-   * `listed` is what the trash shows, as the trash timeline always has: everything with a deletion
-   * date that is not yet permanently deleted. That includes external-library originals the library
-   * scan found missing: they stay `active` with a deletion date, and the scan brings them back. They
-   * are listed but no action here changes them, because every action starts from `trashed` (or, for
-   * a move to the trash, from `active` without a deletion date). An item the owner trashed whose file
-   * went missing afterwards is `trashed` and is restored or deleted like any other.
-   */
-  private scope(
-    db: Kysely<DB>,
-    userId: string,
-    status: AssetStatus | 'listed',
-    { lockedOwnerId, privacy, libraryScope }: TrashScopeOptions,
-  ) {
-    return (
-      db
-        .selectFrom('asset')
-        .where('asset.ownerId', '=', asUuid(userId))
-        .$if(status === 'listed', (qb) =>
-          qb.where('asset.deletedAt', 'is not', null).where('asset.status', '!=', AssetStatus.Deleted),
-        )
-        .$if(status !== 'listed', (qb) => qb.where('asset.status', '=', status as AssetStatus))
-        // a missing external original is active with a deletion date; it is the library scan's, not the library's
-        .$if(status === AssetStatus.Active, (qb) => qb.where('asset.deletedAt', 'is', null))
-        .where('asset.visibility', '!=', AssetVisibility.Hidden)
-        .$if(lockedOwnerId !== userId, (qb) => qb.where(isNotLocked('asset')))
-        .$if(!!libraryScope, (qb) => qb.where('asset.libraryScope', '=', libraryScope!))
-        .$call((qb) => withHiddenContentFilter(qb, privacy))
-    );
-  }
-  /** Narrow mirror state over precisely the same owner/Locked/privacy scope as the trash counts. */
+
+  /** Returns narrowed sync state projections across the visible trash scope. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getSyncStates(userId: string, options: TrashScopeOptions = {}, assetId?: string | string[]) {
-    return this.scope(this.db, userId, 'listed', options)
-      .$if(!!assetId, (qb) => qb.where('asset.id', '=', Array.isArray(assetId) ? anyUuid(assetId) : asUuid(assetId!)))
+    return this.scopedAssets(this.db, userId, 'listed', options)
+      .$if(Boolean(assetId), (qb) =>
+        qb.where('asset.id', '=', Array.isArray(assetId) ? anyUuid(assetId) : asUuid(assetId!)),
+      )
       .select('asset.id as assetId')
       .select(
         sql<{
@@ -165,39 +152,37 @@ export class TrashRepository {
       .orderBy('asset.id', 'desc')
       .execute();
   }
-  /** The trash counts the page shows: what is in it, and what is still being removed from storage. */
+
+  /** Summarizes visible trashed items, offline external items, total bytes, and pending deletions. */
   async getSummary(userId: string, options: TrashScopeOptions = {}) {
-    const listed = await this.scope(this.db, userId, 'listed', options)
+    const listedRow = await this.scopedAssets(this.db, userId, 'listed', options)
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select((eb) => [
         eb.fn.countAll<number>().as('count'),
-        // missing external originals the library scan put here; they are listed but no action changes them
         sql<string>`count(*) filter (where asset."isOffline" and asset.status = ${sql.lit(AssetStatus.Active)})`.as(
           'offline',
         ),
         sql<string>`coalesce(sum(asset_exif."fileSizeInByte"), 0)`.as('bytes'),
-        // FL-539: the oldest item, which is removed for good first
         sql<Date | null>`min(asset."deletedAt")`.as('oldestDeletedAt'),
       ])
       .executeTakeFirstOrThrow();
-    const deleted = await this.scope(this.db, userId, AssetStatus.Deleted, options)
+
+    const pendingRow = await this.scopedAssets(this.db, userId, AssetStatus.Deleted, options)
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
+
     return {
-      count: Number(listed.count),
-      offline: Number(listed.offline),
-      bytes: toByteCount(listed.bytes),
-      pendingDeletion: Number(deleted.count),
-      oldestDeletedAt: listed.oldestDeletedAt ? new Date(listed.oldestDeletedAt) : null,
+      count: Number(listedRow.count),
+      offline: Number(listedRow.offline),
+      bytes: toByteCount(listedRow.bytes),
+      pendingDeletion: Number(pendingRow.count),
+      oldestDeletedAt: listedRow.oldestDeletedAt ? new Date(listedRow.oldestDeletedAt) : null,
     };
   }
-  /**
-   * FL-365: what waits in every account's trash, per account (counts and sizes only, never the
-   * items), and how many were deleted before `before`: what a shorter keep time removes tonight.
-   */
+
+  /** Aggregates per-account trash counts, sizes, and items older than `before` across all users. */
   getEveryone(before: Date, holdBookmarks = false) {
-    // FL-2026: saved links wait here too; they take next to no space.
-    const waiting = this.db
+    const trashedItems = this.db
       .selectFrom('asset')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .where('asset.status', '=', AssetStatus.Trashed)
@@ -220,8 +205,9 @@ export class TrashRepository {
             (holdBookmarks ? sql<boolean>`false` : sql<boolean>`bookmark."deletedAt" < ${before}`).as('goes'),
           ]),
       );
+
     return this.db
-      .selectFrom(waiting.as('item'))
+      .selectFrom(trashedItems.as('item'))
       .innerJoin('user', 'user.id', 'item.ownerId')
       .groupBy(['user.id', 'user.name'])
       .select((eb) => [
@@ -235,15 +221,17 @@ export class TrashRepository {
       .orderBy(sql`count(*)`, 'desc')
       .execute();
   }
-  /** One page of the owner's trash, filtered and ordered as the page asks, with the matching total. */
+
+  /** Returns one paginated slice of trashed assets (and optionally saved links) with total count. */
   async getItems(userId: string, options: TrashItemsOptions) {
     if (options.bookmarks) {
       return this.getItemsWithBookmarks(userId, { ...options, bookmarks: options.bookmarks });
     }
-    const filtered = this.scope(this.db, userId, 'listed', options)
+
+    const filtered = this.scopedAssets(this.db, userId, 'listed', options)
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-      .$if(!!options.type, (qb) => qb.where('asset.type', '=', options.type as AssetType))
-      .$if(!!options.deletedBefore, (qb) => qb.where('asset.deletedAt', '<=', options.deletedBefore as Date))
+      .$if(Boolean(options.type), (qb) => qb.where('asset.type', '=', options.type as AssetType))
+      .$if(Boolean(options.deletedBefore), (qb) => qb.where('asset.deletedAt', '<=', options.deletedBefore as Date))
       .$call((qb) => {
         let query = qb;
         for (const term of options.terms) {
@@ -255,8 +243,10 @@ export class TrashRepository {
         }
         return query;
       });
+
     const { count } = await filtered.select((eb) => eb.fn.countAll<number>().as('count')).executeTakeFirstOrThrow();
-    let query = filtered.select([
+
+    let ordered = filtered.select([
       'asset.id',
       'asset.originalFileName',
       'asset.type',
@@ -266,43 +256,41 @@ export class TrashRepository {
       'asset_exif.fileSizeInByte',
       isLocked('asset').as('isLocked'),
     ]);
+
     switch (options.order) {
       case TrashItemSort.Size: {
-        query = query.orderBy('asset_exif.fileSizeInByte', (ob) => ob.desc().nullsLast()).orderBy('asset.id', 'asc');
+        ordered = ordered
+          .orderBy('asset_exif.fileSizeInByte', (ob) => ob.desc().nullsLast())
+          .orderBy('asset.id', 'asc');
         break;
       }
       case TrashItemSort.Name: {
-        query = query.orderBy('asset.originalFileName', 'asc').orderBy('asset.id', 'asc');
+        ordered = ordered.orderBy('asset.originalFileName', 'asc').orderBy('asset.id', 'asc');
         break;
       }
       case TrashItemSort.Soonest: {
-        query = query.orderBy('asset.deletedAt', (ob) => ob.asc().nullsLast()).orderBy('asset.id', 'asc');
+        ordered = ordered.orderBy('asset.deletedAt', (ob) => ob.asc().nullsLast()).orderBy('asset.id', 'asc');
         break;
       }
       default: {
-        query = query.orderBy('asset.deletedAt', (ob) => ob.desc().nullsLast()).orderBy('asset.id', 'desc');
+        ordered = ordered.orderBy('asset.deletedAt', (ob) => ob.desc().nullsLast()).orderBy('asset.id', 'desc');
         break;
       }
     }
-    const rows: TrashItemRow[] = await query
+
+    const rows: TrashItemRow[] = await ordered
       .limit(options.size + 1)
       .offset((options.page - 1) * options.size)
       .execute();
+
     const hasNextPage = rows.length > options.size;
     rows.splice(options.size);
     return { items: rows, hasNextPage, total: Number(count) };
   }
-  /** This session's own saved links, in the trash or out of it (FL-2026), by the bookmark rules. */
-  private bookmarkScope(db: Kysely<DB>, auth: AuthDto, trashed: boolean) {
-    return db
-      .selectFrom('bookmark')
-      .where(ownedBookmark(auth))
-      .where('bookmark.deletedAt', trashed ? 'is not' : 'is', null);
-  }
 
-  /** FL-2026: how many saved links this session sees in its trash, and the one that goes first. */
+  /** Counts visible trashed bookmarks and returns the earliest deletion timestamp. */
   async getBookmarkSummary(auth: AuthDto) {
-    const { count, oldestDeletedAt } = await this.bookmarkScope(this.db, auth, true)
+    const { count, oldestDeletedAt } = await this.scopedBookmarks(this.db, auth, true)
       .select((eb) => [
         eb.fn.countAll<string>().as('count'),
         sql<Date | null>`min(bookmark."deletedAt")`.as('oldestDeletedAt'),
@@ -311,135 +299,13 @@ export class TrashRepository {
     return { count: Number(count), oldestDeletedAt: oldestDeletedAt ? new Date(oldestDeletedAt) : null };
   }
 
-  /**
-   * FL-2026: one page of the trash with saved links among, or instead of, the other items. The page
-   * is cut over both kinds together, in one order, and each kind is then read by its own rules.
-   */
-  private async getItemsWithBookmarks(
-    userId: string,
-    options: TrashItemsOptions & { bookmarks: { auth: AuthDto; only: boolean } },
-  ) {
-    const { auth, only } = options.bookmarks;
-    const matches = (name: ReturnType<typeof sql>) =>
-      sql<boolean>`${sql.join(
-        [
-          sql`true`,
-          ...options.terms.map(
-            (term) => sql`f_unaccent(${name}) ilike '%' || f_unaccent(${escapeLikeTerm(term)}) || '%'`,
-          ),
-        ],
-        sql` and `,
-      )}`;
-    const assets = this.scope(this.db, userId, 'listed', options)
-      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-      .where(sql<boolean>`${!only}`)
-      .$if(!!options.deletedBefore, (qb) => qb.where('asset.deletedAt', '<=', options.deletedBefore as Date))
-      .where(matches(sql`asset."originalFileName"`))
-      .select([
-        'asset.id',
-        sql<boolean>`false`.as('isBookmark'),
-        'asset.deletedAt',
-        sql<string | null>`asset_exif."fileSizeInByte"`.as('bytes'),
-        sql<string>`asset."originalFileName"::text`.as('name'),
-      ]);
-    const links = this.bookmarkScope(this.db, auth, true)
-      .$if(!!options.deletedBefore, (qb) => qb.where('bookmark.deletedAt', '<=', options.deletedBefore as Date))
-      .where(matches(sql`concat_ws(' ', bookmark.title, bookmark.url)`))
-      .select([
-        'bookmark.id',
-        sql<boolean>`true`.as('isBookmark'),
-        'bookmark.deletedAt',
-        sql<string | null>`null::bigint`.as('bytes'),
-        sql<string>`coalesce(nullif(btrim(bookmark.title), ''), bookmark.url)`.as('name'),
-      ]);
-    const order = {
-      [TrashItemSort.Size]: sql`bytes desc nulls last, id`,
-      [TrashItemSort.Name]: sql`name, id`,
-      [TrashItemSort.Soonest]: sql`"deletedAt", id`,
-      [TrashItemSort.Recent]: sql`"deletedAt" desc, id desc`,
-    }[options.order];
-    const matched = this.db.selectFrom(assets.unionAll(links).as('item'));
-    const { count } = await matched.select((eb) => eb.fn.countAll<string>().as('count')).executeTakeFirstOrThrow();
-    const page = await matched
-      .select(['item.id', 'item.isBookmark'])
-      .orderBy(order)
-      .limit(options.size + 1)
-      .offset((options.page - 1) * options.size)
-      .execute();
-    const hasNextPage = page.length > options.size;
-    page.splice(options.size);
-    const idsOf = (bookmarks: boolean) => page.filter((row) => row.isBookmark === bookmarks).map((row) => row.id);
-
-    const rows = new Map<string, TrashItemRow>();
-    const assetIds = idsOf(false);
-    if (assetIds.length > 0) {
-      const found = await this.scope(this.db, userId, 'listed', options)
-        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-        .where('asset.id', '=', anyUuid(assetIds))
-        .select([
-          'asset.id',
-          'asset.originalFileName',
-          'asset.type',
-          'asset.status',
-          'asset.deletedAt',
-          'asset.isOffline',
-          'asset_exif.fileSizeInByte',
-          isLocked('asset').as('isLocked'),
-        ])
-        .execute();
-      for (const row of found) rows.set(row.id, row);
-    }
-    const bookmarkIds = idsOf(true);
-    if (bookmarkIds.length > 0) {
-      const found = await this.bookmarkScope(this.db, auth, true)
-        .where('bookmark.id', '=', anyUuid(bookmarkIds))
-        .select([
-          'bookmark.id',
-          'bookmark.title',
-          'bookmark.url',
-          'bookmark.deletedAt',
-          'bookmark.isLocked',
-          'bookmark.previewAssetId',
-          'bookmark.libraryScope',
-          // Only collections this account is in; a Locked one is named only in an unlocked session.
-          sql<string[]>`array(select album."albumName" from album_bookmark membership
-            join album on album.id = membership."albumId" and album."deletedAt" is null
-              and (not album."isLocked" or ${getLockedOwnerId(auth) === auth.user.id})
-            join album_user member on member."albumId" = album.id and member."userId" = ${auth.user.id}::uuid
-            where membership."bookmarkId" = bookmark.id order by membership."createdAt", album.id limit 3)`.as(
-            'albumNames',
-          ),
-        ])
-        .execute();
-      for (const { title, url, previewAssetId, libraryScope, albumNames, ...row } of found) {
-        rows.set(row.id, {
-          ...row,
-          originalFileName: bookmarkName({ title, url }),
-          type: AssetType.Other,
-          status: AssetStatus.Trashed,
-          fileSizeInByte: null,
-          isOffline: false,
-          bookmark: { url, previewAssetId, libraryScope, albumNames },
-        });
-      }
-    }
-    return {
-      items: page.flatMap(({ id }) => {
-        const row = rows.get(id);
-        return row ? [row] : [];
-      }),
-      hasNextPage,
-      total: Number(count),
-    };
-  }
-
-  /** FL-2026: the saved links an action would change, with what the review shows about each. */
+  /** Lists saved links targeted by a reviewed trash or restore action. */
   getReviewBookmarks(
     auth: AuthDto,
     action: TrashReviewAction,
     ids: string[] | undefined,
   ): Promise<(TrashBookmarkRow & { title: string; url: string })[]> {
-    return this.bookmarkScope(this.db, auth, action !== TrashReviewAction.Trash)
+    return this.scopedBookmarks(this.db, auth, action !== TrashReviewAction.Trash)
       .$if(ids !== undefined, (qb) => qb.where('bookmark.id', '=', anyUuid(ids ?? [])))
       .select([
         'bookmark.id',
@@ -453,33 +319,7 @@ export class TrashRepository {
       .execute();
   }
 
-  /** Change the links `rows` names, which this transaction has locked. Restoring keeps everything else about them. */
-  private async changeBookmarks(trx: Transaction<DB>, action: TrashReviewAction, rows: TrashBookmarkRow[]) {
-    const ids = rows.map((row) => row.id);
-    if (ids.length === 0) {
-      return ids;
-    }
-    if (trashActionTargetStatus(action) === AssetStatus.Deleted) {
-      // Notes, tags and places in collections go with a link (the database cascades). Its picture stays:
-      // an upload of the same bytes is answered "duplicate" and leaves no trace on it, so the server
-      // cannot know that this copy is not the only one its owner has.
-      await trx.deleteFrom('bookmark').where('id', '=', anyUuid(ids)).execute();
-      return ids;
-    }
-    await trx
-      .updateTable('bookmark')
-      .set({ deletedAt: action === TrashReviewAction.Trash ? new Date() : null })
-      .where('id', '=', anyUuid(ids))
-      .execute();
-    return ids;
-  }
-
-  /**
-   * FL-2026: before this release a trashed link could not be seen or restored, and nothing cleaned it
-   * out. Those links start their days in the Trash now, once per library, so none goes before its owner
-   * could have seen it. Returns when that was. A plain key, as `frameleaf-served`: src/enum.ts is pinned
-   * by the schema catalog.
-   */
+  /** Initializes the bookmark trash retention clock once per library and returns its start instant. */
   async startBookmarkClock(): Promise<Date> {
     await sql`with started as (
         insert into system_metadata (key, value)
@@ -488,7 +328,7 @@ export class TrashRepository {
       )
       update bookmark set "deletedAt" = now()
       where "deletedAt" is not null and exists (select 1 from started)`.execute(this.db);
-    // its own statement: the one above cannot see the row it has just written
+
     const { rows } = await sql<{ startedAt: Date }>`
       select (value->>'startedAt')::timestamptz as "startedAt" from system_metadata where key = 'bookmark-trash-clock'`.execute(
       this.db,
@@ -496,18 +336,14 @@ export class TrashRepository {
     return new Date(rows[0].startedAt);
   }
 
-  /**
-   * FL-2026: the automatic clean-out. Removes every account's saved links trashed at or before
-   * `cutoff` for good; a link restored since is not in the trash and is never touched. Returns
-   * how many went.
-   */
+  /** Permanently deletes bookmarks trashed at or before `cutoff` after ensuring the trash clock started. */
   async deleteExpiredBookmarks(cutoff: Date): Promise<number> {
     await this.startBookmarkClock();
     const result = await this.db.deleteFrom('bookmark').where('deletedAt', '<=', cutoff).executeTakeFirst();
     return Number(result.numDeletedRows);
   }
 
-  /** FL-518: items in every account's Trash deleted before `cutoff` (what the tidy-up removes), saved links included. */
+  /** Counts trashed assets and bookmarks deleted strictly before `cutoff`. */
   @GenerateSql({ params: [DummyValue.DATE] })
   async countTrashedBefore(cutoff: Date): Promise<number> {
     const { count } = await this.db
@@ -515,14 +351,14 @@ export class TrashRepository {
         eb(
           eb
             .selectFrom('asset')
-            .select((eb) => eb.fn.countAll<number>().as('count'))
+            .select((innerEb) => innerEb.fn.countAll<number>().as('count'))
             .where('status', '=', AssetStatus.Trashed)
             .where('deletedAt', '<', cutoff)
             .$asScalar(),
           '+',
           eb
             .selectFrom('bookmark')
-            .select((eb) => eb.fn.countAll<number>().as('count'))
+            .select((innerEb) => innerEb.fn.countAll<number>().as('count'))
             .where('deletedAt', '<', cutoff)
             .$asScalar(),
         ).as('count'),
@@ -531,7 +367,7 @@ export class TrashRepository {
     return Number(count);
   }
 
-  /** FL-518: photos and videos added to any library since `since` and still there. */
+  /** Counts non-deleted assets added to any library at or after `since`. */
   @GenerateSql({ params: [DummyValue.DATE] })
   async countAddedSince(since: Date): Promise<number> {
     const { count } = await this.db
@@ -543,28 +379,25 @@ export class TrashRepository {
     return Number(count);
   }
 
-  /**
-   * The set an action would change, with what the review shows about each item. `ids` names the
-   * items for the actions that take them; without it the whole visible trash is the set.
-   */
+  /** Reads the review details for assets targeted by `action`. */
   async getReviewRows(
     userId: string,
     action: TrashReviewAction,
     ids: string[] | undefined,
     options: TrashScopeOptions = {},
   ): Promise<TrashReviewRow[]> {
-    const rows = await this.reviewRowsQuery(userId, action, ids, options).orderBy('asset.id', 'asc').execute();
-    return rows.map((row) => ({ ...row, isLocked: !!row.isLocked, sharesOriginal: !!row.sharesOriginal }));
+    const rows = await this.buildReviewRowsQuery(userId, action, ids, options).orderBy('asset.id', 'asc').execute();
+    return rows.map((row) => ({
+      ...row,
+      isLocked: row.isLocked,
+      sharesOriginal: row.sharesOriginal,
+    }));
   }
 
-  /**
-   * FL-539: the bytes an action over the whole visible trash frees, counted the way its review counts
-   * them (`summarizeTrashReview`: every item's size, less the originals another item still uses), in
-   * the database instead of reading every row of the trash for each summary.
-   */
+  /** Computes total bytes freed by `action` across the entire visible trash, excluding shared originals. */
   async getFreedBytes(userId: string, action: TrashReviewAction, options: TrashScopeOptions = {}): Promise<number> {
     const { bytes } = await this.db
-      .selectFrom(this.reviewRowsQuery(userId, action, undefined, options).as('review'))
+      .selectFrom(this.buildReviewRowsQuery(userId, action, undefined, options).as('review'))
       .select(
         sql<string>`coalesce(sum(greatest(review."fileSizeInByte", 0)) filter (where not review."sharesOriginal"), 0)`.as(
           'bytes',
@@ -574,48 +407,7 @@ export class TrashRepository {
     return toByteCount(bytes);
   }
 
-  private reviewRowsQuery(
-    userId: string,
-    action: TrashReviewAction,
-    ids: string[] | undefined,
-    options: TrashScopeOptions,
-  ) {
-    return this.scope(this.db, userId, trashActionSourceStatus(action), options)
-      .$if(ids !== undefined, (qb) => qb.where('asset.id', '=', anyUuid(ids ?? [])))
-      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-      .select([
-        'asset.id',
-        'asset.ownerId',
-        'asset.status',
-        'asset.deletedAt',
-        'asset.originalFileName',
-        'asset_exif.fileSizeInByte',
-        isLocked('asset').as('isLocked'),
-        // Another asset naming the same original keeps it on disk; `FileDelete` refuses a path a
-        // live row still names (see PhysicalFileRepository.deleteUnreferencedPath). A row already
-        // being removed, or one of the chosen items itself, does not keep it. Items of a whole-trash
-        // review are still counted, so the review can under-report freed space but never promise it.
-        sql<boolean>`exists (
-          select 1
-          from asset as other
-          where other.id != asset.id
-            and other.status != ${sql.lit(AssetStatus.Deleted)}
-            ${ids === undefined ? sql`` : sql`and not (other.id = ${anyUuid(ids)})`}
-            and (
-              other."originalPath" = asset."originalPath"
-              or (
-                asset."physicalOriginalFileId" is not null
-                and other."physicalOriginalFileId" = asset."physicalOriginalFileId"
-              )
-            )
-        )`.as('sharesOriginal'),
-      ]);
-  }
-  /**
-   * Apply a reviewed action. The set is found again inside the transaction and its rows are locked
-   * before `verify` compares it with the review, so nothing can join or leave it between the check
-   * and the change. Returns the changed ids, or null when `verify` refused the set.
-   */
+  /** Applies a reviewed trash, restore, or delete action under row and edit-family locks. */
   async applyReviewed(
     userId: string,
     action: TrashReviewAction,
@@ -628,95 +420,116 @@ export class TrashRepository {
     captureUndoEffects?: (effects: DuplicateUndoEffects) => void,
     bookmarks?: TrashBookmarkChange,
   ): Promise<string[] | null> {
-    if (
-      !duplicateUndo &&
-      (!auth || ![TrashReviewAction.Trash, TrashReviewAction.Restore, TrashReviewAction.RestoreAll].includes(action))
-    )
+    if (!duplicateUndo && (!auth || !SEQUENCED_TRASH_ACTIONS.has(action))) {
       return this.db
         .transaction()
         .execute((trx) => this.applyReviewedWithin(trx, userId, action, ids, options, verify, bookmarks));
-    if (duplicateUndo && (action !== TrashReviewAction.Restore || ids === undefined))
+    }
+
+    if (duplicateUndo && (action !== TrashReviewAction.Restore || ids === undefined)) {
       throw new ForbiddenException('duplicate_undo_claim_required');
-    if (!duplicateUndo && (auth!.user.id !== userId || auth!.sharedLink))
+    }
+    if (!duplicateUndo && (auth!.user.id !== userId || auth!.sharedLink)) {
       throw new ForbiddenException('trash_owner_required');
-    const source = trashActionSourceStatus(action);
-    const hints = await this.scope(this.db, userId, source, options)
+    }
+
+    const sourceStatus = trashActionSourceStatus(action);
+    const initialRows = await this.scopedAssets(this.db, userId, sourceStatus, options)
       .$if(ids !== undefined, (qb) => qb.where('asset.id', '=', anyUuid(ids ?? [])))
       .select('asset.id')
       .execute();
-    const selected = hints.map((row) => row.id).sort();
-    const associated = await associatedSeeds(this.db, userId, duplicateUndo?.memberIds ?? selected);
-    const seed = duplicateUndo
-      ? { ...associated, assetIds: [...new Set([...associated.assetIds, ...duplicateUndo.memberIds])].sort() }
-      : associated;
+
+    const selectedIds = initialRows.map(({ id }) => id).sort();
+    const seedHint = await associatedSeeds(this.db, userId, duplicateUndo?.memberIds ?? selectedIds);
+    const familySeed = duplicateUndo
+      ? { ...seedHint, assetIds: [...new Set([...seedHint.assetIds, ...duplicateUndo.memberIds])].sort() }
+      : seedHint;
+
     const committed = await withEditFamilyTransaction(
       this.db,
       userId,
-      seed,
+      familySeed,
       async (tx) => {
-        const binding = requireEditFamilyCoverage(tx, seed, seed.items.length > 0);
+        const binding = requireEditFamilyCoverage(tx, familySeed, familySeed.items.length > 0);
         if (duplicateUndo) {
           await sql`SET LOCAL lock_timeout = '5s'`.execute(tx);
           await requireDuplicateUndoClaim(tx, userId, duplicateUndo);
           await lockDuplicateUndoMetadata(tx, duplicateUndo);
         }
-        const locked = [
-          ...new Set([...selected, ...binding.family.assetIds, ...(duplicateUndo?.memberIds ?? [])]),
+
+        const lockedIds = [
+          ...new Set([...selectedIds, ...binding.family.assetIds, ...(duplicateUndo?.memberIds ?? [])]),
         ].sort();
+
         if (duplicateUndo) {
           await lockDuplicateOwner(tx, userId);
-          for (const id of locked) await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${id})::int)`.execute(tx);
+          for (const assetId of lockedIds) {
+            await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${assetId})::int)`.execute(tx);
+          }
         }
-        if (locked.length > 0)
+
+        if (lockedIds.length > 0) {
           await tx
             .selectFrom('asset')
             .select('id')
             .where('ownerId', '=', userId)
-            // one array parameter: a whole-trash action can name more items than PostgreSQL allows parameters
-            .where('id', '=', anyUuid(locked))
+            .where('id', '=', anyUuid(lockedIds))
             .orderBy('id')
             .forUpdate()
             .execute();
-        if (duplicateUndo) await requireDuplicateUndoFamily(tx, userId, locked);
-        const refreshed = await associatedSeeds(tx, userId, duplicateUndo ? locked : selected);
-        requireEditFamilyCoverage(tx, refreshed, refreshed.items.length > 0);
-        const live = duplicateUndo
-          ? undefined
-          : auth!.session && !auth!.system
-            ? await currentAuth(tx, userId, auth!.session.id, false)
-            : auth;
-        if (!duplicateUndo && !live) throw new ForbiddenException('trash_owner_session_required');
+        }
+
+        if (duplicateUndo) {
+          await requireDuplicateUndoFamily(tx, userId, lockedIds);
+        }
+
+        const refreshedSeeds = await associatedSeeds(tx, userId, duplicateUndo ? lockedIds : selectedIds);
+        requireEditFamilyCoverage(tx, refreshedSeeds, refreshedSeeds.items.length > 0);
+
+        const liveAuth = await this.resolveLiveTrashAuth(tx, userId, auth, Boolean(duplicateUndo));
         const freshOptions = duplicateUndo
           ? await requireDuplicateUndoClaim(tx, userId, duplicateUndo)
           : {
-              lockedOwnerId: getLockedOwnerId(live!),
-              privacy: getHiddenContentQueryOptions(live!),
+              lockedOwnerId: getLockedOwnerId(liveAuth!),
+              privacy: getHiddenContentQueryOptions(liveAuth!),
               libraryScope: options.libraryScope,
             };
-        if (duplicateUndo) await requireDuplicateUndoSelection(tx, userId, duplicateUndo, ids!, freshOptions);
-        const eligible = await this.scope(tx, userId, source, freshOptions)
+
+        if (duplicateUndo) {
+          await requireDuplicateUndoSelection(tx, userId, duplicateUndo, ids!, freshOptions);
+        }
+
+        const eligibleRows = await this.scopedAssets(tx, userId, sourceStatus, freshOptions)
           .$if(ids !== undefined, (qb) => qb.where('asset.id', '=', anyUuid(ids ?? [])))
           .select('asset.id')
           .execute();
-        const selectedIds = new Set(selected);
-        if (eligible.some((row) => !selectedIds.has(row.id)) || (duplicateUndo && eligible.length !== ids!.length))
+
+        const selectedLookup = new Set(selectedIds);
+        if (
+          eligibleRows.some((row) => !selectedLookup.has(row.id)) ||
+          (duplicateUndo && eligibleRows.length !== ids!.length)
+        ) {
           throw new ConflictException('trash_selection_changed');
-        if (refreshed.items.length > 0 && action === TrashReviewAction.Trash && !binding.epoch?.trashEnabled)
+        }
+
+        if (refreshedSeeds.items.length > 0 && action === TrashReviewAction.Trash && !binding.epoch?.trashEnabled) {
           throw new ConflictException('edit_trash_disabled');
+        }
+
         const changed = await this.applyReviewedWithin(
           tx,
           userId,
           action,
-          eligible.map((row) => row.id),
+          eligibleRows.map(({ id }) => id),
           freshOptions,
           verify,
-          // the links follow the session as it is now, like the assets
-          bookmarks && { ...bookmarks, auth: live! },
+          bookmarks && { ...bookmarks, auth: liveAuth! },
         );
+
         let undoEffects: DuplicateUndoEffects | undefined;
         if (duplicateUndo) {
           undoEffects = await restoreDuplicateUndoMetadata(tx, userId, duplicateUndo);
-          const linked = await tx
+          const relinked = await tx
             .updateTable('asset')
             .set({ duplicateId: duplicateUndo.duplicateId })
             .where('ownerId', '=', userId)
@@ -724,62 +537,66 @@ export class TrashRepository {
             .where((eb) => eb.or([eb('duplicateId', 'is', null), eb('duplicateId', '=', duplicateUndo.duplicateId)]))
             .returning('id')
             .execute();
-          if (linked.length !== duplicateUndo.memberIds.length)
+          if (relinked.length !== duplicateUndo.memberIds.length) {
             throw new ConflictException('duplicate_undo_selection_changed');
+          }
         }
+
         const sequenced =
           binding.family.items.length > 0 ? (changed?.filter((id) => binding.family.assetIds.includes(id)) ?? []) : [];
+
         if (sequenced.length > 0) {
-          const target = trashActionTargetStatus(action) as AssetStatus.Active | AssetStatus.Trashed;
-          await this.appendStatusEffects(tx, userId, sequenced, target, binding.family.assetIds);
-          // A stream counter wait must not preserve expired elevation or stale privacy at COMMIT.
-          const finalAuth = duplicateUndo
-            ? undefined
-            : auth!.session && !auth!.system
-              ? await currentAuth(tx, userId, auth!.session.id, false)
-              : auth;
-          if (!duplicateUndo && !finalAuth) throw new ForbiddenException('trash_owner_session_required');
-          const safe = await this.scope(
-            tx,
-            userId,
-            target,
-            duplicateUndo
-              ? await requireDuplicateUndoClaim(tx, userId, duplicateUndo)
-              : {
-                  lockedOwnerId: getLockedOwnerId(finalAuth!),
-                  privacy: getHiddenContentQueryOptions(finalAuth!),
-                },
-          )
+          const targetStatus = trashActionTargetStatus(action) as AssetStatus.Active | AssetStatus.Trashed;
+          await this.appendStatusEffects(tx, userId, sequenced, targetStatus, binding.family.assetIds);
+
+          const finalAuth = await this.resolveLiveTrashAuth(tx, userId, auth, Boolean(duplicateUndo));
+          const finalScopeOptions = duplicateUndo
+            ? await requireDuplicateUndoClaim(tx, userId, duplicateUndo)
+            : {
+                lockedOwnerId: getLockedOwnerId(finalAuth!),
+                privacy: getHiddenContentQueryOptions(finalAuth!),
+              };
+          const verifiedRows = await this.scopedAssets(tx, userId, targetStatus, finalScopeOptions)
             .where('asset.id', '=', anyUuid(changed ?? []))
             .select('asset.id')
             .execute();
-          if (safe.length !== changed!.length) throw new ConflictException('trash_selection_changed');
+          if (verifiedRows.length !== changed!.length) {
+            throw new ConflictException('trash_selection_changed');
+          }
         }
+
         if (duplicateUndo) {
-          await requireDuplicateUndoFamily(tx, userId, locked);
+          await requireDuplicateUndoFamily(tx, userId, lockedIds);
           const finalOptions = await requireDuplicateUndoClaim(tx, userId, duplicateUndo);
           await requireDuplicateUndoSelection(tx, userId, duplicateUndo, ids!, finalOptions, true);
-          const safe = await this.scope(tx, userId, AssetStatus.Active, finalOptions)
+          const restoredRows = await this.scopedAssets(tx, userId, AssetStatus.Active, finalOptions)
             .where('asset.id', '=', anyUuid(ids!))
             .select('asset.id')
             .execute();
-          if (safe.length !== ids!.length) throw new ConflictException('trash_selection_changed');
+          if (restoredRows.length !== ids!.length) {
+            throw new ConflictException('trash_selection_changed');
+          }
           await requireDuplicateUndoClaim(tx, userId, duplicateUndo);
           await completeDuplicateUndo(tx, userId, duplicateUndo);
         }
+
         return { changed, sequenced, undoEffects };
       },
-      seed.items.length > 0,
+      familySeed.items.length > 0,
     );
+
     if (trashActionTargetStatus(action) === AssetStatus.Active) {
       await resendSharedDetails(this.db, committed.changed ?? []);
     }
+
     capture?.(committed.sequenced);
-    if (committed.undoEffects) captureUndoEffects?.(committed.undoEffects);
+    if (committed.undoEffects) {
+      captureUndoEffects?.(committed.undoEffects);
+    }
     return committed.changed;
   }
 
-  /** Same-transaction effects; the caller already holds current authority and the complete asset family. */
+  /** Appends status-transition local effects inside an already-locked edit family transaction. */
   async appendStatusEffects(
     tx: Transaction<DB>,
     userId: string,
@@ -787,30 +604,34 @@ export class TrashRepository {
     target: AssetStatus.Active | AssetStatus.Trashed,
     coveredAssetIds: string[],
   ) {
-    const stackIds = (await tx.selectFrom('asset').select('stackId').where('id', 'in', sequenced).execute()).flatMap(
-      (row) => (row.stackId ? [row.stackId] : []),
-    );
+    const assetStackRows = await tx.selectFrom('asset').select('stackId').where('id', 'in', sequenced).execute();
+    const stackIds = [...new Set(assetStackRows.flatMap((row) => (row.stackId ? [row.stackId] : [])))];
+
     const stacks =
       stackIds.length > 0
         ? await tx
             .selectFrom('stack')
             .select(['id', 'primaryAssetId'])
             .where('ownerId', '=', userId)
-            .where('id', 'in', [...new Set(stackIds)])
+            .where('id', 'in', stackIds)
             .orderBy('id')
             .forUpdate()
             .execute()
         : [];
+
     const snapshots = [];
     for (const stack of stacks) {
       const members = await tx.selectFrom('asset').select('id').where('stackId', '=', stack.id).orderBy('id').execute();
-      if (members.some((row) => !coveredAssetIds.includes(row.id))) throw new ConflictException('edit_family_unstable');
+      if (members.some((member) => !coveredAssetIds.includes(member.id))) {
+        throw new ConflictException('edit_family_unstable');
+      }
       snapshots.push({
         stackId: stack.id,
         primaryAssetId: stack.primaryAssetId,
-        memberAssetIds: members.map((row) => row.id),
+        memberAssetIds: members.map(({ id }) => id),
       });
     }
+
     await new AssetLocalEffectRepository(tx).append(tx, userId, randomUUID(), {
       origin: { kind: target === AssetStatus.Trashed ? 'trash' : 'restore' },
       assets: sequenced.map((assetId) => ({ assetId, status: target, revoke: target === AssetStatus.Trashed })),
@@ -818,7 +639,7 @@ export class TrashRepository {
     });
   }
 
-  /** Narrow worker entry: sessionless restoration requires this exact recorded Undo's live claim. */
+  /** Restores trashed duplicate members authorized by a recorded duplicate-undo claim. */
   async restoreDuplicateUndo(
     userId: string,
     ids: string[],
@@ -837,7 +658,9 @@ export class TrashRepository {
       claim,
       captureEffects,
     );
-    if (!changed) throw new ConflictException('duplicate_undo_selection_changed');
+    if (!changed) {
+      throw new ConflictException('duplicate_undo_selection_changed');
+    }
     return changed;
   }
 
@@ -845,7 +668,7 @@ export class TrashRepository {
     return new AssetLocalEffectRepository(this.db).enqueuePending();
   }
 
-  /** Same-transaction primitive: caller retains configuration/family and current-session authority. */
+  /** Executes a reviewed trash/restore/delete transition inside an existing transaction. */
   async applyReviewedWithin(
     trx: Transaction<DB>,
     userId: string,
@@ -855,57 +678,64 @@ export class TrashRepository {
     verify: (rows: TrashScopeRow[], bookmarks: TrashBookmarkRow[]) => boolean,
     bookmarks?: TrashBookmarkChange,
   ): Promise<string[] | null> {
-    const source = trashActionSourceStatus(action);
-    const target = trashActionTargetStatus(action);
-    const found = await this.scope(trx, userId, source, options)
+    const sourceStatus = trashActionSourceStatus(action);
+    const targetStatus = trashActionTargetStatus(action);
+
+    const lockedAssets = await this.scopedAssets(trx, userId, sourceStatus, options)
       .$if(ids !== undefined, (qb) => qb.where('asset.id', '=', anyUuid(ids ?? [])))
       .select(['asset.id', 'asset.ownerId', 'asset.status', 'asset.deletedAt', isLocked('asset').as('isLocked')])
       .orderBy('asset.id', 'asc')
       .forUpdate()
       .execute();
-    const rows = found.map((row) => ({ ...row, isLocked: !!row.isLocked }));
-    const links = bookmarks
-      ? await this.bookmarkScope(trx, bookmarks.auth, action !== TrashReviewAction.Trash)
+
+    const assetRows = lockedAssets.map((row) => ({ ...row, isLocked: row.isLocked }));
+    const bookmarkRows = bookmarks
+      ? await this.scopedBookmarks(trx, bookmarks.auth, action !== TrashReviewAction.Trash)
           .$if(bookmarks.ids !== undefined, (qb) => qb.where('bookmark.id', '=', anyUuid(bookmarks.ids ?? [])))
           .select(['bookmark.id', 'bookmark.ownerId', 'bookmark.deletedAt', 'bookmark.isLocked'])
           .orderBy('bookmark.id')
           .forUpdate()
           .execute()
       : [];
-    if (!verify(rows, links)) {
+
+    if (!verify(assetRows, bookmarkRows)) {
       return null;
     }
+
     if (bookmarks) {
-      bookmarks.changed(await this.changeBookmarks(trx, action, links));
+      bookmarks.changed(await this.mutateBookmarks(trx, action, bookmarkRows));
     }
-    if (rows.length === 0) {
+
+    if (assetRows.length === 0) {
       return [];
     }
-    const changes =
-      target === AssetStatus.Active
-        ? { status: target, deletedAt: null }
-        : target === AssetStatus.Trashed
-          ? { status: target, deletedAt: new Date() }
-          : { status: target };
+
+    const patch =
+      targetStatus === AssetStatus.Active
+        ? { status: targetStatus, deletedAt: null }
+        : targetStatus === AssetStatus.Trashed
+          ? { status: targetStatus, deletedAt: new Date() }
+          : { status: targetStatus };
+
     const updated = await trx
       .updateTable('asset')
-      .where('asset.id', '=', anyUuid(rows.map((row) => row.id)))
-      .where('asset.status', '=', source)
-      .set(changes)
+      .where('asset.id', '=', anyUuid(assetRows.map(({ id }) => id)))
+      .where('asset.status', '=', sourceStatus)
+      .set(patch)
       .returning('asset.id')
       .execute();
-    if (target === AssetStatus.Active) {
-      await clearICloudSuccessor(
-        trx,
-        updated.map((row) => row.id),
-      );
+
+    const updatedIds = updated.map(({ id }) => id);
+    if (targetStatus === AssetStatus.Active) {
+      await clearICloudSuccessor(trx, updatedIds);
     }
-    return updated.map((row) => row.id);
+    return updatedIds;
   }
-  /** Restores chosen items that are still in the trash, and says which ones actually were. */
+
+  /** Restores selected trashed assets and returns the ids that transitioned back to active. */
   @GenerateSql({ params: [[DummyValue.UUID]] })
   async restoreAll(ids: string[], auth?: AuthDto, capture?: (ids: string[]) => void): Promise<string[]> {
-    if (auth)
+    if (auth) {
       return (
         (await this.applyReviewed(
           auth.user.id,
@@ -917,9 +747,12 @@ export class TrashRepository {
           capture,
         )) ?? []
       );
+    }
+
     if (ids.length === 0) {
       return [];
     }
+
     const restored = await this.db
       .updateTable('asset')
       .where('status', '=', AssetStatus.Trashed)
@@ -927,15 +760,14 @@ export class TrashRepository {
       .set({ status: AssetStatus.Active, deletedAt: null })
       .returning('id')
       .execute();
+
     const restoredIds = restored.map(({ id }) => id);
     await clearICloudSuccessor(this.db, restoredIds);
     await resendSharedDetails(this.db, restoredIds);
     return restoredIds;
   }
-  /**
-   * The name and size of each changed original, for a utility activity entry. Read after the change,
-   * from the owner's own rows only.
-   */
+
+  /** Reads file names and byte sizes for owner assets to populate a utility activity record. */
   async getActivityItems(userId: string, ids: string[]): Promise<UtilityActivityItem[]> {
     if (ids.length === 0) {
       return [];
@@ -949,31 +781,29 @@ export class TrashRepository {
       .orderBy('asset_exif.fileSizeInByte', (ob) => ob.desc().nullsLast())
       .orderBy('asset.id')
       .execute();
+
     return rows.map((row) => ({
       assetId: row.id,
       fileName: row.originalFileName,
       bytes: toByteCount(row.fileSizeInByte),
     }));
   }
-  /**
-   * Record one utility change (FL-47): a move to the trash or its undo, with its items. Keeps the
-   * newest `UTILITY_ACTIVITY_LIMIT` entries of the owner's tool from the last
-   * `UTILITY_ACTIVITY_RETENTION_DAYS` days. Returns false, recording nothing, while the fork schema
-   * is not writable (a database handoff); the change itself has already been made.
-   */
+
+  /** Inserts a utility activity log entry and prunes entries exceeding retention days or entry cap. */
   async addUtilityActivity(entry: {
     userId: string;
     tool: UtilityActivityTool;
     action: UtilityActivityAction;
     items: UtilityActivityItem[];
   }): Promise<boolean> {
-    const bytes = entry.items.reduce((sum, item) => sum + item.bytes, 0);
-    return this.db.transaction().execute(async (trx) => {
+    const totalBytes = entry.items.reduce((sum, item) => sum + item.bytes, 0);
+    return this.db.transaction().execute(async (tx) => {
       await sql`
         INSERT INTO public.utility_activity ("userId", tool, action, "itemCount", bytes, items)
-        VALUES (${entry.userId}::uuid, ${entry.tool}, ${entry.action}, ${entry.items.length}, ${bytes},
+        VALUES (${entry.userId}::uuid, ${entry.tool}, ${entry.action}, ${entry.items.length}, ${totalBytes},
           ${JSON.stringify(entry.items)}::text::jsonb)
-      `.execute(trx);
+      `.execute(tx);
+
       await sql`
         DELETE FROM public.utility_activity
         WHERE "userId" = ${entry.userId}::uuid
@@ -987,11 +817,12 @@ export class TrashRepository {
               LIMIT ${UTILITY_ACTIVITY_LIMIT}
             )
           )
-      `.execute(trx);
+      `.execute(tx);
       return true;
     });
   }
-  /** The owner's utility activity for one tool, newest first, within the retention window. */
+
+  /** Lists an account's recent utility activity for a given tool within the retention window. */
   async getUtilityActivity(userId: string, tool: UtilityActivityTool): Promise<UtilityActivityRow[]> {
     const { rows } = await sql<UtilityActivityRow>`
       SELECT id, action, "createdAt", items
@@ -1004,11 +835,8 @@ export class TrashRepository {
     `.execute(this.db);
     return rows;
   }
-  /**
-   * Which of these items the session may still see (FL-47): the owner's own, not the hidden part of
-   * a live photo, Locked media only for the owner's unlocked session, and nothing the privacy filters
-   * hide. Utility activity names only these; a permanently deleted item has no row and is not named.
-   */
+
+  /** Returns the subset of `ids` currently visible to `userId` under the given lock and privacy scope. */
   async getVisibleIds(
     userId: string,
     ids: string[],
@@ -1028,5 +856,220 @@ export class TrashRepository {
       .select('asset.id')
       .execute();
     return new Set(rows.map(({ id }) => id));
+  }
+
+  private scopedAssets(
+    db: Kysely<DB>,
+    userId: string,
+    status: AssetStatus | 'listed',
+    { lockedOwnerId, privacy, libraryScope }: TrashScopeOptions,
+  ) {
+    return db
+      .selectFrom('asset')
+      .where('asset.ownerId', '=', asUuid(userId))
+      .$if(status === 'listed', (qb) =>
+        qb.where('asset.deletedAt', 'is not', null).where('asset.status', '!=', AssetStatus.Deleted),
+      )
+      .$if(status !== 'listed', (qb) => qb.where('asset.status', '=', status as AssetStatus))
+      .$if(status === AssetStatus.Active, (qb) => qb.where('asset.deletedAt', 'is', null))
+      .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .$if(lockedOwnerId !== userId, (qb) => qb.where(isNotLocked('asset')))
+      .$if(Boolean(libraryScope), (qb) => qb.where('asset.libraryScope', '=', libraryScope!))
+      .$call((qb) => withHiddenContentFilter(qb, privacy));
+  }
+
+  private scopedBookmarks(db: Kysely<DB>, auth: AuthDto, trashed: boolean) {
+    return db
+      .selectFrom('bookmark')
+      .where(ownedBookmark(auth))
+      .where('bookmark.deletedAt', trashed ? 'is not' : 'is', null);
+  }
+
+  private async getItemsWithBookmarks(
+    userId: string,
+    options: TrashItemsOptions & { bookmarks: { auth: AuthDto; only: boolean } },
+  ) {
+    const { auth, only } = options.bookmarks;
+
+    const assetEntries = this.scopedAssets(this.db, userId, 'listed', options)
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .where(sql<boolean>`${!only}`)
+      .$if(Boolean(options.deletedBefore), (qb) => qb.where('asset.deletedAt', '<=', options.deletedBefore as Date))
+      .where(buildCombinedSearchPredicate(sql`asset."originalFileName"`, options.terms))
+      .select([
+        'asset.id',
+        sql<boolean>`false`.as('isBookmark'),
+        'asset.deletedAt',
+        sql<string | null>`asset_exif."fileSizeInByte"`.as('bytes'),
+        sql<string>`asset."originalFileName"::text`.as('name'),
+      ]);
+
+    const bookmarkEntries = this.scopedBookmarks(this.db, auth, true)
+      .$if(Boolean(options.deletedBefore), (qb) => qb.where('bookmark.deletedAt', '<=', options.deletedBefore as Date))
+      .where(buildCombinedSearchPredicate(sql`concat_ws(' ', bookmark.title, bookmark.url)`, options.terms))
+      .select([
+        'bookmark.id',
+        sql<boolean>`true`.as('isBookmark'),
+        'bookmark.deletedAt',
+        sql<string | null>`null::bigint`.as('bytes'),
+        sql<string>`coalesce(nullif(btrim(bookmark.title), ''), bookmark.url)`.as('name'),
+      ]);
+
+    const orderByExpr = {
+      [TrashItemSort.Size]: sql`bytes desc nulls last, id`,
+      [TrashItemSort.Name]: sql`name, id`,
+      [TrashItemSort.Soonest]: sql`"deletedAt", id`,
+      [TrashItemSort.Recent]: sql`"deletedAt" desc, id desc`,
+    }[options.order];
+
+    const unionQuery = this.db.selectFrom(assetEntries.unionAll(bookmarkEntries).as('item'));
+    const { count } = await unionQuery.select((eb) => eb.fn.countAll<string>().as('count')).executeTakeFirstOrThrow();
+
+    const pageEntries = await unionQuery
+      .select(['item.id', 'item.isBookmark'])
+      .orderBy(orderByExpr)
+      .limit(options.size + 1)
+      .offset((options.page - 1) * options.size)
+      .execute();
+
+    const hasNextPage = pageEntries.length > options.size;
+    pageEntries.splice(options.size);
+
+    const hydrated = new Map<string, TrashItemRow>();
+    const assetIds = pageEntries.filter((entry) => !entry.isBookmark).map((entry) => entry.id);
+    if (assetIds.length > 0) {
+      const assets = await this.scopedAssets(this.db, userId, 'listed', options)
+        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .where('asset.id', '=', anyUuid(assetIds))
+        .select([
+          'asset.id',
+          'asset.originalFileName',
+          'asset.type',
+          'asset.status',
+          'asset.deletedAt',
+          'asset.isOffline',
+          'asset_exif.fileSizeInByte',
+          isLocked('asset').as('isLocked'),
+        ])
+        .execute();
+      for (const asset of assets) {
+        hydrated.set(asset.id, asset);
+      }
+    }
+
+    const bookmarkIds = pageEntries.filter((entry) => entry.isBookmark).map((entry) => entry.id);
+    if (bookmarkIds.length > 0) {
+      const canSeeLockedCollections = getLockedOwnerId(auth) === auth.user.id;
+      const bookmarks = await this.scopedBookmarks(this.db, auth, true)
+        .where('bookmark.id', '=', anyUuid(bookmarkIds))
+        .select([
+          'bookmark.id',
+          'bookmark.title',
+          'bookmark.url',
+          'bookmark.deletedAt',
+          'bookmark.isLocked',
+          'bookmark.previewAssetId',
+          'bookmark.libraryScope',
+          sql<string[]>`array(select album."albumName" from album_bookmark membership
+            join album on album.id = membership."albumId" and album."deletedAt" is null
+              and (not album."isLocked" or ${canSeeLockedCollections})
+            join album_user member on member."albumId" = album.id and member."userId" = ${auth.user.id}::uuid
+            where membership."bookmarkId" = bookmark.id order by membership."createdAt", album.id limit 3)`.as(
+            'albumNames',
+          ),
+        ])
+        .execute();
+
+      for (const { title, url, previewAssetId, libraryScope, albumNames, ...rest } of bookmarks) {
+        hydrated.set(rest.id, {
+          ...rest,
+          originalFileName: bookmarkName({ title, url }),
+          type: AssetType.Other,
+          status: AssetStatus.Trashed,
+          fileSizeInByte: null,
+          isOffline: false,
+          bookmark: { url, previewAssetId, libraryScope, albumNames },
+        });
+      }
+    }
+
+    return {
+      items: pageEntries.flatMap(({ id }) => {
+        const item = hydrated.get(id);
+        return item ? [item] : [];
+      }),
+      hasNextPage,
+      total: Number(count),
+    };
+  }
+
+  private async mutateBookmarks(trx: Transaction<DB>, action: TrashReviewAction, rows: TrashBookmarkRow[]) {
+    const ids = rows.map(({ id }) => id);
+    if (ids.length === 0) {
+      return ids;
+    }
+
+    if (trashActionTargetStatus(action) === AssetStatus.Deleted) {
+      await trx.deleteFrom('bookmark').where('id', '=', anyUuid(ids)).execute();
+      return ids;
+    }
+
+    await trx
+      .updateTable('bookmark')
+      .set({ deletedAt: action === TrashReviewAction.Trash ? new Date() : null })
+      .where('id', '=', anyUuid(ids))
+      .execute();
+    return ids;
+  }
+
+  private buildReviewRowsQuery(
+    userId: string,
+    action: TrashReviewAction,
+    ids: string[] | undefined,
+    options: TrashScopeOptions,
+  ) {
+    return this.scopedAssets(this.db, userId, trashActionSourceStatus(action), options)
+      .$if(ids !== undefined, (qb) => qb.where('asset.id', '=', anyUuid(ids ?? [])))
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select([
+        'asset.id',
+        'asset.ownerId',
+        'asset.status',
+        'asset.deletedAt',
+        'asset.originalFileName',
+        'asset_exif.fileSizeInByte',
+        isLocked('asset').as('isLocked'),
+        sql<boolean>`exists (
+          select 1
+          from asset as other
+          where other.id != asset.id
+            and other.status != ${sql.lit(AssetStatus.Deleted)}
+            ${ids === undefined ? sql`` : sql`and not (other.id = ${anyUuid(ids)})`}
+            and (
+              other."originalPath" = asset."originalPath"
+              or (
+                asset."physicalOriginalFileId" is not null
+                and other."physicalOriginalFileId" = asset."physicalOriginalFileId"
+              )
+            )
+        )`.as('sharesOriginal'),
+      ]);
+  }
+
+  private async resolveLiveTrashAuth(
+    tx: Transaction<DB>,
+    userId: string,
+    auth: AuthDto | undefined,
+    isDuplicateUndo: boolean,
+  ): Promise<AuthDto | undefined> {
+    if (isDuplicateUndo) {
+      return undefined;
+    }
+
+    const live = auth!.session && !auth!.system ? await currentAuth(tx, userId, auth!.session.id, false) : auth;
+    if (!live) {
+      throw new ForbiddenException('trash_owner_session_required');
+    }
+    return live;
   }
 }

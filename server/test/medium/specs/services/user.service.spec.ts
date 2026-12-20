@@ -20,20 +20,20 @@ import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { factory, newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
+let testDb: Kysely<DB>;
 
-const setup = (db?: Kysely<DB>) => {
+const createUserHarness = (database?: Kysely<DB>) => {
   process.env.FRAMELEAF_ENV = FrameleafEnvironment.Testing;
 
-  const service = newMediumService(UserService, {
-    database: db || defaultDatabase,
+  const harness = newMediumService(UserService, {
+    database: database ?? testDb,
     real: [
       ClusterGroupRepository,
       CryptoRepository,
       ConfigRepository,
-      // FL-67: preference saves run under DatabaseRepository.withUserPreferencesLock
+      // FL-67: preference mutations serialize via DatabaseRepository.withUserPreferencesLock
       DatabaseRepository,
-      // FL-235: the access Frameleaf Cloud gives each account (`GET /users/me` reports the server owner)
+      // FL-235: Frameleaf Cloud ownership and account state resolved on GET /users/me
       FrameleafAccountRepository,
       SystemMetadataRepository,
       UserRepository,
@@ -41,98 +41,114 @@ const setup = (db?: Kysely<DB>) => {
     ],
     mock: [LoggingRepository, JobRepository, EventRepository, WebsocketRepository],
   });
-  // a change to the Locked rules is announced (`LockedRulesChanged`)
-  service.ctx.getMock(EventRepository).emit.mockResolvedValue();
-  return service;
+
+  const events = harness.ctx.getMock(EventRepository);
+  // Locked rule mutations emit LockedRulesChanged
+  events.emit.mockResolvedValue();
+
+  return {
+    service: harness.sut,
+    env: harness.ctx,
+    events,
+    jobs: harness.ctx.getMock(JobRepository),
+    users: harness.ctx.get(UserRepository),
+  };
 };
 
+const createAuthForUser = (userId: string, options: { elevated?: boolean; isAdmin?: boolean } = {}) =>
+  factory.auth({
+    user: { id: userId, ...(options.isAdmin !== undefined && { isAdmin: options.isAdmin }) },
+    ...(options.elevated && { session: { id: newUuid(), hasElevatedPermission: true } }),
+  });
+
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
-  const { ctx } = setup();
-  await ctx.newUser({ isAdmin: true, email: 'admin@example.com' });
+  testDb = await getKyselyDB();
+  const { env } = createUserHarness();
+  await env.newUser({ isAdmin: true, email: 'admin@example.com' });
 });
 
 describe(UserService.name, () => {
-  describe('create', () => {
-    it('should create a user', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const user = mediumFactory.userInsert({ clusterGroupId: newUuid() });
-      const created = await sut.createUser({ name: user.name, email: user.email });
-      expect(created).toEqual(expect.objectContaining({ name: user.name, email: user.email }));
+  describe('account creation', () => {
+    it('creates a new account and makes it retrievable by id', async () => {
+      const { service } = createUserHarness();
+      const draft = mediumFactory.userInsert({ clusterGroupId: newUuid() });
+      const created = await service.createUser({ name: draft.name, email: draft.email });
 
-      await expect(sut.get(factory.auth({ user: { id: created.id } }), created.id)).resolves.toMatchObject({
-        name: user.name,
-        email: user.email,
+      expect(created).toEqual(expect.objectContaining({ name: draft.name, email: draft.email }));
+      await expect(service.get(createAuthForUser(created.id), created.id)).resolves.toMatchObject({
+        name: draft.name,
+        email: draft.email,
       });
     });
 
-    it('should reject user with duplicate email', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const user = mediumFactory.userInsert({ clusterGroupId: newUuid() });
-      await expect(sut.createUser({ name: 'Test', email: user.email })).resolves.toMatchObject({ email: user.email });
-      await expect(sut.createUser({ name: 'Test', email: user.email })).rejects.toThrow('Email is not available');
+    it('rejects registration when the email is already in use', async () => {
+      const { service } = createUserHarness();
+      const draft = mediumFactory.userInsert({ clusterGroupId: newUuid() });
+
+      await expect(service.createUser({ name: 'Test', email: draft.email })).resolves.toMatchObject({
+        email: draft.email,
+      });
+      await expect(service.createUser({ name: 'Test', email: draft.email })).rejects.toThrow('Email is not available');
     });
 
-    it('should not return password', async () => {
-      const { sut, ctx } = setup();
-      ctx.getMock(EventRepository).emit.mockResolvedValue();
-      const dto = mediumFactory.userInsert({ clusterGroupId: newUuid(), password: 'password' });
-      const user = await sut.createUser({ name: 'Test', email: dto.email, password: 'password' });
-      expect((user as any).password).toBeUndefined();
+    it('omits password from the response after creating a passworded account', async () => {
+      const { service } = createUserHarness();
+      const draft = mediumFactory.userInsert({ clusterGroupId: newUuid(), password: 'password' });
+      const created = await service.createUser({ name: 'Test', email: draft.email, password: 'password' });
+
+      expect((created as unknown as Record<string, unknown>).password).toBeUndefined();
     });
   });
 
-  describe('search', () => {
-    it('lists a partner by name only, and yourself with your address (FL-865, FL-1871)', async () => {
-      const { sut, ctx } = setup();
-      const { user: user1 } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: user2.id, sharedWithId: user1.id });
-      const auth = factory.auth({ user: user1 });
+  describe('directory search', () => {
+    it('shows the caller their own email while redacting partner emails to empty strings (FL-865, FL-1871)', async () => {
+      const { service, env } = createUserHarness();
+      const { user: member } = await env.newUser();
+      const { user: partner } = await env.newUser();
+      await env.newPartner({ sharedById: partner.id, sharedWithId: member.id });
+      const caller = factory.auth({ user: member });
 
-      // FL-1871: a member sees their own address, and only names for everyone else.
-      await expect(sut.search(auth)).resolves.toEqual(
+      // FL-1871: non-admin members only see their own address; other users appear by name
+      await expect(service.search(caller)).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: user1.id, email: user1.email }),
-          expect.objectContaining({ id: user2.id, name: user2.name, email: '' }),
+          expect.objectContaining({ id: member.id, email: member.email }),
+          expect.objectContaining({ id: partner.id, name: partner.name, email: '' }),
         ]),
       );
     });
 
-    it('should find one user by their full email address (FL-1871)', async () => {
-      const { sut, ctx } = setup();
-      const { user: user1 } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      const auth = factory.auth({ user: user1 });
+    it('matches a specific account when queried by full email address (FL-1871)', async () => {
+      const { service, env } = createUserHarness();
+      const { user: callerUser } = await env.newUser();
+      const { user: targetUser } = await env.newUser();
+      const caller = factory.auth({ user: callerUser });
 
-      await expect(sut.search(auth, { email: user2.email })).resolves.toEqual([
-        expect.objectContaining({ id: user2.id, email: user2.email }),
+      await expect(service.search(caller, { email: targetUser.email })).resolves.toEqual([
+        expect.objectContaining({ id: targetUser.id, email: targetUser.email }),
       ]);
     });
 
-    it('should give administrators every address', async () => {
-      const { sut, ctx } = setup();
-      const { user: admin } = await ctx.newUser({ isAdmin: true });
-      const { user: user2 } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: admin.id, isAdmin: true } });
+    it('includes email addresses for all returned users when invoked by an administrator', async () => {
+      const { service, env } = createUserHarness();
+      const { user: adminUser } = await env.newUser({ isAdmin: true });
+      const { user: standardUser } = await env.newUser();
+      const adminCaller = createAuthForUser(adminUser.id, { isAdmin: true });
 
-      await expect(sut.search(auth)).resolves.toEqual(
+      await expect(service.search(adminCaller)).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: admin.id, email: admin.email }),
-          expect.objectContaining({ id: user2.id, email: user2.email }),
+          expect.objectContaining({ id: adminUser.id, email: adminUser.email }),
+          expect.objectContaining({ id: standardUser.id, email: standardUser.email }),
         ]),
       );
     });
   });
 
-  describe('get', () => {
-    it('should get a user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+  describe('profile lookup (get)', () => {
+    it('returns core profile fields for the requested user', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
 
-      await expect(sut.get(factory.auth({ user: { id: user.id } }), user.id)).resolves.toEqual(
+      await expect(service.get(createAuthForUser(user.id), user.id)).resolves.toEqual(
         expect.objectContaining({
           id: user.id,
           name: user.name,
@@ -141,330 +157,342 @@ describe(UserService.name, () => {
       );
     });
 
-    it('should not return password', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const result = await sut.get(factory.auth({ user: { id: user.id } }), user.id);
+    it('omits password from profile lookups', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const profile = await service.get(createAuthForUser(user.id), user.id);
 
-      expect((result as any).password).toBeUndefined();
+      expect((profile as unknown as Record<string, unknown>).password).toBeUndefined();
     });
 
-    it('should not expose private fields', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
+    it('does not expose private fields such as shouldChangePassword or storageLabel', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
 
-      await expect(sut.get(factory.auth({ user: { id: user.id } }), user.id)).resolves.not.toMatchObject({
+      await expect(service.get(createAuthForUser(user.id), user.id)).resolves.not.toMatchObject({
         shouldChangePassword: expect.anything(),
         storageLabel: expect.anything(),
       });
     });
   });
 
-  describe('getMe', () => {
-    it('should get my user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user });
+  describe('current user lookup (getMe)', () => {
+    it('returns the authenticated account with initial zero quota usage', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = factory.auth({ user });
 
-      await expect(sut.getMe(auth)).resolves.toEqual(
+      await expect(service.getMe(caller)).resolves.toEqual(
         expect.objectContaining({ id: user.id, email: user.email, quotaUsageInBytes: 0 }),
       );
     });
 
-    it('should include the supporter key summary, and ignore a previous product key (FL-156)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-      const userRepo = ctx.get(UserRepository);
+    it('reports current supporter key summaries and ignores prior product license payloads (FL-156)', async () => {
+      const { service, env, users } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
 
-      await userRepo.upsertMetadata(user.id, {
+      await users.upsertMetadata(user.id, {
         key: UserMetadataKey.License,
         value: { licenseKey: 'IMCL-FF69', activationKey: 'x', activatedAt: '2026-09-01T00:00:00.000Z' } as never,
       });
-      await expect(sut.getMe(auth)).resolves.toMatchObject({ license: null });
+      await expect(service.getMe(caller)).resolves.toMatchObject({ license: null });
 
-      await userRepo.upsertMetadata(user.id, {
+      await users.upsertMetadata(user.id, {
         key: UserMetadataKey.License,
         value: { kind: 'individual', keyHint: 'CMSF', activatedAt: '2026-09-25T00:00:00.000Z' },
       });
-      await expect(sut.getMe(auth)).resolves.toMatchObject({
-        license: { kind: 'individual', keyHint: 'CMSF', activatedAt: new Date('2026-09-25T00:00:00.000Z') },
+      await expect(service.getMe(caller)).resolves.toMatchObject({
+        license: {
+          kind: 'individual',
+          keyHint: 'CMSF',
+          activatedAt: new Date('2026-09-25T00:00:00.000Z'),
+        },
       });
     });
   });
 
-  describe('updateMe', () => {
-    it('should update a user', async () => {
-      const { sut, ctx } = setup();
-      const { user, result: before } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-      const after = await sut.updateMe(auth, { name: `${before.name} Updated` });
+  describe('self profile updates (updateMe)', () => {
+    it('persists profile edits and advances the updatedAt timestamp', async () => {
+      const { service, env } = createUserHarness();
+      const { user, result: initial } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const updatedName = `${initial.name} Updated`;
 
-      expect(before.updatedAt).toBeDefined();
-      expect(after.updatedAt).toBeDefined();
-      expect(before.updatedAt).not.toEqual(after.updatedAt);
+      const updated = await service.updateMe(caller, { name: updatedName });
 
-      await expect(sut.getMe(auth)).resolves.toMatchObject({
-        name: `${before.name} Updated`,
-        updatedAt: after.updatedAt,
+      expect(initial.updatedAt).toBeDefined();
+      expect(updated.updatedAt).toBeDefined();
+      expect(initial.updatedAt).not.toEqual(updated.updatedAt);
+
+      await expect(service.getMe(caller)).resolves.toMatchObject({
+        name: updatedName,
+        updatedAt: updated.updatedAt,
       });
     });
 
-    it('should update the name', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('updates the display name', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { name: 'Name' };
 
-      const dto = { name: 'Name' };
-
-      await expect(sut.updateMe(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMe(auth)).resolves.toMatchObject(dto);
+      await expect(service.updateMe(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMe(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should update the email', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('updates the email address', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { email: 'updated@example.com' };
 
-      const dto = { email: 'updated@example.com' };
-
-      await expect(sut.updateMe(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMe(auth)).resolves.toMatchObject(dto);
+      await expect(service.updateMe(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMe(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should not allow an email that is already taken', async () => {
-      const { sut, ctx } = setup();
-      const { user: user1 } = await ctx.newUser();
-      const { user: user2 } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user2.id } });
+    it('rejects changing email to an address already owned by another account', async () => {
+      const { service, env } = createUserHarness();
+      const { user: existingOwner } = await env.newUser();
+      const { user: editor } = await env.newUser();
+      const caller = createAuthForUser(editor.id);
 
-      await expect(sut.updateMe(auth, { email: user1.email })).rejects.toThrow('Email is not available');
+      await expect(service.updateMe(caller, { email: existingOwner.email })).rejects.toThrow('Email is not available');
     });
 
-    it('should update the avatar color', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('updates the avatar color', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { avatarColor: UserAvatarColor.Blue };
 
-      const dto = { avatarColor: UserAvatarColor.Blue };
-
-      await expect(sut.updateMe(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMe(auth)).resolves.toMatchObject(dto);
+      await expect(service.updateMe(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMe(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should clear shouldChangePassword when the password is updated', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser({ shouldChangePassword: true });
-      const auth = factory.auth({ user: { id: user.id } });
+    it('clears shouldChangePassword when a new password is saved', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser({ shouldChangePassword: true });
+      const caller = createAuthForUser(user.id);
 
-      await expect(sut.updateMe(auth, { password: 'super-secret' })).resolves.toMatchObject({
+      await expect(service.updateMe(caller, { password: 'super-secret' })).resolves.toMatchObject({
         shouldChangePassword: false,
       });
-      await expect(sut.getMe(auth)).resolves.toMatchObject({ shouldChangePassword: false });
+      await expect(service.getMe(caller)).resolves.toMatchObject({ shouldChangePassword: false });
     });
   });
 
-  describe('updateMyPreferences', () => {
-    it('stores saved searches and keeps any naming a Locked person from a locked session (FL-49)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const unlocked = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-      const locked = factory.auth({ user: { id: user.id } });
-      const lockedPerson = newUuid();
-      const savedSearches = [
-        { name: 'Beach', query: { filter: { city: { eq: 'Lisbon' } } } },
-        { name: 'Private', query: { filter: { personIds: { any: [lockedPerson] } } } },
-      ];
+  describe('user preference updates (updateMyPreferences)', () => {
+    it('preserves hidden saved searches referencing Locked people when edited from a locked session (FL-49)', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const unlockedAuth = createAuthForUser(user.id, { elevated: true });
+      const lockedAuth = createAuthForUser(user.id);
+      const suppressedPersonId = newUuid();
 
-      await expect(sut.getMyPreferences(locked)).resolves.toMatchObject({ savedSearches: [] });
-      await sut.updateMyPreferences(unlocked, {
-        savedSearches,
-        privacy: { suppression: { personIds: [lockedPerson] } },
+      const publicSearch = { name: 'Beach', query: { filter: { city: { eq: 'Lisbon' } } } };
+      const hiddenSearch = { name: 'Private', query: { filter: { personIds: { any: [suppressedPersonId] } } } };
+
+      await expect(service.getMyPreferences(lockedAuth)).resolves.toMatchObject({ savedSearches: [] });
+
+      await service.updateMyPreferences(unlockedAuth, {
+        savedSearches: [publicSearch, hiddenSearch],
+        privacy: { suppression: { personIds: [suppressedPersonId] } },
       });
 
-      await expect(sut.getMyPreferences(unlocked)).resolves.toMatchObject({ savedSearches });
-      const lockedView = await sut.getMyPreferences(locked);
-      expect(lockedView.savedSearches).toEqual([savedSearches[0]]);
-
-      // a locked session may replace the list, but the searches it cannot see are kept
-      const added = { name: 'Snow', query: { filter: { city: { eq: 'Banff' } } } };
-      await sut.updateMyPreferences(locked, { savedSearches: [added], expectedRevision: lockedView.revision });
-      await expect(sut.getMyPreferences(unlocked)).resolves.toMatchObject({
-        savedSearches: [added, savedSearches[1]],
+      await expect(service.getMyPreferences(unlockedAuth)).resolves.toMatchObject({
+        savedSearches: [publicSearch, hiddenSearch],
       });
-      await expect(sut.getMyPreferences(locked)).resolves.toMatchObject({ savedSearches: [added] });
 
-      // an unlocked session replaces the whole list
-      await sut.updateMyPreferences(unlocked, { savedSearches: [] });
-      await expect(sut.getMyPreferences(unlocked)).resolves.toMatchObject({ savedSearches: [] });
+      const lockedSnapshot = await service.getMyPreferences(lockedAuth);
+      expect(lockedSnapshot.savedSearches).toEqual([publicSearch]);
+
+      // Replacing savedSearches from a locked session preserves unseen locked-person entries
+      const replacementSearch = { name: 'Snow', query: { filter: { city: { eq: 'Banff' } } } };
+      await service.updateMyPreferences(lockedAuth, {
+        savedSearches: [replacementSearch],
+        expectedRevision: lockedSnapshot.revision,
+      });
+
+      await expect(service.getMyPreferences(unlockedAuth)).resolves.toMatchObject({
+        savedSearches: [replacementSearch, hiddenSearch],
+      });
+      await expect(service.getMyPreferences(lockedAuth)).resolves.toMatchObject({
+        savedSearches: [replacementSearch],
+      });
+
+      // An unlocked session can clear the full list
+      await service.updateMyPreferences(unlockedAuth, { savedSearches: [] });
+      await expect(service.getMyPreferences(unlockedAuth)).resolves.toMatchObject({ savedSearches: [] });
     });
 
-    it('resets sync for the account only when its Locked rules change (FL-218)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { session: phone } = await ctx.newSession({ userId: user.id });
-      const { session: tablet } = await ctx.newSession({ userId: user.id });
-      const unlocked = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
-      const pending = async () => {
-        const rows = await defaultDatabase
+    it('marks user sessions for sync reset only when Locked suppression rules change (FL-218)', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const { session: primaryDevice } = await env.newSession({ userId: user.id });
+      const { session: secondaryDevice } = await env.newSession({ userId: user.id });
+      const unlockedAuth = createAuthForUser(user.id, { elevated: true });
+
+      const allSessionsMarkedForReset = async () => {
+        const records = await testDb
           .selectFrom('session')
           .select(['id', 'isPendingSyncReset'])
-          .where('id', 'in', [phone.id, tablet.id])
+          .where('id', 'in', [primaryDevice.id, secondaryDevice.id])
           .execute();
-        return rows.every((row) => row.isPendingSyncReset);
+        return records.every((record) => record.isPendingSyncReset);
       };
 
-      await sut.updateMyPreferences(unlocked, { memories: { enabled: false }, ratings: { enabled: false } });
-      await expect(pending()).resolves.toBe(false);
+      await service.updateMyPreferences(unlockedAuth, { memories: { enabled: false }, ratings: { enabled: false } });
+      await expect(allSessionsMarkedForReset()).resolves.toBe(false);
 
-      await sut.updateMyPreferences(unlocked, { privacy: { suppression: { personIds: [newUuid()] } } });
-      await expect(pending()).resolves.toBe(true);
+      await service.updateMyPreferences(unlockedAuth, { privacy: { suppression: { personIds: [newUuid()] } } });
+      await expect(allSessionsMarkedForReset()).resolves.toBe(true);
     });
 
-    it('should update memories enabled', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('toggles memories.enabled from its default value', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { memories: { enabled: false } };
 
-      const dto = { memories: { enabled: false } };
-
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject({ memories: { enabled: true } });
-      await expect(sut.updateMyPreferences(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject(dto);
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject({ memories: { enabled: true } });
+      await expect(service.updateMyPreferences(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should update the download archive size', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('updates download.archiveSize from its 4 GB decimal default', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { download: { archiveSize: 1_234_567 } };
 
-      const dto = { download: { archiveSize: 1_234_567 } };
-
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject({
-        // D5: archive sizes are decimal (4 GB)
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject({
+        // D5: archive sizes use decimal gigabytes (4 GB)
         download: { archiveSize: 4 * DecimalSize.GB },
       });
-      await expect(sut.updateMyPreferences(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject(dto);
+      await expect(service.updateMyPreferences(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should update download include embedded videos', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('updates download.includeEmbeddedVideos from false to true', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { download: { includeEmbeddedVideos: true } };
 
-      const dto = { download: { includeEmbeddedVideos: true } };
-
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject({
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject({
         download: { includeEmbeddedVideos: false },
       });
-      await expect(sut.updateMyPreferences(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject(dto);
+      await expect(service.updateMyPreferences(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should update the minimum face count', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
+    it('updates people.minimumFaces from its default of 3', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const caller = createAuthForUser(user.id);
+      const patch = { people: { minimumFaces: 2 } };
 
-      const dto = { people: { minimumFaces: 2 } };
-
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject({ people: { minimumFaces: 3 } });
-      await expect(sut.updateMyPreferences(auth, dto)).resolves.toMatchObject(dto);
-      await expect(sut.getMyPreferences(auth)).resolves.toMatchObject(dto);
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject({ people: { minimumFaces: 3 } });
+      await expect(service.updateMyPreferences(caller, patch)).resolves.toMatchObject(patch);
+      await expect(service.getMyPreferences(caller)).resolves.toMatchObject(patch);
     });
 
-    it('should change Locked rules only from an unlocked session and hide them from other sessions (FL-67)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const locked = factory.auth({ user: { id: user.id } });
-      const unlocked = { ...locked, session: { id: newUuid(), hasElevatedPermission: true } } as typeof locked;
-      const tagId = newUuid();
-
-      await expect(sut.updateMyPreferences(locked, { privacy: { suppression: { tagIds: [tagId] } } })).rejects.toThrow(
-        'Unlock with your PIN before changing Locked rules',
-      );
+    it('requires an unlocked session to edit Locked rules and masks them from locked sessions (FL-67)', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const lockedAuth = createAuthForUser(user.id);
+      const unlockedAuth = createAuthForUser(user.id, { elevated: true });
+      const suppressedTagId = newUuid();
 
       await expect(
-        sut.updateMyPreferences(unlocked, { privacy: { suppression: { tagIds: [tagId], scope: 'visible' } } }),
-      ).resolves.toMatchObject({ privacy: { suppression: { tagIds: [tagId], scope: 'visible' } } });
+        service.updateMyPreferences(lockedAuth, { privacy: { suppression: { tagIds: [suppressedTagId] } } }),
+      ).rejects.toThrow('Unlock with your PIN before changing Locked rules');
 
-      await expect(sut.getMyPreferences(locked)).resolves.toMatchObject({
+      await expect(
+        service.updateMyPreferences(unlockedAuth, {
+          privacy: { suppression: { tagIds: [suppressedTagId], scope: 'visible' } },
+        }),
+      ).resolves.toMatchObject({
+        privacy: { suppression: { tagIds: [suppressedTagId], scope: 'visible' } },
+      });
+
+      await expect(service.getMyPreferences(lockedAuth)).resolves.toMatchObject({
         privacy: { suppression: { tagIds: [], personIds: [], petIds: [], scope: 'visible' } },
       });
-      await expect(sut.getMyPreferences(unlocked)).resolves.toMatchObject({
-        privacy: { suppression: { tagIds: [tagId] } },
+      await expect(service.getMyPreferences(unlockedAuth)).resolves.toMatchObject({
+        privacy: { suppression: { tagIds: [suppressedTagId] } },
       });
     });
 
-    it('should let only one of two saves made against the same revision through (FL-67)', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const auth = factory.auth({ user: { id: user.id } });
-      const unlocked = { ...auth, session: { id: newUuid(), hasElevatedPermission: true } } as typeof auth;
-      const { revision } = await sut.getMyPreferences(unlocked);
+    it('allows only one concurrent preference save when two writes share the same expectedRevision (FL-67)', async () => {
+      const { service, env } = createUserHarness();
+      const { user } = await env.newUser();
+      const unlockedAuth = createAuthForUser(user.id, { elevated: true });
+      const { revision } = await service.getMyPreferences(unlockedAuth);
 
-      const results = await Promise.allSettled([
-        sut.updateMyPreferences(unlocked, {
+      const outcomes = await Promise.allSettled([
+        service.updateMyPreferences(unlockedAuth, {
           expectedRevision: revision,
           privacy: { suppression: { tagIds: [newUuid()] } },
         }),
-        sut.updateMyPreferences(unlocked, {
+        service.updateMyPreferences(unlockedAuth, {
           expectedRevision: revision,
           privacy: { suppression: { scope: 'visible' } },
         }),
       ]);
 
-      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
-      expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(1);
+      expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+      expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(1);
     });
   });
 
-  describe('handleUserDeleteCheck', { concurrent: false }, () => {
+  describe('scheduled user deletion sweep (handleUserDeleteCheck)', { concurrent: false }, () => {
     beforeEach(async () => {
-      const { sut, ctx } = setup();
-      // These tests specifically have to be sequential otherwise we hit race conditions with config changes applying in incorrect tests
-      const config = await sut.getConfig({ withCache: false });
-      config.user.deleteDelay = 7;
-      await ctx.updateConfig(config);
+      const { service, env } = createUserHarness();
+      // Run sequentially so config updates to user.deleteDelay do not race across cases
+      const currentConfig = await service.getConfig({ withCache: false });
+      currentConfig.user.deleteDelay = 7;
+      await env.updateConfig(currentConfig);
     });
 
-    it('should work when there are no deleted users', async () => {
-      const { sut, ctx } = setup();
-      const jobMock = ctx.getMock(JobRepository);
-      jobMock.queueAll.mockResolvedValue(void 0);
-      await expect(sut.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
-      expect(jobMock.queueAll).toHaveBeenCalledExactlyOnceWith([]);
+    it('succeeds and enqueues no jobs when no accounts are marked deleted', async () => {
+      const { service, jobs } = createUserHarness();
+      jobs.queueAll.mockResolvedValue(undefined);
+
+      await expect(service.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
+      expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([]);
     });
 
-    it('should work when there is a user to delete', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
-      const jobMock = ctx.getMock(JobRepository);
-      const { user } = await ctx.newUser({ deletedAt: DateTime.now().minus({ days: 60 }).toJSDate() });
-      jobMock.queueAll.mockResolvedValue(void 0);
-      await expect(sut.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
-      expect(jobMock.queueAll).toHaveBeenCalledExactlyOnceWith([{ name: JobName.UserDelete, data: { id: user.id } }]);
+    it('enqueues a UserDelete job for an account past the deletion delay', async () => {
+      const { service, env, jobs } = createUserHarness(await getKyselyDB());
+      const { user } = await env.newUser({ deletedAt: DateTime.now().minus({ days: 60 }).toJSDate() });
+      jobs.queueAll.mockResolvedValue(undefined);
+
+      await expect(service.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
+      expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([{ name: JobName.UserDelete, data: { id: user.id } }]);
     });
 
-    it('should skip a recently deleted user', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
-      const jobMock = ctx.getMock(JobRepository);
-      await ctx.newUser({ deletedAt: DateTime.now().minus({ days: 5 }).toJSDate() });
-      jobMock.queueAll.mockResolvedValue(void 0);
-      await expect(sut.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
-      expect(jobMock.queueAll).toHaveBeenCalledExactlyOnceWith([]);
+    it('skips an account deleted more recently than the default delay', async () => {
+      const { service, env, jobs } = createUserHarness(await getKyselyDB());
+      await env.newUser({ deletedAt: DateTime.now().minus({ days: 5 }).toJSDate() });
+      jobs.queueAll.mockResolvedValue(undefined);
+
+      await expect(service.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
+      expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([]);
     });
 
-    it('should respect a custom user delete delay', async () => {
-      const { sut, ctx } = setup(await getKyselyDB());
-      const jobMock = ctx.getMock(JobRepository);
-      await ctx.newUser({ deletedAt: DateTime.now().minus({ days: 25 }).toJSDate() });
-      jobMock.queueAll.mockResolvedValue(void 0);
-      const config = await sut.getConfig({ withCache: false });
-      config.user.deleteDelay = 30;
-      await ctx.updateConfig(config);
-      await expect(sut.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
-      expect(jobMock.queueAll).toHaveBeenCalledExactlyOnceWith([]);
+    it('honors a custom user.deleteDelay configuration value', async () => {
+      const { service, env, jobs } = createUserHarness(await getKyselyDB());
+      await env.newUser({ deletedAt: DateTime.now().minus({ days: 25 }).toJSDate() });
+      jobs.queueAll.mockResolvedValue(undefined);
+
+      const currentConfig = await service.getConfig({ withCache: false });
+      currentConfig.user.deleteDelay = 30;
+      await env.updateConfig(currentConfig);
+
+      await expect(service.handleUserDeleteCheck()).resolves.toEqual(JobStatus.Success);
+      expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([]);
     });
   });
 });

@@ -9,25 +9,26 @@ import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.
 
 describe(MaintenanceController.name, () => {
   let ctx: ControllerContext;
-  const service = mockBaseService(MaintenanceService);
+  const maintenanceService = mockBaseService(MaintenanceService);
+
+  const client = () => request(ctx.getHttpServer());
 
   beforeAll(async () => {
-    ctx = await controllerSetup(MaintenanceController, [{ provide: MaintenanceService, useValue: service }]);
+    ctx = await controllerSetup(MaintenanceController, [{ provide: MaintenanceService, useValue: maintenanceService }]);
     return () => ctx.close();
   });
 
   beforeEach(() => {
-    service.resetAllMocks();
+    maintenanceService.resetAllMocks();
     ctx.reset();
   });
 
   describe('POST /admin/maintenance', () => {
-    it('should require a backup file when action is restore', async () => {
-      const { status, body } = await request(ctx.getHttpServer()).post('/admin/maintenance').send({
-        action: MaintenanceAction.RestoreDatabase,
-      });
-      expect(status).toBe(400);
-      expect(body).toEqual(
+    it('requires restoreBackupFilename when action is restore_database', async () => {
+      const res = await client().post('/admin/maintenance').send({ action: MaintenanceAction.RestoreDatabase });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual(
         errorDto.validationError([
           { path: ['restoreBackupFilename'], message: 'Backup filename is required when action is restore_database' },
         ]),
@@ -35,38 +36,42 @@ describe(MaintenanceController.name, () => {
       expect(ctx.authenticate).toHaveBeenCalled();
     });
 
-    it.each(['start', 'select_database_restore'])(
-      'confirms recently before %s issues maintenance authority',
+    it.each(['start', 'select_database_restore'] as const)(
+      'requires recent confirmation before starting %s action',
       async (action) => {
         ctx.authenticate.mockResolvedValue(AuthFactory.create());
-        const confirm = ctx.getAuthService().requireConfirmedRecently as unknown as {
-          mockRejectedValueOnce: (e: Error) => void;
+        const requireConfirmed = ctx.getAuthService().requireConfirmedRecently as unknown as {
+          mockRejectedValueOnce: (err: Error) => void;
         };
-        confirm.mockRejectedValueOnce(new ForbiddenException('confirmation_required'));
-        const { status } = await request(ctx.getHttpServer()).post('/admin/maintenance').send({ action });
-        expect(status).toBe(403);
-        expect(service.startMaintenance).not.toHaveBeenCalled();
+        requireConfirmed.mockRejectedValueOnce(new ForbiddenException('confirmation_required'));
+
+        const res = await client().post('/admin/maintenance').send({ action });
+
+        expect(res.status).toBe(403);
+        expect(maintenanceService.startMaintenance).not.toHaveBeenCalled();
       },
     );
 
-    it('confirms a restore recently and never passes the confirmation on to be stored', async () => {
+    it('verifies recent confirmation and strips confirmation credentials before forwarding restore payload', async () => {
       ctx.authenticate.mockResolvedValue(AuthFactory.create());
-      service.startMaintenance.mockResolvedValue({ jwt: 'maintenance-token' } as never);
+      maintenanceService.startMaintenance.mockResolvedValue({ jwt: 'maintenance-token' } as never);
       const confirmation = { password: 'secret-password', code: '123456' };
-      const { status } = await request(ctx.getHttpServer()).post('/admin/maintenance').send({
+
+      const res = await client().post('/admin/maintenance').send({
         action: MaintenanceAction.RestoreDatabase,
         restoreBackupFilename: 'backup.sql.gz',
         confirmation,
       });
-      expect(status).toBeLessThan(300);
+
+      expect(res.status).toBeLessThan(300);
       expect(ctx.getAuthService().requireConfirmedRecently).toHaveBeenCalledWith(
         expect.anything(),
         confirmation,
         expect.anything(),
       );
-      const [stored] = service.startMaintenance.mock.calls[0];
-      expect(stored).not.toHaveProperty('confirmation');
-      expect(stored).toMatchObject({ restoreBackupFilename: 'backup.sql.gz' });
+      const [forwardedPayload] = maintenanceService.startMaintenance.mock.calls[0];
+      expect(forwardedPayload).not.toHaveProperty('confirmation');
+      expect(forwardedPayload).toMatchObject({ restoreBackupFilename: 'backup.sql.gz' });
     });
   });
 });

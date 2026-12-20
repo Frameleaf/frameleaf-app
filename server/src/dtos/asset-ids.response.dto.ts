@@ -1,6 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 
+// ============================================================================
+// Legacy Asset ID Error Contract
+// ============================================================================
+
 /** @deprecated Use `BulkIdResponseDto` instead */
 export enum AssetIdErrorReason {
   DUPLICATE = 'duplicate',
@@ -21,6 +25,10 @@ const AssetIdsResponseSchema = z
     error: AssetIdErrorReasonSchema.optional(),
   })
   .meta({ id: 'AssetIdsResponseDto' });
+
+// ============================================================================
+// Bulk ID Request & Response Contracts
+// ============================================================================
 
 export enum BulkIdErrorReason {
   DUPLICATE = 'duplicate',
@@ -49,6 +57,10 @@ const BulkIdResponseSchema = z
     errorMessage: z.string().optional(),
   })
   .meta({ id: 'BulkIdResponseDto' });
+
+// ============================================================================
+// DTO Classes
+// ============================================================================
 
 /** @deprecated Use `BulkIdResponseDto` instead */
 export class AssetIdsResponseDto extends createZodDto(AssetIdsResponseSchema) {}

@@ -1,68 +1,59 @@
-# XMP Sidecars
+# XMP Sidecar Files
 
-Frameleaf supports XMP sidecar files — external `.xmp` files that store metadata for an image or video in XML format. During the metadata extraction job Frameleaf will read & import metadata from `.xmp` files, and during the Sidecar Write job it will _write_ metadata back to `.xmp`.
+Frameleaf reads and writes `.xmp` sidecar files—companion XML files placed beside photos and videos to store metadata without modifying original media bytes. Metadata extraction imports supported fields from existing `.xmp` sidecars, and the Sidecar Write job exports Frameleaf edits back out.
 
-:::tip
-Tools like Lightroom, Darktable, digiKam and other applications can also be configured to write changes to `.xmp` files, in order to avoid modifying the original file.
+:::tip[Interoperability with desktop photo managers]
+Applications such as Lightroom, Darktable, and digiKam can likewise write edits to `.xmp` sidecars so your originals stay untouched across tools.
 :::
 
-## Metadata Fields
+## Supported XMP fields
 
-Frameleaf does not support _all_ metadata fields. Below is a table showing what fields Frameleaf can _read_ and _write_. It's important to note that writes do not replace the entire file contents, but are merged together with any existing fields.
+Sidecar updates merge Frameleaf's supported fields into any existing `.xmp` file instead of overwriting unrelated tags. Editing an asset's description, star rating, or tags queues a Sidecar Write job automatically.
 
-:::info
-Frameleaf automatically queues a Sidecar Write job after editing the description, rating, or updating tags.
+| Attribute   | Written by Frameleaf                             | Read by Frameleaf (priority order)                                                                                                                                                                           |
+| ----------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Description | `dc:description`, `tiff:ImageDescription`        | `dc:description`, `tiff:ImageDescription`                                                                                                                                                                    |
+| Rating      | `xmp:Rating`                                     | `xmp:Rating`                                                                                                                                                                                                 |
+| Date & time | `exif:DateTimeOriginal`, `photoshop:DateCreated` | `exif:SubSecDateTimeOriginal`, `exif:DateTimeOriginal`, `xmp:SubSecCreateDate`, `xmp:CreateDate`, `xmp:CreationDate`, `xmp:MediaCreateDate`, `xmp:SubSecMediaCreateDate`, `xmp:DateTimeCreated`             |
+| Location    | `exif:GPSLatitude`, `exif:GPSLongitude`          | `exif:GPSLatitude`, `exif:GPSLongitude`                                                                                                                                                                      |
+| Tags        | `digiKam:TagsList`                               | `digiKam:TagsList`, `lr:HierarchicalSubject`, `IPTC:Keywords`                                                                                                                                                |
+
+:::note[Unmapped fields]
+Other XMP/IPTC fields (such as `Creator`, `Source`, or Lightroom develop parameters) are left intact inside the `.xmp` file, though Frameleaf does not index them for search.
 :::
 
-| Metadata        | Frameleaf writes to XMP                          | Frameleaf reads from XMP                                                                                                                                                                                                                       |
-| --------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Description** | `dc:description`, `tiff:ImageDescription`        | `dc:description`, `tiff:ImageDescription`                                                                                                                                                                                                      |
-| **Rating**      | `xmp:Rating`                                     | `xmp:Rating`                                                                                                                                                                                                                                   |
-| **DateTime**    | `exif:DateTimeOriginal`, `photoshop:DateCreated` | In prioritized order:<br/>`exif:SubSecDateTimeOriginal`<br/>`exif:DateTimeOriginal`<br/>`xmp:SubSecCreateDate`<br/>`xmp:CreateDate`<br/>`xmp:CreationDate`<br/>`xmp:MediaCreateDate`<br/>`xmp:SubSecMediaCreateDate`<br/>`xmp:DateTimeCreated` |
-| **Location**    | `exif:GPSLatitude`, `exif:GPSLongitude`          | `exif:GPSLatitude`, `exif:GPSLongitude`                                                                                                                                                                                                        |
-| **Tags**        | `digiKam:TagsList`                               | In prioritized order: <br/>`digiKam:TagsList`<br/>`lr:HierarchicalSubject`<br/>`IPTC:Keywords`                                                                                                                                                 |
+## Sidecar naming conventions
 
-:::note
-All other fields (e.g. `Creator`, `Source`, IPTC, Lightroom edits) remain in the `.xmp` file and are **not searchable** in Frameleaf.
+Each sidecar must match its media file's base name:
+
+- Preferred: `IMG_0001.jpg.xmp`
+- Fallback: `IMG_0001.xmp`
+- Ignored: `myphoto_meta.xmp` (unrelated filename)
+
+When both `IMG_0001.jpg.xmp` and `IMG_0001.xmp` exist beside the same asset, Frameleaf reads and updates `IMG_0001.jpg.xmp`.
+
+## Behavior with CLI uploads
+
+1. **Detect** — during upload, the CLI looks for a matching `.xmp` file beside each media file.
+2. **Copy & rename** — both files copy into Frameleaf's managed library following your storage template (for example, `upload/library/<user>/YYYY/YYYY-MM-DD/IMG_0001.jpg` and `IMG_0001.jpg.xmp`).
+3. **Import** — supported metadata fields (description, date, rating, location, tags) populate the database.
+4. **Write-back** — subsequent edits to description, rating, or tags in the web UI update both the database and the stored `.xmp` sidecar.
+
+## Behavior with external libraries
+
+1. **Discover** — the `DISCOVER` job links `.xmp` files sitting beside external assets in place without moving or renaming files.
+2. **Import** — supported fields are parsed into Frameleaf's database.
+3. **Write-back** — when the external volume is mounted read-write, future metadata edits write back to the original `.xmp` file on disk.
+
+:::danger[Read-only external mounts]
+If an external library volume is mounted `:ro`, Frameleaf cannot persist edits to either the `.xmp` file or the database—metadata changes will fail silently without an error prompt.
 :::
 
-## File Naming Rules
+## Administrator sidecar jobs
 
-A sidecar must share the base name of the media file:
+Manage sidecar indexing from **Settings → Computers & background work → Background work** under the **Photo detail files** queue:
 
-- ✅ `IMG_0001.jpg.xmp` ← preferred
-- ✅ `IMG_0001.xmp` ← fallback
-- ❌ `myphoto_meta.xmp` ← not recognized
-
-If both `.jpg.xmp` and `.xmp` are present, Frameleaf uses the **`.jpg.xmp`** file.
-
-## CLI Support
-
-1. **Detect** – Frameleaf looks for a `.xmp` file placed next to each media file during upload.
-2. **Copy** – Both the media and the sidecar file are copied into Frameleaf’s internal library folder.  
-   The sidecar is renamed to match the internal filename template, e.g.:  
-   `upload/library/<user>/YYYY/YYYY-MM-DD/IMG_0001.jpg`  
-   `upload/library/<user>/YYYY/YYYY-MM-DD/IMG_0001.jpg.xmp`
-3. **Extract** – Selected metadata (title, description, date, rating, tags) is parsed from the sidecar and saved to the database.
-4. **Write-back** – If you later update tags, rating, or description in the web UI, Frameleaf will update **both** the database _and_ the copied `.xmp` file to stay in sync.
-
-## External Library (Mounted Folder) Support
-
-1. **Detect** – The `DISCOVER` job automatically associates `.xmp` files that sit next to existing media files in your mounted folder. No files are moved or renamed.
-2. **Extract** – Frameleaf reads and saves the same metadata fields from the sidecar to the database.
-3. **Write-back** – If Frameleaf has **write access** to the mount, any future metadata edits (e.g., rating or tags) are also written back to the original `.xmp` file on disk.
-
-:::danger
-If the mount is **read-only**, Frameleaf cannot update either the sidecar **or** the database — **metadata edits will silently fail** with no warning.
-:::
-
-## Admin Jobs
-
-Frameleaf provides two admin jobs for managing sidecars:
-
-| Job        | What it does                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| `DISCOVER` | Finds new `.xmp` files next to media that don’t already have one linked                           |
-| `SYNC`     | Re-reads existing `.xmp` files and refreshes metadata in the database (e.g. after external edits) |
-
-Both are on the **Photo detail files** queue in **Settings > Computers & background work > Background work**: **Find detail files** runs `DISCOVER`, and **Synchronize all** runs `SYNC`.
+| Background job | UI action             | Purpose                                                                                |
+| -------------- | --------------------- | -------------------------------------------------------------------------------------- |
+| `DISCOVER`     | **Find detail files** | Scans for unlinked `.xmp` files alongside existing assets and attaches them            |
+| `SYNC`         | **Synchronize all**   | Re-reads linked `.xmp` files to refresh database metadata after external modifications |

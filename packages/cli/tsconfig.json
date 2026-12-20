@@ -1,27 +1,25 @@
 {
   "compilerOptions": {
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "declaration": true,
-    "removeComments": true,
-    "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-    "allowSyntheticDefaultImports": true,
-    "resolveJsonModule": true,
     "target": "es2023",
     "lib": ["ESNext"],
-    "sourceMap": true,
-    "outDir": "./dist",
-    "incremental": true,
-    "skipLibCheck": true,
-    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "rootDir": "./src",
+    "outDir": "./dist",
     "paths": {
-      "src/*": ["./src/*"],
+      "src/*": ["./src/*"]
     },
+    "types": ["vitest/globals"],
+    "strict": true,
+    "declaration": true,
+    "sourceMap": true,
+    "removeComments": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "incremental": true,
     "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
-    "types": ["vitest/globals"]
+    "skipLibCheck": true
   },
   "exclude": ["dist", "node_modules", "vite.config.ts"]
 }

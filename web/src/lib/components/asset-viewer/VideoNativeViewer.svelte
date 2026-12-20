@@ -10,57 +10,6 @@
 </script>
 
 <script lang="ts">
-  import { page } from '$app/state';
-  import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
-  import VideoChapterLabel from '$lib/components/frameleaf/video-understanding/VideoChapterLabel.svelte';
-  import VideoChapterSkip from '$lib/components/frameleaf/video-understanding/VideoChapterSkip.svelte';
-  import VideoPeopleRow from '$lib/components/frameleaf/video-understanding/VideoPeopleRow.svelte';
-  import VideoSeekMarks from '$lib/components/frameleaf/video-understanding/VideoSeekMarks.svelte';
-  import {
-    chapterAt,
-    chaptersToVtt,
-    isRead,
-    nextChapterStart,
-    personKey,
-    pollEvery,
-    previousChapterStart,
-    shownState,
-    videoUnderstanding,
-  } from '$lib/frameleaf/video-understanding.svelte';
-  import { VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
-  import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
-  import { assetViewerFadeDuration } from '$lib/constants';
-  import { librarySession } from '$lib/frameleaf/library-session.svelte';
-  import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
-  import {
-    fromKeyframe,
-    mayStartAtKeyframe,
-    partsForDuration,
-    playedMs,
-    playedParts,
-    type PlayedPart,
-  } from '$lib/frameleaf/video-played-time';
-  import { describeVideoFailure, type VideoFailure } from '$lib/frameleaf/video-failure';
-  import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
-  import { VIDEO_MAX_ZOOM, VIDEO_POINT_ZOOM, videoZoomAction } from '$lib/frameleaf/video-zoom';
-  import '$lib/frameleaf/tokens.css';
-  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { castManager } from '$lib/managers/cast-manager.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { mediaCapabilitiesManager } from '$lib/managers/media-capabilities-manager.svelte';
-  import { getAssetActions } from '$lib/services/asset.service';
-  import { autoPlayVideo, lang, loopVideo as loopVideoPreference, videoQuality } from '$lib/stores/preferences.store';
-  import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
-  import {
-    getAssetHlsSessionUrl,
-    getAssetHlsUrl,
-    getAssetMediaUrl,
-    getAssetFilmstripSpriteUrl,
-    getAssetPlaybackUrl,
-    isEnabled,
-  } from '$lib/utils';
-  import { filmstripToVtt, PLAYER_FILMSTRIP } from '$lib/utils/scrub-previews';
   import {
     AssetMediaSize,
     AssetVisibility,
@@ -110,14 +59,65 @@
   import 'media-chrome/menu/media-settings-menu';
   import 'media-chrome/menu/media-settings-menu-button';
   import 'media-chrome/menu/media-settings-menu-item';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
   import { t } from 'svelte-i18n';
-  import { motionFade } from '$lib/frameleaf/motion';
+  import { page } from '$app/state';
+  import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
+  import VideoChapterLabel from '$lib/components/frameleaf/video-understanding/VideoChapterLabel.svelte';
+  import VideoChapterSkip from '$lib/components/frameleaf/video-understanding/VideoChapterSkip.svelte';
+  import VideoPeopleRow from '$lib/components/frameleaf/video-understanding/VideoPeopleRow.svelte';
+  import VideoSeekMarks from '$lib/components/frameleaf/video-understanding/VideoSeekMarks.svelte';
+  import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
+  import { assetViewerFadeDuration } from '$lib/constants';
+  import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { hasMediaKind, slowMotionRateAt } from '$lib/frameleaf/media-kinds';
+  import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
+  import { motionFade } from '$lib/frameleaf/motion';
+  import '$lib/frameleaf/tokens.css';
+  import { describeVideoFailure, type VideoFailure } from '$lib/frameleaf/video-failure';
+  import {
+    fromKeyframe,
+    mayStartAtKeyframe,
+    partsForDuration,
+    playedMs,
+    playedParts,
+    type PlayedPart,
+  } from '$lib/frameleaf/video-played-time';
+  import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
+  import {
+    chapterAt,
+    chaptersToVtt,
+    isRead,
+    nextChapterStart,
+    personKey,
+    pollEvery,
+    previousChapterStart,
+    shownState,
+    videoUnderstanding,
+  } from '$lib/frameleaf/video-understanding.svelte';
+  import { VIDEO_MAX_ZOOM, VIDEO_POINT_ZOOM, videoZoomAction } from '$lib/frameleaf/video-zoom';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { castManager } from '$lib/managers/cast-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { mediaCapabilitiesManager } from '$lib/managers/media-capabilities-manager.svelte';
+  import { getAssetActions } from '$lib/services/asset.service';
+  import { autoPlayVideo, lang, loopVideo as loopVideoPreference, videoQuality } from '$lib/stores/preferences.store';
+  import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
+  import {
+    getAssetFilmstripSpriteUrl,
+    getAssetHlsSessionUrl,
+    getAssetHlsUrl,
+    getAssetMediaUrl,
+    getAssetPlaybackUrl,
+    isEnabled,
+  } from '$lib/utils';
+  import { VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
+  import { filmstripToVtt, PLAYER_FILMSTRIP } from '$lib/utils/scrub-previews';
   import './frameleaf-time-range';
 
-  interface Props {
+  interface VideoViewerProps {
     asset: AssetResponseDto;
     assetId: string;
     loopVideo: boolean;
@@ -129,13 +129,13 @@
     onVideoEnded?: () => void;
     onVideoStarted?: () => void;
     onClose?: () => void;
-    /** Switches an original that cannot play to the encoded rendition (FL-35). */
+    /** Switches an unplayable original back to the encoded rendition. */
     onPlayEncoded?: () => void;
-    /** FL-801: the picture zooms and pans (the open video in the viewer, not a 360 video or a cast). */
+    /** Enables pinch/wheel zoom & pan on flat videos. */
     zoomable?: boolean;
   }
 
-  let {
+  const {
     asset,
     assetId,
     loopVideo,
@@ -149,9 +149,9 @@
     onClose = () => {},
     onPlayEncoded,
     zoomable = false,
-  }: Props = $props();
+  }: VideoViewerProps = $props();
 
-  let videoPlayer: HTMLVideoElement | undefined = $state();
+  let videoPlayer = $state<HTMLVideoElement>();
 
   /**
    * FL-1284: a slow-motion clip plays as the camera app plays it, at real speed for the opening and
@@ -197,31 +197,31 @@
       }
     };
   });
-  let isLoading = $state(true);
-  let hasLoadedMetadata = $state(false);
+  let loadingMedia = $state(true);
+  let metadataReady = $state(false);
   let metadataSource = $state('');
   let playbackFailed = $state(false);
   let playbackFailure = $state<VideoFailure>('load');
-  let retryCount = $state(0);
+  let retryAttempt = $state(0);
   let playbackController: AbortController | undefined;
-  // FL-721: an encrypted Locked video is never transcoded on the fly (HLS writes segments to disk);
-  // a partner's copy says so on the asset, and the owner's own is learnt from the server's refusal.
+
+  // Encrypted Locked videos cannot stream via on-the-fly HLS; play the file directly.
   const directPlayOnly = $derived(
     hlsRefused.has(assetId) ||
-      (assetId === asset.id && asset.visibility === AssetVisibility.Locked && !!asset.lockedEncryption),
+      (assetId === asset.id && asset.visibility === AssetVisibility.Locked && Boolean(asset.lockedEncryption)),
   );
   const useHls = $derived(featureFlagsManager.value.realtimeTranscoding && !playOriginalVideo && !directPlayOnly);
-  let assetFileUrl = $derived.by(() => {
+  const resolvedMediaUrl = $derived.by(() => {
     if (useHls) {
       return getAssetHlsUrl(assetId);
     }
-
     if (playOriginalVideo) {
       return getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Original, cacheKey });
     }
-
     return getAssetPlaybackUrl({ id: assetId, cacheKey });
   });
+  const posterImageUrl = $derived(getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey }));
+  const shouldLoopMedia = $derived($loopVideoPreference && loopVideo);
   // FL-650: preview thumbnails on the seek bar, from the video's filmstrip (made ahead of time by the
   // server), read on the first pointer or focus on the seek bar. Without one it is a plain seek bar.
   // Keyed by the cache key too: an edit or re-encode changes the filmstrip version the sprite URL names.
@@ -280,50 +280,52 @@
   const showTrack = (track: HTMLTrackElement) => {
     track.track.mode = 'hidden';
   };
-  const aspectRatio = $derived(asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined);
-  let showVideo = $state(false);
-  let hasFocused = $state(false);
-  const Actions = $derived(getAssetActions($t, asset));
-  const canEditVideo = $derived(isEnabled(Actions.Edit));
+  const frameAspectRatio = $derived(asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined);
+  let playerMounted = $state(false);
+  let focusedOnce = $state(false);
+  const assetActions = $derived(getAssetActions($t, asset));
+  const canEditVideo = $derived(isEnabled(assetActions.Edit));
   const editVideoLabel = $derived($t('editor_video_edit'));
-  let activeSession: { assetId: string; id: string; url: string } | undefined;
-  let rebuildCount = 0;
 
-  const MAX_REBUILDS = 1;
-  const SESSION_ID_REGEX = /\/video\/stream\/([0-9a-f-]{36})\//;
+  interface ActiveHlsSession {
+    assetId: string;
+    id: string;
+    url: string;
+  }
 
-  // hls.js can abandon fetching an in-flight fragment if it thinks it'll take too long, in which case
-  // it emergency switches to a different variant. This extends the delay even further due to
-  // cold starting another transcode, so let the fragment finish and have steady ABR decide the next level.
-  //
-  // It can also emergency switch between fragments: while a switch's first segment is still loading,
-  // it can run out of buffer and drop to a lower level for just one segment before continuing at the switched quality.
-  // This can cause multiple redundant transcoding restarts when it occurs.
-  // Hold the committed level until its first fragment lands, then resume normal ABR.
-  class NoAbandonAbrController extends AbrController {
-    private switchTarget = -1;
+  let currentHlsSession: ActiveHlsSession | undefined;
+  let sessionRebuildCount = 0;
+
+  const MAX_SESSION_REBUILDS = 1;
+  const HLS_SESSION_PATTERN = /\/video\/stream\/([0-9a-f-]{36})\//;
+
+  /**
+   * Prevents mid-flight fragment aborts and one-segment emergency downgrades while a new quality
+   * level's first media fragment is still cold-starting on the transcoder.
+   */
+  class StickySwitchAbrController extends AbrController {
+    private pendingLevel = -1;
 
     protected override onFragLoading(_event: Events.FRAG_LOADING, data: FragLoadingData) {
       if (data.frag.sn === 'initSegment') {
-        this.switchTarget = data.frag.level;
+        this.pendingLevel = data.frag.level;
       }
     }
 
     protected override onFragLoaded(event: Events.FRAG_LOADED, data: FragLoadedData) {
       if (data.frag.sn !== 'initSegment') {
-        this.switchTarget = -1;
+        this.pendingLevel = -1;
       }
       super.onFragLoaded(event, data);
     }
 
     override get nextAutoLevel(): number {
-      const level = super.nextAutoLevel;
-      const target = this.hls.levels[this.switchTarget];
-      // Hold the committed level, but only while hls.js still considers it healthy.
-      if (target && level < this.switchTarget && target.loadError === 0 && target.fragmentError === 0) {
-        return this.switchTarget;
+      const candidate = super.nextAutoLevel;
+      const committed = this.hls.levels[this.pendingLevel];
+      if (committed && candidate < this.pendingLevel && committed.loadError === 0 && committed.fragmentError === 0) {
+        return this.pendingLevel;
       }
-      return level;
+      return candidate;
     }
 
     override set nextAutoLevel(level: number) {
@@ -331,8 +333,8 @@
     }
   }
 
-  const hlsConfig: Partial<HlsConfig> = {
-    abrController: NoAbandonAbrController,
+  const hlsPlayerConfig: Partial<HlsConfig> = {
+    abrController: StickySwitchAbrController,
     highBufferWatchdogPeriod: 10,
     detectStallWithCurrentTimeMs: 10_000,
     maxBufferHole: 0.5,
@@ -348,176 +350,182 @@
     },
     useMediaCapabilities: false,
     xhrSetup: (xhr: XMLHttpRequest, url: string) => {
-      const authenticatedUrl = new URL(url, location.origin);
-      for (const [key, value] of Object.entries(authManager.params)) {
+      const signed = new URL(url, location.origin);
+      for (const [param, value] of Object.entries(authManager.params)) {
         if (value) {
-          authenticatedUrl.searchParams.set(key, value as string);
+          signed.searchParams.set(param, value);
         }
       }
-      xhr.open('GET', authenticatedUrl.href);
+      xhr.open('GET', signed.href);
     },
   };
 
-  // hls-video-element exposes media-tracks' rendition list, but its types don't declare it.
-  type RenditionList = {
+  interface VideoRenditionList {
     selectedIndex: number;
     getRenditionById(id: string): { width: number; height: number } | null;
-  };
-  const getRenditions = (el: HlsVideoElement) => (el as unknown as { videoRenditions: RenditionList }).videoRenditions;
+  }
 
-  const shortSide = (level: { width: number; height: number }) => Math.min(level.width, level.height);
+  const readRenditions = (element: HlsVideoElement) =>
+    (element as unknown as { videoRenditions: VideoRenditionList }).videoRenditions;
 
-  // The highest level at or under the pinned short side, else the lowest; undefined when on auto.
-  const pickPinnedLevel = (levels: { width: number; height: number }[], quality: 'auto' | number) => {
-    // A corrupt stored value would otherwise pin everything to the lowest level.
-    if (typeof quality !== 'number' || !Number.isFinite(quality) || quality <= 0 || levels.length === 0) {
-      return;
+  const shortDimension = (dims: { width: number; height: number }) => Math.min(dims.width, dims.height);
+
+  const selectPinnedLevel = (levels: { width: number; height: number }[], preferred: 'auto' | number) => {
+    if (typeof preferred !== 'number' || !Number.isFinite(preferred) || preferred <= 0 || levels.length === 0) {
+      return undefined;
     }
-    const index = levels.findLastIndex((level) => shortSide(level) <= quality);
-    return Math.max(index, 0);
+    return Math.max(
+      levels.findLastIndex((lvl) => shortDimension(lvl) <= preferred),
+      0,
+    );
   };
 
-  // Remember only the viewer's own pick from the quality menu, not hls-video-element's
-  // error downgrades, which also move the selected rendition. The menu sends "auto" for Auto.
-  const onRenditionRequest = (event: Event) => {
-    const rendition = isHlsElement(videoPlayer)
-      ? getRenditions(videoPlayer).getRenditionById((event as CustomEvent<string>).detail)
+  const handleRenditionChange = (event: Event) => {
+    const picked = isHlsElement(videoPlayer)
+      ? readRenditions(videoPlayer).getRenditionById((event as CustomEvent<string>).detail)
       : null;
-    videoQuality.set(rendition ? shortSide(rendition) : 'auto');
+    videoQuality.set(picked ? shortDimension(picked) : 'auto');
   };
 
-  const releaseSession = () => {
-    const session = activeSession;
+  const cleanupHlsSession = () => {
+    const session = currentHlsSession;
     if (!session) {
       return;
     }
-    activeSession = undefined;
+    currentHlsSession = undefined;
     void fetch(session.url, { method: 'DELETE' }).catch(() =>
       console.warn('Failed to release HLS session', { assetId: session.assetId, id: session.id }),
     );
   };
 
-  const isHlsElement = (el: HTMLVideoElement | undefined): el is HlsVideoElement => {
-    return el?.tagName === 'HLS-VIDEO';
-  };
+  const isHlsElement = (element: HTMLVideoElement | undefined): element is HlsVideoElement =>
+    element?.tagName === 'HLS-VIDEO';
 
-  const wireHlsListeners = (el: HlsVideoElement, assetId: string, signal: AbortSignal, resumeTime?: number) => {
-    const api = el.api;
-    if (!api || signal.aborted) {
+  const attachHlsSession = (
+    element: HlsVideoElement,
+    targetAssetId: string,
+    signal: AbortSignal,
+    resumeAt?: number,
+  ) => {
+    const hls = element.api;
+    if (!hls || signal.aborted) {
       return;
     }
 
-    // This is a hack to make the rendition menu use `api.currentLevel` instead of `api.nextLevel`.
-    // `api.nextLevel` makes the player request the next segment followed by the current segment.
-    // That backward request causes the server to restart transcoding for no reason.
-    Object.defineProperty(api, 'nextLevel', {
+    // Route rendition menu picks through currentLevel so switching avoids backwards transcode restarts.
+    Object.defineProperty(hls, 'nextLevel', {
       configurable: true,
-      get: () => api.currentLevel,
+      get: () => hls.currentLevel,
       set: (level: number) => {
-        api.currentLevel = level;
+        hls.currentLevel = level;
       },
     });
 
-    const sessionParams = { ...authManager.params };
-    let disposed = false;
-    const onManifestParsed = async () => {
-      if (disposed) {
+    const authParams = { ...authManager.params };
+    let detached = false;
+
+    const handleManifestParsed = async () => {
+      if (detached) {
         return;
       }
-      // Defer hls.js's first fragment load until we filter out suboptimal variants
-      api.stopLoad();
-      const id = api.levels[0]?.url[0]?.match(SESSION_ID_REGEX)?.[1];
-      if (id) {
-        activeSession = { assetId, id, url: getAssetHlsSessionUrl(assetId, id, sessionParams) };
+      hls.stopLoad();
+      const sessionId = hls.levels[0]?.url[0]?.match(HLS_SESSION_PATTERN)?.[1];
+      if (sessionId) {
+        currentHlsSession = {
+          assetId: targetAssetId,
+          id: sessionId,
+          url: getAssetHlsSessionUrl(targetAssetId, sessionId, authParams),
+        };
       }
 
-      const keep = await mediaCapabilitiesManager.efficientLevels(api.levels);
-      if (disposed) {
+      const supported = await mediaCapabilitiesManager.efficientLevels(hls.levels);
+      if (detached) {
         return;
       }
-      for (let i = api.levels.length - 1; i >= 0; i--) {
-        if (!keep.has(i)) {
-          api.removeLevel(i);
+      for (let idx = hls.levels.length - 1; idx >= 0; idx--) {
+        if (!supported.has(idx)) {
+          hls.removeLevel(idx);
         }
       }
 
-      const pinned = pickPinnedLevel(api.levels, $videoQuality);
-      if (pinned !== undefined) {
-        // Selecting the rendition keeps the quality menu in sync; its change event pins hls.js to
-        // the level. Let that event land while loading is still stopped so nothing gets flushed.
-        getRenditions(el).selectedIndex = pinned;
+      const pinnedIdx = selectPinnedLevel(hls.levels, $videoQuality);
+      if (pinnedIdx !== undefined) {
+        readRenditions(element).selectedIndex = pinnedIdx;
         await Promise.resolve();
-        if (disposed) {
+        if (detached) {
           return;
         }
-        api.startLevel = pinned;
+        hls.startLevel = pinnedIdx;
       }
 
-      api.startLoad(resumeTime);
+      hls.startLoad(resumeAt);
     };
 
-    const onFragmentLoaded = () => (rebuildCount = 0);
-    const onError = (_: Events.ERROR, data: ErrorData) => {
-      if (disposed) {
+    const handleFragmentLoaded = () => {
+      sessionRebuildCount = 0;
+    };
+
+    const handleHlsError = (_event: Events.ERROR, data: ErrorData) => {
+      if (detached) {
         return;
       }
-      // FL-721: the server plays this video only as a file (an encrypted Locked video); switch to it.
-      // ponytail: any fatal 400 on the manifest falls back to direct play, not only an encrypted video,
-      // and `hlsRefused` keeps it for the whole session (even if encryption is turned off later). That is
-      // deliberate: direct play always works, and asking HLS again per open would 400 every time.
+
+      // Fatal 400 on manifest indicates server-refused HLS (e.g. encrypted Locked video); fall back directly.
       if (data.fatal && data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR && data.response?.code === 400) {
-        dispose();
-        hlsRefused.add(assetId);
+        detach();
+        hlsRefused.add(targetAssetId);
         return;
       }
-      // 404 on a fragment can mean the server-side session has expired. Refetch
-      // master for a new session, but give up if it still 404s.
-      if (
-        !data.fatal ||
-        data.details !== Hls.ErrorDetails.FRAG_LOAD_ERROR ||
-        data.response?.code !== 404 ||
-        rebuildCount++ >= MAX_REBUILDS
-      ) {
+
+      // Expired server transcoding session yields fatal fragment 404; rebuild once from current playhead.
+      const recoverableSessionExpiry =
+        data.fatal &&
+        data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
+        data.response?.code === 404 &&
+        sessionRebuildCount++ < MAX_SESSION_REBUILDS;
+
+      if (!recoverableSessionExpiry) {
         console.error('HLS error', JSON.stringify(data));
         if (data.fatal) {
           handlePlaybackError();
         }
         return;
       }
+
       console.warn('Error loading segment, starting new session');
-      dispose();
-      releaseSession();
-      resumeTime = el.currentTime;
-      el.load();
-      // wireHlsListeners must run after el.api is repopulated.
-      queueMicrotask(() => wireHlsListeners(el, assetId, signal, resumeTime));
+      detach();
+      cleanupHlsSession();
+      const resumePosition = element.currentTime;
+      element.load();
+      queueMicrotask(() => attachHlsSession(element, targetAssetId, signal, resumePosition));
     };
-    const dispose = () => {
-      disposed = true;
-      // off only compares callback identity; it never invokes the async listener.
+
+    const detach = () => {
+      detached = true;
       // eslint-disable-next-line @typescript-eslint/no-misused-promises
-      api.off(Hls.Events.MANIFEST_PARSED, onManifestParsed);
-      api.off(Hls.Events.FRAG_LOADED, onFragmentLoaded);
-      api.off(Hls.Events.ERROR, onError);
-      api.stopLoad();
-      signal.removeEventListener('abort', dispose);
+      hls.off(Hls.Events.MANIFEST_PARSED, handleManifestParsed);
+      hls.off(Hls.Events.FRAG_LOADED, handleFragmentLoaded);
+      hls.off(Hls.Events.ERROR, handleHlsError);
+      hls.stopLoad();
+      signal.removeEventListener('abort', detach);
     };
-    signal.addEventListener('abort', dispose, { once: true });
+
+    signal.addEventListener('abort', detach, { once: true });
     // eslint-disable-next-line @typescript-eslint/no-misused-promises
-    api.on(Hls.Events.MANIFEST_PARSED, onManifestParsed);
-    api.on(Hls.Events.FRAG_LOADED, onFragmentLoaded);
-    api.on(Hls.Events.ERROR, onError);
+    hls.on(Hls.Events.MANIFEST_PARSED, handleManifestParsed);
+    hls.on(Hls.Events.FRAG_LOADED, handleFragmentLoaded);
+    hls.on(Hls.Events.ERROR, handleHlsError);
   };
 
   onMount(() => {
-    showVideo = true;
+    playerMounted = true;
   });
 
   // FL-31: the library session's open video resumes where it was left, in any layout and after a
   // reload (prototype `MediaViewer` `initialTime`). It runs before the moment request below, so a
   // moment chosen in the moments panel or in moment search still wins.
   $effect(() => {
-    if (!hasLoadedMetadata || !videoPlayer) {
+    if (!metadataReady || !videoPlayer) {
       return;
     }
     const player = videoPlayer;
@@ -581,7 +589,7 @@
   });
   /** The parts of the original the edited file plays; null when they cannot be told, undefined until known. */
   const editedParts = $derived(
-    playsEditedFile && editedLayouts?.key === editedKey && hasLoadedMetadata && videoPlayer
+    playsEditedFile && editedLayouts?.key === editedKey && metadataReady && videoPlayer
       ? partsForDuration(editedLayouts.layouts, videoPlayer.duration * 1000)
       : undefined,
   );
@@ -590,11 +598,11 @@
   // FL-59: a moment chosen in the moments panel or in moment search starts the video there.
   $effect(() => {
     if (
-      !hasLoadedMetadata ||
+      !metadataReady ||
       !videoPlayer ||
       videoSeek.pending?.assetId !== assetId ||
       (playsEditedFile && editedParts === undefined) ||
-      (videoSeek.pending.original && (!playOriginalVideo || metadataSource !== assetFileUrl))
+      (videoSeek.pending.original && (!playOriginalVideo || metadataSource !== resolvedMediaUrl))
     ) {
       return;
     }
@@ -613,43 +621,44 @@
   });
 
   $effect(() => {
-    // Retry reloads the selected source without changing its mode or URL.
-    void retryCount;
-    const el = videoPlayer;
-    const url = assetFileUrl;
-    const id = assetId;
+    void retryAttempt;
+    const player = videoPlayer;
+    const mediaUrl = resolvedMediaUrl;
+    const currentId = assetId;
     const controller = new AbortController();
+
     playbackController = controller;
-    hasLoadedMetadata = false;
+    metadataReady = false;
     playbackFailed = false;
-    isLoading = true;
-    if (el && url) {
-      hasFocused = false;
-      rebuildCount = 0;
-      if (isHlsElement(el)) {
-        el.config = hlsConfig;
-        if (el.getAttribute('src') === url) {
-          el.load();
+    loadingMedia = true;
+
+    if (player && mediaUrl) {
+      focusedOnce = false;
+      sessionRebuildCount = 0;
+
+      if (isHlsElement(player)) {
+        player.config = hlsPlayerConfig;
+        if (player.getAttribute('src') === mediaUrl) {
+          player.load();
         } else {
-          el.src = url;
+          player.src = mediaUrl;
         }
-        queueMicrotask(() => wireHlsListeners(el, id, controller.signal));
+        queueMicrotask(() => attachHlsSession(player, currentId, controller.signal));
       } else {
-        el.load();
+        player.load();
       }
     }
+
     return () => {
       controller.abort();
-      // FL-31: leave the playhead with the library session. A video that never loaded says nothing,
-      // and one that finished starts again from the beginning next time.
-      if (el && el.readyState >= 1 /* HAVE_METADATA */) {
-        librarySession.recordPlayhead(id, el.ended ? 0 : el.currentTime);
+      if (player && player.readyState >= 1) {
+        librarySession.recordPlayhead(currentId, player.ended ? 0 : player.currentTime);
       }
-      el?.pause();
-      if (isHlsElement(el)) {
-        el.src = '';
+      player?.pause();
+      if (isHlsElement(player)) {
+        player.src = '';
       }
-      releaseSession();
+      cleanupHlsSession();
     };
   });
 
@@ -657,15 +666,14 @@
     if (event && event.currentTarget !== videoPlayer) {
       return;
     }
-    // The original's type is only known for the asset's own file, not a Live Photo's clip.
     const player = event?.currentTarget as HTMLVideoElement | undefined;
-    const originalType = playOriginalVideo && assetId === asset.id ? asset.originalMimeType : undefined;
+    const originalMime = playOriginalVideo && assetId === asset.id ? asset.originalMimeType : undefined;
     playbackFailure = describeVideoFailure(
       player?.error,
-      originalType && player ? player.canPlayType(originalType) : 'maybe',
+      originalMime && player ? player.canPlayType(originalMime) : 'maybe',
     );
     playbackFailed = true;
-    isLoading = false;
+    loadingMedia = false;
     videoPlayer?.pause();
     skipStalledSlide();
     if (isHlsElement(videoPlayer)) {
@@ -673,15 +681,14 @@
     }
   };
 
-  const onPagehide = (event: PageTransitionEvent) => {
-    if (!event.persisted) {
-      releaseSession();
-    }
-  };
-
   $effect(() => {
-    window.addEventListener('pagehide', onPagehide);
-    return () => window.removeEventListener('pagehide', onPagehide);
+    const handlePageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        cleanupHlsSession();
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
   });
 
   // FL-36 (MediaViewer.jsx:886-923): media keys and the lock screen control the open video. A
@@ -734,20 +741,17 @@
     });
   });
 
-  onDestroy(() => {
+  $effect(() => () => {
     destroyed = true;
     clearTimeout(skipTimer);
     if (videoPlayer) {
       videoPlayer.src = '';
     }
+    if (zoomable) {
+      assetViewerManager.resetZoomState();
+    }
   });
 
-  /*
-   * FL-1833: a video slide moves the slideshow on only when it ends. While a slideshow plays, the
-   * video is started here whatever the autoplay preference; when the browser refuses even a muted
-   * start (an iPad in Low Power Mode) or the video fails, the slideshow skips it after a short pause
-   * instead of waiting for an end that never comes.
-   */
   const slideshowPlaying = () => $slideshowState === SlideshowState.PlaySlideshow && !$slideshowSettingsOpen;
   const SKIP_STALLED_SLIDE_MS = 3000;
   let skipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -758,7 +762,6 @@
     clearTimeout(skipTimer);
     const stalledId = assetId;
     skipTimer = setTimeout(() => {
-      // an ended video has already moved the slideshow on
       if (
         !destroyed &&
         assetId === stalledId &&
@@ -771,48 +774,45 @@
     }, SKIP_STALLED_SLIDE_MS);
   };
 
-  const handleCanPlay = async (video: HTMLVideoElement) => {
-    if (playbackFailed || video !== videoPlayer) {
+  const fallbackToMutedAutoplay = async (media: HTMLVideoElement) => {
+    if (media.muted) {
+      skipStalledSlide();
+      return;
+    }
+    try {
+      media.muted = true;
+      await handleMediaCanPlay(media);
+    } catch {
+      // Muted autoplay also rejected by browser policy.
+    }
+  };
+
+  const handleMediaCanPlay = async (media: HTMLVideoElement) => {
+    if (playbackFailed || media !== videoPlayer) {
       return;
     }
     const signal = playbackController?.signal;
     try {
-      if (!video.paused || slideshowPlaying()) {
-        await video.play();
-        if (!signal?.aborted && video === videoPlayer && !playbackFailed) {
+      if (!media.paused || slideshowPlaying()) {
+        await media.play();
+        if (!signal?.aborted && media === videoPlayer && !playbackFailed) {
           clearTimeout(skipTimer);
           onVideoStarted();
         }
       }
     } catch (error) {
       if (!signal?.aborted && error instanceof DOMException && error.name === 'NotAllowedError') {
-        await tryForceMutedPlay(video);
+        await fallbackToMutedAutoplay(media);
         return;
       }
-
-      // auto-play failed
     } finally {
-      if (!signal?.aborted && video === videoPlayer) {
-        isLoading = false;
+      if (!signal?.aborted && media === videoPlayer) {
+        loadingMedia = false;
       }
     }
   };
 
-  const tryForceMutedPlay = async (video: HTMLVideoElement) => {
-    if (video.muted) {
-      skipStalledSlide();
-      return;
-    }
-
-    try {
-      video.muted = true;
-      await handleCanPlay(video);
-    } catch {
-      // muted auto-play failed
-    }
-  };
-
-  // FL-801: every video opens at fit, and a zoomed picture is left at fit when the viewer moves on.
+  // FL-801: every video opens at fit, and a zoomed picture returns to fit when navigating away.
   let zoomedAssetId: string | undefined;
   $effect.pre(() => {
     const id = assetId;
@@ -821,14 +821,7 @@
       untrack(() => zoomable && assetViewerManager.resetZoomState());
     }
   });
-  onDestroy(() => {
-    if (zoomable) {
-      assetViewerManager.resetZoomState();
-    }
-  });
   const canZoom = $derived(zoomable && !castManager.isCasting);
-  // Casting (or anything else that ends zoom) takes the local player away before its frame can return to
-  // fit, so the shared zoom is reset here: a zoom left above 1 would block swipes and drag-to-close.
   let couldZoom = false;
   $effect(() => {
     const now = canZoom;
@@ -837,26 +830,25 @@
     }
     couldZoom = now;
   });
-  // The keyboard steps of the photo viewer (PhotoViewer.svelte); 0 returns to fit (RatingAction).
   const zoomBy = (factor: number) =>
     assetViewerManager.animatedZoom(Math.min(VIDEO_MAX_ZOOM, Math.max(1, assetViewerManager.zoom * factor)));
   const toggleZoom = () => assetViewerManager.animatedZoom(assetViewerManager.zoom > 1 ? 1 : VIDEO_POINT_ZOOM);
 
-  const onSwipe = (event: SwipeCustomEvent) => {
-    // A drag on a zoomed picture moves it, never to the next item.
+  const handleSwipeNavigation = (event: SwipeCustomEvent) => {
     if (assetViewerManager.zoom > 1) {
       return;
     }
-    if (event.detail.direction === 'left') {
+    const { direction } = event.detail;
+    if (direction === 'left') {
       onNextAsset();
-    } else if (event.detail.direction === 'right') {
+    } else if (direction === 'right') {
       onPreviousAsset();
     }
   };
 
   const openVideoEditor = () => {
     videoPlayer?.pause();
-    Actions.Edit.onAction(Actions.Edit);
+    assetActions.Edit.onAction(assetActions.Edit);
   };
 
   $effect(() => {
@@ -969,50 +961,55 @@
   };
   const openChapters = () => assetViewerManager.focusDetailField('chapters');
 
-  // The time is only refreshed on HLS fragment decode by default,
-  // so manually emit events on seek to update it immediately.
-  const onSeeking = (event: Event) => event.currentTarget?.dispatchEvent(new Event('timeupdate'));
-</script>
+  // Emit immediate timeupdate during HLS scrubbing so the playhead display tracks the drag.
+  const syncTimeOnSeek = (event: Event) => {
+    event.currentTarget?.dispatchEvent(new Event('timeupdate'));
+  };
 
-<svelte:body
-  use:shortcuts={[
-    {
-      shortcut: { key: ' ' },
-      // FL-1833: in a slideshow Space plays and pauses the slideshow (the held effect above pauses and
-      // resumes the video with it); pausing only the video left the slideshow waiting for an end
-      // that never came, with the footer still showing Pause.
-      onShortcut: () => {
-        if ($slideshowState !== SlideshowState.None) {
-          $slideshowState =
-            $slideshowState === SlideshowState.PlaySlideshow
-              ? SlideshowState.PauseSlideshow
-              : SlideshowState.PlaySlideshow;
-          return;
-        }
-        return videoPlayer?.paused ? videoPlayer?.play() : videoPlayer?.pause();
-      },
-    },
-    // FL-1051: with chapters, Shift + ← and Shift + → move between them (owner decision 9).
-    {
-      shortcut: { shift: true, key: 'ArrowLeft' },
-      onShortcut: () => {
-        if (chapters.length > 0) {
-          return stepChapter('previous');
-        }
-        return videoPlayer ? (videoPlayer.currentTime = Math.max(videoPlayer.currentTime - 0.4, 0)) : undefined;
-      },
-    },
-    {
-      shortcut: { shift: true, key: 'ArrowRight' },
-      onShortcut: () => {
-        if (chapters.length > 0) {
-          return stepChapter('next');
-        }
-        return videoPlayer
-          ? (videoPlayer.currentTime = Math.min(videoPlayer.currentTime + 0.4, videoPlayer.duration))
-          : undefined;
-      },
-    },
+  const handleLoadedMetadata = () => {
+    metadataSource = resolvedMediaUrl;
+    metadataReady = true;
+  };
+
+  const handleInitialPlayFocus = (event: Event) => {
+    if (focusedOnce) {
+      return;
+    }
+    (event.currentTarget as HTMLElement).focus();
+    focusedOnce = true;
+  };
+
+  const handleSpaceShortcut = () => {
+    if ($slideshowState !== SlideshowState.None) {
+      $slideshowState =
+        $slideshowState === SlideshowState.PlaySlideshow ? SlideshowState.PauseSlideshow : SlideshowState.PlaySlideshow;
+      return;
+    }
+    return videoPlayer?.paused ? videoPlayer.play() : videoPlayer?.pause();
+  };
+
+  const stepOrNudgeBackward = () => {
+    if (chapters.length > 0) {
+      return stepChapter('previous');
+    }
+    if (videoPlayer) {
+      videoPlayer.currentTime = Math.max(videoPlayer.currentTime - 0.4, 0);
+    }
+  };
+
+  const stepOrNudgeForward = () => {
+    if (chapters.length > 0) {
+      return stepChapter('next');
+    }
+    if (videoPlayer) {
+      videoPlayer.currentTime = Math.min(videoPlayer.currentTime + 0.4, videoPlayer.duration);
+    }
+  };
+
+  const videoShortcuts = $derived([
+    { shortcut: { key: ' ' }, onShortcut: handleSpaceShortcut },
+    { shortcut: { shift: true, key: 'ArrowLeft' }, onShortcut: stepOrNudgeBackward },
+    { shortcut: { shift: true, key: 'ArrowRight' }, onShortcut: stepOrNudgeForward },
     ...(canZoom
       ? [
           { shortcut: { key: 'z' }, onShortcut: toggleZoom, preventDefault: true },
@@ -1022,10 +1019,21 @@
           { shortcut: { key: '-' }, onShortcut: () => zoomBy(1 / 1.25), preventDefault: true },
         ]
       : []),
-  ]}
-/>
+  ]);
+</script>
 
-{#if showVideo}
+<svelte:body use:shortcuts={videoShortcuts} />
+
+{#snippet mediaTracks()}
+  {#if scrubTrackUrl}
+    <track kind="metadata" label="thumbnails" default src={scrubTrackUrl} use:showTrack />
+  {/if}
+  {#if chaptersTrackUrl}
+    <track kind="chapters" default src={chaptersTrackUrl} use:showTrack />
+  {/if}
+{/snippet}
+
+{#if playerMounted}
   <div
     transition:motionFade={{ duration: assetViewerFadeDuration }}
     class="flex h-full place-content-center place-items-center select-none"
@@ -1034,95 +1042,65 @@
       <div class="h-full place-content-center place-items-center">
         <VideoRemoteViewer
           poster={getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview, cacheKey })}
+          assetFileUrl={resolvedMediaUrl}
           {onVideoStarted}
           {onVideoEnded}
-          {assetFileUrl}
         />
       </div>
     {:else}
-      <!-- dir=ltr based on https://github.com/videojs/video.js/issues/949 -->
+      <!-- Force LTR on the player chrome so scrub direction stays consistent in RTL locales. -->
       <media-controller
         dir="ltr"
         lang={$lang}
         nohotkeys
         class="dark h-full max-w-full"
-        style:aspect-ratio={aspectRatio}
+        style:aspect-ratio={frameAspectRatio}
         defaultduration={asset.duration! / 1000}
-        onmediarenditionrequest={onRenditionRequest}
+        onmediarenditionrequest={handleRenditionChange}
         use:videoZoomAction={{ target: videoPlayer, enabled: canZoom }}
       >
         {#if useHls}
           <hls-video
             bind:this={videoPlayer}
             slot="media"
-            loop={$loopVideoPreference && loopVideo}
+            loop={shouldLoopMedia}
             autoplay={$autoPlayVideo}
             disablePictureInPicture
             playsinline
-            {...useSwipe(onSwipe)}
+            {...useSwipe(handleSwipeNavigation)}
             class="h-full object-contain"
-            oncanplay={(e: Event) => handleCanPlay(e.currentTarget as HTMLVideoElement)}
+            poster={posterImageUrl}
+            oncanplay={(event: Event) => handleMediaCanPlay(event.currentTarget as HTMLVideoElement)}
             onerror={handlePlaybackError}
-            onloadedmetadata={() => {
-              metadataSource = assetFileUrl;
-              hasLoadedMetadata = true;
-            }}
+            onloadedmetadata={handleLoadedMetadata}
             onended={onVideoEnded}
-            onseeking={onSeeking}
-            onplaying={(e: Event) => {
-              if (hasFocused) {
-                return;
-              }
-
-              (e.currentTarget as HTMLElement).focus();
-              hasFocused = true;
-            }}
+            onseeking={syncTimeOnSeek}
+            onplaying={handleInitialPlayFocus}
             onclose={onClose}
-            poster={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey })}
           >
-            {#if scrubTrackUrl}
-              <track kind="metadata" label="thumbnails" default src={scrubTrackUrl} use:showTrack />
-            {/if}
-            {#if chaptersTrackUrl}
-              <track kind="chapters" default src={chaptersTrackUrl} use:showTrack />
-            {/if}
+            {@render mediaTracks()}
           </hls-video>
         {:else}
           <video
             bind:this={videoPlayer}
             slot="media"
-            src={assetFileUrl}
-            loop={$loopVideoPreference && loopVideo}
+            src={resolvedMediaUrl}
+            loop={shouldLoopMedia}
             autoplay={$autoPlayVideo}
             disablePictureInPicture
             playsinline
-            {...useSwipe(onSwipe)}
+            {...useSwipe(handleSwipeNavigation)}
             class="h-full object-contain"
-            oncanplay={(e) => handleCanPlay(e.currentTarget)}
+            poster={posterImageUrl}
+            oncanplay={(event) => handleMediaCanPlay(event.currentTarget)}
             onerror={handlePlaybackError}
-            onloadedmetadata={() => {
-              metadataSource = assetFileUrl;
-              hasLoadedMetadata = true;
-            }}
+            onloadedmetadata={handleLoadedMetadata}
             onended={onVideoEnded}
-            onseeking={onSeeking}
-            onplaying={(e) => {
-              if (hasFocused) {
-                return;
-              }
-
-              e.currentTarget.focus();
-              hasFocused = true;
-            }}
+            onseeking={syncTimeOnSeek}
+            onplaying={handleInitialPlayFocus}
             onclose={onClose}
-            poster={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey })}
           >
-            {#if scrubTrackUrl}
-              <track kind="metadata" label="thumbnails" default src={scrubTrackUrl} use:showTrack />
-            {/if}
-            {#if chaptersTrackUrl}
-              <track kind="chapters" default src={chaptersTrackUrl} use:showTrack />
-            {/if}
+            {@render mediaTracks()}
           </video>
         {/if}
 
@@ -1161,16 +1139,14 @@
               }
             }}
           />
-          <!-- Prototype `VideoControls`: the thin scrubber above the Play and time row.
-               FL-650: a file played directly scrubs as you drag; a realtime stream seeks on release -->
-          <div class="seek" class:has-person={!!chosenPerson}>
+          <!-- FL-650: direct files scrub live; realtime HLS streams seek on pointer release. -->
+          <div class="seek" class:has-person={Boolean(chosenPerson)}>
             <frameleaf-time-range
               live={!useHls || undefined}
               use:onScrubApproach
               class="h-6 w-full rounded-lg px-2 outline-none"
             >
               {#if chapters.length > 0}
-                <!-- FL-1051: the chapter's title above the thumbnail, the time under it -->
                 <media-preview-chapter-display slot="preview"></media-preview-chapter-display>
                 <media-preview-thumbnail slot="preview"></media-preview-thumbnail>
                 <media-preview-time-display slot="preview"></media-preview-time-display>
@@ -1186,7 +1162,6 @@
             {/if}
           </div>
           {#if chapters.length > 0}
-            <!-- Phones: one more row, previous chapter, the chapter's name, next chapter. -->
             <div class="chapter-row">
               <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
               <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
@@ -1284,12 +1259,12 @@
               {$t('frameleaf_viewer_play_encoded')}
             </button>
           {:else}
-            <button type="button" class="playback-retry" onclick={() => retryCount++}>
+            <button type="button" class="playback-retry" onclick={() => retryAttempt++}>
               {$t('retry')}
             </button>
           {/if}
         </div>
-      {:else if isLoading}
+      {:else if loadingMedia}
         <div role="status" aria-label={$t('loading')} class="absolute flex place-content-center place-items-center">
           <LoadingSpinner />
         </div>
@@ -1299,7 +1274,6 @@
 {/if}
 
 <style>
-  /* MediaViewer.jsx / media-viewer.css: the prototype's viewer message bar. */
   .playback-error {
     position: absolute;
     bottom: 70px;
@@ -1343,34 +1317,33 @@
 
   media-controller {
     --media-control-background: none;
-    --media-control-hover-background: var(--immich-ui-light-100);
-    --media-focus-box-shadow: 0 0 0 2px var(--immich-ui-dark);
+    --media-control-hover-background: var(--fl-raised);
+    --media-focus-box-shadow: 0 0 0 2px var(--fl-text);
+    --media-primary-color: var(--fl-text);
     --media-font-family: var(--font-sans);
     --media-font-size: var(--text-base);
     --media-font-weight: var(--font-weight-medium);
+    --media-text-content-height: var(--text-base--line-height);
+    --media-settings-menu-background: var(--fl-panel);
     --media-menu-border-radius: var(--radius-xl);
     --media-menu-gap: var(--spacing);
-    --media-menu-item-hover-background: var(--immich-ui-light-200);
+    --media-menu-item-hover-background: var(--fl-border);
     --media-menu-item-icon-height: 1em;
     --media-menu-item-indicator-height: 1em;
-    --media-primary-color: var(--immich-ui-dark);
-    --media-time-range-buffered-color: var(--immich-ui-dark-400);
+    --media-time-range-buffered-color: var(--fl-muted);
     --media-time-range-hover-bottom: 0;
     --media-time-range-hover-height: 100%;
+    --media-range-padding: 0;
+    --media-range-track-height: 3.5px;
+    --media-range-track-border-radius: 2px;
     --media-range-thumb-box-shadow: none;
     --media-range-thumb-opacity: 0;
     --media-range-thumb-transition: opacity 0.15s ease;
-    --media-range-track-border-radius: 2px;
-    --media-range-track-height: 3.5px;
-    --media-range-padding: 0;
-    --media-settings-menu-background: var(--immich-ui-light-100);
-    --media-text-content-height: var(--text-base--line-height);
     --media-tooltip-arrow-display: none;
+    --media-tooltip-background-color: var(--fl-raised);
     --media-tooltip-border-radius: var(--radius-lg);
-    --media-tooltip-background-color: var(--immich-ui-light-200);
     --media-tooltip-distance: 8px;
     --media-tooltip-padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3.5);
-    /* FL-650: seek-bar preview, as in the approved prototype (VideoControls.jsx) */
     --media-preview-thumbnail-border: 1px solid rgb(255 255 255 / 0.5);
     --media-preview-thumbnail-border-radius: 8px;
     --media-preview-thumbnail-box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
@@ -1384,14 +1357,15 @@
     font-variant-numeric: var(--fl-numeric);
   }
 
-  /* FL-1051: the seek bar carries the chapter ticks and the chosen person's line under it. */
   .seek {
     position: relative;
     width: 100%;
   }
+
   .seek.has-person {
     margin-bottom: var(--fl-space-2);
   }
+
   media-preview-chapter-display {
     --media-preview-chapter-background: rgb(0 0 0 / 0.65);
     --media-preview-chapter-border-radius: 6px;
@@ -1403,16 +1377,20 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
   .chapter-inline {
     display: contents;
   }
+
   .chapter-row {
     display: none;
   }
+
   @media (max-width: 700px) {
     .chapter-inline {
       display: none;
     }
+
     .chapter-row {
       display: flex;
       align-items: center;
@@ -1422,7 +1400,6 @@
     }
   }
 
-  /* Touch: the playback buttons and the scrubber are 44px targets (apple-style.css control height). */
   @media (pointer: coarse) {
     media-control-bar {
       height: var(--fl-control-height);
@@ -1443,7 +1420,8 @@
   }
 
   frameleaf-time-range,
-  media-volume-range {
+  media-volume-range,
+  .volume-wrapper {
     --media-control-hover-background: none;
   }
 
@@ -1462,10 +1440,6 @@
     --media-volume-range-display: none;
   }
 
-  .volume-wrapper {
-    --media-control-hover-background: none;
-  }
-
   .video-editor-button {
     color: var(--media-primary-color);
     background: none;
@@ -1481,23 +1455,18 @@
   }
 
   media-volume-range:has(+ media-mute-button) {
-    padding: 0;
-    margin: 0;
     width: 0;
+    margin: 0;
+    padding: 0;
     overflow: hidden;
     transition: width 0.4s ease-out;
   }
 
-  /* Expand volume control in all relevant states */
   .volume-wrapper:hover > media-volume-range,
-  media-volume-range:has(+ media-mute-button:hover),
-  media-volume-range:has(+ media-mute-button:focus),
-  media-volume-range:has(+ media-mute-button:focus-within),
-  media-volume-range:hover,
-  media-volume-range:focus,
-  media-volume-range:focus-within {
-    padding: 0 calc(var(--spacing) * 2);
-    margin-inline-start: calc(var(--spacing) * 2);
+  media-volume-range:has(+ media-mute-button:is(:hover, :focus, :focus-within)),
+  media-volume-range:is(:hover, :focus, :focus-within) {
     width: 70px;
+    padding-inline: calc(var(--spacing) * 2);
+    margin-inline-start: calc(var(--spacing) * 2);
   }
 </style>

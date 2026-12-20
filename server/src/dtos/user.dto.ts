@@ -16,6 +16,41 @@ import { ACCOUNT_KINDS } from 'src/utils/account-kind.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { isoDatetimeToDate, sanitizeFilename, stringToBool, toEmail, toUsername } from 'src/validation.js';
 
+// ============================================================================
+// Reusable Field Builders
+// ============================================================================
+
+const pinCodeInputField = () =>
+  z.string().regex(pinCodeRegex).nullable().optional().describe('PIN code').meta({ example: '123456' });
+const storageLabelField = () => z.string().pipe(sanitizeFilename).nullish().describe('Storage label');
+const quotaSizeInputField = () => z.int().min(0).nullish().describe('Storage quota in bytes');
+
+const AccountKindRequestSchema = z
+  .enum(ACCOUNT_KINDS)
+  .describe(
+    'standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)',
+  );
+
+const guardianIdsField = z
+  .array(z.uuidv4())
+  .max(20)
+  .describe("A child account's guardians: adults (not child accounts) who receive the child's photos as partners");
+
+const accessEndsAtField = isoDatetimeToDate.describe(
+  'When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it',
+);
+
+const ServerRoleSchema = z
+  .enum(ServerRole)
+  .describe(
+    'Your role on this server. `owner` (the administrator whose Frameleaf account owns this server) and `admin` administer it; `user` has their own library, as does everyone Frameleaf Cloud invited to this server. What others share with you (items, albums, spaces) appears under Spaces.',
+  )
+  .meta({ id: 'ServerRole' });
+
+// ============================================================================
+// Self-Service User & Supporter Schemas
+// ============================================================================
+
 export const UserUpdateMeSchema = z
   .object({
     email: toEmail.optional().describe('User email'),
@@ -29,8 +64,6 @@ export const UserUpdateMeSchema = z
   })
   .meta({ id: 'UserUpdateMeDto' });
 
-export class UserUpdateMeDto extends createZodDto(UserUpdateMeSchema) {}
-
 export const UserResponseSchema = z
   .object({
     id: z.uuidv4().describe('User ID'),
@@ -38,18 +71,11 @@ export const UserResponseSchema = z
     email: toEmail.describe('User email'),
     profileImagePath: z.string().describe('Profile image path'),
     avatarColor: UserAvatarColorSchema,
-    // TODO: use `isoDatetimeToDate` when using `ZodSerializerDto` on the controllers.
     profileChangedAt: z.string().meta({ format: 'date-time' }).describe('Profile change date'),
   })
   .meta({ id: 'UserResponseDto' });
 
-export class UserResponseDto extends createZodDto(UserResponseSchema) {}
-
-/**
- * FL-156: a person's own Frameleaf supporter key (`FL-I…`), as it is shown again: its kind, the last
- * four symbols and when it was activated. The key itself is never returned. The schema keeps the
- * `UserLicense` id; the shape replaced the previous product key's (a protocol change for the apps).
- */
+/** Personal supporter key metadata exposed on user records (the full key is never returned). */
 export const UserSupporterSchema = z
   .object({
     kind: z.literal('individual').describe('Supporter key kind; personal keys are always individual'),
@@ -57,36 +83,8 @@ export const UserSupporterSchema = z
     activatedAt: isoDatetimeToDate.describe('Activation date'),
   })
   .meta({ id: 'UserLicense' });
+
 export const UserLicenseSchema = UserSupporterSchema;
-
-const emailToAvatarColor = (email: string): UserAvatarColor => {
-  const values = Object.values(UserAvatarColor);
-  let sum = 0;
-  for (const letter of email) {
-    sum += letter.codePointAt(0) ?? 0;
-  }
-  return values[sum % values.length];
-};
-
-export const mapUser = (entity: MaybeDehydrated<User | UserAdmin>): UserResponseDto => {
-  return {
-    id: entity.id,
-    email: entity.email,
-    name: entity.name,
-    profileImagePath: entity.profileImagePath,
-    avatarColor: entity.avatarColor ?? emailToAvatarColor(entity.email),
-    profileChangedAt: asDateTimeString(entity.profileChangedAt),
-  };
-};
-
-/**
- * FL-1743: people who share an album or a space are not sent each other's email address. The field stays, empty,
- * because the native apps require it. The avatar colour is still the one their address gives.
- */
-export const mapMember = (entity: Parameters<typeof mapUser>[0]): UserResponseDto => ({
-  ...mapUser(entity),
-  email: '',
-});
 
 const UserSearchSchema = z
   .object({
@@ -96,8 +94,30 @@ const UserSearchSchema = z
   })
   .meta({ id: 'UserSearchDto' });
 
-/** FL-1871: invite pickers find someone by an address typed in full without the browser holding everyone's. */
-export class UserSearchDto extends createZodDto(UserSearchSchema) {}
+const UserChildPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
+      .max(1000)
+      .describe(`The child's new password (min ${MIN_PASSWORD_LENGTH} characters)`),
+  })
+  .meta({ id: 'UserChildPasswordDto' });
+
+const UnseenCountResponseSchema = z
+  .object({
+    count: z
+      .int()
+      .min(0)
+      .describe(
+        'Photos, videos and comments other people added to your shared spaces since you last marked each one visited',
+      ),
+  })
+  .meta({ id: 'UnseenCountResponseDto' });
+
+// ============================================================================
+// Admin User Management & Audit Schemas
+// ============================================================================
 
 const UserAdminSearchSchema = z
   .object({
@@ -105,22 +125,6 @@ const UserAdminSearchSchema = z
     id: z.uuidv4().optional().describe('User ID filter'),
   })
   .meta({ id: 'UserAdminSearchDto' });
-
-export class UserAdminSearchDto extends createZodDto(UserAdminSearchSchema) {}
-
-/** FL-814: the account kinds an administrator can choose; responses send the kind as a plain string. */
-const AccountKindRequestSchema = z
-  .enum(ACCOUNT_KINDS)
-  .describe(
-    'standard, child (guardians receive their photos; no public links, Frameleaf Cloud sign-in or partners other than guardians) or guest (starts with uploads paused and no space; can have an end date)',
-  );
-const guardianIdsField = z
-  .array(z.uuidv4())
-  .max(20)
-  .describe("A child account's guardians: adults (not child accounts) who receive the child's photos as partners");
-const accessEndsAtField = isoDatetimeToDate.describe(
-  'When access ends: from then the account cannot sign in, and its library stays. Set a later date or null to extend it',
-);
 
 export const UserAdminCreateSchema = z
   .object({
@@ -136,9 +140,9 @@ export const UserAdminCreateSchema = z
     password: z.string().describe('User password'),
     name: z.string().describe('User name'),
     avatarColor: UserAvatarColorSchema.nullish(),
-    pinCode: z.string().regex(pinCodeRegex).nullable().optional().describe('PIN code').meta({ example: '123456' }),
-    storageLabel: z.string().pipe(sanitizeFilename).nullish().describe('Storage label'),
-    quotaSizeInBytes: z.int().min(0).nullish().describe('Storage quota in bytes'),
+    pinCode: pinCodeInputField(),
+    storageLabel: storageLabelField(),
+    quotaSizeInBytes: quotaSizeInputField(),
     shouldChangePassword: z.boolean().optional().describe('Require password change on next login'),
     notify: z.boolean().optional().describe('Send notification email'),
     passwordLink: z
@@ -152,13 +156,11 @@ export const UserAdminCreateSchema = z
     guardianIds: guardianIdsField.optional(),
     accessEndsAt: accessEndsAtField.nullable().optional(),
   })
-  .refine((dto) => !!dto.email || !!dto.username, {
+  .refine((dto) => Boolean(dto.email || dto.username), {
     message: 'Add an email address or a username',
     path: ['email'],
   })
   .meta({ id: 'UserAdminCreateDto' });
-
-export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
 
 const UserAdminUpdateSchema = z
   .object({
@@ -171,12 +173,12 @@ const UserAdminUpdateSchema = z
       .optional()
       .describe('Sign-in name, unique ignoring case and without @; null removes it from an account that has an email'),
     password: z.string().optional().describe('User password'),
-    pinCode: z.string().regex(pinCodeRegex).nullable().optional().describe('PIN code').meta({ example: '123456' }),
+    pinCode: pinCodeInputField(),
     name: z.string().optional().describe('User name'),
     avatarColor: UserAvatarColorSchema.nullish(),
-    storageLabel: z.string().pipe(sanitizeFilename).nullish().describe('Storage label'),
+    storageLabel: storageLabelField(),
     shouldChangePassword: z.boolean().optional().describe('Require password change on next login'),
-    quotaSizeInBytes: z.int().min(0).nullish().describe('Storage quota in bytes'),
+    quotaSizeInBytes: quotaSizeInputField(),
     isAdmin: z.boolean().optional().describe('Grant admin privileges'),
     uploadsPaused: z
       .boolean()
@@ -187,21 +189,6 @@ const UserAdminUpdateSchema = z
     accessEndsAt: accessEndsAtField.nullable().optional(),
   })
   .meta({ id: 'UserAdminUpdateDto' });
-
-export class UserAdminUpdateDto extends createZodDto(UserAdminUpdateSchema) {}
-
-/** FL-814: a guardian sets their child's password. */
-const UserChildPasswordSchema = z
-  .object({
-    password: z
-      .string()
-      .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
-      .max(1000)
-      .describe(`The child's new password (min ${MIN_PASSWORD_LENGTH} characters)`),
-  })
-  .meta({ id: 'UserChildPasswordDto' });
-
-export class UserChildPasswordDto extends createZodDto(UserChildPasswordSchema) {}
 
 const UserAdminDeleteSchema = z
   .object({
@@ -219,35 +206,16 @@ const UserAdminDeleteSchema = z
   })
   .meta({ id: 'UserAdminDeleteDto' });
 
-export class UserAdminDeleteDto extends createZodDto(UserAdminDeleteSchema) {}
-
-/**
- * FL-76: an administrator revoking one of an account's signed-in devices. `sessionId` alone is
- * not enough to scope the request to the account named in the URL, so the service checks the
- * session actually belongs to `id` before deleting it.
- */
 const UserAdminSessionParamSchema = z.object({
   id: z.uuidv4(),
   sessionId: z.uuidv4(),
 });
 
-export class UserAdminSessionParamDto extends createZodDto(UserAdminSessionParamSchema) {}
-
-/**
- * FL-76: one page of an account's administrator history, the account detail's Activity tab. Paged
- * newest first: `before` is the id of the last event already shown.
- */
 const UserAdminHistorySearchSchema = z.object({
   before: z.uuidv7().optional().describe('Only events older than this event, for paging'),
   take: z.coerce.number().int().min(1).max(200).optional().describe('Page size, 50 by default'),
 });
 
-export class UserAdminHistorySearchDto extends createZodDto(UserAdminHistorySearchSchema) {}
-
-/**
- * What an administrator did to an account or one of its libraries. Names and settings only: a
- * password or PIN change is recorded as having happened, never with its value.
- */
 const UserAdminHistoryEventResponseSchema = z
   .object({
     id: z.uuidv7().describe('Event ID'),
@@ -276,11 +244,6 @@ const UserAdminHistoryResponseSchema = z
   })
   .meta({ id: 'UserAdminHistoryResponseDto' });
 
-/**
- * FL-76 (CC-30): whether an account has a Locked PIN, for the administrator's Security tab
- * (`AccountsLibraries.jsx` 1403-1435). Its own admin-only endpoint, never part of a user DTO, and
- * never the PIN or its hash.
- */
 const UserAdminPinCodeStateResponseSchema = z
   .object({
     pinCode: z.boolean().describe('Whether the account has a PIN set'),
@@ -288,10 +251,6 @@ const UserAdminPinCodeStateResponseSchema = z
     passkeys: z.int().min(0).describe('FL-836: how many passkeys the account has'),
   })
   .meta({ id: 'UserAdminPinCodeStateResponseDto' });
-
-export class UserAdminPinCodeStateResponseDto extends createZodDto(UserAdminPinCodeStateResponseSchema) {}
-export class UserAdminHistoryEventResponseDto extends createZodDto(UserAdminHistoryEventResponseSchema) {}
-export class UserAdminHistoryResponseDto extends createZodDto(UserAdminHistoryResponseSchema) {}
 
 export const UserAdminResponseSchema = UserResponseSchema.extend({
   clusterGroupId: z
@@ -332,15 +291,6 @@ export const UserAdminResponseSchema = UserResponseSchema.extend({
     .meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
 }).meta({ id: 'UserAdminResponseDto' });
 
-export class UserAdminResponseDto extends createZodDto(UserAdminResponseSchema) {}
-
-const ServerRoleSchema = z
-  .enum(ServerRole)
-  .describe(
-    'Your role on this server. `owner` (the administrator whose Frameleaf account owns this server) and `admin` administer it; `user` has their own library, as does everyone Frameleaf Cloud invited to this server. What others share with you (items, albums, spaces) appears under Spaces.',
-  )
-  .meta({ id: 'ServerRole' });
-
 const UserMeResponseSchema = UserAdminResponseSchema.extend({
   serverRole: ServerRoleSchema.meta(new HistoryBuilder().added('v3').getExtensions()),
   canUpload: z
@@ -358,29 +308,73 @@ const UserMeResponseSchema = UserAdminResponseSchema.extend({
     .meta(new HistoryBuilder().added('v3').getExtensions()),
 }).meta({ id: 'UserMeResponseDto' });
 
+// ============================================================================
+// DTO Classes
+// ============================================================================
+
+export class UserUpdateMeDto extends createZodDto(UserUpdateMeSchema) {}
+export class UserResponseDto extends createZodDto(UserResponseSchema) {}
+export class UserSearchDto extends createZodDto(UserSearchSchema) {}
+export class UserAdminSearchDto extends createZodDto(UserAdminSearchSchema) {}
+export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
+export class UserAdminUpdateDto extends createZodDto(UserAdminUpdateSchema) {}
+export class UserChildPasswordDto extends createZodDto(UserChildPasswordSchema) {}
+export class UserAdminDeleteDto extends createZodDto(UserAdminDeleteSchema) {}
+export class UserAdminSessionParamDto extends createZodDto(UserAdminSessionParamSchema) {}
+export class UserAdminHistorySearchDto extends createZodDto(UserAdminHistorySearchSchema) {}
+export class UserAdminPinCodeStateResponseDto extends createZodDto(UserAdminPinCodeStateResponseSchema) {}
+export class UserAdminHistoryEventResponseDto extends createZodDto(UserAdminHistoryEventResponseSchema) {}
+export class UserAdminHistoryResponseDto extends createZodDto(UserAdminHistoryResponseSchema) {}
+export class UserAdminResponseDto extends createZodDto(UserAdminResponseSchema) {}
 export class UserMeResponseDto extends createZodDto(UserMeResponseSchema) {}
-
-const UnseenCountResponseSchema = z
-  .object({
-    count: z
-      .int()
-      .min(0)
-      .describe(
-        'Photos, videos and comments other people added to your shared spaces since you last marked each one visited',
-      ),
-  })
-  .meta({ id: 'UnseenCountResponseDto' });
-
 export class UnseenCountResponseDto extends createZodDto(UnseenCountResponseSchema) {}
 
-export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
-  const metadata = entity.metadata || [];
-  const stored = metadata.find(
+// ============================================================================
+// Mappers
+// ============================================================================
+
+const AVATAR_COLORS = Object.values(UserAvatarColor);
+
+function deriveAvatarColor(email: string): UserAvatarColor {
+  let codePointTotal = 0;
+  for (const char of email) {
+    codePointTotal += char.codePointAt(0) ?? 0;
+  }
+  return AVATAR_COLORS[codePointTotal % AVATAR_COLORS.length];
+}
+
+export const mapUser = (entity: MaybeDehydrated<User | UserAdmin>): UserResponseDto => ({
+  id: entity.id,
+  email: entity.email,
+  name: entity.name,
+  profileImagePath: entity.profileImagePath,
+  avatarColor: entity.avatarColor ?? deriveAvatarColor(entity.email),
+  profileChangedAt: asDateTimeString(entity.profileChangedAt),
+});
+
+/** Shared album/space members keep the email field as empty string while preserving email-derived avatar color. */
+export const mapMember = (entity: Parameters<typeof mapUser>[0]): UserResponseDto => ({
+  ...mapUser(entity),
+  email: '',
+});
+
+function extractSupporterLicense(metadata: UserAdmin['metadata']): UserAdminResponseDto['license'] {
+  const licenseEntry = (metadata ?? []).find(
     (item): item is UserMetadataItem<UserMetadataKey.License> => item.key === UserMetadataKey.License,
   )?.value;
-  // Only a Frameleaf supporter key counts; a stored value of the previous product key is ignored.
-  const license = stored && stored.kind === 'individual' && typeof stored.keyHint === 'string' ? stored : undefined;
 
+  if (!licenseEntry || licenseEntry.kind !== 'individual' || typeof licenseEntry.keyHint !== 'string') {
+    return null;
+  }
+
+  return {
+    kind: 'individual',
+    keyHint: licenseEntry.keyHint,
+    activatedAt: new Date(licenseEntry.activatedAt),
+  };
+}
+
+export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
   return {
     ...mapUser(entity),
     clusterGroupId: entity.clusterGroupId,
@@ -390,7 +384,6 @@ export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
     createdAt: entity.createdAt,
     deletedAt: entity.deletedAt,
     updatedAt: entity.updatedAt,
-    // TODO(v4): remove the mapping and make `oauthId` nullable
     oauthId: entity.oauthId ?? '',
     quotaSizeInBytes: entity.quotaSizeInBytes,
     quotaUsageInBytes: entity.quotaUsageInBytes,
@@ -399,11 +392,8 @@ export function mapUserAdmin(entity: UserAdmin): UserAdminResponseDto {
     accountKind: entity.accountKind ?? 'standard',
     accessEndsAt: entity.accessEndsAt ?? null,
     guardianIds: entity.guardianIds ?? [],
-    // FL-721: whether it is on, nothing else (spec §10)
     lockedEncryption: entity.lockedEncryption ?? false,
     status: entity.status,
-    license: license
-      ? { kind: 'individual', keyHint: license.keyHint, activatedAt: new Date(license.activatedAt) }
-      : null,
+    license: extractSupporterLicense(entity.metadata),
   };
 }

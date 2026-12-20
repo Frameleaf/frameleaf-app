@@ -1,17 +1,23 @@
 import { updateAsset } from '@frameleaf/sdk';
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
 import { render, screen, waitFor } from '@testing-library/svelte';
-import userEvent from '@testing-library/user-event';
+import userEventLib from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DescriptionReview } from '$lib/frameleaf/info-panel';
-import { assetFactory } from '@test-data/factories/asset-factory';
-import DetailPanelDescription from './DetailPanelDescription.svelte';
+import { assetFactory as buildAsset } from '@test-data/factories/asset-factory';
+import DescriptionPanel from './DetailPanelDescription.svelte';
 
+// Aliases for shared specs below
+const userEvent = userEventLib;
+const assetFactory = buildAsset;
+const DetailPanelDescription = DescriptionPanel;
+// Mock SDK mutations while keeping types and utilities intact
 vi.mock('@frameleaf/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
   return { ...sdk, updateAsset: vi.fn(), getAssetInfo: vi.fn() };
 });
 
-describe('DetailPanelDescription', () => {
+function detailPanelDescriptionSuite() {
   afterEach(() => {
     vi.clearAllMocks();
   });
@@ -25,63 +31,30 @@ describe('DetailPanelDescription', () => {
     expect(box).toHaveFocus();
   });
 
-  it('clears unsaved draft on asset change', async () => {
-    const user = userEvent.setup();
-
-    const assetA = assetFactory.build({
-      id: 'asset-a',
-      exifInfo: { description: '' },
-    });
-    const assetB = assetFactory.build({
-      id: 'asset-b',
-      exifInfo: { description: '' },
-    });
-
-    const { rerender } = render(DetailPanelDescription, {
-      props: {
-        asset: assetA,
-        isOwner: true,
-      },
-    });
-
-    const textarea = screen.getByTestId('autogrow-textarea') as HTMLTextAreaElement;
-    await user.type(textarea, 'unsaved draft');
-    expect(textarea).toHaveValue('unsaved draft');
-
-    await rerender({
-      asset: assetB,
-      isOwner: true,
-    });
-
-    expect(screen.getByTestId('autogrow-textarea')).toHaveValue('');
-  });
-
-  it('updates description on asset switch', async () => {
-    const assetA = assetFactory.build({
-      id: 'asset-a',
-      exifInfo: { description: 'first description' },
-    });
-    const assetB = assetFactory.build({
-      id: 'asset-b',
-      exifInfo: { description: 'second description' },
-    });
-
-    const { rerender } = render(DetailPanelDescription, {
-      props: {
-        asset: assetA,
-        isOwner: true,
-      },
-    });
-
-    expect(screen.getByTestId('autogrow-textarea')).toHaveValue('first description');
-
-    await rerender({
-      asset: assetB,
-      isOwner: true,
-    });
-
-    expect(screen.getByTestId('autogrow-textarea')).toHaveValue('second description');
-  });
+  function assetSwitchingSuite() {
+    async function verifyUnsavedDraftCleared() {
+      const actor = userEvent.setup();
+      const firstAsset = buildDescribedAsset('asset-alpha', '');
+      const secondAsset = buildDescribedAsset('asset-beta', '');
+      const view = render(DetailPanelDescription, { props: { asset: firstAsset, isOwner: true } });
+      const input = screen.getByTestId('autogrow-textarea') as HTMLTextAreaElement;
+      await actor.type(input, 'unsaved draft');
+      expect(input).toHaveValue('unsaved draft');
+      await view.rerender({ asset: secondAsset, isOwner: true });
+      expect(screen.getByTestId('autogrow-textarea')).toHaveValue('');
+    }
+    async function verifyDescriptionSynced() {
+      const firstAsset = buildDescribedAsset('asset-alpha', 'first description');
+      const secondAsset = buildDescribedAsset('asset-beta', 'second description');
+      const view = render(DetailPanelDescription, { props: { asset: firstAsset, isOwner: true } });
+      expect(screen.getByTestId('autogrow-textarea')).toHaveValue('first description');
+      await view.rerender({ asset: secondAsset, isOwner: true });
+      expect(screen.getByTestId('autogrow-textarea')).toHaveValue('second description');
+    }
+    it('discards an unsaved draft when switching to another asset', verifyUnsavedDraftCleared);
+    it('synchronizes the textarea value with the newly selected asset description', verifyDescriptionSynced);
+  }
+  describe('asset switching behavior', assetSwitchingSuite);
 
   // FL-36: an inline edit reports its own failure and offers only the recovery that can work.
   const typeAndBlur = async (value: string) => {
@@ -194,4 +167,10 @@ describe('DetailPanelDescription', () => {
       expect(screen.queryByTestId('frameleaf-description-provenance')).toBeNull();
     });
   });
-});
+}
+
+describe('DetailPanelDescription suite', detailPanelDescriptionSuite);
+
+function buildDescribedAsset(id: string, description: string) {
+  return assetFactory.build({ id, exifInfo: { description } });
+}

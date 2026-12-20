@@ -4,9 +4,11 @@ import { HistoryBuilder } from 'src/decorators.js';
 import { Permission } from 'src/enum.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
-const PermissionSchema = z.enum(Permission).describe('List of permissions').meta({ id: 'Permission' });
+// ============================================================================
+// Permission Partitions & Schemas
+// ============================================================================
 
-// Shipped native apps decode response enums strictly, so newer permissions are reported in their own field.
+/** Design workspace permissions separated in responses for strict enum compatibility. */
 export const DESIGN_PERMISSIONS = [
   Permission.AssetSourceRead,
   Permission.BookmarkCreate,
@@ -16,8 +18,8 @@ export const DESIGN_PERMISSIONS = [
   Permission.CaptureCreate,
   Permission.CaptureCatalogRead,
 ] as const;
-const designPermissions = new Set<Permission>(DESIGN_PERMISSIONS);
-// FL-1427: the same rule for Boards media downloads, in a field of their own.
+
+/** Boards media download permissions separated in responses for strict enum compatibility. */
 export const MEDIA_PERMISSIONS = [
   Permission.MediaImportRead,
   Permission.MediaImportCreate,
@@ -27,22 +29,33 @@ export const MEDIA_PERMISSIONS = [
   Permission.MediaSubscriptionRead,
   Permission.MediaSubscriptionWrite,
 ] as const;
-const mediaPermissions = new Set<Permission>(MEDIA_PERMISSIONS);
+
+const DESIGN_PERMISSION_SET = new Set<Permission>(DESIGN_PERMISSIONS);
+const MEDIA_PERMISSION_SET = new Set<Permission>(MEDIA_PERMISSIONS);
+
+const isCoreResponsePermission = (permission: Permission): boolean =>
+  !DESIGN_PERMISSION_SET.has(permission) && !MEDIA_PERMISSION_SET.has(permission);
+
+const PermissionSchema = z.enum(Permission).describe('List of permissions').meta({ id: 'Permission' });
+
 const ResponsePermissionSchema = z
-  .enum(
-    Object.values(Permission).filter(
-      (permission) => !designPermissions.has(permission) && !mediaPermissions.has(permission),
-    ),
-  )
+  .enum(Object.values(Permission).filter((permission) => isCoreResponsePermission(permission)))
   .describe('List of permissions')
   .meta({ id: 'ApiKeyResponsePermission' });
-const DesignPermissionSchema = z.enum(DESIGN_PERMISSIONS).describe('Design workspace permission').meta({
-  id: 'DesignPermission',
-});
 
-const MediaPermissionSchema = z.enum(MEDIA_PERMISSIONS).describe('Media download permission').meta({
-  id: 'MediaPermission',
-});
+const DesignPermissionSchema = z
+  .enum(DESIGN_PERMISSIONS)
+  .describe('Design workspace permission')
+  .meta({ id: 'DesignPermission' });
+
+const MediaPermissionSchema = z
+  .enum(MEDIA_PERMISSIONS)
+  .describe('Media download permission')
+  .meta({ id: 'MediaPermission' });
+
+// ============================================================================
+// Request & Response Schemas
+// ============================================================================
 
 const ApiKeyCreateSchema = z
   .object({
@@ -71,13 +84,11 @@ const ApiKeyResponseSchema = z
     mediaPermissions: z
       .array(MediaPermissionSchema)
       .describe('Media download permissions, listed apart from permissions so older clients can still read keys'),
-    // FL-367: recorded at most every few minutes, so it is a moment to the nearest few minutes
     lastUsedAt: z
       .string()
       .meta({ format: 'date-time' })
       .nullable()
       .describe('When the key was last used to reach the server; null when it never has been'),
-    // FL-655: a plain string (chrome or edge), so a later browser never breaks a strict decoder
     signedInFrom: z
       .string()
       .nullable()
@@ -95,19 +106,23 @@ const ApiKeyCreateResponseSchema = z
   })
   .meta({ id: 'ApiKeyCreateResponseDto' });
 
+// ============================================================================
+// DTO Classes & Helpers
+// ============================================================================
+
 export class ApiKeyCreateDto extends createZodDto(ApiKeyCreateSchema) {}
 export class ApiKeyUpdateDto extends createZodDto(ApiKeyUpdateSchema) {}
 export class ApiKeyResponseDto extends createZodDto(ApiKeyResponseSchema) {}
 export class ApiKeyCreateResponseDto extends createZodDto(ApiKeyCreateResponseSchema) {}
 
 export const splitApiKeyPermissions = (permissions: Permission[]) => ({
-  permissions: permissions.filter(
-    (permission) => !designPermissions.has(permission) && !mediaPermissions.has(permission),
+  permissions: permissions.filter((permission) =>
+    isCoreResponsePermission(permission),
   ) as ApiKeyResponseDto['permissions'],
   mediaPermissions: permissions.filter((permission) =>
-    mediaPermissions.has(permission),
+    MEDIA_PERMISSION_SET.has(permission),
   ) as ApiKeyResponseDto['mediaPermissions'],
   designPermissions: permissions.filter((permission) =>
-    designPermissions.has(permission),
+    DESIGN_PERMISSION_SET.has(permission),
   ) as ApiKeyResponseDto['designPermissions'],
 });

@@ -4,110 +4,118 @@ import { IntlMessageFormat, type FormatXMLElementFn, type PrimitiveType } from '
 
 export type InterpolationValues = Record<string, PrimitiveType | FormatXMLElementFn<unknown>>;
 
-type MessagePart = { message: string; tag?: string };
-type FormattingStep = (values: InterpolationValues) => MessagePart | MessagePart[];
+export interface FormattedMessagePart {
+  message: string;
+  tag?: string;
+}
 
-/** Literal text written back as ICU source: apostrophes doubled, syntax characters quoted. */
-const escapeLiteral = (value: string) => value.replaceAll("'", "''").replaceAll(/[{}<>]/g, (char) => `'${char}'`);
+type SegmentFormatter = (values: InterpolationValues) => FormattedMessagePart | FormattedMessagePart[];
+type TagRegistry = Record<string, FormatXMLElementFn<unknown>>;
+
+/** Re-encodes literal text as ICU source so apostrophes and syntax characters survive re-parsing. */
+const quoteIcuLiteral = (text: string): string =>
+  text.replaceAll("'", "''").replaceAll(/[{}<>]/g, (token) => `'${token}'`);
 
 /**
- * A plural or select option with its arguments and literal text kept as ICU source, so picking the
- * branch never puts caller-provided values into the string that is parsed again. Nested plurals and
- * selects are still chosen here, so their tags come out as parts too.
+ * Rewrites branch ASTs so caller-supplied interpolation placeholders remain unexpanded ICU tokens
+ * during branch selection, preventing untrusted values from injecting markup or ICU syntax.
  */
-const keepArguments = (elements: MessageFormatElement[]): MessageFormatElement[] =>
-  elements.map((element) => {
-    switch (element.type) {
+const deferBranchArguments = (nodes: MessageFormatElement[]): MessageFormatElement[] =>
+  nodes.map((node) => {
+    switch (node.type) {
       case TYPE.literal: {
-        return { ...element, value: escapeLiteral(element.value) };
+        return { ...node, value: quoteIcuLiteral(node.value) };
       }
       case TYPE.argument:
       case TYPE.number:
       case TYPE.date:
       case TYPE.time: {
-        return { type: TYPE.literal, value: printAST([element]) };
+        return { type: TYPE.literal, value: printAST([node]) };
       }
-      case TYPE.select:
-      case TYPE.plural: {
-        return {
-          ...element,
-          options: Object.fromEntries(
-            Object.entries(element.options).map(([key, option]) => [
-              key,
-              { ...option, value: keepArguments(option.value) },
-            ]),
-          ),
-        };
+      case TYPE.plural:
+      case TYPE.select: {
+        const nextOptions = Object.fromEntries(
+          Object.entries(node.options).map(([branchKey, branch]) => [
+            branchKey,
+            { ...branch, value: deferBranchArguments(branch.value) },
+          ]),
+        );
+        return { ...node, options: nextOptions };
       }
       case TYPE.tag: {
-        return { ...element, children: keepArguments(element.children) };
+        return { ...node, children: deferBranchArguments(node.children) };
       }
       default: {
-        return element;
+        return node;
       }
     }
   });
 
-/** Every tag inside a plural or select, at any depth, written back as markup for the second parse. */
-const collectTags = (elements: MessageFormatElement[], replacements: Record<string, FormatXMLElementFn<unknown>>) => {
-  for (const element of elements) {
-    if (element.type === TYPE.tag) {
-      const tag = element.value;
-      replacements[tag] = (...parts) => `<${tag}>${parts.join('')}</${tag}>`;
-      collectTags(element.children, replacements);
-    } else if (element.type === TYPE.plural || element.type === TYPE.select) {
-      for (const option of Object.values(element.options)) {
-        collectTags(option.value, replacements);
+/** Registers pass-through XML serializers for every tag nested inside a plural or select node. */
+const extractNestedTagSerializers = (nodes: MessageFormatElement[], registry: TagRegistry = {}): TagRegistry => {
+  for (const node of nodes) {
+    if (node.type === TYPE.tag) {
+      const tagName = node.value;
+      registry[tagName] = (...chunks) => `<${tagName}>${chunks.join('')}</${tagName}>`;
+      extractNestedTagSerializers(node.children, registry);
+    } else if (node.type === TYPE.plural || node.type === TYPE.select) {
+      for (const branch of Object.values(node.options)) {
+        extractNestedTagSerializers(branch.value, registry);
       }
     }
   }
-  return replacements;
+  return registry;
 };
 
-export const createMessageFormatter = (message: string, locale: string) => {
-  const compilePart = (element: MessageFormatElement) => {
-    const tag = element.type === TYPE.tag ? element.value : undefined;
-    const formatter = new IntlMessageFormat(
-      element.type === TYPE.tag ? element.children : [element],
-      locale,
-      undefined,
-      {
-        ignoreTag: true,
-      },
-    );
-    return (values: InterpolationValues): MessagePart => ({ tag, message: formatter.format(values) as string });
+/**
+ * Builds a lazily compiled ICU formatter that splits tagged messages into structured segments
+ * while keeping all caller-supplied interpolation values strictly plain text.
+ */
+export function createMessageFormatter(message: string, locale: string) {
+  const compileLeafSegment = (node: MessageFormatElement) => {
+    const tag = node.type === TYPE.tag ? node.value : undefined;
+    const astSlice = node.type === TYPE.tag ? node.children : [node];
+    const compiled = new IntlMessageFormat(astSlice, locale, undefined, { ignoreTag: true });
+
+    return (values: InterpolationValues): FormattedMessagePart => ({
+      tag,
+      message: compiled.format(values) as string,
+    });
   };
 
-  const compileStep = (element: MessageFormatElement): FormattingStep => {
-    if (element.type !== TYPE.plural && element.type !== TYPE.select) {
-      return compilePart(element);
+  const compileSegment = (node: MessageFormatElement): SegmentFormatter => {
+    if (node.type !== TYPE.plural && node.type !== TYPE.select) {
+      return compileLeafSegment(node);
     }
 
-    const replacements = collectTags([element], {});
-    const [selector] = keepArguments([element]);
-    const formatter = new IntlMessageFormat([selector], locale, undefined, { ignoreTag: true });
-    return (values) => {
-      const selected = formatter.format({ ...values, ...replacements }) as string;
-      const elements = new IntlMessageFormat(selected, locale, undefined, { ignoreTag: false }).getAst();
-      return elements.map((part) => compilePart(part)(values));
+    const tagSerializers = extractNestedTagSerializers([node]);
+    const [deferredNode] = deferBranchArguments([node]);
+    const branchSelector = new IntlMessageFormat([deferredNode], locale, undefined, { ignoreTag: true });
+
+    return (values: InterpolationValues): FormattedMessagePart[] => {
+      const selectedTemplate = branchSelector.format({ ...values, ...tagSerializers }) as string;
+      const selectedAst = new IntlMessageFormat(selectedTemplate, locale, undefined, { ignoreTag: false }).getAst();
+      return selectedAst.map((part) => compileLeafSegment(part)(values));
     };
   };
 
-  // Compile lazily so parse/format failures share the component's raw-message fallback.
-  let steps: FormattingStep[] | undefined;
-  return (values: InterpolationValues): MessagePart[] => {
-    steps ??= new IntlMessageFormat(message, locale, undefined, { ignoreTag: false })
+  // Defer AST parsing until invocation so syntax errors route through the caller's fallback path.
+  let compiledSegments: SegmentFormatter[] | undefined;
+
+  return (values: InterpolationValues): FormattedMessagePart[] => {
+    compiledSegments ??= new IntlMessageFormat(message, locale, undefined, { ignoreTag: false })
       .getAst()
-      .map((element) => compileStep(element));
-    const parts: MessagePart[] = [];
-    for (const format of steps) {
-      const result = format(values);
-      if (Array.isArray(result)) {
-        parts.push(...result);
+      .map((node) => compileSegment(node));
+
+    const output: FormattedMessagePart[] = [];
+    for (const formatSegment of compiledSegments) {
+      const formatted = formatSegment(values);
+      if (Array.isArray(formatted)) {
+        output.push(...formatted);
       } else {
-        parts.push(result);
+        output.push(formatted);
       }
     }
-    return parts;
+    return output;
   };
-};
+}

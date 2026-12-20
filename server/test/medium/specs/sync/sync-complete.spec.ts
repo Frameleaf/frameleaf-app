@@ -8,53 +8,49 @@ import { toAck } from 'src/utils/sync.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
-let defaultDatabase: Kysely<DB>;
-
-const setup = async (db?: Kysely<DB>) => {
-  const ctx = new SyncTestContext(db || defaultDatabase);
-  const { auth, user, session } = await ctx.newSyncAuthUser();
-  return { auth, user, session, ctx };
-};
+let sharedDb: Kysely<DB>;
 
 beforeAll(async () => {
-  defaultDatabase = await getKyselyDB();
+  sharedDb = await getKyselyDB();
 });
 
-describe(SyncEntityType.SyncCompleteV1, () => {
-  it('should work', async () => {
-    const { auth, ctx } = await setup();
+const createHarness = async (database: Kysely<DB> = sharedDb) => {
+  const context = new SyncTestContext(database);
+  const { auth, user, session } = await context.newSyncAuthUser();
 
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetsV2]);
-  });
-
-  it('should detect an old checkpoint and send back a reset', async () => {
-    const { auth, session, ctx } = await setup();
-    const updateId = v7({ msecs: DateTime.now().minus({ days: 60 }).toMillis() });
-
-    await ctx.get(SyncCheckpointRepository).upsertAll([
+  const recordCompletionCheckpoint = async (ageInDays: number) => {
+    const updateId = v7({ msecs: DateTime.now().minus({ days: ageInDays }).toMillis() });
+    await context.get(SyncCheckpointRepository).upsertAll([
       {
         type: SyncEntityType.SyncCompleteV1,
         sessionId: session.id,
         ack: toAck({ type: SyncEntityType.SyncCompleteV1, updateId }),
       },
     ]);
+  };
 
-    const response = await ctx.syncStream(auth, [SyncRequestType.AssetsV2]);
-    expect(response).toEqual([{ type: SyncEntityType.SyncResetV1, data: {}, ack: 'SyncResetV1|reset' }]);
+  return { context, auth, user, session, recordCompletionCheckpoint };
+};
+
+describe('sync completion checkpoint behavior (SyncCompleteV1)', () => {
+  it('completes cleanly when no checkpoint exists yet', async () => {
+    const { context, auth } = await createHarness();
+
+    await context.assertSyncIsComplete(auth, [SyncRequestType.AssetsV2]);
   });
 
-  it('should not send back a reset if the checkpoint is recent', async () => {
-    const { auth, session, ctx } = await setup();
-    const updateId = v7({ msecs: DateTime.now().minus({ days: 7 }).toMillis() });
+  it('emits a reset event when the stored completion checkpoint has expired', async () => {
+    const { context, auth, recordCompletionCheckpoint } = await createHarness();
+    await recordCompletionCheckpoint(60);
 
-    await ctx.get(SyncCheckpointRepository).upsertAll([
-      {
-        type: SyncEntityType.SyncCompleteV1,
-        sessionId: session.id,
-        ack: toAck({ type: SyncEntityType.SyncCompleteV1, updateId }),
-      },
-    ]);
+    const events = await context.syncStream(auth, [SyncRequestType.AssetsV2]);
+    expect(events).toEqual([{ type: SyncEntityType.SyncResetV1, data: {}, ack: 'SyncResetV1|reset' }]);
+  });
 
-    await ctx.assertSyncIsComplete(auth, [SyncRequestType.AssetsV2]);
+  it('completes normally when the stored completion checkpoint is still fresh', async () => {
+    const { context, auth, recordCompletionCheckpoint } = await createHarness();
+    await recordCompletionCheckpoint(7);
+
+    await context.assertSyncIsComplete(auth, [SyncRequestType.AssetsV2]);
   });
 });

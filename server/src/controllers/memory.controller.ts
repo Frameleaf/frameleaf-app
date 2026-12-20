@@ -38,7 +38,11 @@ import { UUIDParamDto } from 'src/validation.js';
 @ApiTags(ApiTag.Memories)
 @Controller('memories')
 export class MemoryController {
-  constructor(private service: MemoryService) {}
+  constructor(private readonly memoryService: MemoryService) {}
+
+  // ---------------------------------------------------------------------------
+  // Collection, Statistics & Occasions
+  // ---------------------------------------------------------------------------
 
   @Get()
   @Authenticated({ permission: Permission.MemoryRead })
@@ -48,8 +52,8 @@ export class MemoryController {
       'Retrieve a list of memories. Memories are sorted descending by creation date by default, although they can also be sorted in ascending order, or randomly.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  searchMemories(@Auth() auth: AuthDto, @Query() dto: MemorySearchDto): Promise<MemoryResponseDto[]> {
-    return this.service.search(auth, dto);
+  searchMemories(@Auth() auth: AuthDto, @Query() query: MemorySearchDto): Promise<MemoryResponseDto[]> {
+    return this.memoryService.search(auth, query);
   }
 
   @Post()
@@ -60,8 +64,8 @@ export class MemoryController {
       'Create a new memory by providing a name, description, and a list of asset IDs to include in the memory.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  createMemory(@Auth() auth: AuthDto, @Body() dto: MemoryCreateDto): Promise<MemoryResponseDto> {
-    return this.service.create(auth, dto);
+  createMemory(@Auth() auth: AuthDto, @Body() body: MemoryCreateDto): Promise<MemoryResponseDto> {
+    return this.memoryService.create(auth, body);
   }
 
   @Get('statistics')
@@ -71,8 +75,8 @@ export class MemoryController {
     description: 'Retrieve statistics about memories, such as total count and other relevant metrics.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  memoriesStatistics(@Auth() auth: AuthDto, @Query() dto: MemorySearchDto): Promise<MemoryStatisticsResponseDto> {
-    return this.service.statistics(auth, dto);
+  memoriesStatistics(@Auth() auth: AuthDto, @Query() query: MemorySearchDto): Promise<MemoryStatisticsResponseDto> {
+    return this.memoryService.statistics(auth, query);
   }
 
   @Get('occasions')
@@ -83,10 +87,12 @@ export class MemoryController {
     history: new HistoryBuilder().added('v3'),
   })
   getMemoryOccasions(@Auth() auth: AuthDto): Promise<MemoryOccasionsStatusDto> {
-    return this.service.getOccasionsStatus(auth);
+    return this.memoryService.getOccasionsStatus(auth);
   }
 
-  // "Show less" on memories (FL-62), declared before `:id` like the exports below.
+  // ---------------------------------------------------------------------------
+  // Show-Less Rules (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Get('show-less')
   @Authenticated({ permission: Permission.MemoryRead })
@@ -97,7 +103,7 @@ export class MemoryController {
     history: new HistoryBuilder().added('v3'),
   })
   getMemoryShowLess(@Auth() auth: AuthDto): Promise<MemoryShowLessResponseDto[]> {
-    return this.service.getShowLess(auth);
+    return this.memoryService.getShowLess(auth);
   }
 
   @Post('show-less')
@@ -109,8 +115,8 @@ export class MemoryController {
       "Add a show-less rule for one of the caller's own people or pets, a date written as 'MM-dd', or a memory type, and return every rule.",
     history: new HistoryBuilder().added('v3'),
   })
-  addMemoryShowLess(@Auth() auth: AuthDto, @Body() dto: MemoryShowLessDto): Promise<MemoryShowLessResponseDto[]> {
-    return this.service.addShowLess(auth, dto);
+  addMemoryShowLess(@Auth() auth: AuthDto, @Body() body: MemoryShowLessDto): Promise<MemoryShowLessResponseDto[]> {
+    return this.memoryService.addShowLess(auth, body);
   }
 
   @Delete('show-less')
@@ -122,16 +128,13 @@ export class MemoryController {
       "Remove one of the caller's show-less rules, so its memories are generated and shown again, and return every rule.",
     history: new HistoryBuilder().added('v3'),
   })
-  removeMemoryShowLess(@Auth() auth: AuthDto, @Body() dto: MemoryShowLessDto): Promise<MemoryShowLessResponseDto[]> {
-    return this.service.removeShowLess(auth, dto);
+  removeMemoryShowLess(@Auth() auth: AuthDto, @Body() body: MemoryShowLessDto): Promise<MemoryShowLessResponseDto[]> {
+    return this.memoryService.removeShowLess(auth, body);
   }
 
-  // Private highlight exports (FL-62).
-  //
-  // These are declared before `:id` so `/memories/exports` is never swallowed by the
-  // memory-by-id route. Every one of them is owner-scoped inside the service: an export is
-  // only ever readable, cancellable, deletable and downloadable by the user who asked for
-  // it, and there is no admin or shared-link path to somebody else's archive.
+  // ---------------------------------------------------------------------------
+  // Private Highlight Exports (declared ahead of `:id` routes)
+  // ---------------------------------------------------------------------------
 
   @Get('exports')
   @Authenticated({ permission: Permission.MemoryRead })
@@ -141,8 +144,8 @@ export class MemoryController {
       "Retrieve the caller's own private highlight exports, newest first, optionally limited to a single memory. This is the durable job state the Activity page reads.",
     history: new HistoryBuilder().added('v3'),
   })
-  getMemoryExports(@Auth() auth: AuthDto, @Query() dto: MemoryExportSearchDto): Promise<MemoryExportResponseDto[]> {
-    return this.service.getExports(auth, dto.memoryId);
+  getMemoryExports(@Auth() auth: AuthDto, @Query() query: MemoryExportSearchDto): Promise<MemoryExportResponseDto[]> {
+    return this.memoryService.getExports(auth, query.memoryId);
   }
 
   @Get('exports/:id')
@@ -152,8 +155,8 @@ export class MemoryController {
     description: "Retrieve the current state of one of the caller's own private highlight exports.",
     history: new HistoryBuilder().added('v3'),
   })
-  getMemoryExport(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<MemoryExportResponseDto> {
-    return this.service.getExport(auth, id);
+  getMemoryExport(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<MemoryExportResponseDto> {
+    return this.memoryService.getExport(auth, params.id);
   }
 
   @Post('exports/:id/cancel')
@@ -165,8 +168,8 @@ export class MemoryController {
       'Ask for a running export to stop. A queued export is cancelled immediately; a running one stops at its next asset. Cancelling a finished export returns its final state unchanged.',
     history: new HistoryBuilder().added('v3'),
   })
-  cancelMemoryExport(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<MemoryExportResponseDto> {
-    return this.service.cancelExport(auth, id);
+  cancelMemoryExport(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<MemoryExportResponseDto> {
+    return this.memoryService.cancelExport(auth, params.id);
   }
 
   @Delete('exports/:id')
@@ -177,8 +180,8 @@ export class MemoryController {
     description: 'Cancel the export if it is still running, then delete the run and its archive.',
     history: new HistoryBuilder().added('v3'),
   })
-  deleteMemoryExport(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.deleteExport(auth, id);
+  deleteMemoryExport(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.memoryService.deleteExport(auth, params.id);
   }
 
   @Post('exports/:id/library')
@@ -190,13 +193,12 @@ export class MemoryController {
       "Save a finished highlight video of one of the caller's own memories to their library. Until then it is kept with the memory, out of the library, and removed with it.",
     history: new HistoryBuilder().added('v3'),
   })
-  saveMemoryExportToLibrary(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<MemoryExportResponseDto> {
-    return this.service.saveExportToLibrary(auth, id);
+  saveMemoryExportToLibrary(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<MemoryExportResponseDto> {
+    return this.memoryService.saveExportToLibrary(auth, params.id);
   }
 
   @Get('exports/:id/download')
   @Authenticated({ permission: Permission.MemoryRead })
-  // FL-161: an archive of the memory's media
   @OriginalTransfer()
   @FileResponse()
   @Endpoint({
@@ -205,13 +207,16 @@ export class MemoryController {
       "Download the finished archive for one of the caller's own exports. The archive is not reachable by any other route and is deleted when it expires.",
     history: new HistoryBuilder().added('v3'),
   })
-  downloadMemoryExport(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<StreamableFile> {
-    return this.service.downloadExport(auth, id).then(asStreamableFile);
+  async downloadMemoryExport(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<StreamableFile> {
+    const file = await this.memoryService.downloadExport(auth, params.id);
+    return asStreamableFile(file);
   }
 
-  // `MemoryUpdate`, not `MemoryRead`: starting an export queues work and writes a file, so
-  // a read-only API key must not be able to do it. The service still checks `MemoryRead`
-  // on the memory itself and `AssetDownload` on its assets.
+  // ---------------------------------------------------------------------------
+  // Memory Item & Asset Operations
+  // ---------------------------------------------------------------------------
+
+  // Requires MemoryUpdate because launching an export enqueues work and writes an archive.
   @Post(':id/exports')
   @Authenticated({ permission: Permission.MemoryUpdate })
   @HttpCode(HttpStatus.CREATED)
@@ -223,10 +228,10 @@ export class MemoryController {
   })
   createMemoryExport(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: MemoryExportCreateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: MemoryExportCreateDto,
   ): Promise<MemoryExportResponseDto> {
-    return this.service.createExport(auth, id, dto);
+    return this.memoryService.createExport(auth, params.id, body);
   }
 
   @Get(':id')
@@ -236,8 +241,8 @@ export class MemoryController {
     description: 'Retrieve a specific memory by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getMemory(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<MemoryResponseDto> {
-    return this.service.get(auth, id);
+  getMemory(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<MemoryResponseDto> {
+    return this.memoryService.get(auth, params.id);
   }
 
   @Put(':id')
@@ -253,10 +258,10 @@ export class MemoryController {
   })
   updateMemory(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: MemoryUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: MemoryUpdateDto,
   ): Promise<MemoryResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.memoryService.update(auth, params.id, body);
   }
 
   @Patch(':id')
@@ -264,10 +269,10 @@ export class MemoryController {
   @Authenticated({ permission: Permission.MemoryUpdate })
   updateMemoryV3(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: MemoryUpdateDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: MemoryUpdateDto,
   ): Promise<MemoryResponseDto> {
-    return this.service.update(auth, id, dto);
+    return this.memoryService.update(auth, params.id, body);
   }
 
   @Delete(':id')
@@ -278,8 +283,8 @@ export class MemoryController {
     description: 'Delete a specific memory by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  deleteMemory(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.remove(auth, id);
+  deleteMemory(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
+    return this.memoryService.remove(auth, params.id);
   }
 
   @Put(':id/assets')
@@ -291,10 +296,10 @@ export class MemoryController {
   })
   addMemoryAssets(
     @Auth() auth: AuthDto,
-    @Param() { id }: UUIDParamDto,
-    @Body() dto: BulkIdsDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: BulkIdsDto,
   ): Promise<BulkIdResponseDto[]> {
-    return this.service.addAssets(auth, id, dto);
+    return this.memoryService.addAssets(auth, params.id, body);
   }
 
   @Delete(':id/assets')
@@ -307,9 +312,9 @@ export class MemoryController {
   })
   removeMemoryAssets(
     @Auth() auth: AuthDto,
-    @Body() dto: BulkIdsDto,
-    @Param() { id }: UUIDParamDto,
+    @Body() body: BulkIdsDto,
+    @Param() params: UUIDParamDto,
   ): Promise<BulkIdResponseDto[]> {
-    return this.service.removeAssets(auth, id, dto);
+    return this.memoryService.removeAssets(auth, params.id, body);
   }
 }

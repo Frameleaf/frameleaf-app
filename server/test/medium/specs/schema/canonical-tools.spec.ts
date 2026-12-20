@@ -15,7 +15,7 @@ describe('canonical SQL tools on PostgreSQL', () => {
   let url: string;
   const name = `canonical_tools_${randomUUID().replaceAll('-', '')}`;
   beforeAll(async () => {
-    const endpoint = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+    const endpoint = new URL(process.env.FRAMELEAF_TEST_POSTGRES_URL!);
     endpoint.pathname = '/postgres';
     admin = postgres(endpoint.href, { max: 1, onnotice: () => {} });
     await admin.unsafe(`CREATE DATABASE "${name}"`);

@@ -10,19 +10,36 @@ import {
 import { resolveFolderAlbumOptions } from 'src/utils/folder-albums.js';
 import { isoDatetimeToDate, stringToBool } from 'src/validation.js';
 
-/** FL-78: the library form's limits. A folder or pattern longer than this is not a real one. */
+// ============================================================================
+// Constants, Interfaces & Reusable Schema Builders
+// ============================================================================
+
 export const LIBRARY_NAME_MAX_LENGTH = 160;
 export const LIBRARY_PATH_MAX_LENGTH = 1024;
-/** FL-838: a folder estimate lists at most this many folders; the preview folds long before. */
 export const FOLDER_ESTIMATE_FOLDERS = 2000;
 
-const stringArrayMax128 = z
+export interface CrawlOptionsDto {
+  pathsToCrawl: string[];
+  includeHidden?: boolean;
+  exclusionPatterns?: string[];
+}
+
+export interface WalkOptionsDto extends CrawlOptionsDto {
+  take: number;
+}
+
+const nonNegativeIntField = () => z.int().min(0);
+
+const uniquePathListSchema = z
   .array(z.string().max(LIBRARY_PATH_MAX_LENGTH))
   .max(128)
-  .refine((arr) => arr.every((s) => s.trim() !== ''), 'Array items must not be empty')
-  .refine((arr) => new Set(arr).size === arr.length, 'Array must have unique items');
+  .refine((items) => items.every((item) => item.trim() !== ''), 'Array items must not be empty')
+  .refine((items) => new Set(items).size === items.length, 'Array must have unique items');
 
-/** FL-1837: which folders of a library become albums. */
+// ============================================================================
+// Folder Album & Library Configuration Schemas
+// ============================================================================
+
 const FolderAlbumOptionsSchema = z
   .object({
     shape: z
@@ -33,7 +50,7 @@ const FolderAlbumOptionsSchema = z
     collectionsAbove: z.boolean().describe('With shape level above 1: the folders above the albums become collections'),
     subfolders: z
       .record(z.string().min(1).max(255), z.enum(['join', 'own', 'skip']).meta({ id: 'FolderAlbumSubfolderRule' }))
-      .refine((value) => Object.keys(value).length <= 200, 'At most 200 folder names')
+      .refine((rules) => Object.keys(rules).length <= 200, 'At most 200 folder names')
       .describe(
         "Per name of a folder directly inside an album's folder, matched without regard to case: its photos join the album, get an album inside it, or none. A name left out joins (Export and Edits get an album inside)",
       ),
@@ -50,8 +67,8 @@ const CreateLibrarySchema = z
     ownerId: z.uuidv4().describe('Owner user ID. Fixed once the library exists.'),
     readOnly: z.boolean().optional().describe('Keep source originals and sidecars read-only. Fixed once created.'),
     name: z.string().min(1).max(LIBRARY_NAME_MAX_LENGTH).optional().describe('Library name'),
-    importPaths: stringArrayMax128.optional().describe('Import paths (max 128)'),
-    exclusionPatterns: stringArrayMax128.optional().describe('Exclusion patterns (max 128)'),
+    importPaths: uniquePathListSchema.optional().describe('Import paths (max 128)'),
+    exclusionPatterns: uniquePathListSchema.optional().describe('Exclusion patterns (max 128)'),
     folderAlbums: z
       .boolean()
       .optional()
@@ -66,8 +83,8 @@ const CreateLibrarySchema = z
 const UpdateLibrarySchema = z
   .object({
     name: z.string().min(1).max(LIBRARY_NAME_MAX_LENGTH).optional().describe('Library name'),
-    importPaths: stringArrayMax128.optional().describe('Import paths (max 128)'),
-    exclusionPatterns: stringArrayMax128.optional().describe('Exclusion patterns (max 128)'),
+    importPaths: uniquePathListSchema.optional().describe('Import paths (max 128)'),
+    exclusionPatterns: uniquePathListSchema.optional().describe('Exclusion patterns (max 128)'),
     folderAlbums: z
       .boolean()
       .optional()
@@ -92,20 +109,10 @@ const UpdateLibrarySchema = z
   })
   .meta({ id: 'UpdateLibraryDto' });
 
-export interface CrawlOptionsDto {
-  pathsToCrawl: string[];
-  includeHidden?: boolean;
-  exclusionPatterns?: string[];
-}
-
-export interface WalkOptionsDto extends CrawlOptionsDto {
-  take: number;
-}
-
 const ValidateLibrarySchema = z
   .object({
-    importPaths: stringArrayMax128.optional().describe('Import paths to validate (max 128)'),
-    exclusionPatterns: stringArrayMax128.optional().describe('Exclusion patterns (max 128)'),
+    importPaths: uniquePathListSchema.optional().describe('Import paths to validate (max 128)'),
+    exclusionPatterns: uniquePathListSchema.optional().describe('Exclusion patterns (max 128)'),
   })
   .meta({ id: 'ValidateLibraryDto' });
 
@@ -133,6 +140,10 @@ const LibrarySearchSchema = z
   })
   .meta({ id: 'LibrarySearchDto' });
 
+// ============================================================================
+// Scan Status, Library Response, Statistics & Removal Schemas
+// ============================================================================
+
 const LibraryScanPhaseSchema = z
   .enum(['crawl', 'check', 'done'])
   .describe('Scan phase')
@@ -143,23 +154,19 @@ const LibraryScanStopReasonSchema = z
   .describe('Why the server stopped a scan on its own')
   .meta({ id: 'LibraryScanStopReason' });
 
-/**
- * The library's latest scan (FL-78): the durable job's own state, never a guess. Counts are
- * items, never names or paths of items.
- */
 const LibraryScanResponseSchema = z
   .object({
     operationId: z.uuidv4().describe('The scan job, a media operation of kind library_scan'),
     status: MediaOperationStatusSchema,
     phase: LibraryScanPhaseSchema,
     progress: z.number().min(0).max(100).meta({ format: 'double' }).describe('Progress, 0 to 100'),
-    processedUnits: z.int().min(0).describe('Files and items handled so far'),
-    totalUnits: z.int().min(0).describe('Files and items known so far; grows while the folders are read'),
-    added: z.int().min(0).describe('New items indexed'),
-    checked: z.int().min(0).describe('Indexed items checked against their folder'),
-    updated: z.int().min(0).describe('Items whose file changed and are read again'),
-    offlined: z.int().min(0).describe('Items whose file is missing, marked offline'),
-    onlined: z.int().min(0).describe('Offline items whose file is back'),
+    processedUnits: nonNegativeIntField().describe('Files and items handled so far'),
+    totalUnits: nonNegativeIntField().describe('Files and items known so far; grows while the folders are read'),
+    added: nonNegativeIntField().describe('New items indexed'),
+    checked: nonNegativeIntField().describe('Indexed items checked against their folder'),
+    updated: nonNegativeIntField().describe('Items whose file changed and are read again'),
+    offlined: nonNegativeIntField().describe('Items whose file is missing, marked offline'),
+    onlined: nonNegativeIntField().describe('Offline items whose file is back'),
     pauseRequested: z.boolean().describe('A pause was asked for and the scan has not reached it yet'),
     retrying: z.boolean().describe('The scan failed once and waits for its automatic retry'),
     stopReason: LibraryScanStopReasonSchema.nullable(),
@@ -216,10 +223,6 @@ const ManagedUploadsStatsResponseSchema = z
   })
   .meta({ id: 'ManagedUploadsStatsResponseDto' });
 
-/**
- * The first stage of removing a library (FL-78): what goes and what stays, and a token that the
- * second stage must present so a removal is only ever confirmed against what was reviewed.
- */
 const LibraryRemovalReviewSchema = z
   .object({
     libraryId: z.uuidv4().describe('Library ID'),
@@ -250,12 +253,91 @@ const FolderAlbumSuggestionSchema = z
   .object({
     libraryId: z.uuidv4().describe('Library ID'),
     name: z.string().describe('Library name'),
-    albums: z.int().min(0).describe('Albums and collections made from its folders so far'),
-    empty: z.int().min(0).describe('How many of those albums show nothing'),
-    suggestedAlbums: z.int().min(0).describe('How many one album for each event folder would keep'),
+    albums: nonNegativeIntField().describe('Albums and collections made from its folders so far'),
+    empty: nonNegativeIntField().describe('How many of those albums show nothing'),
+    suggestedAlbums: nonNegativeIntField().describe('How many one album for each event folder would keep'),
     options: FolderAlbumOptionsSchema.describe('The library rules now, for Undo'),
   })
   .meta({ id: 'FolderAlbumSuggestionDto' });
+
+// ============================================================================
+// Server Folder Browsing & Estimation Schemas
+// ============================================================================
+
+const LibraryFolderBrowseSchema = z
+  .object({
+    path: z.string().max(4096).optional().describe('An absolute folder; defaults to the top of the disk'),
+  })
+  .meta({ id: 'LibraryFolderBrowseDto' });
+
+const LibraryFolderEntrySchema = z
+  .object({
+    name: z.string(),
+    path: z.string(),
+  })
+  .meta({ id: 'LibraryFolderEntryDto' });
+
+const LibraryFolderBrowseResponseSchema = z
+  .object({
+    path: z.string().describe('The folder that was listed'),
+    parent: z.string().nullable().describe('The folder above it; null at the top'),
+    folders: z
+      .array(LibraryFolderEntrySchema)
+      .describe('Its folders, sorted by name; hidden, system and NAS folders are left out'),
+    truncated: z.boolean().describe('Whether there were more folders than listed'),
+    readable: z.boolean().describe('Whether the folder could be read'),
+    nothingConnected: z
+      .boolean()
+      .describe('Whether nothing is connected here: the folder holds nothing at all and is on the server’s own disk'),
+    defaultExclusionPatterns: z
+      .array(z.string())
+      .describe('What a new folder skips by default: NAS thumbnails, recycle bins, snapshots and the like'),
+  })
+  .meta({ id: 'LibraryFolderBrowseResponseDto' });
+
+const LibraryFolderEstimateSchema = z
+  .object({
+    path: z.string().min(1).max(4096).describe('An absolute folder'),
+    exclusionPatterns: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .transform((value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]))
+      .describe('What the folder would skip'),
+  })
+  .meta({ id: 'LibraryFolderEstimateDto' });
+
+const LibraryFolderEstimateFolderSchema = z
+  .object({
+    path: z.string().describe('A folder holding photos or videos, without a trailing slash'),
+    count: nonNegativeIntField().describe('Photos and videos directly in it'),
+    skipped: nonNegativeIntField().describe(
+      'Photos and videos directly in it that the exclusion patterns skip (FL-1837); count may then be 0',
+    ),
+  })
+  .meta({ id: 'LibraryFolderEstimateFolderDto' });
+
+const LibraryFolderEstimateResponseSchema = z
+  .object({
+    readable: z.boolean().describe('Whether the folder could be read'),
+    found: z
+      .boolean()
+      .describe('False when this server cannot see the folder at all, rather than being refused access'),
+    count: nonNegativeIntField().describe('Photos and videos found'),
+    bytes: nonNegativeIntField().describe('Their combined size, in bytes'),
+    complete: z
+      .boolean()
+      .describe('False when the count stopped early (a very large or slow folder), so it is a lower bound'),
+    folders: z
+      .array(LibraryFolderEstimateFolderSchema)
+      .describe(
+        `The folders holding photos or videos, for the folder albums preview (FL-838); at most ${FOLDER_ESTIMATE_FOLDERS}`,
+      ),
+  })
+  .meta({ id: 'LibraryFolderEstimateResponseDto' });
+
+// ============================================================================
+// DTO Classes & Mappers
+// ============================================================================
 
 export class FolderAlbumOptionsDto extends createZodDto(FolderAlbumOptionsSchema) {}
 export class FolderAlbumSuggestionDto extends createZodDto(FolderAlbumSuggestionSchema) {}
@@ -271,9 +353,12 @@ export class LibraryScanResponseDto extends createZodDto(LibraryScanResponseSche
 export class ManagedUploadsStatsResponseDto extends createZodDto(ManagedUploadsStatsResponseSchema) {}
 export class LibraryRemovalReviewDto extends createZodDto(LibraryRemovalReviewSchema) {}
 export class LibraryRemovalDto extends createZodDto(LibraryRemovalSchema) {}
+export class LibraryFolderEstimateDto extends createZodDto(LibraryFolderEstimateSchema) {}
+export class LibraryFolderEstimateResponseDto extends createZodDto(LibraryFolderEstimateResponseSchema) {}
+export class LibraryFolderBrowseDto extends createZodDto(LibraryFolderBrowseSchema) {}
+export class LibraryFolderBrowseResponseDto extends createZodDto(LibraryFolderBrowseResponseSchema) {}
 
 export function mapLibrary(entity: Library, scan: LibraryScanResponseDto | null = null): LibraryResponseDto {
-  const assetCount = entity.assetCount ?? entity.assets?.length ?? 0;
   return {
     id: entity.id,
     ownerId: entity.ownerId,
@@ -285,84 +370,10 @@ export function mapLibrary(entity: Library, scan: LibraryScanResponseDto | null 
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
     refreshedAt: entity.refreshedAt,
-    assetCount,
+    assetCount: entity.assetCount ?? entity.assets?.length ?? 0,
     importPaths: entity.importPaths,
     exclusionPatterns: entity.exclusionPatterns,
     deletedAt: entity.deletedAt ?? null,
     scan,
   };
 }
-
-/** FL-365: browse the folders this server can see, to choose one to add. */
-const LibraryFolderBrowseSchema = z
-  .object({
-    path: z.string().max(4096).optional().describe('An absolute folder; defaults to the top of the disk'),
-  })
-  .meta({ id: 'LibraryFolderBrowseDto' });
-
-const LibraryFolderBrowseResponseSchema = z
-  .object({
-    path: z.string().describe('The folder that was listed'),
-    parent: z.string().nullable().describe('The folder above it; null at the top'),
-    folders: z
-      .array(z.object({ name: z.string(), path: z.string() }).meta({ id: 'LibraryFolderEntryDto' }))
-      .describe('Its folders, sorted by name; hidden, system and NAS folders are left out'),
-    truncated: z.boolean().describe('Whether there were more folders than listed'),
-    readable: z.boolean().describe('Whether the folder could be read'),
-    nothingConnected: z
-      .boolean()
-      .describe('Whether nothing is connected here: the folder holds nothing at all and is on the server’s own disk'),
-    defaultExclusionPatterns: z
-      .array(z.string())
-      .describe('What a new folder skips by default: NAS thumbnails, recycle bins, snapshots and the like'),
-  })
-  .meta({ id: 'LibraryFolderBrowseResponseDto' });
-
-/** FL-539: "About N photos and videos, X GB" for a folder chosen on Add a folder. */
-const LibraryFolderEstimateSchema = z
-  .object({
-    path: z.string().min(1).max(4096).describe('An absolute folder'),
-    exclusionPatterns: z
-      .union([z.string(), z.array(z.string())])
-      .optional()
-      .transform((value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]))
-      .describe('What the folder would skip'),
-  })
-  .meta({ id: 'LibraryFolderEstimateDto' });
-
-const LibraryFolderEstimateResponseSchema = z
-  .object({
-    readable: z.boolean().describe('Whether the folder could be read'),
-    found: z
-      .boolean()
-      .describe('False when this server cannot see the folder at all, rather than being refused access'),
-    count: z.int().min(0).describe('Photos and videos found'),
-    bytes: z.int().min(0).describe('Their combined size, in bytes'),
-    complete: z
-      .boolean()
-      .describe('False when the count stopped early (a very large or slow folder), so it is a lower bound'),
-    folders: z
-      .array(
-        z
-          .object({
-            path: z.string().describe('A folder holding photos or videos, without a trailing slash'),
-            count: z.int().min(0).describe('Photos and videos directly in it'),
-            skipped: z
-              .int()
-              .min(0)
-              .describe(
-                'Photos and videos directly in it that the exclusion patterns skip (FL-1837); count may then be 0',
-              ),
-          })
-          .meta({ id: 'LibraryFolderEstimateFolderDto' }),
-      )
-      .describe(
-        `The folders holding photos or videos, for the folder albums preview (FL-838); at most ${FOLDER_ESTIMATE_FOLDERS}`,
-      ),
-  })
-  .meta({ id: 'LibraryFolderEstimateResponseDto' });
-
-export class LibraryFolderEstimateDto extends createZodDto(LibraryFolderEstimateSchema) {}
-export class LibraryFolderEstimateResponseDto extends createZodDto(LibraryFolderEstimateResponseSchema) {}
-export class LibraryFolderBrowseDto extends createZodDto(LibraryFolderBrowseSchema) {}
-export class LibraryFolderBrowseResponseDto extends createZodDto(LibraryFolderBrowseResponseSchema) {}

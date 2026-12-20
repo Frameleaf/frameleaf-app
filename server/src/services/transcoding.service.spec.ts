@@ -1,713 +1,643 @@
-import { vi } from 'vitest';
-import {
-  HLS_BACKPRESSURE_PAUSE_SEGMENTS,
-  HLS_BACKPRESSURE_RESUME_SEGMENTS,
-  HLS_CLEANUP_INTERVAL_MS,
-  HLS_INACTIVITY_TIMEOUT_MS,
-  HLS_LEASE_DURATION_MS,
-  HLS_RESTART_LOOKAHEAD_SEGMENTS,
-} from 'src/constants.js';
+import * as hlsConstants from 'src/constants.js';
 import { TranscodingService } from 'src/services/transcoding.service.js';
-import { VIDEO_STREAM_SESSION_PK_CONSTRAINT } from 'src/utils/database.js';
+import * as dbUtilsMod from 'src/utils/database.js';
 import { eiffelTower, train, waterfall } from 'test/fixtures/media.stub.js';
 import { ServiceMocks, mockSpawn, newTestService } from 'test/utils.js';
 
-describe(TranscodingService.name, () => {
-  let sut: TranscodingService;
-  let mocks: ServiceMocks;
+const { VIDEO_STREAM_SESSION_PK_CONSTRAINT } = dbUtilsMod;
 
-  const sessionId = 'session-1';
-  const assetId = 'asset-1';
-  const ownerId = 'user-1';
+const { HLS_BACKPRESSURE_PAUSE_SEGMENTS, HLS_BACKPRESSURE_RESUME_SEGMENTS, HLS_CLEANUP_INTERVAL_MS } = hlsConstants;
+const { HLS_INACTIVITY_TIMEOUT_MS, HLS_LEASE_DURATION_MS, HLS_RESTART_LOOKAHEAD_SEGMENTS } = hlsConstants;
 
-  const completeSegment = (index: number) => {
-    const listener = vi.mocked(mocks.storage.watchDir).mock.lastCall?.[1];
-    expect(listener).toBeDefined();
-    listener!('rename', `seg_${index}.m4s`);
-  };
+const withFakeClock = async (fn: () => Promise<void>) => {
+  vi.useFakeTimers();
+  try {
+    await fn();
+  } finally {
+    vi.useRealTimers();
+  }
+};
 
-  const completeSegmentsThrough = (start: number, end: number) => {
-    for (let i = start; i <= end; i++) {
-      completeSegment(i);
-    }
-  };
+const spawnPair = () => [mockSpawn(0, '', ''), mockSpawn(0, '', '')] as const;
 
-  beforeEach(() => {
-    ({ sut, mocks } = newTestService(TranscodingService));
-    mocks.systemMetadata.get.mockResolvedValue({ ffmpeg: { realtime: { enabled: true } } });
-    mocks.videoStream.getForTranscoding.mockResolvedValue(eiffelTower);
-  });
+const buildExpectedCommand = (variant: number, videoCodec: string, encoderFlags: string[], vfScale?: string) => [
+  '-nostdin',
+  '-nostats',
+  '-i',
+  'eiffel-tower.mp4',
+  '-c:v',
+  videoCodec,
+  '-c:a',
+  'aac',
+  '-map',
+  '0:0',
+  '-map_metadata',
+  '-1',
+  '-map',
+  '0:1',
+  '-ac',
+  '2',
+  '-g',
+  '50',
+  '-keyint_min',
+  '50',
+  ...encoderFlags,
+  '-copyts',
+  '-r',
+  '50130000/2012606',
+  '-avoid_negative_ts',
+  'disabled',
+  '-f',
+  'hls',
+  '-hls_time',
+  '2',
+  '-hls_list_size',
+  '0',
+  '-hls_segment_type',
+  'fmp4',
+  '-hls_fmp4_init_filename',
+  'init.mp4',
+  '-hls_segment_options',
+  'movflags=+frag_discont',
+  '-hls_flags',
+  'temp_file',
+  '-hls_segment_filename',
+  `/data/encoded-video/user-1/se/ss/session-1/${variant}/seg_%d.m4s`,
+  '-start_number',
+  '0',
+  ...(vfScale ? ['-vf', vfScale] : []),
+  `/data/encoded-video/user-1/se/ss/session-1/${variant}/playlist.m3u8`,
+];
 
-  describe('onSessionRequest', () => {
-    it('creates the session row and emits HlsSessionResult on success', async () => {
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
+describe('TranscodingService', suiteBlock_1);
+function suiteBlock_1() {
+  let service: TranscodingService;
+  let deps: ServiceMocks;
 
-      expect(mocks.videoStream.createSession).toHaveBeenCalledWith({
-        id: sessionId,
-        assetId,
-        expiresAt: expect.any(Date),
+  const sid = 'session-1';
+  const aid = 'asset-1';
+  const uid = 'user-1';
+  const baseSession = { sessionId: sid, assetId: aid, ownerId: uid };
+
+  function emitSegmentFile(segIndex: number) {
+    const watcher = vi.mocked(deps.storage.watchDir).mock.lastCall?.[1];
+    expect(watcher).toBeDefined();
+    watcher!('rename', `seg_${segIndex}.m4s`);
+  }
+  function emitSegmentRange(from: number, to: number) {
+    for (let idx = from; idx <= to; idx += 1) emitSegmentFile(idx);
+  }
+  function initHarness() {
+    const harness = newTestService(TranscodingService);
+    service = harness.sut;
+    deps = harness.mocks;
+    deps.systemMetadata.get.mockResolvedValue({ ffmpeg: { realtime: { enabled: true } } });
+    deps.videoStream.getForTranscoding.mockResolvedValue(eiffelTower);
+  }
+  beforeEach(initHarness);
+  describe('session creation', suiteBlock_2);
+  function suiteBlock_2() {
+    const createCases: Array<[string, () => Promise<void>]> = [
+      [
+        'persists the session row and broadcasts HlsSessionResult',
+        async () => {
+          await service.onSessionRequest(baseSession);
+          const expectedRow = { assetId: aid, expiresAt: expect.any(Date), id: sid };
+          expect(deps.videoStream.createSession).toHaveBeenCalledWith(expectedRow);
+          expect(deps.websocket.serverSend).toHaveBeenCalledWith('HlsSessionResult', { sessionId: sid });
+        },
+      ],
+      [
+        'ignores duplicate primary-key conflicts during replay',
+        async () => {
+          deps.videoStream.createSession.mockRejectedValue({ constraint_name: VIDEO_STREAM_SESSION_PK_CONSTRAINT });
+          await service.onSessionRequest(baseSession);
+          expect(deps.websocket.serverSend).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'broadcasts an error result on unexpected database errors',
+        async () => {
+          deps.videoStream.createSession.mockRejectedValue(new Error('database is down'));
+          await service.onSessionRequest(baseSession);
+          const expectedFailure = { error: 'Failed to create HLS session', sessionId: sid };
+          expect(deps.websocket.serverSend).toHaveBeenCalledWith('HlsSessionResult', expectedFailure);
+        },
+      ],
+    ] as const;
+    for (const [label, runCase] of createCases) it(label, runCase);
+  }
+
+  async function verifyInFlightCancel(trigger: 'end' | 'shutdown') {
+    await service.onSessionRequest(baseSession);
+    const deferred = Promise.withResolvers<typeof eiffelTower>();
+    deps.videoStream.getForTranscoding.mockReturnValueOnce(deferred.promise);
+    deps.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
+    const segReq = { sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 };
+    const pendingStart = service.onSegmentRequest(segReq);
+    await vi.waitFor(() => expect(deps.videoStream.getForTranscoding).toHaveBeenCalledOnce());
+    await (trigger === 'shutdown' ? service.onShutdown() : service.onSessionEnd({ sessionId: sid }));
+    deferred.resolve(eiffelTower);
+    await pendingStart;
+    expect(deps.process.spawn).not.toHaveBeenCalled();
+    expect(deps.storage.mkdirSync).not.toHaveBeenCalled();
+    expect(deps.storage.watchDir).not.toHaveBeenCalled();
+    expect(deps.videoStream.deleteSession).toHaveBeenCalledWith(sid);
+  }
+  describe('session termination', suiteBlock_6);
+  function suiteBlock_6() {
+    const cancelCases: Array<[string, () => Promise<void>]> = (['end', 'shutdown'] as const).map((trigger) => [
+      `cancels an in-flight start without spawning FFmpeg after ${trigger}`,
+      () => verifyInFlightCancel(trigger),
+    ]);
+    const endCases: Array<[string, () => Promise<void>]> = [
+      ...cancelCases,
+      [
+        'kills the active FFmpeg process, unlinks its directory, and deletes the DB row',
+        async () => {
+          await service.onSessionRequest(baseSession);
+          const child = mockSpawn(0, '', '');
+          deps.process.spawn.mockReturnValue(child);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          await service.onSessionEnd({ sessionId: sid });
+          expect(child.kill).toHaveBeenCalled();
+          expect(deps.storage.unlinkDir).toHaveBeenCalled();
+          expect(deps.videoStream.deleteSession).toHaveBeenCalledWith(sid);
+        },
+      ],
+      [
+        'ignores end requests for unknown sessions',
+        async () => {
+          await service.onSessionEnd({ sessionId: 'never-created' });
+          expect(deps.videoStream.deleteSession).not.toHaveBeenCalled();
+          expect(deps.storage.unlinkDir).not.toHaveBeenCalled();
+        },
+      ],
+    ] as const;
+    for (const [label, runCase] of endCases) it(label, runCase);
+  }
+  describe('heartbeat lease renewal', suiteBlock_9);
+  function suiteBlock_9() {
+    const leaseCases: Array<[string, () => Promise<void>]> = [
+      [
+        'retries lease renewal after an earlier extendSession failure',
+        () =>
+          withFakeClock(async () => {
+            await service.onSessionRequest(baseSession);
+            vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2 + 1);
+            deps.videoStream.extendSession.mockRejectedValueOnce(new Error('database unavailable'));
+            deps.videoStream.extendSession.mockResolvedValueOnce(undefined);
+            await expect(service.onHeartbeat({ sessionId: sid })).rejects.toThrow('database unavailable');
+            await service.onHeartbeat({ sessionId: sid });
+            await service.onHeartbeat({ sessionId: sid });
+            expect(deps.videoStream.extendSession).toHaveBeenCalledTimes(2);
+          }),
+      ],
+      [
+        'coalesces concurrent lease renewals and propagates failure to all waiters',
+        () =>
+          withFakeClock(async () => {
+            await service.onSessionRequest(baseSession);
+            vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2 + 1);
+            const deferred = Promise.withResolvers<void>();
+            deps.videoStream.extendSession.mockReturnValueOnce(deferred.promise);
+            const first = service.onHeartbeat({ sessionId: sid });
+            const second = service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+            const settled = Promise.allSettled([first, second]);
+            const failure = new Error('database unavailable');
+            deferred.reject(failure);
+            expect(await settled).toEqual([
+              { status: 'rejected', reason: failure },
+              { status: 'rejected', reason: failure },
+            ]);
+            expect(deps.videoStream.extendSession).toHaveBeenCalledTimes(1);
+            await service.onHeartbeat({ sessionId: sid });
+            expect(deps.videoStream.extendSession).toHaveBeenCalledTimes(2);
+          }),
+      ],
+      [
+        'does not renew at the exact half-lease boundary',
+        () =>
+          withFakeClock(async () => {
+            await service.onSessionRequest(baseSession);
+            vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2);
+            await service.onHeartbeat({ sessionId: sid });
+            expect(deps.videoStream.extendSession).not.toHaveBeenCalled();
+          }),
+      ],
+      [
+        'renews the DB lease once remaining time drops below half',
+        () =>
+          withFakeClock(async () => {
+            await service.onSessionRequest(baseSession);
+            const pastHalfLease = Date.now() + HLS_LEASE_DURATION_MS / 2 + 1;
+            vi.setSystemTime(pastHalfLease);
+            await service.onHeartbeat({ sessionId: sid });
+            expect(deps.videoStream.extendSession).toHaveBeenCalledWith(sid, expect.any(Date));
+          }),
+      ],
+      [
+        'skips DB renewal while the lease is still fresh',
+        async () => {
+          await service.onSessionRequest(baseSession);
+          await service.onHeartbeat({ sessionId: sid });
+          expect(deps.videoStream.extendSession).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'ignores heartbeats for unknown sessions',
+        async () => {
+          await service.onHeartbeat({ sessionId: 'never-created' });
+          expect(deps.videoStream.extendSession).not.toHaveBeenCalled();
+        },
+      ],
+    ] as const;
+    for (const [label, runCase] of leaseCases) it(label, runCase);
+  }
+  describe('segment requests and process lifecycle', suiteBlock_13);
+  function suiteBlock_13() {
+    const startSession = async () => {
+      await service.onSessionRequest(baseSession);
+      deps.websocket.serverSend.mockClear();
+    };
+    beforeEach(startSession);
+
+    const restartScenarios = [
+      ['switching to a different variant', [0, 0], [1, 0]],
+      ['seeking before the active start segment', [0, 5], [0, 2]],
+      ['seeking beyond the lookahead window', [0, 0], [0, HLS_RESTART_LOOKAHEAD_SEGMENTS + 1]],
+    ] as const;
+    for (const [label, firstReq, secondReq] of restartScenarios)
+      it(`restarts FFmpeg when ${label}`, async () => {
+        const [procA, procB] = spawnPair();
+        deps.process.spawn.mockReturnValueOnce(procA).mockReturnValueOnce(procB);
+        await service.onSegmentRequest({
+          sessionId: sid,
+          assetId: aid,
+          variantIndex: firstReq[0],
+          segmentIndex: firstReq[1],
+        });
+        await service.onSegmentRequest({
+          sessionId: sid,
+          assetId: aid,
+          variantIndex: secondReq[0],
+          segmentIndex: secondReq[1],
+        });
+        expect(procA.kill).toHaveBeenCalled();
+        expect(deps.process.spawn).toHaveBeenCalledTimes(2);
       });
-      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('HlsSessionResult', { sessionId });
-    });
 
-    it('treats a primary-key conflict as a no-op for replay tolerance', async () => {
-      mocks.videoStream.createSession.mockRejectedValue({ constraint_name: VIDEO_STREAM_SESSION_PK_CONSTRAINT });
-
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-
-      expect(mocks.websocket.serverSend).not.toHaveBeenCalled();
-    });
-
-    it('emits HlsSessionResult with an error on other DB failures', async () => {
-      mocks.videoStream.createSession.mockRejectedValue(new Error('database is down'));
-
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-
-      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('HlsSessionResult', {
-        sessionId,
-        error: 'Failed to create HLS session',
+    const lifecycleCases = new Map<string, () => Promise<void>>([
+      [
+        'spawns FFmpeg on the initial segment request',
+        async () => {
+          deps.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          expect(deps.process.spawn).toHaveBeenCalledTimes(1);
+          expect(deps.process.spawn).toHaveBeenCalledWith('ffmpeg', expect.any(Array), expect.any(Object));
+        },
+      ],
+      [
+        'caps logged FFmpeg stderr to the trailing 64 KiB on non-zero exit',
+        async () => {
+          const child = mockSpawn(0, '', '');
+          deps.process.spawn.mockReturnValue(child);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          child.stderr.emit('data', Buffer.from('old startup output\n' + 'x'.repeat(131_072)));
+          child.stderr.emit('data', Buffer.from('\nterminal failure'));
+          const onExit = vi.mocked(child.on).mock.calls.find(([ev]) => ev === 'exit')?.[1];
+          onExit?.(1);
+          const errorLog = vi
+            .mocked(deps.logger.error)
+            .mock.calls.find(([msg]) => typeof msg === 'string' && msg.startsWith('FFmpeg exited with code 1'))?.[0];
+          expect(errorLog).toBeTypeOf('string');
+          expect(String(errorLog)).not.toContain('old startup output');
+          expect(String(errorLog)).toMatch(/terminal failure$/);
+          expect(String(errorLog).split('\n').slice(1).join('\n')).toHaveLength(65_536);
+          const exitPayload = { sessionId: sid, error: 'Transcoding process exited unexpectedly with code 1' };
+          expect(deps.websocket.serverSend).toHaveBeenCalledWith('HlsSessionResult', exitPayload);
+        },
+      ],
+      [
+        'reuses the running transcode within the lookahead window',
+        async () => {
+          const [procA] = spawnPair();
+          deps.process.spawn.mockReturnValueOnce(procA);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          const lookaheadReq = {
+            sessionId: sid,
+            assetId: aid,
+            variantIndex: 0,
+            segmentIndex: HLS_RESTART_LOOKAHEAD_SEGMENTS,
+          };
+          await service.onSegmentRequest(lookaheadReq);
+          expect(procA.kill).not.toHaveBeenCalled();
+          expect(deps.process.spawn).toHaveBeenCalledTimes(1);
+        },
+      ],
+      [
+        'respawns within lookahead if the prior FFmpeg exited abnormally',
+        async () => {
+          const [procA, procB] = spawnPair();
+          deps.process.spawn.mockReturnValueOnce(procA).mockReturnValueOnce(procB);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          const handlers = vi.mocked(procA.on).mock.calls as unknown as [string, (code: number | null) => void][];
+          handlers.find(([ev]) => ev === 'exit')?.[1](null);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 2 });
+          expect(deps.process.spawn).toHaveBeenCalledTimes(2);
+          expect(deps.process.spawn.mock.calls[1][1]).toEqual(expect.arrayContaining(['-start_number', '2']));
+        },
+      ],
+      [
+        'keeps the newer seek target when an earlier start resolves first',
+        async () => {
+          const gateA = Promise.withResolvers<typeof eiffelTower>();
+          const gateB = Promise.withResolvers<typeof eiffelTower>();
+          deps.videoStream.getForTranscoding.mockReturnValueOnce(gateA.promise).mockReturnValueOnce(gateB.promise);
+          deps.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
+          const startA = service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          const startB = service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 20 });
+          await vi.waitFor(() => expect(deps.videoStream.getForTranscoding).toHaveBeenCalledTimes(2));
+          gateA.resolve(eiffelTower);
+          await startA;
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 22 });
+          gateB.resolve(eiffelTower);
+          await startB;
+          expect(deps.process.spawn).toHaveBeenCalledTimes(1);
+          expect(deps.process.spawn.mock.calls[0][1]).toEqual(expect.arrayContaining(['-start_number', '20']));
+        },
+      ],
+      [
+        'ignores a superseded start even after seeking away and back to its segment',
+        async () => {
+          const gateA = Promise.withResolvers<typeof eiffelTower>();
+          deps.videoStream.getForTranscoding.mockReturnValueOnce(gateA.promise);
+          deps.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
+          const startA = service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          await vi.waitFor(() => expect(deps.videoStream.getForTranscoding).toHaveBeenCalledTimes(1));
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 20 });
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+          gateA.resolve(eiffelTower);
+          await startA;
+          expect(deps.process.spawn).toHaveBeenCalledTimes(2);
+        },
+      ],
+      [
+        'ignores segment requests for unknown sessions',
+        async () => {
+          await service.onSegmentRequest({
+            sessionId: 'never-created',
+            assetId: aid,
+            variantIndex: 0,
+            segmentIndex: 0,
+          });
+          expect(deps.process.spawn).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'emits HlsSegmentResult from a restarted FFmpeg after clean exit of the prior process',
+        async () => {
+          const [procA, procB] = spawnPair();
+          deps.process.spawn.mockReturnValueOnce(procA).mockReturnValueOnce(procB);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 10 });
+          emitSegmentFile(10);
+          const handlers = vi.mocked(procA.on).mock.calls as unknown as [string, (code: number) => void][];
+          handlers.find(([ev]) => ev === 'exit')?.[1](0);
+          deps.websocket.serverSend.mockClear();
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 2 });
+          emitSegmentFile(2);
+          const expectedEvent = { sessionId: sid, variantIndex: 0, segmentIndex: 2 };
+          expect(deps.websocket.serverSend).toHaveBeenCalledWith('HlsSegmentResult', expectedEvent);
+        },
+      ],
+    ]);
+    lifecycleCases.forEach((fn, label) => it(label, fn));
+  }
+  describe('transcode backpressure', suiteBlock_18);
+  function suiteBlock_18() {
+    let child: ReturnType<typeof mockSpawn>;
+    const initBackpressure = async () => {
+      child = mockSpawn(0, '', '');
+      deps.process.spawn.mockReturnValue(child);
+      await service.onSessionRequest(baseSession);
+      await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 0 });
+    };
+    beforeEach(initBackpressure);
+    const backpressureCases = new Map<string, () => Promise<void>>([
+      [
+        'sends SIGSTOP when completed segments exceed the pause lead threshold',
+        async () => {
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(child.kill).toHaveBeenCalledWith('SIGSTOP');
+        },
+      ],
+      [
+        'keeps transcoding running when lead exactly matches pause threshold',
+        async () => {
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(child.kill).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'sends SIGCONT once the playback lead falls below the resume threshold',
+        async () => {
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(child.kill).toHaveBeenCalledWith('SIGSTOP');
+          vi.mocked(child.kill).mockClear();
+          const caughtUpIndex = HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1 - (HLS_BACKPRESSURE_RESUME_SEGMENTS - 1);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: caughtUpIndex });
+          expect(child.kill).toHaveBeenCalledWith('SIGCONT');
+        },
+      ],
+      [
+        'remains paused inside the hysteresis dead-band',
+        async () => {
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          vi.mocked(child.kill).mockClear();
+          const deadBandIndex = HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1 - HLS_BACKPRESSURE_RESUME_SEGMENTS;
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: deadBandIndex });
+          expect(child.kill).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'does nothing before any segment has completed',
+        async () => {
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(child.kill).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'does nothing when heartbeat carries no segmentIndex',
+        async () => {
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
+          await service.onHeartbeat({ sessionId: sid });
+          expect(child.kill).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'resumes a paused transcode when the client requests the next segment in range',
+        async () => {
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(child.kill).toHaveBeenCalledWith('SIGSTOP');
+          vi.mocked(child.kill).mockClear();
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: 1 });
+          expect(child.kill).toHaveBeenCalledWith('SIGCONT');
+          expect(deps.process.spawn).toHaveBeenCalledTimes(1);
+        },
+      ],
+      [
+        'resets backpressure state after a variant-change respawn',
+        async () => {
+          const replacement = mockSpawn(0, '', '');
+          deps.process.spawn.mockReturnValueOnce(replacement);
+          emitSegmentRange(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(child.kill).toHaveBeenCalledWith('SIGSTOP');
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 1, segmentIndex: 0 });
+          vi.mocked(replacement.kill).mockClear();
+          await service.onHeartbeat({ sessionId: sid, segmentIndex: 0 });
+          expect(replacement.kill).not.toHaveBeenCalled();
+        },
+      ],
+      [
+        'drops stale segment notifications from an earlier transcode after restarting',
+        async () => {
+          const replacement = mockSpawn(0, '', '');
+          deps.process.spawn.mockReturnValueOnce(replacement);
+          const farAhead = HLS_BACKPRESSURE_PAUSE_SEGMENTS + 5;
+          emitSegmentRange(1, farAhead);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 1, segmentIndex: 0 });
+          vi.mocked(replacement.kill).mockClear();
+          deps.websocket.serverSend.mockClear();
+          const resultEvent = 'HlsSegmentResult';
+          emitSegmentFile(farAhead + 1);
+          const staleSegmentMatcher = expect.objectContaining({ segmentIndex: farAhead + 1 });
+          expect(deps.websocket.serverSend).not.toHaveBeenCalledWith(resultEvent, staleSegmentMatcher);
+          expect(replacement.kill).not.toHaveBeenCalled();
+          emitSegmentFile(0);
+          expect(deps.websocket.serverSend).toHaveBeenCalledWith(
+            resultEvent,
+            expect.objectContaining({ segmentIndex: 0 }),
+          );
+        },
+      ],
+    ]);
+    backpressureCases.forEach((fn, label) => it(label, fn));
+  }
+  describe('sweeping, shutdown, and expired cleanup', suiteBlock_28);
+  function suiteBlock_28() {
+    const cleanupCases = new Map<string, () => Promise<void>>([
+      [
+        'ends inactive sessions once the inactivity timeout elapses',
+        () =>
+          withFakeClock(async () => {
+            await service.onSessionRequest(baseSession);
+            deps.websocket.serverSend.mockClear();
+            const sweepDelay = HLS_INACTIVITY_TIMEOUT_MS + HLS_CLEANUP_INTERVAL_MS;
+            await vi.advanceTimersByTimeAsync(sweepDelay);
+            expect(deps.websocket.serverSend).toHaveBeenCalledWith('HlsSessionEnd', { sessionId: sid });
+            expect(deps.videoStream.deleteSession).toHaveBeenCalledWith(sid);
+          }),
+      ],
+      [
+        'tears down all active sessions on shutdown',
+        async () => {
+          await service.onSessionRequest({ sessionId: 'session-a', assetId: aid, ownerId: uid });
+          await service.onSessionRequest({ sessionId: 'session-b', assetId: aid, ownerId: uid });
+          await service.onShutdown();
+          expect(deps.videoStream.deleteSession).toHaveBeenCalledWith('session-a');
+          expect(deps.videoStream.deleteSession).toHaveBeenCalledWith('session-b');
+        },
+      ],
+      [
+        'cleans up expired database sessions under a lock',
+        async () => {
+          const stale = [
+            ['expired-1', 'user-a'],
+            ['expired-2', 'user-b'],
+          ].map(([id, ownerId]) => ({ id, ownerId }));
+          deps.database.withLock.mockImplementation(async (_lock, fn) => fn());
+          deps.videoStream.getExpiredSessions.mockResolvedValue(stale);
+          await service.onHlsSessionCleanup();
+          expect(deps.videoStream.deleteSession).toHaveBeenCalledWith('expired-1');
+          expect(deps.videoStream.deleteSession).toHaveBeenCalledWith('expired-2');
+          expect(deps.storage.unlinkDir).toHaveBeenCalledTimes(2);
+        },
+      ],
+    ]);
+    cleanupCases.forEach((fn, label) => it(label, fn));
+  }
+  describe('FFmpeg variant command construction', suiteBlock_32);
+  function suiteBlock_32() {
+    const av1Flags = [
+      '-preset 12',
+      '-crf 35',
+      '-svtav1-params hierarchical-levels=3:lookahead=0:enable-tf=0:mbr=4000k',
+    ].flatMap((pair) => pair.split(' '));
+    const hevcRaw =
+      '-tag:v hvc1 -preset ultrafast -crf 28 -maxrate 2500k -bufsize 5000k -x265-params no-scenecut=1:no-open-gop=1';
+    const hevcFlags = hevcRaw.split(' ');
+    const avcFlags = '-preset ultrafast -crf 23 -maxrate 2500k -bufsize 5000k -sc_threshold:v 0'.split(' ');
+    const variantTuples = new Map<number, string[]>([
+      [6, buildExpectedCommand(6, `libsvtav1`, av1Flags)],
+      [4, buildExpectedCommand(4, 'libx265', hevcFlags, 'scale=720:-2')],
+      [2, buildExpectedCommand(2, 'libx264', avcFlags, 'scale=480:-2')],
+    ]);
+    for (const [variant, expected] of variantTuples)
+      it(`produces the exact FFmpeg argument list for variant ${variant}`, async () => {
+        deps.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
+        await service.onSessionRequest(baseSession);
+        await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: variant, segmentIndex: 0 });
+        expect(deps.process.spawn.mock.calls[0][1]).toEqual(expected);
       });
-    });
-  });
-
-  describe('onSessionEnd', () => {
-    it.each(['end', 'shutdown'] as const)('does not spawn an awaiting start after %s', async (reason) => {
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-      const pending = Promise.withResolvers<typeof eiffelTower>();
-      mocks.videoStream.getForTranscoding.mockReturnValueOnce(pending.promise);
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
-      const start = sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      await vi.waitFor(() => expect(mocks.videoStream.getForTranscoding).toHaveBeenCalledOnce());
-      await (reason === 'shutdown' ? sut.onShutdown() : sut.onSessionEnd({ sessionId }));
-      pending.resolve(eiffelTower);
-      await start;
-      expect(mocks.process.spawn).not.toHaveBeenCalled();
-      expect(mocks.storage.mkdirSync).not.toHaveBeenCalled();
-      expect(mocks.storage.watchDir).not.toHaveBeenCalled();
-      expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith(sessionId);
-    });
-
-    it('removes the session, kills the transcode, and deletes the dir + DB row', async () => {
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-      const process = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValue(process);
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-
-      await sut.onSessionEnd({ sessionId });
-
-      expect(process.kill).toHaveBeenCalled();
-      expect(mocks.storage.unlinkDir).toHaveBeenCalled();
-      expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith(sessionId);
-    });
-
-    it('is a no-op when the session is unknown', async () => {
-      await sut.onSessionEnd({ sessionId: 'never-created' });
-
-      expect(mocks.videoStream.deleteSession).not.toHaveBeenCalled();
-      expect(mocks.storage.unlinkDir).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('onHeartbeat', () => {
-    it('retries a failed lease write on the next heartbeat instead of treating it as renewed', async () => {
-      vi.useFakeTimers();
-      try {
-        await sut.onSessionRequest({ sessionId, assetId, ownerId });
-        vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2 + 1);
-        mocks.videoStream.extendSession.mockRejectedValueOnce(new Error('database unavailable'));
-        mocks.videoStream.extendSession.mockResolvedValueOnce(undefined);
-
-        await expect(sut.onHeartbeat({ sessionId })).rejects.toThrow('database unavailable');
-        await sut.onHeartbeat({ sessionId });
-        await sut.onHeartbeat({ sessionId });
-
-        expect(mocks.videoStream.extendSession).toHaveBeenCalledTimes(2);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('shares a pending lease write and reports its failure to every waiting heartbeat', async () => {
-      vi.useFakeTimers();
-      try {
-        await sut.onSessionRequest({ sessionId, assetId, ownerId });
-        vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2 + 1);
-        const { promise, reject } = Promise.withResolvers<void>();
-        mocks.videoStream.extendSession.mockReturnValueOnce(promise);
-        const first = sut.onHeartbeat({ sessionId });
-        const second = sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-        const outcomes = Promise.allSettled([first, second]);
-        const failure = new Error('database unavailable');
-        reject(failure);
-
-        expect(await outcomes).toEqual([
-          { status: 'rejected', reason: failure },
-          { status: 'rejected', reason: failure },
-        ]);
-        expect(mocks.videoStream.extendSession).toHaveBeenCalledTimes(1);
-        await sut.onHeartbeat({ sessionId });
-        expect(mocks.videoStream.extendSession).toHaveBeenCalledTimes(2);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('keeps the lease unchanged at the exact half-duration boundary', async () => {
-      vi.useFakeTimers();
-      try {
-        await sut.onSessionRequest({ sessionId, assetId, ownerId });
-        vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2);
-        await sut.onHeartbeat({ sessionId });
-        expect(mocks.videoStream.extendSession).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('extends the DB lease when remaining time falls below half', async () => {
-      vi.useFakeTimers();
-      try {
-        await sut.onSessionRequest({ sessionId, assetId, ownerId });
-        vi.setSystemTime(Date.now() + HLS_LEASE_DURATION_MS / 2 + 1);
-
-        await sut.onHeartbeat({ sessionId });
-
-        expect(mocks.videoStream.extendSession).toHaveBeenCalledWith(sessionId, expect.any(Date));
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('does not extend the lease while it is still fresh', async () => {
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-
-      await sut.onHeartbeat({ sessionId });
-
-      expect(mocks.videoStream.extendSession).not.toHaveBeenCalled();
-    });
-
-    it('is a no-op when the session is unknown', async () => {
-      await sut.onHeartbeat({ sessionId: 'never-created' });
-
-      expect(mocks.videoStream.extendSession).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('onSegmentRequest', () => {
-    beforeEach(async () => {
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-      mocks.websocket.serverSend.mockClear();
-    });
-
-    it('spawns FFmpeg on the first request', async () => {
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(1);
-      expect(mocks.process.spawn).toHaveBeenCalledWith('ffmpeg', expect.any(Array), expect.any(Object));
-    });
-
-    it('retains only the diagnostic tail of long-running transcodes', async () => {
-      const process = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValue(process);
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      process.stderr.emit('data', Buffer.from('old startup output\n' + 'x'.repeat(131_072)));
-      process.stderr.emit('data', Buffer.from('\nterminal failure'));
-      const exit = vi.mocked(process.on).mock.calls.find(([event]) => event === 'exit')?.[1];
-      exit?.(1);
-      const message = vi
-        .mocked(mocks.logger.error)
-        .mock.calls.find(
-          ([message]) => typeof message === 'string' && message.startsWith('FFmpeg exited with code 1'),
-        )?.[0];
-      expect(message).toBeTypeOf('string');
-      expect(String(message)).not.toContain('old startup output');
-      expect(String(message)).toMatch(/terminal failure$/);
-      expect(String(message).split('\n').slice(1).join('\n')).toHaveLength(65_536);
-      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('HlsSessionResult', {
-        sessionId,
-        error: 'Transcoding process exited unexpectedly with code 1',
-      });
-    });
-
-    it('kills and respawns when the variant changes', async () => {
-      const first = mockSpawn(0, '', '');
-      const second = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 1, segmentIndex: 0 });
-
-      expect(first.kill).toHaveBeenCalled();
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(2);
-    });
-
-    it('kills and respawns when seeking before the start segment', async () => {
-      const first = mockSpawn(0, '', '');
-      const second = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 5 });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 2 });
-
-      expect(first.kill).toHaveBeenCalled();
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(2);
-    });
-
-    it('kills and respawns when the requested segment is too far ahead', async () => {
-      const first = mockSpawn(0, '', '');
-      const second = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      await sut.onSegmentRequest({
-        sessionId,
-        assetId,
-        variantIndex: 0,
-        segmentIndex: HLS_RESTART_LOOKAHEAD_SEGMENTS + 1,
-      });
-
-      expect(first.kill).toHaveBeenCalled();
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(2);
-    });
-
-    it('keeps the running transcode when the requested segment is within the lookahead', async () => {
-      const first = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(first);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: HLS_RESTART_LOOKAHEAD_SEGMENTS });
-
-      expect(first.kill).not.toHaveBeenCalled();
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(1);
-    });
-
-    it('respawns inside the lookahead after ffmpeg was killed externally', async () => {
-      const first = mockSpawn(0, '', '');
-      const second = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      const onCalls = vi.mocked(first.on).mock.calls as unknown as [string, (code: number | null) => void][];
-      onCalls.find(([event]) => event === 'exit')?.[1](null);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 2 });
-
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(2);
-      expect(mocks.process.spawn.mock.calls[1][1]).toEqual(expect.arrayContaining(['-start_number', '2']));
-    });
-
-    it('keeps a seek restart when an older start finishes before it', async () => {
-      let resolveA!: (value: typeof eiffelTower) => void;
-      let resolveB!: (value: typeof eiffelTower) => void;
-      mocks.videoStream.getForTranscoding
-        .mockReturnValueOnce(new Promise((resolve) => (resolveA = resolve)))
-        .mockReturnValueOnce(new Promise((resolve) => (resolveB = resolve)));
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
-
-      const a = sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      const b = sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 20 });
-      await vi.waitFor(() => expect(mocks.videoStream.getForTranscoding).toHaveBeenCalledTimes(2));
-      resolveA(eiffelTower);
-      await a;
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 22 });
-      resolveB(eiffelTower);
-      await b;
-
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(1);
-      expect(mocks.process.spawn.mock.calls[0][1]).toEqual(expect.arrayContaining(['-start_number', '20']));
-    });
-
-    it('does not spawn a superseded start after seeking away and back', async () => {
-      let resolveA!: (value: typeof eiffelTower) => void;
-      mocks.videoStream.getForTranscoding.mockReturnValueOnce(new Promise((resolve) => (resolveA = resolve)));
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
-
-      const a = sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      await vi.waitFor(() => expect(mocks.videoStream.getForTranscoding).toHaveBeenCalledTimes(1));
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 20 });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-      resolveA(eiffelTower);
-      await a;
-
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(2); // B and D; A stays superseded
-    });
-
-    it('does not spawn when the session is unknown', async () => {
-      await sut.onSegmentRequest({ sessionId: 'never-created', assetId, variantIndex: 0, segmentIndex: 0 });
-
-      expect(mocks.process.spawn).not.toHaveBeenCalled();
-    });
-
-    it('accepts segments from a restart after the previous ffmpeg exited on its own', async () => {
-      const first = mockSpawn(0, '', '');
-      const second = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 10 });
-      completeSegment(10);
-
-      const onCalls = vi.mocked(first.on).mock.calls as unknown as [string, (code: number) => void][];
-      const exitHandler = onCalls.find(([event]) => event === 'exit')?.[1];
-      exitHandler?.(0);
-
-      mocks.websocket.serverSend.mockClear();
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 2 });
-      completeSegment(2);
-
-      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('HlsSegmentResult', {
-        sessionId,
-        variantIndex: 0,
-        segmentIndex: 2,
-      });
-    });
-  });
-
-  describe('backpressure', () => {
-    let proc: ReturnType<typeof mockSpawn>;
-
-    beforeEach(async () => {
-      proc = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValue(proc);
-
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 0 });
-    });
-
-    it('pauses the transcode once the lead exceeds HLS_BACKPRESSURE_PAUSE_SEGMENTS', async () => {
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
-
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-
-      expect(proc.kill).toHaveBeenCalledWith('SIGSTOP');
-    });
-
-    it('does not pause when the lead equals the pause threshold', async () => {
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS);
-
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-
-      expect(proc.kill).not.toHaveBeenCalled();
-    });
-
-    it('resumes once the lead drops below HLS_BACKPRESSURE_RESUME_SEGMENTS', async () => {
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-      expect(proc.kill).toHaveBeenCalledWith('SIGSTOP');
-      vi.mocked(proc.kill).mockClear();
-
-      const requested = HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1 - (HLS_BACKPRESSURE_RESUME_SEGMENTS - 1);
-      await sut.onHeartbeat({ sessionId, segmentIndex: requested });
-
-      expect(proc.kill).toHaveBeenCalledWith('SIGCONT');
-    });
-
-    it('stays paused while the lead is in the dead-band', async () => {
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-      vi.mocked(proc.kill).mockClear();
-
-      const requested = HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1 - HLS_BACKPRESSURE_RESUME_SEGMENTS;
-      await sut.onHeartbeat({ sessionId, segmentIndex: requested });
-
-      expect(proc.kill).not.toHaveBeenCalled();
-    });
-
-    it('is a no-op when no segment has completed yet', async () => {
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-
-      expect(proc.kill).not.toHaveBeenCalled();
-    });
-
-    it('is a no-op when the heartbeat omits segmentIndex', async () => {
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
-
-      await sut.onHeartbeat({ sessionId });
-
-      expect(proc.kill).not.toHaveBeenCalled();
-    });
-
-    it('resumes the paused transcode when the client requests the next in-range segment', async () => {
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-      expect(proc.kill).toHaveBeenCalledWith('SIGSTOP');
-      vi.mocked(proc.kill).mockClear();
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex: 1 });
-
-      expect(proc.kill).toHaveBeenCalledWith('SIGCONT');
-      expect(mocks.process.spawn).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not re-pause a freshly spawned transcode after a seek-driven restart', async () => {
-      const newProc = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(newProc);
-
-      completeSegmentsThrough(0, HLS_BACKPRESSURE_PAUSE_SEGMENTS + 1);
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-      expect(proc.kill).toHaveBeenCalledWith('SIGSTOP');
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 1, segmentIndex: 0 });
-      vi.mocked(newProc.kill).mockClear();
-
-      await sut.onHeartbeat({ sessionId, segmentIndex: 0 });
-
-      expect(newProc.kill).not.toHaveBeenCalled();
-    });
-
-    it('ignores stale segment events from the prior transcode after a backward seek', async () => {
-      const newProc = mockSpawn(0, '', '');
-      mocks.process.spawn.mockReturnValueOnce(newProc);
-
-      const completedAhead = HLS_BACKPRESSURE_PAUSE_SEGMENTS + 5;
-      completeSegmentsThrough(1, completedAhead); // seg_0 was emitted in beforeEach
-
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 1, segmentIndex: 0 });
-
-      vi.mocked(newProc.kill).mockClear();
-      mocks.websocket.serverSend.mockClear();
-      completeSegment(completedAhead + 1);
-
-      expect(mocks.websocket.serverSend).not.toHaveBeenCalledWith(
-        'HlsSegmentResult',
-        expect.objectContaining({ segmentIndex: completedAhead + 1 }),
-      );
-      expect(newProc.kill).not.toHaveBeenCalled();
-
-      completeSegment(0);
-      expect(mocks.websocket.serverSend).toHaveBeenCalledWith(
-        'HlsSegmentResult',
-        expect.objectContaining({ segmentIndex: 0 }),
-      );
-    });
-  });
-
-  describe('inactivity sweeper', () => {
-    it('reaps a session whose last activity exceeds the inactivity timeout', async () => {
-      vi.useFakeTimers();
-      try {
-        await sut.onSessionRequest({ sessionId, assetId, ownerId });
-        mocks.websocket.serverSend.mockClear();
-        await vi.advanceTimersByTimeAsync(HLS_INACTIVITY_TIMEOUT_MS + HLS_CLEANUP_INTERVAL_MS);
-
-        expect(mocks.websocket.serverSend).toHaveBeenCalledWith('HlsSessionEnd', { sessionId });
-        expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith(sessionId);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-  });
-
-  describe('onShutdown', () => {
-    it('ends every active session', async () => {
-      await sut.onSessionRequest({ sessionId: 'session-a', assetId, ownerId });
-      await sut.onSessionRequest({ sessionId: 'session-b', assetId, ownerId });
-
-      await sut.onShutdown();
-
-      expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith('session-a');
-      expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith('session-b');
-    });
-  });
-
-  describe('onHlsSessionCleanup', () => {
-    it('reaps DB-expired sessions under a database lock', async () => {
-      mocks.database.withLock.mockImplementation(async (_, fn) => fn());
-      mocks.videoStream.getExpiredSessions.mockResolvedValue([
-        { id: 'expired-1', ownerId: 'user-a' },
-        { id: 'expired-2', ownerId: 'user-b' },
-      ]);
-
-      await sut.onHlsSessionCleanup();
-
-      expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith('expired-1');
-      expect(mocks.videoStream.deleteSession).toHaveBeenCalledWith('expired-2');
-      expect(mocks.storage.unlinkDir).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  describe('FFmpeg full command', () => {
-    const baseCommand = ['-nostdin', '-nostats', '-i', 'eiffel-tower.mp4'];
-    const streamOptions = [
-      '-map',
-      '0:0',
-      '-map_metadata',
-      '-1',
-      '-map',
-      '0:1',
-      '-ac',
-      '2',
-      '-g',
-      '50',
-      '-keyint_min',
-      '50',
-    ];
-    const hlsOptions = [
-      '-copyts',
-      '-r',
-      '50130000/2012606',
-      '-avoid_negative_ts',
-      'disabled',
-      '-f',
-      'hls',
-      '-hls_time',
-      '2',
-      '-hls_list_size',
-      '0',
-      '-hls_segment_type',
-      'fmp4',
-      '-hls_fmp4_init_filename',
-      'init.mp4',
-      '-hls_segment_options',
-      'movflags=+frag_discont',
-      '-hls_flags',
-      'temp_file',
-    ];
-
-    it.each([
-      {
-        variantIndex: 6,
-        expected: [
-          ...baseCommand,
-          '-c:v',
-          'libsvtav1',
-          '-c:a',
-          'aac',
-          ...streamOptions,
-          '-preset',
-          '12',
-          '-crf',
-          '35',
-          '-svtav1-params',
-          'hierarchical-levels=3:lookahead=0:enable-tf=0:mbr=4000k',
-          ...hlsOptions,
-          '-hls_segment_filename',
-          '/data/encoded-video/user-1/se/ss/session-1/6/seg_%d.m4s',
-          '-start_number',
-          '0',
-          '/data/encoded-video/user-1/se/ss/session-1/6/playlist.m3u8',
-        ],
-      },
-      {
-        variantIndex: 4,
-        expected: [
-          ...baseCommand,
-          '-c:v',
-          'libx265',
-          '-c:a',
-          'aac',
-          ...streamOptions,
-          '-tag:v',
-          'hvc1',
-          '-preset',
-          'ultrafast',
-          '-crf',
-          '28',
-          '-maxrate',
-          '2500k',
-          '-bufsize',
-          '5000k',
-          '-x265-params',
-          'no-scenecut=1:no-open-gop=1',
-          ...hlsOptions,
-          '-hls_segment_filename',
-          '/data/encoded-video/user-1/se/ss/session-1/4/seg_%d.m4s',
-          '-start_number',
-          '0',
-          '-vf',
-          'scale=720:-2',
-          '/data/encoded-video/user-1/se/ss/session-1/4/playlist.m3u8',
-        ],
-      },
-      {
-        variantIndex: 2,
-        expected: [
-          ...baseCommand,
-          '-c:v',
-          'libx264',
-          '-c:a',
-          'aac',
-          ...streamOptions,
-          '-preset',
-          'ultrafast',
-          '-crf',
-          '23',
-          '-maxrate',
-          '2500k',
-          '-bufsize',
-          '5000k',
-          '-sc_threshold:v',
-          '0',
-          ...hlsOptions,
-          '-hls_segment_filename',
-          '/data/encoded-video/user-1/se/ss/session-1/2/seg_%d.m4s',
-          '-start_number',
-          '0',
-          '-vf',
-          'scale=480:-2',
-          '/data/encoded-video/user-1/se/ss/session-1/2/playlist.m3u8',
-        ],
-      },
-    ])('builds the expected ordered FFmpeg command for variant $variantIndex', async ({ variantIndex, expected }) => {
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
-
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex, segmentIndex: 0 });
-
-      expect(mocks.process.spawn.mock.calls[0][1]).toEqual(expected);
-    });
-  });
-
-  describe('FFmpeg seek per segment', () => {
-    const eiffelSeeks = [
-      0, 1.9873129263913825, 3.994699720726112, 6.002086515060841, 8.009473309395572, 10.016860103730302,
-      12.02424689806503, 14.03163369239976, 16.03902048673449, 18.04640728106922, 20.05379407540395, 22.061180869738678,
-    ];
-    const waterfallSeeks = [
-      0, 1.994642826321467, 4.006047357065803, 6.0174518878101395, 8.028856418554476, 10.040260949298812,
-    ];
-    const trainSeeks = [
-      0, 2.007567805804177, 4.023979522647139, 6.0403912394901, 8.056802956333062, 10.073214673176023,
-      12.089626390018987, 14.106038106861948, 16.12244982370491, 18.13886154054787, 20.15527325739083,
-    ];
-    const cases = [
-      ...eiffelSeeks.map((expected, segmentIndex) => ({
-        name: `${eiffelTower.originalPath} K=${segmentIndex}`,
-        fixture: eiffelTower,
-        segmentIndex,
-        expected,
-      })),
-      ...waterfallSeeks.map((expected, segmentIndex) => ({
-        name: `${waterfall.originalPath} K=${segmentIndex}`,
-        fixture: waterfall,
-        segmentIndex,
-        expected,
-      })),
-      ...trainSeeks.map((expected, segmentIndex) => ({
-        name: `${train.originalPath} K=${segmentIndex}`,
-        fixture: train,
-        segmentIndex,
-        expected,
-      })),
-    ];
-
-    it.each(cases)('$name', async ({ fixture, segmentIndex, expected }) => {
-      mocks.videoStream.getForTranscoding.mockResolvedValue(fixture);
-      mocks.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
-
-      await sut.onSessionRequest({ sessionId, assetId, ownerId });
-      await sut.onSegmentRequest({ sessionId, assetId, variantIndex: 0, segmentIndex });
-
-      const args = mocks.process.spawn.mock.calls[0][1] as string[];
-      if (expected === 0) {
-        expect(args).toEqual(expect.arrayContaining(['-copyts', '-avoid_negative_ts', 'disabled']));
-        expect(args).not.toContain('-ss');
-      } else {
-        expect(args).toEqual(
-          expect.arrayContaining(['-ss', String(expected), '-copyts', '-avoid_negative_ts', 'disabled']),
-        );
-      }
-    });
-  });
-});
+  }
+  describe('FFmpeg per-segment seek offsets', suiteBlock_33);
+  function suiteBlock_33() {
+    const sampleVideos = new Map<typeof eiffelTower | typeof waterfall | typeof train, number[]>([
+      [
+        eiffelTower,
+        '0,1.9873129263913825,3.994699720726112,6.002086515060841,8.009473309395572,10.016860103730302,12.02424689806503,14.03163369239976,16.03902048673449,18.04640728106922,20.05379407540395,22.061180869738678'
+          .split(',')
+          .map(Number),
+      ],
+      [
+        waterfall,
+        '0,1.994642826321467,4.006047357065803,6.0174518878101395,8.028856418554476,10.040260949298812'
+          .split(',')
+          .map(Number),
+      ],
+      [
+        train,
+        '0,2.007567805804177,4.023979522647139,6.0403912394901,8.056802956333062,10.073214673176023,12.089626390018987,14.106038106861948,16.12244982370491,18.13886154054787,20.15527325739083'
+          .split(',')
+          .map(Number),
+      ],
+    ]);
+    const seekEntries = [...sampleVideos].flatMap(([media, seeks]) =>
+      seeks.map((expectedSeek, idx): [string, () => Promise<void>] => [
+        `computes seek flags for ${media.originalPath} segment=${idx}`,
+        async () => {
+          deps.videoStream.getForTranscoding.mockResolvedValue(media);
+          deps.process.spawn.mockReturnValue(mockSpawn(0, '', ''));
+          await service.onSessionRequest(baseSession);
+          await service.onSegmentRequest({ sessionId: sid, assetId: aid, variantIndex: 0, segmentIndex: idx });
+          const spawnedArgs = deps.process.spawn.mock.calls[0][1] as string[];
+          if (expectedSeek === 0) {
+            expect(spawnedArgs).toEqual(expect.arrayContaining(['-copyts', '-avoid_negative_ts', 'disabled']));
+            expect(spawnedArgs).not.toContain('-ss');
+          } else {
+            expect(spawnedArgs).toEqual(
+              expect.arrayContaining(['-ss', String(expectedSeek), '-copyts', '-avoid_negative_ts', 'disabled']),
+            );
+          }
+        },
+      ]),
+    );
+    for (const [label, runCase] of seekEntries) it(label, runCase);
+  }
+}

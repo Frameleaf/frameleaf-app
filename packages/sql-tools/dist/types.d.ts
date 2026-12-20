@@ -1,10 +1,28 @@
-import { Kysely, ColumnType as KyselyColumnType } from 'kysely';
-import { SSLConfig } from 'pg-connection-string';
-import { Notice } from 'postgres';
-import { ProcessorContext } from './contexts/processor-context.js';
-import { ReaderContext } from './contexts/reader-context.js';
-import { NamingInterface } from './naming/naming.interface.js';
-import { RegisterItem } from './register-item.js';
+import type { ColumnType as KyselyColumnType, Kysely } from 'kysely';
+import type { SSLConfig } from 'pg-connection-string';
+import type { Notice } from 'postgres';
+export declare enum DatabaseSslMode {
+    Disable = "disable",
+    Allow = "allow",
+    Prefer = "prefer",
+    Require = "require",
+    VerifyFull = "verify-full"
+}
+export type DatabaseConnectionURL = {
+    connectionType: 'url';
+    url: string;
+};
+export type DatabaseConnectionParts = {
+    connectionType: 'parts';
+    host: string;
+    port: number;
+    username: string;
+    password: string;
+    database: string;
+    ssl?: DatabaseSslMode;
+};
+export type DatabaseConnectionParams = DatabaseConnectionURL | DatabaseConnectionParts;
+export type PostgresSsl = 'require' | 'allow' | 'prefer' | 'verify-full' | boolean | SSLConfig;
 export type DatabasePostgresOptions = {
     connection?: DatabaseConnectionParams;
     maxConnections?: number;
@@ -19,28 +37,59 @@ export type DatabasePostgresOptions = {
     onNotice?: (notice: Notice) => void;
     onClose?: (connectionId: number) => void;
 };
-export type DatabaseConnectionURL = {
-    connectionType: 'url';
-    url: string;
+export type Timestamp = KyselyColumnType<Date, Date | string, Date | string>;
+export type Generated<T> = T extends KyselyColumnType<infer S, infer I, infer U> ? KyselyColumnType<S, I | undefined, U> : KyselyColumnType<T, T | undefined, T>;
+export type Int8 = KyselyColumnType<number>;
+export type TriggerTiming = 'before' | 'after' | 'instead of';
+export type TriggerAction = 'insert' | 'update' | 'delete' | 'truncate';
+export type TriggerScope = 'row' | 'statement';
+export type NamingItem = {
+    type: 'database';
+    name: string;
+} | {
+    type: 'table';
+    name: string;
+} | {
+    type: 'column';
+    name: string;
+} | {
+    type: 'primaryKey';
+    tableName: string;
+    columnNames: string[];
+} | {
+    type: 'foreignKey';
+    tableName: string;
+    columnNames: string[];
+    referenceTableName: string;
+    referenceColumnNames: string[];
+} | {
+    type: 'check';
+    tableName: string;
+    expression: string;
+} | {
+    type: 'unique';
+    tableName: string;
+    columnNames: string[];
+} | {
+    type: 'index';
+    tableName: string;
+    columnNames?: string[];
+    expression?: string;
+    where?: string;
+} | {
+    type: 'trigger';
+    tableName: string;
+    functionName: string;
+    actions: TriggerAction[];
+    scope: TriggerScope;
+    timing: TriggerTiming;
+    columnNames?: string[];
+    expression?: string;
+    where?: string;
 };
-export type DatabaseConnectionParts = {
-    connectionType: 'parts';
-    host: string;
-    port: number;
-    username: string;
-    password: string;
-    database: string;
-    ssl?: DatabaseSslMode;
-};
-export declare enum DatabaseSslMode {
-    Disable = "disable",
-    Allow = "allow",
-    Prefer = "prefer",
-    Require = "require",
-    VerifyFull = "verify-full"
+export interface NamingInterface {
+    getName(item: NamingItem): string;
 }
-export type DatabaseConnectionParams = DatabaseConnectionURL | DatabaseConnectionParts;
-export type PostgresSsl = 'require' | 'allow' | 'prefer' | 'verify-full' | boolean | SSLConfig;
 export type UuidFunctionFactory = (version?: 4 | 7) => string;
 export type OutputTarget = 'sql' | 'javascript';
 export type BaseContextOptions = {
@@ -52,9 +101,7 @@ export type BaseContextOptions = {
     outputTarget?: OutputTarget;
 };
 export type SchemaFromCodeOptions = BaseContextOptions & {
-    /**
-    automatically create indexes on foreign key columns
-    */
+    /** Automatically create indexes on foreign key columns. */
     createForeignKeyIndexes?: boolean;
     reset?: boolean;
     functions?: boolean;
@@ -71,6 +118,10 @@ export type SchemaFromDatabaseOptions = BaseContextOptions & DatabasePostgresOpt
 export type SchemaDiffToSqlOptions = BaseContextOptions & {
     comments?: boolean;
 };
+export type IgnoreOptions = boolean | {
+    ignoreExtra?: boolean;
+    ignoreMissing?: boolean;
+};
 export type SchemaDiffOptions = BaseContextOptions & {
     tables?: IgnoreOptions;
     columns?: IgnoreOptions;
@@ -83,17 +134,486 @@ export type SchemaDiffOptions = BaseContextOptions & {
     parameters?: IgnoreOptions;
     overrides?: IgnoreOptions;
 };
+export declare enum ConstraintType {
+    PRIMARY_KEY = "primary-key",
+    FOREIGN_KEY = "foreign-key",
+    UNIQUE = "unique",
+    CHECK = "check"
+}
+export declare enum ActionType {
+    NO_ACTION = "NO ACTION",
+    RESTRICT = "RESTRICT",
+    CASCADE = "CASCADE",
+    SET_NULL = "SET NULL",
+    SET_DEFAULT = "SET DEFAULT"
+}
+export type ForeignKeyAction = 'CASCADE' | 'SET NULL' | 'SET DEFAULT' | 'RESTRICT' | 'NO ACTION';
+export type ColumnStorage = 'default' | 'external' | 'extended' | 'main';
+export type ColumnType = 'bigint' | 'boolean' | 'bytea' | 'character' | 'character varying' | 'date' | 'double precision' | '"char"' | 'smallint' | 'integer' | 'jsonb' | 'polygon' | 'text' | 'time' | 'time with time zone' | 'time without time zone' | 'timestamp' | 'timestamp with time zone' | 'timestamp without time zone' | 'uuid' | 'vector' | 'tsvector' | 'enum' | 'serial' | 'real';
+export type DatabaseSequence = {
+    name: string;
+    dataType: 'smallint' | 'integer' | 'bigint';
+    start: string;
+    min: string;
+    max: string;
+    increment: string;
+    cache: string;
+    cycle: boolean;
+    identity: boolean;
+    owner?: {
+        tableName: string;
+        columnName: string;
+    };
+    synchronize: boolean;
+};
+export type ParameterScope = 'database' | 'user';
+export type DatabaseParameter = {
+    name: string;
+    databaseName: string;
+    value: string | number | null | undefined;
+    scope: ParameterScope;
+    synchronize: boolean;
+};
+export type OverrideType = 'function' | 'index' | 'trigger';
+export type DatabaseOverride = {
+    name: string;
+    value: {
+        name: string;
+        type: OverrideType;
+        sql: string;
+    };
+    synchronize: boolean;
+};
+export type DatabaseEnum = {
+    name: string;
+    values: string[];
+    synchronize: boolean;
+};
+export type DatabaseFunction = {
+    name: string;
+    expression: string;
+    synchronize: boolean;
+    override?: DatabaseOverride;
+};
+export type DatabaseExtension = {
+    name: string;
+    synchronize: boolean;
+};
+export type DatabaseColumn = {
+    primary: boolean;
+    name: string;
+    tableName: string;
+    comment?: string;
+    type: ColumnType;
+    nullable: boolean;
+    isArray: boolean;
+    synchronize: boolean;
+    default?: string;
+    length?: number;
+    storage?: ColumnStorage;
+    identity?: boolean;
+    identityMode?: 'always' | 'by default';
+    enumName?: string;
+    numericPrecision?: number;
+    numericScale?: number;
+};
+export type ColumnChanges = {
+    nullable?: boolean;
+    default?: string;
+    comment?: string;
+    storage?: ColumnStorage;
+};
+type ColumnBasedConstraint = {
+    /** Exact pg_get_constraintdef output for catalog-owned constraints. */
+    definition?: string;
+    name: string;
+    tableName: string;
+    columnNames: string[];
+};
+export type DatabasePrimaryKeyConstraint = ColumnBasedConstraint & {
+    type: ConstraintType.PRIMARY_KEY;
+    synchronize: boolean;
+};
+export type DatabaseUniqueConstraint = ColumnBasedConstraint & {
+    type: ConstraintType.UNIQUE;
+    synchronize: boolean;
+};
+export type DatabaseForeignKeyConstraint = ColumnBasedConstraint & {
+    type: ConstraintType.FOREIGN_KEY;
+    referenceTableName: string;
+    referenceColumnNames: string[];
+    onUpdate?: ActionType;
+    onDelete?: ActionType;
+    /** Table create SQL should not inline this constraint. */
+    deferred?: boolean;
+    synchronize: boolean;
+};
+export type DatabaseCheckConstraint = {
+    definition?: string;
+    type: ConstraintType.CHECK;
+    name: string;
+    tableName: string;
+    expression: string;
+    synchronize: boolean;
+};
+export type DatabaseConstraint = DatabasePrimaryKeyConstraint | DatabaseForeignKeyConstraint | DatabaseUniqueConstraint | DatabaseCheckConstraint;
+export type DatabaseTrigger = {
+    /** Exact pg_get_triggerdef output, including UPDATE OF and WHEN. */
+    definition?: string;
+    name: string;
+    tableName: string;
+    timing: TriggerTiming;
+    actions: TriggerAction[];
+    scope: TriggerScope;
+    referencingNewTableAs?: string;
+    referencingOldTableAs?: string;
+    when?: string;
+    functionName: string;
+    override?: DatabaseOverride;
+    synchronize: boolean;
+};
+export type DatabaseIndex = {
+    /** Exact pg_get_indexdef output, including operator classes, ordering and expressions. */
+    definition?: string;
+    name: string;
+    tableName: string;
+    columnNames?: string[];
+    expression?: string;
+    unique: boolean;
+    using?: string;
+    with?: string;
+    where?: string;
+    override?: DatabaseOverride;
+    synchronize: boolean;
+};
+export type DatabaseTable = {
+    name: string;
+    columns: DatabaseColumn[];
+    indexes: DatabaseIndex[];
+    constraints: DatabaseConstraint[];
+    triggers: DatabaseTrigger[];
+    synchronize: boolean;
+};
+export type DatabaseSchema = {
+    sequences?: DatabaseSequence[];
+    databaseName: string;
+    schemaName: string;
+    functions: DatabaseFunction[];
+    enums: DatabaseEnum[];
+    tables: DatabaseTable[];
+    extensions: DatabaseExtension[];
+    parameters: DatabaseParameter[];
+    overrides: DatabaseOverride[];
+    warnings: string[];
+};
+export declare enum Reason {
+    MissingInSource = "missing in source",
+    MissingInTarget = "missing in target",
+    Rename = "name has changed"
+}
+export type SchemaItem = {
+    type: 'SequenceCreate' | 'SequenceAlter' | 'SequenceDrop' | 'SequenceOwnership';
+    object: DatabaseSequence;
+} | {
+    type: 'ExtensionCreate';
+    object: DatabaseExtension;
+} | {
+    type: 'ExtensionDrop';
+    object: DatabaseExtension;
+} | {
+    type: 'FunctionCreate';
+    object: DatabaseFunction;
+} | {
+    type: 'FunctionDrop';
+    object: DatabaseFunction;
+} | {
+    type: 'TableCreate';
+    object: DatabaseTable;
+} | {
+    type: 'TableDrop';
+    object: DatabaseTable;
+} | {
+    type: 'ColumnAdd';
+    object: DatabaseColumn;
+} | {
+    type: 'ColumnRename';
+    object: {
+        old: DatabaseColumn;
+        new: DatabaseColumn;
+    };
+} | {
+    type: 'ColumnAlter';
+    object: {
+        old: DatabaseColumn;
+        new: DatabaseColumn;
+        changes: ColumnChanges;
+    };
+} | {
+    type: 'ColumnDrop';
+    object: DatabaseColumn;
+} | {
+    type: 'ConstraintAdd';
+    object: DatabaseConstraint;
+} | {
+    type: 'ConstraintRename';
+    object: {
+        old: DatabaseConstraint;
+        new: DatabaseConstraint;
+    };
+} | {
+    type: 'ConstraintDrop';
+    object: DatabaseConstraint;
+} | {
+    type: 'IndexCreate';
+    object: DatabaseIndex;
+} | {
+    type: 'IndexRename';
+    object: {
+        old: DatabaseIndex;
+        new: DatabaseIndex;
+    };
+} | {
+    type: 'IndexDrop';
+    object: DatabaseIndex;
+} | {
+    type: 'TriggerCreate';
+    object: DatabaseTrigger;
+} | {
+    type: 'TriggerDrop';
+    object: DatabaseTrigger;
+} | {
+    type: 'ParameterSet';
+    object: DatabaseParameter;
+} | {
+    type: 'ParameterReset';
+    object: DatabaseParameter;
+} | {
+    type: 'EnumCreate';
+    object: DatabaseEnum;
+} | {
+    type: 'EnumDrop';
+    object: DatabaseEnum;
+} | {
+    type: 'OverrideCreate';
+    object: DatabaseOverride;
+} | {
+    type: 'OverrideUpdate';
+    object: DatabaseOverride;
+} | {
+    type: 'OverrideDrop';
+    object: DatabaseOverride;
+};
+export type SchemaDiff = {
+    reason: string;
+} & SchemaItem;
 export type SchemaDiffResult = {
     items: SchemaDiff[];
     asSql: (options?: SchemaDiffToSqlOptions) => string[];
     asHuman: () => string[];
 };
-export type IgnoreOptions = boolean | {
-    ignoreExtra?: boolean;
-    ignoreMissing?: boolean;
+export type CompareFunction<T> = (source: T, target: T) => SchemaDiff[];
+export type Comparer<T> = {
+    onMissing: (source: T) => SchemaDiff[];
+    onExtra: (target: T) => SchemaDiff[];
+    onCompare: CompareFunction<T>;
+    /** If two items share the same key, they are considered identical and renamed via `onRename`. */
+    getRenameKey?: (item: T) => string;
+    onRename?: (source: T, target: T) => SchemaDiff[];
 };
-export type Processor = (ctx: ProcessorContext, items: RegisterItem[]) => void;
-export type Reader = (ctx: ReaderContext, db: DatabaseClient) => Promise<void>;
+export type ColumnValue = null | boolean | string | number | Array<unknown> | object | Date | (() => string);
+export type ColumnBaseOptions = {
+    name?: string;
+    primary?: boolean;
+    type?: ColumnType;
+    nullable?: boolean;
+    length?: number;
+    default?: ColumnValue;
+    comment?: string;
+    synchronize?: boolean;
+    storage?: ColumnStorage;
+    identity?: boolean;
+    index?: boolean;
+    indexName?: string;
+    unique?: boolean;
+    uniqueConstraintName?: string;
+};
+export type ColumnOptions = ColumnBaseOptions & {
+    enum?: DatabaseEnum;
+    array?: boolean;
+};
+export type GeneratedColumnStrategy = 'uuid' | 'uuid-v4' | 'uuid-v7' | 'identity';
+export type GenerateColumnOptions = Omit<ColumnOptions, 'type'> & {
+    strategy?: GeneratedColumnStrategy;
+};
+export type InternalColumnOptions = ColumnOptions & {
+    strategy?: GeneratedColumnStrategy;
+};
+export type DatabaseOptions = {
+    name?: string;
+    synchronize?: boolean;
+};
+export type TableOptions = {
+    name?: string;
+    primaryConstraintName?: string;
+    synchronize?: boolean;
+};
+export type CheckOptions = {
+    name?: string;
+    expression: string;
+    synchronize?: boolean;
+};
+export type UniqueOptions = {
+    name?: string;
+    columns: string[];
+    synchronize?: boolean;
+};
+export type IndexOptions = {
+    name?: string;
+    unique?: boolean;
+    expression?: string;
+    using?: string;
+    with?: string;
+    where?: string;
+    columns?: string[];
+    synchronize?: boolean;
+};
+export type ExtensionOptions = {
+    name: string;
+    synchronize?: boolean;
+};
+export type ExtensionsOptions = {
+    name: string;
+    synchronize?: boolean;
+};
+export type ConfigurationParameterOptions = {
+    name: string;
+    value: ColumnValue;
+    scope: ParameterScope;
+    synchronize?: boolean;
+};
+export type ForeignKeyColumnOptions = ColumnBaseOptions & {
+    onUpdate?: ForeignKeyAction;
+    onDelete?: ForeignKeyAction;
+    constraintName?: string;
+};
+export type ForeignKeyConstraintOptions = {
+    name?: string;
+    index?: boolean;
+    indexName?: string;
+    columns: string[];
+    referenceTable: () => Function;
+    referenceColumns?: string[];
+    onUpdate?: ForeignKeyAction;
+    onDelete?: ForeignKeyAction;
+    synchronize?: boolean;
+};
+export type TriggerOptions = {
+    name?: string;
+    timing: TriggerTiming;
+    actions: TriggerAction[];
+    scope: TriggerScope;
+    functionName: string;
+    referencingNewTableAs?: string;
+    referencingOldTableAs?: string;
+    when?: string;
+    synchronize?: boolean;
+};
+export type TriggerFunctionOptions = Omit<TriggerOptions, 'functionName'> & {
+    function: DatabaseFunction;
+};
+export type EnumOptions = {
+    name: string;
+    values: string[];
+    synchronize?: boolean;
+};
+export type FunctionOptions = {
+    name: string;
+    arguments?: string[];
+    returnType: ColumnType | string;
+    language?: 'SQL' | 'PLPGSQL';
+    behavior?: 'immutable' | 'stable' | 'volatile';
+    parallel?: 'safe' | 'unsafe' | 'restricted';
+    strict?: boolean;
+    synchronize?: boolean;
+} & ({
+    body: string;
+} | {
+    return: string;
+});
+export type ClassBased<T> = {
+    object: Function;
+} & T;
+export type PropertyBased<T> = {
+    object: object;
+    propertyName: string | symbol;
+} & T;
+export type RegisterItem = {
+    type: 'database';
+    item: ClassBased<{
+        options: DatabaseOptions;
+    }>;
+} | {
+    type: 'table';
+    item: ClassBased<{
+        options: TableOptions;
+    }>;
+} | {
+    type: 'index';
+    item: ClassBased<{
+        options: IndexOptions;
+    }>;
+} | {
+    type: 'uniqueConstraint';
+    item: ClassBased<{
+        options: UniqueOptions;
+    }>;
+} | {
+    type: 'checkConstraint';
+    item: ClassBased<{
+        options: CheckOptions;
+    }>;
+} | {
+    type: 'column';
+    item: PropertyBased<{
+        options: InternalColumnOptions;
+    }>;
+} | {
+    type: 'function';
+    item: DatabaseFunction;
+} | {
+    type: 'enum';
+    item: DatabaseEnum;
+} | {
+    type: 'trigger';
+    item: ClassBased<{
+        options: TriggerOptions;
+    }>;
+} | {
+    type: 'extension';
+    item: ClassBased<{
+        options: ExtensionOptions;
+    }>;
+} | {
+    type: 'configurationParameter';
+    item: ClassBased<{
+        options: ConfigurationParameterOptions;
+    }>;
+} | {
+    type: 'foreignKeyColumn';
+    item: PropertyBased<{
+        options: ForeignKeyColumnOptions;
+        target: () => Function;
+    }>;
+} | {
+    type: 'foreignKeyConstraint';
+    item: ClassBased<{
+        options: ForeignKeyConstraintOptions;
+    }>;
+};
+export type RegisterItemType<T extends RegisterItem['type']> = Extract<RegisterItem, {
+    type: T;
+}>['item'];
+type PostgresYesOrNo = 'YES' | 'NO';
 export type PostgresDB = {
     pg_am: {
         oid: number;
@@ -107,8 +627,9 @@ export type PostgresDB = {
         attnum: number;
         atttypeid: number;
         attstattarget: number;
-        attstatarget: number;
-        aanum: number;
+        attisdropped: boolean;
+        atttypmod: number;
+        attidentity: string;
     };
     pg_class: {
         oid: number;
@@ -164,9 +685,9 @@ export type PostgresDB = {
         tgconstraint: string;
         tgdeferred: boolean;
         tgargs: Buffer;
-        tgoldtable: string;
-        tgnewtable: string;
-        tgqual: string;
+        tgoldtable: string | null;
+        tgnewtable: string | null;
+        tgqual: string | null;
     };
     'pg_catalog.pg_extension': {
         oid: string;
@@ -308,293 +829,5 @@ export type PostgresDB = {
         security_type: string;
     };
 };
-type PostgresYesOrNo = 'YES' | 'NO';
 export type DatabaseClient = Kysely<PostgresDB>;
-export declare enum ConstraintType {
-    PRIMARY_KEY = "primary-key",
-    FOREIGN_KEY = "foreign-key",
-    UNIQUE = "unique",
-    CHECK = "check"
-}
-export declare enum ActionType {
-    NO_ACTION = "NO ACTION",
-    RESTRICT = "RESTRICT",
-    CASCADE = "CASCADE",
-    SET_NULL = "SET NULL",
-    SET_DEFAULT = "SET DEFAULT"
-}
-export type ColumnStorage = 'default' | 'external' | 'extended' | 'main';
-export type ColumnType = 'bigint' | 'boolean' | 'bytea' | 'character' | 'character varying' | 'date' | 'double precision' | '"char"' | 'smallint' | 'integer' | 'jsonb' | 'polygon' | 'text' | 'time' | 'time with time zone' | 'time without time zone' | 'timestamp' | 'timestamp with time zone' | 'timestamp without time zone' | 'uuid' | 'vector' | 'tsvector' | 'enum' | 'serial' | 'real';
-export type DatabaseSequence = {
-    name: string;
-    dataType: 'smallint' | 'integer' | 'bigint';
-    start: string;
-    min: string;
-    max: string;
-    increment: string;
-    cache: string;
-    cycle: boolean;
-    identity: boolean;
-    owner?: { tableName: string; columnName: string };
-    synchronize: boolean;
-};
-export type DatabaseSchema = {
-    sequences?: DatabaseSequence[];
-    databaseName: string;
-    schemaName: string;
-    functions: DatabaseFunction[];
-    enums: DatabaseEnum[];
-    tables: DatabaseTable[];
-    extensions: DatabaseExtension[];
-    parameters: DatabaseParameter[];
-    overrides: DatabaseOverride[];
-    warnings: string[];
-};
-export type DatabaseParameter = {
-    name: string;
-    databaseName: string;
-    value: string | number | null | undefined;
-    scope: ParameterScope;
-    synchronize: boolean;
-};
-export type ParameterScope = 'database' | 'user';
-export type DatabaseOverride = {
-    name: string;
-    value: {
-        name: string;
-        type: OverrideType;
-        sql: string;
-    };
-    synchronize: boolean;
-};
-export type OverrideType = 'function' | 'index' | 'trigger';
-export type DatabaseEnum = {
-    name: string;
-    values: string[];
-    synchronize: boolean;
-};
-export type DatabaseFunction = {
-    name: string;
-    expression: string;
-    synchronize: boolean;
-    override?: DatabaseOverride;
-};
-export type DatabaseExtension = {
-    name: string;
-    synchronize: boolean;
-};
-export type DatabaseTable = {
-    name: string;
-    columns: DatabaseColumn[];
-    indexes: DatabaseIndex[];
-    constraints: DatabaseConstraint[];
-    triggers: DatabaseTrigger[];
-    synchronize: boolean;
-};
-export type DatabaseConstraint = DatabasePrimaryKeyConstraint | DatabaseForeignKeyConstraint | DatabaseUniqueConstraint | DatabaseCheckConstraint;
-export type DatabaseColumn = {
-    primary: boolean;
-    name: string;
-    tableName: string;
-    comment?: string;
-    type: ColumnType;
-    nullable: boolean;
-    isArray: boolean;
-    synchronize: boolean;
-    default?: string;
-    length?: number;
-    storage?: ColumnStorage;
-    identity?: boolean;
-    identityMode?: 'always' | 'by default';
-    enumName?: string;
-    numericPrecision?: number;
-    numericScale?: number;
-};
-export type ColumnChanges = {
-    nullable?: boolean;
-    default?: string;
-    comment?: string;
-    storage?: ColumnStorage;
-};
-type ColumBasedConstraint = {
-    /** Exact pg_get_constraintdef output for catalog-owned constraints. */
-    definition?: string;
-    name: string;
-    tableName: string;
-    columnNames: string[];
-};
-export type DatabasePrimaryKeyConstraint = ColumBasedConstraint & {
-    type: ConstraintType.PRIMARY_KEY;
-    synchronize: boolean;
-};
-export type DatabaseUniqueConstraint = ColumBasedConstraint & {
-    type: ConstraintType.UNIQUE;
-    synchronize: boolean;
-};
-export type DatabaseForeignKeyConstraint = ColumBasedConstraint & {
-    type: ConstraintType.FOREIGN_KEY;
-    referenceTableName: string;
-    referenceColumnNames: string[];
-    onUpdate?: ActionType;
-    onDelete?: ActionType;
-    /**
-    table create sql should not inline this constraint
-    */
-    deferred?: boolean;
-    synchronize: boolean;
-};
-export type DatabaseCheckConstraint = {
-    definition?: string;
-    type: ConstraintType.CHECK;
-    name: string;
-    tableName: string;
-    expression: string;
-    synchronize: boolean;
-};
-export type DatabaseTrigger = {
-    /** Exact pg_get_triggerdef output, including UPDATE OF and WHEN. */
-    definition?: string;
-    name: string;
-    tableName: string;
-    timing: TriggerTiming;
-    actions: TriggerAction[];
-    scope: TriggerScope;
-    referencingNewTableAs?: string;
-    referencingOldTableAs?: string;
-    when?: string;
-    functionName: string;
-    override?: DatabaseOverride;
-    synchronize: boolean;
-};
-export type TriggerTiming = 'before' | 'after' | 'instead of';
-export type TriggerAction = 'insert' | 'update' | 'delete' | 'truncate';
-export type TriggerScope = 'row' | 'statement';
-export type DatabaseIndex = {
-    /** Exact pg_get_indexdef output, including operator classes, ordering and expressions. */
-    definition?: string;
-    name: string;
-    tableName: string;
-    columnNames?: string[];
-    expression?: string;
-    unique: boolean;
-    using?: string;
-    with?: string;
-    where?: string;
-    override?: DatabaseOverride;
-    synchronize: boolean;
-};
-export type SchemaItem = {
-    type: 'SequenceCreate' | 'SequenceAlter' | 'SequenceDrop' | 'SequenceOwnership';
-    object: DatabaseSequence;
-} | {
-    type: 'ExtensionCreate';
-    object: DatabaseExtension;
-} | {
-    type: 'ExtensionDrop';
-    object: DatabaseExtension;
-} | {
-    type: 'FunctionCreate';
-    object: DatabaseFunction;
-} | {
-    type: 'FunctionDrop';
-    object: DatabaseFunction;
-} | {
-    type: 'TableCreate';
-    object: DatabaseTable;
-} | {
-    type: 'TableDrop';
-    object: DatabaseTable;
-} | {
-    type: 'ColumnAdd';
-    object: DatabaseColumn;
-} | {
-    type: 'ColumnRename';
-    object: {
-        old: DatabaseColumn;
-        new: DatabaseColumn;
-    };
-} | {
-    type: 'ColumnAlter';
-    object: {
-        old: DatabaseColumn;
-        new: DatabaseColumn;
-        changes: ColumnChanges;
-    };
-} | {
-    type: 'ColumnDrop';
-    object: DatabaseColumn;
-} | {
-    type: 'ConstraintAdd';
-    object: DatabaseConstraint;
-} | {
-    type: 'ConstraintRename';
-    object: {
-        old: DatabaseConstraint;
-        new: DatabaseConstraint;
-    };
-} | {
-    type: 'ConstraintDrop';
-    object: DatabaseConstraint;
-} | {
-    type: 'IndexCreate';
-    object: DatabaseIndex;
-} | {
-    type: 'IndexRename';
-    object: {
-        old: DatabaseIndex;
-        new: DatabaseIndex;
-    };
-} | {
-    type: 'IndexDrop';
-    object: DatabaseIndex;
-} | {
-    type: 'TriggerCreate';
-    object: DatabaseTrigger;
-} | {
-    type: 'TriggerDrop';
-    object: DatabaseTrigger;
-} | {
-    type: 'ParameterSet';
-    object: DatabaseParameter;
-} | {
-    type: 'ParameterReset';
-    object: DatabaseParameter;
-} | {
-    type: 'EnumCreate';
-    object: DatabaseEnum;
-} | {
-    type: 'EnumDrop';
-    object: DatabaseEnum;
-} | {
-    type: 'OverrideCreate';
-    object: DatabaseOverride;
-} | {
-    type: 'OverrideUpdate';
-    object: DatabaseOverride;
-} | {
-    type: 'OverrideDrop';
-    object: DatabaseOverride;
-};
-export type SchemaDiff = {
-    reason: string;
-} & SchemaItem;
-export type CompareFunction<T> = (source: T, target: T) => SchemaDiff[];
-export type Comparer<T> = {
-    onMissing: (source: T) => SchemaDiff[];
-    onExtra: (target: T) => SchemaDiff[];
-    onCompare: CompareFunction<T>;
-    /**
-    if two items have the same key, they are considered identical and can be renamed via `onRename`
-    */
-    getRenameKey?: (item: T) => string;
-    onRename?: (source: T, target: T) => SchemaDiff[];
-};
-export declare enum Reason {
-    MissingInSource = "missing in source",
-    MissingInTarget = "missing in target",
-    Rename = "name has changed"
-}
-export type Timestamp = KyselyColumnType<Date, Date | string, Date | string>;
-export type Generated<T> = T extends KyselyColumnType<infer S, infer I, infer U> ? KyselyColumnType<S, I | undefined, U> : KyselyColumnType<T, T | undefined, T>;
-export type Int8 = KyselyColumnType<number>;
 export {};

@@ -557,7 +557,7 @@ describe('AutomationsHome', () => {
     expect(dto.trigger).toBe('AssetCreate');
     expect(dto.source).toBeUndefined();
     expect(dto.steps).toEqual([
-      expect.objectContaining({ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: ['album-1'] } }),
+      expect.objectContaining({ method: 'frameleaf-plugin-core#assetAddToAlbums', config: { albumIds: ['album-1'] } }),
     ]);
   });
 

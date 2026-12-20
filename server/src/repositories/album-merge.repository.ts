@@ -694,9 +694,7 @@ export class AlbumMergeRepository {
       if (Number(result.numUpdatedRows) === 0) {
         continue;
       }
-      await sql`UPDATE album_user SET "createId" = immich_uuid_v7() WHERE "albumId" = ${change.albumId}::uuid`.execute(
-        this.db,
-      );
+      await sql`UPDATE album_user SET "createId" = uuidv7() WHERE "albumId" = ${change.albumId}::uuid`.execute(this.db);
       await reconcileSubAlbumAccess(this.db, change.albumId);
       reversed += 1;
     }

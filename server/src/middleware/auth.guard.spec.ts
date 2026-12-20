@@ -1,5 +1,7 @@
-import { ExecutionContext } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { Reflector as MetadataReflector } from '@nestjs/core';
+import { beforeEach, expect, suite, test, vi } from 'vitest';
+import type { ExecutionContext as NestExecContext } from '@nestjs/common';
+import type { LoggingRepository as LoggerRepo } from 'src/repositories/logging.repository.js';
 import { AssetMediaController } from 'src/controllers/asset-media.controller.js';
 import { AuthController } from 'src/controllers/auth.controller.js';
 import { SharedLinkController } from 'src/controllers/shared-link.controller.js';
@@ -14,126 +16,143 @@ import {
   RemoteSignInExempt,
 } from 'src/middleware/auth.guard.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
-import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { AuthService } from 'src/services/auth.service.js';
+import { AuthService as AuthSvc } from 'src/services/auth.service.js';
 import { sharedLinkStub } from 'test/fixtures/shared-link.stub.js';
-import { mockEnvData } from 'test/repositories/config.repository.mock.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import { mockEnvData as buildEnvMock } from 'test/repositories/config.repository.mock.js';
+import { ServiceMocks as SvcMocks, newTestService as createTestSvc } from 'test/utils.js';
 
-class TestController {
-  @Authenticated({ public: true, setup: true })
-  setupRoute() {}
+const SETUP_PUBLIC_OPTS = { setup: true, public: true } as const;
+const OPEN_PUBLIC_OPTS = { public: true } as const;
 
-  @Authenticated({ public: true })
-  publicRoute() {}
+class FixtureController {
+  @Authenticated(SETUP_PUBLIC_OPTS)
+  initialSetup() {}
 
-  undecoratedRoute() {}
+  @Authenticated(OPEN_PUBLIC_OPTS)
+  openEndpoint() {}
+
+  unmarkedEndpoint() {}
 
   @Authenticated()
   @OriginalTransfer()
-  originalRoute() {}
+  originalDownload() {}
 
   @Authenticated()
-  thumbnailRoute() {}
+  previewImage() {}
 
   @Authenticated({ connect: true, permission: false })
-  connectRoute() {}
+  connectEndpoint() {}
 
   @Authenticated()
   @RemoteMediaCeiling()
-  mediaRoute() {}
+  rateLimitedMedia() {}
 
-  @Authenticated({ public: true })
+  @Authenticated(OPEN_PUBLIC_OPTS)
   @HomeNetworkOnly()
-  workerInputRoute() {}
+  localOnlyEndpoint() {}
 
   @Authenticated()
   @RemoteSignInExempt()
-  logoutRoute() {}
+  signOutEndpoint() {}
 
   @Authenticated()
   @PasswordChangeExempt()
-  ownAccountRoute() {}
+  accountMaintenance() {}
 
-  @Authenticated({ public: true })
+  @Authenticated(OPEN_PUBLIC_OPTS)
   @OriginalTransfer()
-  publicOriginalRoute() {}
+  publicOriginalDownload() {}
 }
 
-const contextFor = (handler: (...args: any[]) => unknown, request: Record<string, unknown> = {}) =>
-  ({
-    getHandler: () => handler,
-    getClass: () => TestController,
-    switchToHttp: () => ({ getRequest: () => ({ headers: {}, query: {}, path: '/', ...request }) }),
-  }) as unknown as ExecutionContext;
+const buildHttpContext = (
+  routeFn: (...args: any[]) => unknown,
+  reqOverrides: Record<string, unknown> = {},
+): NestExecContext => {
+  const req = { headers: {}, query: {}, path: '/', ...reqOverrides };
+  return {
+    getHandler: () => routeFn,
+    getClass: () => FixtureController,
+    switchToHttp: () => ({ getRequest: () => req }),
+  } as unknown as NestExecContext;
+};
 
-describe(AuthGuard.name, () => {
-  let sut: AuthGuard;
-  let authService: AuthService;
-  let mocks: ServiceMocks;
+suite('AuthGuard', () => {
+  let guard: AuthGuard;
+  let auth: AuthSvc;
+  let serviceMocks: SvcMocks;
 
-  beforeEach(() => {
-    ({ sut: authService, mocks } = newTestService(AuthService));
-    sut = new AuthGuard(mocks.logger as unknown as LoggingRepository, new Reflector(), authService);
-  });
+  const initGuard = () => {
+    const created = createTestSvc(AuthSvc);
+    auth = created.sut;
+    serviceMocks = created.mocks;
+    guard = new AuthGuard(serviceMocks.logger as unknown as LoggerRepo, new MetadataReflector(), auth);
+  };
 
-  it('derives the exact Connect audience from the request authority', async () => {
-    const authenticate = vi.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
-    await sut.canActivate(
-      contextFor(TestController.prototype.connectRoute, {
+  beforeEach(initGuard);
+
+  test('computes the Connect resource audience from the request host authority', async () => {
+    const authSpy = vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
+
+    await guard.canActivate(
+      buildHttpContext(FixtureController.prototype.connectEndpoint, {
         path: '/api/connect/assets',
         secure: true,
         headers: { host: 'library.example:443' },
         query: { resource: 'https://other.example/api/connect' },
       }),
     );
-    expect(authenticate).toHaveBeenCalledWith(
+
+    expect(authSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         metadata: expect.objectContaining({ connect: true, connectResource: 'https://library.example/api/connect' }),
       }),
     );
   });
 
-  it('opens only what choosing a new password takes while one is due (FL-2100)', async () => {
-    const authenticate = vi.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
-    const exempt = async (handler: (...args: any[]) => unknown) => {
-      authenticate.mockClear();
-      await sut.canActivate(contextFor(handler));
-      return authenticate.mock.calls[0][0].metadata.passwordChangeExempt;
+  test('marks only password-change-exempt routes accordingly while a password change is due (FL-2100)', async () => {
+    const authSpy = vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
+    const readExemptFlag = async (handler: (...args: any[]) => unknown) => {
+      authSpy.mockClear();
+      await guard.canActivate(buildHttpContext(handler));
+      return authSpy.mock.calls[0][0].metadata.passwordChangeExempt;
     };
-    await expect(exempt(TestController.prototype.ownAccountRoute)).resolves.toBe(true);
-    await expect(exempt(TestController.prototype.thumbnailRoute)).resolves.toBe(false);
-    for (const handler of [
+
+    await expect(readExemptFlag(FixtureController.prototype.accountMaintenance)).resolves.toBe(true);
+    await expect(readExemptFlag(FixtureController.prototype.previewImage)).resolves.toBe(false);
+
+    const exemptControllerHandlers = [
       AuthController.prototype.logout,
       AuthController.prototype.changePassword,
       UserController.prototype.getMyUser,
       UserController.prototype.updateMyUser,
       UserController.prototype.getMyPreferences,
-    ]) {
-      await expect(exempt(handler)).resolves.toBe(true);
+    ];
+    for (const handler of exemptControllerHandlers) {
+      await expect(readExemptFlag(handler)).resolves.toBe(true);
     }
   });
 
-  describe('protected shared links', () => {
-    beforeEach(() => {
-      mocks.sharedLink.getByKey.mockResolvedValue({ ...sharedLinkStub.valid, password: 'password-hash' });
-      mocks.crypto.serverKeyedHash.mockResolvedValue('current-unlock-token');
-    });
+  suite('password-protected shared links', () => {
+    const setupProtectedLink = () => {
+      serviceMocks.sharedLink.getByKey.mockResolvedValue({ ...sharedLinkStub.valid, password: 'password-hash' });
+      serviceMocks.crypto.serverKeyedHash.mockResolvedValue('current-unlock-token');
+    };
+    beforeEach(setupProtectedLink);
 
-    it('refuses a thumbnail before its protected link is unlocked', async () => {
+    test('blocks media viewing before the protected link is unlocked', async () => {
       await expect(
-        sut.canActivate(
-          contextFor(AssetMediaController.prototype.viewAsset, {
+        guard.canActivate(
+          buildHttpContext(AssetMediaController.prototype.viewAsset, {
             query: { key: 'protected-link' },
           }),
         ),
       ).rejects.toThrow('Password required');
     });
 
-    it('allows media after its protected link is unlocked', async () => {
+    test('permits media viewing once the unlock cookie matches', async () => {
       await expect(
-        sut.canActivate(
-          contextFor(AssetMediaController.prototype.viewAsset, {
+        guard.canActivate(
+          buildHttpContext(AssetMediaController.prototype.viewAsset, {
             query: { key: 'protected-link' },
             headers: { cookie: `${AuthCookie.SharedLinkToken}=current-unlock-token` },
           }),
@@ -141,153 +160,162 @@ describe(AuthGuard.name, () => {
       ).resolves.toBe(true);
     });
 
-    it.each([SharedLinkController.prototype.getMySharedLink, SharedLinkController.prototype.sharedLinkLogin])(
-      'allows the protected-link landing and login challenge: %s',
+    test.each([SharedLinkController.prototype.getMySharedLink, SharedLinkController.prototype.sharedLinkLogin])(
+      'permits protected-link metadata and login challenge routes (%s)',
       async (handler) => {
-        await expect(sut.canActivate(contextFor(handler, { query: { key: 'protected-link' } }))).resolves.toBe(true);
+        await expect(guard.canActivate(buildHttpContext(handler, { query: { key: 'protected-link' } }))).resolves.toBe(
+          true,
+        );
       },
     );
   });
 
-  describe('setup routes', () => {
-    it('should allow access while the server is awaiting its first admin', async () => {
-      mocks.user.hasAdmin.mockResolvedValue(false);
-      const authenticate = vitest.spyOn(authService, 'authenticate');
+  suite('first-admin setup routes', () => {
+    const setupDeniedMsg = 'Admin setup is not available';
 
-      await expect(sut.canActivate(contextFor(TestController.prototype.setupRoute))).resolves.toBe(true);
+    test('allows access when no admin exists and setup is enabled', async () => {
+      serviceMocks.user.hasAdmin.mockResolvedValue(false);
+      const authSpy = vi.spyOn(auth, 'authenticate');
 
-      expect(authenticate).not.toHaveBeenCalled();
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.initialSetup))).resolves.toBe(true);
+      expect(authSpy).not.toHaveBeenCalled();
     });
 
-    it('should reject when setup is disabled', async () => {
-      mocks.config.getEnv.mockReturnValue(mockEnvData({ setup: { allow: false } }));
-      mocks.user.hasAdmin.mockResolvedValue(false);
+    test('denies access when setup is disabled in environment config', async () => {
+      serviceMocks.config.getEnv.mockReturnValue(buildEnvMock({ setup: { allow: false } }));
+      serviceMocks.user.hasAdmin.mockResolvedValue(false);
 
-      await expect(sut.canActivate(contextFor(TestController.prototype.setupRoute))).rejects.toThrowError(
-        'Admin setup is not available',
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.initialSetup))).rejects.toThrowError(
+        setupDeniedMsg,
       );
     });
 
-    it('should reject when the server already has an admin', async () => {
-      mocks.user.hasAdmin.mockResolvedValue(true);
+    test('denies access once an administrator account already exists', async () => {
+      serviceMocks.user.hasAdmin.mockResolvedValue(true);
 
-      await expect(sut.canActivate(contextFor(TestController.prototype.setupRoute))).rejects.toThrowError(
-        'Admin setup is not available',
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.initialSetup))).rejects.toThrowError(
+        setupDeniedMsg,
       );
     });
   });
 
-  describe('public routes', () => {
-    it('should not require setup availability', async () => {
-      mocks.user.hasAdmin.mockResolvedValue(true);
+  suite('public and undecorated routes', () => {
+    test('allows public routes even after admin setup is complete', async () => {
+      serviceMocks.user.hasAdmin.mockResolvedValue(true);
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.openEndpoint))).resolves.toBe(true);
+    });
 
-      await expect(sut.canActivate(contextFor(TestController.prototype.publicRoute))).resolves.toBe(true);
+    test('rejects handlers missing @Authenticated() without invoking authentication', async () => {
+      const authSpy = vi.spyOn(auth, 'authenticate');
+      await expect(
+        guard.canActivate(buildHttpContext(FixtureController.prototype.unmarkedEndpoint)),
+      ).rejects.toThrowError('does not declare @Authenticated()');
+      expect(authSpy).not.toHaveBeenCalled();
     });
   });
 
-  describe('undecorated routes', () => {
-    it('should be rejected', async () => {
-      const authenticate = vitest.spyOn(authService, 'authenticate');
+  suite('remote access enforcement (FL-161)', () => {
+    test('forwards request arrival channel metadata to authenticate', async () => {
+      const authSpy = vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
 
-      await expect(sut.canActivate(contextFor(TestController.prototype.undecoratedRoute))).rejects.toThrowError(
-        'does not declare @Authenticated()',
-      );
+      await guard.canActivate(buildHttpContext(FixtureController.prototype.previewImage, { frameleafVia: 'relay' }));
 
-      expect(authenticate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('remote access (FL-161)', () => {
-    it('passes how the request arrived to authentication', async () => {
-      const authenticate = vitest.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
-
-      await sut.canActivate(contextFor(TestController.prototype.thumbnailRoute, { frameleafVia: 'relay' }));
-
-      expect(authenticate).toHaveBeenCalledWith(
+      expect(authSpy).toHaveBeenCalledWith(
         expect.objectContaining({ metadata: expect.objectContaining({ via: 'relay' }) }),
       );
     });
 
-    it('checks an original transfer against the relay rule, and nothing else', async () => {
-      vitest.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
-      const requireOriginalTransfer = vitest.spyOn(authService, 'requireOriginalTransfer').mockResolvedValue();
+    test('invokes requireOriginalTransfer exclusively on @OriginalTransfer routes', async () => {
+      vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
+      const transferSpy = vi.spyOn(auth, 'requireOriginalTransfer').mockResolvedValue();
 
-      await sut.canActivate(contextFor(TestController.prototype.thumbnailRoute, { frameleafVia: 'relay' }));
-      expect(requireOriginalTransfer).not.toHaveBeenCalled();
+      await guard.canActivate(buildHttpContext(FixtureController.prototype.previewImage, { frameleafVia: 'relay' }));
+      expect(transferSpy).not.toHaveBeenCalled();
 
-      await sut.canActivate(
-        contextFor(TestController.prototype.originalRoute, { frameleafVia: 'relay', path: '/api/assets/1/original' }),
+      await guard.canActivate(
+        buildHttpContext(FixtureController.prototype.originalDownload, {
+          frameleafVia: 'relay',
+          path: '/api/assets/1/original',
+        }),
       );
-      expect(requireOriginalTransfer).toHaveBeenCalledWith('relay', '/api/assets/1/original');
+      expect(transferSpy).toHaveBeenCalledWith('relay', '/api/assets/1/original');
     });
 
-    it('refuses an original over the relay by default', async () => {
-      vitest.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
-      mocks.systemMetadata.get.mockResolvedValue(null as never);
+    test('blocks original transfers over the relay by default while permitting WAN and direct requests', async () => {
+      vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
+      serviceMocks.systemMetadata.get.mockResolvedValue(null as never);
 
       await expect(
-        sut.canActivate(contextFor(TestController.prototype.originalRoute, { frameleafVia: 'relay' })),
+        guard.canActivate(buildHttpContext(FixtureController.prototype.originalDownload, { frameleafVia: 'relay' })),
       ).rejects.toThrow('not available through the Frameleaf relay');
       await expect(
-        sut.canActivate(contextFor(TestController.prototype.originalRoute, { frameleafVia: 'wan' })),
+        guard.canActivate(buildHttpContext(FixtureController.prototype.originalDownload, { frameleafVia: 'wan' })),
       ).resolves.toBe(true);
-      await expect(sut.canActivate(contextFor(TestController.prototype.originalRoute))).resolves.toBe(true);
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.originalDownload))).resolves.toBe(
+        true,
+      );
     });
 
-    it('keeps originals off the relay on a public route too (FL-1767)', async () => {
-      const authenticate = vitest.spyOn(authService, 'authenticate');
-      mocks.systemMetadata.get.mockResolvedValue(null as never);
+    test('blocks original transfers over the relay on public routes too (FL-1767)', async () => {
+      const authSpy = vi.spyOn(auth, 'authenticate');
+      serviceMocks.systemMetadata.get.mockResolvedValue(null as never);
 
       await expect(
-        sut.canActivate(contextFor(TestController.prototype.publicOriginalRoute, { frameleafVia: 'relay' })),
+        guard.canActivate(
+          buildHttpContext(FixtureController.prototype.publicOriginalDownload, { frameleafVia: 'relay' }),
+        ),
       ).rejects.toThrow('not available through the Frameleaf relay');
       await expect(
-        sut.canActivate(contextFor(TestController.prototype.publicOriginalRoute, { frameleafVia: 'lan' })),
+        guard.canActivate(
+          buildHttpContext(FixtureController.prototype.publicOriginalDownload, { frameleafVia: 'lan' }),
+        ),
       ).resolves.toBe(true);
-      expect(authenticate).not.toHaveBeenCalled();
+      expect(authSpy).not.toHaveBeenCalled();
     });
 
-    it('tells authentication that signing out is exempt from the remote sign-in rule, and nothing else', async () => {
-      const authenticate = vitest.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
+    test('sets remoteSignInExempt metadata only for @RemoteSignInExempt handlers', async () => {
+      const authSpy = vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
 
-      await sut.canActivate(contextFor(TestController.prototype.logoutRoute, { frameleafVia: 'relay' }));
-      expect(authenticate).toHaveBeenLastCalledWith(
+      await guard.canActivate(buildHttpContext(FixtureController.prototype.signOutEndpoint, { frameleafVia: 'relay' }));
+      expect(authSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ metadata: expect.objectContaining({ via: 'relay', remoteSignInExempt: true }) }),
       );
 
-      await sut.canActivate(contextFor(TestController.prototype.thumbnailRoute, { frameleafVia: 'relay' }));
-      expect(authenticate).toHaveBeenLastCalledWith(
+      await guard.canActivate(buildHttpContext(FixtureController.prototype.previewImage, { frameleafVia: 'relay' }));
+      expect(authSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ metadata: expect.objectContaining({ remoteSignInExempt: false }) }),
       );
     });
 
-    it('tells authentication which routes are thumbnails and previews (FL-1421)', async () => {
-      const authenticate = vitest.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
+    test('sets media metadata flag only for @RemoteMediaCeiling handlers (FL-1421)', async () => {
+      const authSpy = vi.spyOn(auth, 'authenticate').mockResolvedValue({} as never);
 
-      await sut.canActivate(contextFor(TestController.prototype.mediaRoute));
-      expect(authenticate).toHaveBeenLastCalledWith(
+      await guard.canActivate(buildHttpContext(FixtureController.prototype.rateLimitedMedia));
+      expect(authSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ metadata: expect.objectContaining({ media: true }) }),
       );
 
-      await sut.canActivate(contextFor(TestController.prototype.thumbnailRoute));
-      expect(authenticate).toHaveBeenLastCalledWith(
+      await guard.canActivate(buildHttpContext(FixtureController.prototype.previewImage));
+      expect(authSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ metadata: expect.objectContaining({ media: false }) }),
       );
     });
 
-    it('refuses a home-network route over remote access, public or not, whatever the settings (FL-161)', async () => {
-      const authenticate = vitest.spyOn(authService, 'authenticate');
+    test('blocks @HomeNetworkOnly routes over relay and WAN while allowing LAN and direct access (FL-161)', async () => {
+      const authSpy = vi.spyOn(auth, 'authenticate');
 
       for (const via of ['relay', 'wan'] as const) {
         await expect(
-          sut.canActivate(contextFor(TestController.prototype.workerInputRoute, { frameleafVia: via })),
+          guard.canActivate(buildHttpContext(FixtureController.prototype.localOnlyEndpoint, { frameleafVia: via })),
         ).rejects.toThrow('only available on the home network');
       }
       await expect(
-        sut.canActivate(contextFor(TestController.prototype.workerInputRoute, { frameleafVia: 'lan' })),
+        guard.canActivate(buildHttpContext(FixtureController.prototype.localOnlyEndpoint, { frameleafVia: 'lan' })),
       ).resolves.toBe(true);
-      await expect(sut.canActivate(contextFor(TestController.prototype.workerInputRoute))).resolves.toBe(true);
-      expect(authenticate).not.toHaveBeenCalled();
+      await expect(guard.canActivate(buildHttpContext(FixtureController.prototype.localOnlyEndpoint))).resolves.toBe(
+        true,
+      );
+      expect(authSpy).not.toHaveBeenCalled();
     });
   });
 });

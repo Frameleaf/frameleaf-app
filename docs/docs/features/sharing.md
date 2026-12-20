@@ -1,61 +1,53 @@
-# Sharing
+# Sharing Photos, Videos, and Albums
 
-Frameleaf supports local sharing, with users on the same Frameleaf instance, and public sharing via public links.
+Frameleaf lets you share media privately with other accounts on your server or externally with anyone via customizable public links.
 
-## Local sharing
+## Sharing with accounts on your server
 
-### Albums
+### Shared albums
 
-Albums can be shared between users on the same Frameleaf instance. The shared users can view and add their own photos and videos to the shared album.
+Invite other users on the same Frameleaf server to collaborate on an album as **Editors** (view and contribute their own photos and videos) or **Viewers** (read-only access).
 
-After creating an album, you can share it from the album page. When sharing an album, you can select the users you want to share the album with and assign them permissions either as editors (read-write) or viewers (read-only).
+#### On the web
 
-#### Web
+1. Open the target album and select **Share** in the album header.
+2. Under **Invite someone**, search by name or email and select the account.
+3. Assign **Editor** or **Viewer** permissions.
+4. Select **Done**. Reopen the same dialog anytime to adjust roles or remove members.
 
-1. Open the album.
-2. Select **Share** in the album header.
-3. Under **Invite someone**, search by name or email and pick the user.
-4. Choose **Editor** or **Viewer** for that user.
-5. Select **Done**. You can change a member's role or remove them later from the same dialog.
+#### On mobile
 
-#### Mobile app
+Open the album, tap its menu, choose the option to add members, and select the users you want to invite.
 
-Open the album, open its menu and choose the option to add users, then pick the users to share with.
+### Partner sharing
 
-### Partners
+To mirror your entire library automatically to another account on the server, see [Partner sharing](/features/partner-sharing).
 
-Partner sharing allows you to share your _entire_ library with other users of your choice. They can then view your library and download the assets.
+### How Locked items behave when shared
 
-You can read this guide to learn more about [partner sharing](/features/partner-sharing).
+Locked assets—and any items matched by your Locked rules (people, pets, and tags configured in security settings)—are shared exclusively via partner sharing, where they arrive locked. Shared album members, space members, item-by-item shares, and public links never display them even if they reside in a shared album. See [Locked](/features/locked#locked-rules-and-what-you-shared).
 
-### Locked items and Locked rules
+## Public share links
 
-Locked items, and items that match the owner's Locked rules (the people, pets and tags they chose in their security settings), are shared only with partners, as locked copies. Album and space members and public links never see them, even when they are in a shared album, and item-by-item shares stop showing them. See [Locked](/features/locked#locked-rules-and-what-you-shared).
+Create a public link to share an album or an ad-hoc selection of photos and videos with recipients who do not have a Frameleaf account. Links use a high-entropy random token by default so URLs cannot be guessed:
 
-## Public sharing
-
-You can create a public link to share a group of photos or videos, or an album, with anyone. The public link can be shared via email, social media, or any other method. There are a variety of options to customize the public link, such as setting an expiration date, password protection, and more. Public shared link is handy when you want to share a group of photos or videos with someone who doesn't have a Frameleaf account and allow the shared user to upload their photos or videos to your account.
-
-The public shared link is generated with a random URL, which acts as as a secret to avoid the link being guessed by unwanted parties, for instance.
-
-```
+```text
 https://photos.example.com/share/JUckRMxlgpo7F9BpyqGk_cZEwDzaU_U5LU5_oNZp1ETIBa9dpQ0b5ghNm_22QVJfn3k
 ```
 
-### Creating a public share link
+### Creating a link
 
-You can create a public share link from a selection of photos or videos, or from an album:
+- **From selected items** — select photos or videos in the timeline and click **Share link** in the selection bar.
+- **From an album** — open the album and click **Links** in the album header.
 
-- **From a selection**: select the photos or videos in the timeline, then choose **Share link** in the selection bar.
-- **From an album**: open the album and choose **Links** in the album header.
+### Link permissions and options
 
-### Customizing the public share link
+In the **Create shared link** dialog you can tailor access:
 
-You can customize the public share link by setting an expiration date, password protection, allow what actions can be performed on the shared assets, and more. The **Create shared link** dialog offers:
+- **Description** — optional heading shown to visitors opening the link.
+- **Custom address** — a human-friendly slug in place of the random token.
+- **Password** — require a passphrase before media is revealed.
+- **Expiration date** — automatically deactivate the link after a chosen time.
+- **Allow download**, **Allow upload**, and **Show metadata** — control whether visitors can download originals, contribute their own uploads into your account, or inspect EXIF metadata.
 
-- **Description**: a title viewers will see.
-- **Custom address**: a readable address for the link instead of the random one.
-- **Password**: require a password to open the link.
-- **Allow download**, **Allow upload** and **Show metadata**: control what viewers can do and see.
-
-Select **Create link** to finish. You can change these options later with **Edit shared link**.
+Confirm with **Create link**; modify any setting later through **Edit shared link**.

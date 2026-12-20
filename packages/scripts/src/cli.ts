@@ -7,17 +7,15 @@ import {
   type ReleaseType,
 } from './types';
 
-export const cli = (argv: string[]) => {
-  const program = new Command();
-
-  program
+export function cli(argv: string[]) {
+  const program = new Command()
     .name('pnpm cli')
-    .description('Scripts for managing the repo, releases, etc.')
-    .version('0.1.0');
+    .description('Scripts for managing the Frameleaf repository and releases')
+    .version('1.4.0');
 
   program
     .command('release')
-    .description('pump release versions across relevant files')
+    .description('Update release versions across workspace manifests and docs')
     .addOption(
       new Option('-t, --type <type>', 'the type of version pump')
         .choices(RELEASE_TYPES)
@@ -44,4 +42,4 @@ export const cli = (argv: string[]) => {
     });
 
   return program.parse(argv);
-};
+}

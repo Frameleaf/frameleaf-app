@@ -51,7 +51,6 @@ import {
   parseBackupKey,
 } from 'src/utils/cloud-backup.js';
 import { getDiskUsage } from 'src/utils/disk-usage.js';
-import { readAliasedEnv } from 'src/utils/env-aliases.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { advanceExecutionProgress, assertExecutionActive, executionSignal } from 'src/utils/execution-signal.js';
 import {
@@ -325,7 +324,7 @@ export class BuddyBackupCaptureService {
     const hostRoot = await realpath(settings.directory);
     const sourceRoot = await realpath(dirname(this.repository.root()));
     const pinnedPaths = new Map<string, string>();
-    const configurationFile = readAliasedEnv('FRAMELEAF_CONFIG_FILE');
+    const configurationFile = process.env.FRAMELEAF_CONFIG_FILE || undefined;
     const configurationPaths = [
       ...new Set(
         [...settings.configurationFiles, ...(configurationFile ? [configurationFile] : [])].map((path) =>

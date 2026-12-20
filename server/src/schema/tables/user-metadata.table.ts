@@ -1,46 +1,45 @@
-import {
-  AfterDeleteTrigger,
-  Column,
-  ForeignKeyColumn,
-  PrimaryColumn,
-  Table,
-  UpdateDateColumn,
-} from '@frameleaf/sql-tools';
-import type { Generated, Timestamp } from '@frameleaf/sql-tools';
+import * as sql from '@frameleaf/sql-tools';
 import type { UserMetadata, UserMetadataItem } from 'src/types.js';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import * as schema from 'src/decorators.js';
 import { UserMetadataKey } from 'src/enum.js';
-import { user_metadata_audit } from 'src/schema/functions.js';
+import * as fn from 'src/schema/functions.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
-@UpdatedAtTrigger('user_metadata_updated_at')
-@Table('user_metadata')
-@AfterDeleteTrigger({
+const DELETE_AUDIT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   scope: 'statement',
-  function: user_metadata_audit,
+  function: fn.user_metadata_audit,
   referencingOldTableAs: 'old',
   when: 'pg_trigger_depth() = 0',
-})
-@TimelineChangeTrigger('user_metadata_timeline_change')
+};
+
+/** Frameleaf 1.4.0 per-user key-value JSONB preferences and metadata store. */
+@schema.UpdatedAtTrigger('user_metadata_updated_at')
+@sql.Table({ name: 'user_metadata' })
+@sql.AfterDeleteTrigger(DELETE_AUDIT_TRIGGER)
+@schema.TimelineChangeTrigger('user_metadata_timeline_change')
 export class UserMetadataTable<T extends keyof UserMetadata = UserMetadataKey> implements UserMetadataItem<T> {
-  @ForeignKeyColumn(() => UserTable, {
-    onUpdate: 'CASCADE',
-    onDelete: 'CASCADE',
+  /** Leading key of composite primary key (`userId`, `key`); separate FK index suppressed. */
+  @sql.ForeignKeyColumn(() => UserTable, {
     primary: true,
-    //  [userId, key] is the PK constraint
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
     index: false,
   })
   userId!: string;
 
-  @PrimaryColumn({ type: 'character varying' })
+  @sql.PrimaryColumn({ type: 'character varying' })
   key!: T;
 
-  @Column({ type: 'jsonb' })
+  @sql.Column({ type: 'jsonb' })
   value!: UserMetadata[T];
 
-  @UpdateIdColumn({ indexName: 'IDX_user_metadata_update_id' })
-  updateId!: Generated<string>;
+  @schema.UpdateIdColumn({ indexName: 'IDX_user_metadata_update_id' })
+  updateId!: sql.Generated<string>;
 
-  @UpdateDateColumn({ indexName: 'IDX_user_metadata_updated_at' })
-  updatedAt!: Generated<Timestamp>;
+  @sql.Column({
+    type: 'timestamp with time zone',
+    default: () => 'now()',
+    indexName: 'IDX_user_metadata_updated_at',
+  })
+  updatedAt!: sql.Generated<sql.Timestamp>;
 }

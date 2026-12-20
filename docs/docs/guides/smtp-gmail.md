@@ -1,29 +1,27 @@
-# SMTP settings using Gmail
+# Sending Email Notifications with Gmail SMTP
 
-This guide walks you through how to get the information you need to set up your Frameleaf instance to send emails using Gmail's SMTP server.
+Follow these steps to configure Frameleaf's outbound email delivery using a Gmail account and a Google App Password.
 
-## Create an app password
+## 1. Generate a Google App Password
 
-From your Google account settings
+In your Google Account security settings:
 
-- Add [2-Step Verification](https://support.google.com/accounts/answer/185839) to your Google account (Required)
-- [Create an app password](https://myaccount.google.com/apppasswords).
+1. Enable [2-Step Verification](https://support.google.com/accounts/answer/185839) if it is not already turned on.
+2. Open [Google App Passwords](https://myaccount.google.com/apppasswords) and generate a dedicated password for Frameleaf.
+3. Copy the 16-character app password—you will paste it into Frameleaf's SMTP credential field below.
 
-At the end of creating your app passwords, a password will be displayed; save it, it will be used for the password field when setting up the SMTP server in Frameleaf.
+<img src={require('./img/google-app-password.webp').default} alt="Generated Google app password" />
 
-<img src={require('./img/google-app-password.webp').default} title="Generated app password" />
+## 2. Configure Gmail SMTP in Frameleaf
 
-## Entering the SMTP credential in Frameleaf
-
-1. In Frameleaf, select **Settings** in the sidebar to open the Command Center.
-2. Open **Notifications**, then **Email delivery**.
-3. Turn on **Enable email notifications**.
-4. Enter the following values:
+1. Select **Settings** in the sidebar to open the Command Center, then go to **Notifications → Email delivery**.
+2. Switch **Enable email notifications** on.
+3. Fill in the connection parameters:
    - **Host**: `smtp.gmail.com`
    - **Port**: `587`
-   - **Username**: your full Gmail address
-   - **SMTP password**: select **Replace credential** and enter the app password you created above
-   - **SMTPS**: off
+   - **Username**: your complete Gmail address
+   - **SMTP password**: click **Replace credential** and paste your generated App Password
+   - **SMTPS**: off (port `587` negotiates STARTTLS)
    - **Ignore certificate errors**: off
-   - **From address**: a sender name and your Gmail address, for example `Frameleaf <you@gmail.com>`
-5. Select **Send test email and save**. A successful test also saves your email settings.
+   - **From address**: a display name and your Gmail address, such as `Frameleaf <you@gmail.com>`
+4. Click **Send test email and save**—when the test succeeds, your SMTP configuration is saved automatically.
