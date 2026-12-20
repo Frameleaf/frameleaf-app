@@ -64,11 +64,12 @@ export const boundExecutionReservations = (
   client: Client,
   onUnusable: () => void = requestDatabaseRestart,
   monitorPool = false,
+  poolCapacity = DATABASE_POOL_SIZE,
 ): Client => {
   const reserve = client.reserve.bind(client);
   let pending = 0;
   let reserved = 0;
-  if (monitorPool) readPoolUsage = () => ({ reserved, waiting: pending, capacity: DATABASE_POOL_SIZE });
+  if (monitorPool) readPoolUsage = () => ({ reserved, waiting: pending, capacity: poolCapacity });
   let unusable: Promise<void> | undefined;
   // ponytail: one pool-wide stall clock, not per-caller tracking; the leaking caller is not knowable from here.
   let lastProgress = performance.now();

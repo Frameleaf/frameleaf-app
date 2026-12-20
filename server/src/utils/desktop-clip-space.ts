@@ -23,7 +23,7 @@ const schema = z.strictObject({
       }),
     )
     .min(1)
-    .max(64),
+    .max(256),
 });
 export type DesktopClipSpaces = z.infer<typeof schema>;
 export type DesktopClipSpace = DesktopClipSpaces['spaces'][number];

@@ -42,6 +42,14 @@ describe('the same embedding space across desktop runtime revisions', () => {
     }
   });
 
+  it('compares by the first profile of a key that several providers or revisions share', () => {
+    const [space] = spaces.spaces;
+    const profile = modelOf(space.visualModelKey);
+    const later = { ...profile, spec: { ...profile.spec, fixtureSha256: 'f'.repeat(64) } };
+    const shared = { ...catalogue, profiles: [...catalogue.profiles, later] };
+    expect(compatibleClipSpaces(spaces, shared, space)).toEqual(compatibleClipSpaces(spaces, catalogue, space));
+  });
+
   it('gives face, OCR and unknown keys only themselves', () => {
     const face = catalogue.profiles.find((profile) => profile.workload === 'face')!.modelKey;
     expect(equivalentDesktopModelKeys(face)).toEqual([face]);

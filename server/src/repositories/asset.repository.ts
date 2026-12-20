@@ -69,7 +69,7 @@ import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 's
 import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { companionFileName } from 'src/utils/asset-companion.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
-import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
+import { refreshNewestCoversAfterUnlock, releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
   anyUuid,
   asUuid,
@@ -1756,7 +1756,8 @@ export class AssetRepository {
       // FL-195 follow-up: Studio exports whose last locked source this was unlock with it, unless the
       // owner locked them directly. They are not part of what this unlock returns: the caller reviews
       // and checks exactly the group it asked for.
-      await releaseDerivedResults(tx, unlockedIds);
+      const releasedDerived = await releaseDerivedResults(tx, unlockedIds);
+      await refreshNewestCoversAfterUnlock(tx, [...unlockedIds, ...releasedDerived]);
     }
     return unlocked;
   }

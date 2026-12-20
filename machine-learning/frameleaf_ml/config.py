@@ -48,6 +48,9 @@ class ImageDescriptionRuntimeSettings(BaseModel):
     # not re-parsed on every request — see ml.md Medium "Per-request env-var read
     # in OpenVINO image resize".
     openvino_max_image_edge: int = 512
+    # Cap PyTorch VLM (e.g. Qwen2.5-VL) input edge to match OpenVINO so high-res photos
+    # cannot explode vision-token RAM/VRAM quadratically.
+    torch_max_image_edge: int = 512
     # Worker-admin consent only: API model selection must not authorize executable repository code.
     # Also the only way to download a repository outside the curated owners (models/hub_trust.py).
     trusted_custom_models: list[str] = []
@@ -97,6 +100,39 @@ def default_request_threads() -> int:
     return max(1, usable)
 
 
+_GIB = 1024**3
+
+
+def default_model_cache_max_entries() -> int:
+    """Cap simultaneously resident models based on visible container cgroup memory limits so
+    low-RAM NAS/container deployments evict idle models instead of stacking CLIP, Face, OCR and VLM
+    in RAM at once. Unrestricted or non-Linux hosts keep the default of 32."""
+    from .container_resources import container_resources
+
+    memory = container_resources()["memoryBytes"]
+    if memory["status"] != "limited" or memory["value"] is None:
+        return 32
+    limit = int(memory["value"])
+    if limit <= 3 * _GIB:
+        return 1
+    if limit <= 6 * _GIB:
+        return 2
+    if limit <= 10 * _GIB:
+        return 4
+    return 32
+
+
+def default_model_arena() -> bool:
+    """Disable ONNX Runtime's CPU memory arena in <= 4 GiB containers so temporary inference
+    buffers are returned to the OS instead of staying retained per loaded model."""
+    from .container_resources import container_resources
+
+    memory = container_resources()["memoryBytes"]
+    if memory["status"] == "limited" and memory["value"] is not None and int(memory["value"]) <= 4 * _GIB:
+        return False
+    return True
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MACHINE_LEARNING_",
@@ -125,7 +161,7 @@ class Settings(BaseSettings):
     request_threads: int = Field(default_factory=default_request_threads)
     model_inter_op_threads: int = 0
     model_intra_op_threads: int = 0
-    model_arena: bool = True
+    model_arena: bool = Field(default_factory=default_model_arena)
     ann: bool = True
     ann_fp16_turbo: bool = False
     ann_tuning_level: int = 2
@@ -136,7 +172,7 @@ class Settings(BaseSettings):
     image_description: ImageDescriptionRuntimeSettings = ImageDescriptionRuntimeSettings()
     nsfw_detection: NsfwDetectionRuntimeSettings = NsfwDetectionRuntimeSettings()
     # Resident model instances in memory before the least recently used one is dropped.
-    model_cache_max_entries: int = Field(default=32, ge=1)
+    model_cache_max_entries: int = Field(default_factory=default_model_cache_max_entries, ge=1)
     # Opt in after qualifying the local CUDA runtime; auto retains a CPU-only host fallback.
     semantic_mask_device: Literal["cpu", "cuda", "auto"] = "cpu"
     # Studio captions: the Whisper model `frameleaf-transcribe` stands for. Unset picks

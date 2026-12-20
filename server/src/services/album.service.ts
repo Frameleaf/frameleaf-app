@@ -1891,6 +1891,9 @@ export class AlbumService extends BaseService {
       const coverRemoved = !!album.albumThumbnailAssetId && removedIds.includes(album.albumThumbnailAssetId);
       if (coverRemoved) {
         await this.albumRepository.updateThumbnails([id]);
+      } else {
+        // the album may no longer be mostly Locked, so one that follows its newest item may take another
+        await this.albumRepository.updateNewestCovers([id]);
       }
 
       await this.eventRepository.emit('AlbumUpdate', {

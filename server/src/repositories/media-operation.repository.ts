@@ -235,6 +235,16 @@ export type CloudMlJobSpendRow = {
   createTotalUsd?: number | null;
   settledUsd: number | null;
 };
+export const MEDIA_OPERATION_CHANNEL = 'frameleaf_media_operation';
+const MEDIA_OPERATION_IDLE_BASE_MS = 1000;
+const MEDIA_OPERATION_IDLE_MAX_MS = 2000;
+const MEDIA_OPERATION_NOTIFY_DEBOUNCE_MS = 100;
+
+type IdleSnapshot = {
+  readyKinds: Set<MediaOperationKind>;
+  expiresAt: number;
+};
+
 /**
  * Durable media operations (FL-43, FL-104).
  *
@@ -246,10 +256,156 @@ export type CloudMlJobSpendRow = {
 @Injectable()
 export class MediaOperationRepository {
   private listeners = new Set<(changes: MediaOperationChange[]) => void>();
+  private idleCoalescingEnabled = false;
+  private notifyEnabled = false;
+  private idleSnapshot?: IdleSnapshot;
+  private idleSnapshotPending?: { generation: number; promise: Promise<IdleSnapshot> };
+  private idleGeneration = 0;
+  private consecutiveIdleSnapshots = 0;
+  private emptyFilterUntil = new Map<string, number>();
+  private notifyTimer?: ReturnType<typeof setTimeout>;
+  private notifyPending = false;
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
   ) {}
+
+  enableIdleCoalescing(): void {
+    this.idleCoalescingEnabled = true;
+    this.invalidateIdleCache();
+  }
+
+  disableIdleCoalescing(): void {
+    this.idleCoalescingEnabled = false;
+    this.invalidateIdleCache();
+  }
+
+  enableChangeNotifications(): void {
+    this.notifyEnabled = true;
+  }
+
+  disableChangeNotifications(): void {
+    this.notifyEnabled = false;
+    this.notifyPending = false;
+    if (this.notifyTimer) {
+      clearTimeout(this.notifyTimer);
+      this.notifyTimer = undefined;
+    }
+  }
+
+  /** Clear cached idle probes immediately (on local mutation, PostgreSQL NOTIFY, or reconnect). */
+  invalidateIdleCache(): void {
+    this.idleGeneration++;
+    this.idleSnapshot = undefined;
+    this.consecutiveIdleSnapshots = 0;
+    this.emptyFilterUntil.clear();
+  }
+
+  /** Signal pollers across workers when another repository inserts a queued media_operation directly. */
+  notifyWorkQueued(): void {
+    this.invalidateIdleCache();
+    this.scheduleNotify();
+  }
+
+  private emitNotify(): void {
+    void sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(this.db).catch(() => {});
+  }
+
+  /**
+   * Emit pg_notify inside an external transaction so PostgreSQL delivers it atomically on commit
+   * (and discards it on rollback), even when `changed()` stays silent for external transactions.
+   */
+  private async notifyInTransaction(trx: Kysely<DB>): Promise<void> {
+    if (!this.notifyEnabled) return;
+    await sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(trx);
+  }
+
+  /** Leading-edge notify with trailing coalescing so the first mutation wakes pollers immediately. */
+  private scheduleNotify(): void {
+    if (!this.notifyEnabled) return;
+    if (this.notifyTimer) {
+      this.notifyPending = true;
+      return;
+    }
+    this.emitNotify();
+    this.notifyTimer = setTimeout(() => {
+      this.notifyTimer = undefined;
+      if (this.notifyPending && this.notifyEnabled) {
+        this.notifyPending = false;
+        this.scheduleNotify();
+      }
+    }, MEDIA_OPERATION_NOTIFY_DEBOUNCE_MS);
+    this.notifyTimer.unref();
+  }
+
+  private async getIdleSnapshot(now: number): Promise<IdleSnapshot> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const checkNow = attempt === 0 ? now : Date.now();
+      if (this.idleSnapshot && checkNow < this.idleSnapshot.expiresAt) {
+        return this.idleSnapshot;
+      }
+      const generation = this.idleGeneration;
+      let pending = this.idleSnapshotPending;
+      if (!pending || pending.generation !== generation) {
+        const entry: { generation: number; promise: Promise<IdleSnapshot> } = {
+          generation,
+          promise: this.refreshIdleSnapshot(checkNow, generation).finally(() => {
+            if (this.idleSnapshotPending === entry) {
+              this.idleSnapshotPending = undefined;
+            }
+          }),
+        };
+        this.idleSnapshotPending = entry;
+        pending = entry;
+      }
+      const snapshot = await pending.promise;
+      // Retry if an invalidation arrived while this SELECT was in flight so post-invalidation probes see fresh state.
+      if (this.idleGeneration === generation) {
+        return snapshot;
+      }
+    }
+    return this.refreshIdleSnapshot(Date.now(), this.idleGeneration);
+  }
+
+  private async refreshIdleSnapshot(now: number, generation: number): Promise<IdleSnapshot> {
+    const rows = await this.db
+      .selectFrom('media_operation')
+      .select([
+        'kind',
+        sql<number>`count(*) filter (where "retryAt" is null or "retryAt" <= now())::int`.as('ready'),
+        sql<Date | null>`min("retryAt") filter (where "retryAt" > now())`.as('nextRetryAt'),
+      ])
+      .where('status', '=', MediaOperationStatus.Queued)
+      .where('cancelRequestedAt', 'is', null)
+      .where(notJobQueueExecuted())
+      .groupBy('kind')
+      .execute();
+    const readyKinds = new Set<MediaOperationKind>();
+    let earliestRetryMs = Infinity;
+    for (const row of rows) {
+      if (Number(row.ready) > 0) {
+        readyKinds.add(row.kind);
+      }
+      if (row.nextRetryAt) {
+        const ts = row.nextRetryAt instanceof Date ? row.nextRetryAt.getTime() : Date.parse(String(row.nextRetryAt));
+        if (Number.isFinite(ts) && ts < earliestRetryMs) {
+          earliestRetryMs = ts;
+        }
+      }
+    }
+    this.consecutiveIdleSnapshots = readyKinds.size === 0 ? Math.min(this.consecutiveIdleSnapshots + 1, 4) : 0;
+    const ttlMs =
+      readyKinds.size === 0
+        ? Math.min(MEDIA_OPERATION_IDLE_MAX_MS, MEDIA_OPERATION_IDLE_BASE_MS * 2 ** (this.consecutiveIdleSnapshots - 1))
+        : MEDIA_OPERATION_IDLE_BASE_MS;
+    const expiresAt = Math.min(now + ttlMs, earliestRetryMs);
+    const snapshot: IdleSnapshot = { readyKinds, expiresAt };
+    // Discard stale snapshots if an invalidation arrived while this SELECT was in flight.
+    if (this.idleGeneration === generation) {
+      this.idleSnapshot = snapshot;
+    }
+    return snapshot;
+  }
   /** Execute the write in a database transaction. */
   private write<T>(query: (db: Kysely<DB>) => Promise<T>): Promise<T> {
     return this.db.transaction().execute(query);
@@ -273,7 +429,11 @@ export class MediaOperationRepository {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-  private changed<T extends Partial<MediaOperationChange> | undefined>(rows: T | T[], executor?: Kysely<DB>): void {
+  private changed<T extends Partial<MediaOperationChange> | undefined>(
+    rows: T | T[],
+    executor?: Kysely<DB>,
+    notifyWake = true,
+  ): void {
     const changes = (Array.isArray(rows) ? rows : [rows]).filter(
       (row): row is T & MediaOperationChange => !!row?.id && !!row?.ownerId,
     );
@@ -285,8 +445,12 @@ export class MediaOperationRepository {
     // durable update silent rather than announce a change that can still roll back.
     if (executor?.isTransaction && !(context && Object.is(executor, publicationTransaction.getStore()))) return;
     if (context && publicationTransaction.getStore()) {
-      (context.afterCommit ??= []).push(() => Promise.resolve(this.changed(changes)));
+      (context.afterCommit ??= []).push(() => Promise.resolve(this.changed(changes, undefined, notifyWake)));
       return;
+    }
+    if (notifyWake) {
+      this.invalidateIdleCache();
+      this.scheduleNotify();
     }
     for (const listener of this.listeners) {
       try {
@@ -654,6 +818,7 @@ export class MediaOperationRepository {
         .values(operation)
         .returningAll()
         .executeTakeFirstOrThrow();
+      if (executor) await this.notifyInTransaction(trx);
       return { created: created as unknown as MediaOperation };
     };
     const result = await (executor ? create(executor) : this.db.transaction().execute(create));
@@ -1000,11 +1165,36 @@ export class MediaOperationRepository {
       }
     | undefined
   > {
-    const claimToken = randomUUID();
     const holdBack =
       options.holdBack && options.holdBack.kinds.length > 0 && options.holdBack.destinationIds.length > 0
         ? options.holdBack
         : undefined;
+    const hasFilter = Boolean(holdBack || options.snapshotKinds?.length || options.snapshotWorkloads?.length);
+    // Queue-driven handlers (e.g. LibraryScanRun) were explicitly woken for pending work and must not
+    // be short-circuited by the periodic-poller idle snapshot while a cross-process NOTIFY is in flight.
+    const useIdleCoalescing = this.idleCoalescingEnabled && !queueExecution.getStore();
+    let filterKey: string | undefined;
+    if (useIdleCoalescing) {
+      const now = Date.now();
+      const snapshot = await this.getIdleSnapshot(now);
+      if (options.kinds.every((kind) => !snapshot.readyKinds.has(kind))) {
+        return undefined;
+      }
+      if (hasFilter) {
+        filterKey = JSON.stringify([
+          [...options.kinds].toSorted(),
+          holdBack ? [[...holdBack.kinds].toSorted(), [...holdBack.destinationIds].toSorted()] : null,
+          options.snapshotKinds ? [...options.snapshotKinds].toSorted() : null,
+          options.snapshotWorkloads ? [...options.snapshotWorkloads].toSorted() : null,
+        ]);
+        const until = this.emptyFilterUntil.get(filterKey);
+        if (until !== undefined && now < until) {
+          return undefined;
+        }
+      }
+    }
+    const claimGeneration = this.idleGeneration;
+    const claimToken = randomUUID();
     const row = await this.write((db) =>
       db
         .updateTable('media_operation')
@@ -1050,7 +1240,16 @@ export class MediaOperationRepository {
         .returningAll()
         .executeTakeFirst(),
     );
-    this.changed(row as unknown as MediaOperationChange | undefined);
+    if (!row && useIdleCoalescing && this.idleGeneration === claimGeneration) {
+      if (filterKey) {
+        this.emptyFilterUntil.set(filterKey, Date.now() + MEDIA_OPERATION_IDLE_BASE_MS);
+      } else if (this.idleSnapshot) {
+        for (const kind of options.kinds) {
+          this.idleSnapshot.readyKinds.delete(kind);
+        }
+      }
+    }
+    this.changed(row as unknown as MediaOperationChange | undefined, undefined, false);
     return row ? { operation: row as unknown as MediaOperation, claimToken } : undefined;
   }
   /**
@@ -1509,6 +1708,7 @@ export class MediaOperationRepository {
               .executeTakeFirst(),
           );
     if (requeued) {
+      if (options.executor) await this.notifyInTransaction(options.executor);
       this.changed(requeued, options.executor);
       return 'retrying';
     }
@@ -1618,7 +1818,10 @@ export class MediaOperationRepository {
         .where('cancelRequestedAt', 'is', null)
         .returning(['id', 'ownerId'])
         .executeTakeFirst();
-      if (row) await settled?.(trx);
+      if (row) {
+        await settled?.(trx);
+        if (executor) await this.notifyInTransaction(trx);
+      }
       return row;
     };
     const result = await (executor ? requeue(executor) : this.db.transaction().execute(requeue));
@@ -2292,7 +2495,13 @@ export class MediaOperationRepository {
         )
         .returningAll()
         .executeTakeFirst();
-    const row = (await (executor ? write(executor) : this.write(write))) as unknown as MediaOperation | undefined;
+    const row = (await (executor
+      ? (async () => {
+          const resumed = await write(executor);
+          if (resumed) await this.notifyInTransaction(executor);
+          return resumed;
+        })()
+      : this.write(write))) as unknown as MediaOperation | undefined;
     this.changed(row, executor);
     return row;
   }

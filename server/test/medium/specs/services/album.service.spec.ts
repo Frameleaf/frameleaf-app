@@ -778,6 +778,29 @@ describe(AlbumService.name, () => {
       await expectShownToOwnerOnly();
     });
 
+    it('gives an album that follows its newest item an unlocked cover once it is not mostly Locked (FL-2210)', async () => {
+      const { sut, ctx } = setup(await getKyselyDB());
+      const { user: owner } = await ctx.newUser();
+      const { asset: plain } = await ctx.newAsset({ ownerId: owner.id, fileCreatedAt: new Date('2020-01-01') });
+      const locked = await Promise.all(
+        Array.from({ length: 5 }, (_, index) =>
+          ctx.newAsset({
+            ownerId: owner.id,
+            visibility: AssetVisibility.Locked,
+            fileCreatedAt: new Date(`2024-01-0${index + 1}`),
+          }),
+        ),
+      );
+      const ids = locked.map(({ asset }) => asset.id);
+      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [plain.id, ...ids]);
+      await sut.update(elevated(owner.id), album.id, { coverFollowsNewest: true });
+      const cover = async () => (await sut.get(elevated(owner.id), album.id)).albumThumbnailAssetId;
+      await expect(cover()).resolves.toBe(ids[4]);
+
+      await sut.removeAssets(elevated(owner.id), album.id, { ids: [ids[0]] });
+      await expect(cover()).resolves.toBe(plain.id);
+    });
+
     it('shows Locked map markers only to the elevated owner', async () => {
       const { sut, ctx } = setup(await getKyselyDB());
       const { user: owner } = await ctx.newUser();

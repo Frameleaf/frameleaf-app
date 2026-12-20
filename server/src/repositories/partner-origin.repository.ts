@@ -22,6 +22,7 @@ import { lockAssetRowsForExif } from 'src/utils/database.js';
 import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
+import { lockedAssetIdExists } from 'src/utils/locked.js';
 import { activeScopes, inScope, partnerScopePredicate } from 'src/utils/partner-scope.js';
 import { savedDevelopId } from 'src/utils/saved-develop.js';
 /** What kind of copy an origin row describes (FL-326, spec §4.2). */
@@ -1236,11 +1237,13 @@ export class PartnerOriginRepository {
     `.execute(this.db);
     return rows;
   }
-  /** An album as the copy engine needs it, with its owner (spec §4.4). */
+  /** An album as the copy engine needs it, with its owner (spec §4.4). A Locked cover is its owner's alone (FL-2210). */
   async getAlbumForCopy(albumId: string): Promise<AlbumForCopy | undefined> {
     const { rows } = await sql<AlbumForCopy>`
       SELECT album.id, owner."userId" AS "ownerId", album."albumName", album.description, album."order",
-        album.kind, album."albumThumbnailAssetId", album.icon, album.color, album."deletedAt"
+        album.kind, album.icon, album.color, album."deletedAt",
+        CASE WHEN NOT ${lockedAssetIdExists(sql.ref('album.albumThumbnailAssetId'))} THEN album."albumThumbnailAssetId" END
+          AS "albumThumbnailAssetId"
       FROM album
       JOIN album_user owner ON owner."albumId" = album.id AND owner.role = 'owner'
       WHERE album.id = ${albumId}::uuid AND ${libraryScopePredicate(LibraryScope.Personal, 'album')}

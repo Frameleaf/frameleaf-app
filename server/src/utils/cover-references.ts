@@ -356,6 +356,31 @@ export const assignMissingAlbumCovers = async (db: Kysely<DB>, albumIds: string[
     .execute();
 };
 
+/**
+ * Points every album that follows its newest item and holds one of these just unlocked photos at it again: the photo
+ * may be the newest unlocked one now, or the album no longer mostly Locked. A cover somebody picked is left alone.
+ */
+export const refreshNewestCoversAfterUnlock = async (db: Kysely<DB>, assetIds: string[]): Promise<void> => {
+  if (assetIds.length === 0) {
+    return;
+  }
+  await db
+    .updateTable('album')
+    .set((eb) => ({ albumThumbnailAssetId: albumNewestCover(eb) }))
+    .where((eb) => isFollowsNewestAlbum(eb))
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('album_asset')
+          .select(sql.lit(1).as('1'))
+          .where('album_asset.assetId', '=', anyUuid(assetIds))
+          .where(isInAlbumOrDescendant(sql.ref('album.id'))),
+      ),
+    )
+    .where((eb) => eb('album.albumThumbnailAssetId', 'is distinct from', albumNewestCover(eb)))
+    .execute();
+};
+
 /** A Locked photo stays the cover of its owner's albums (FL-2210), except where the cover follows the newest item. */
 const releaseAlbumCovers = async (db: Kysely<DB>, assetIds: string[], scores: BestPhotoScoreTable) => {
   await db

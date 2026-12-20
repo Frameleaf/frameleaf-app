@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import contextlib
+import errno
 import gc
 import importlib.util
 import io
@@ -1469,8 +1470,10 @@ async def run_inference(
                 loaded_landmarker = await load(landmarker)
                 assert isinstance(loaded_landmarker, FaceLandmarker)
                 call_options["landmarker"] = loaded_landmarker
-            except ModelUnavailableError:
-                log.warning("Eye scores skipped: the face landmark model isn't available")
+            except Exception as error:
+                if is_out_of_memory(error):
+                    raise
+                log.warning(f"Eye scores skipped: the face landmark model isn't available ({error})")
                 call_options["eyeScores"] = False
         if inference_metrics is None:
             output = await run(model.predict, *inputs, **call_options)
@@ -1566,8 +1569,20 @@ def is_passing(error: BaseException) -> bool:
 
 
 def is_out_of_memory(error: BaseException) -> bool:
-    # torch, OpenVINO and ONNX Runtime each have an error type of their own for it, and these words
-    return isinstance(error, MemoryError) or bool(OUT_OF_MEMORY.search(str(error)))
+    # torch, OpenVINO and ONNX Runtime each have an error type of their own for it; walk wrapped causes too
+    # (e.g. load() wrapping OSError(ENOMEM) inside HTTPException(503)).
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if (
+            isinstance(current, MemoryError)
+            or (isinstance(current, OSError) and current.errno == errno.ENOMEM)
+            or bool(OUT_OF_MEMORY.search(str(current)))
+        ):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def can_complete(model: InferenceModel) -> bool:

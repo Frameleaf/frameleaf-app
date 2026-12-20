@@ -279,6 +279,7 @@ export class ImportConnectorService {
     if (typeof started === 'string') {
       throw new NotFoundException('Connection not found');
     }
+    this.mediaOperations.notifyWorkQueued?.();
     this.logger.log(`Import connection ${id}: scan queued as run ${started.importId}`);
     return this.run(auth, id, started.importId);
   }
@@ -395,6 +396,7 @@ export class ImportConnectorService {
         true,
       ),
     );
+    this.mediaOperations.notifyWorkQueued?.();
     return this.run(auth, id, runId);
   }
 

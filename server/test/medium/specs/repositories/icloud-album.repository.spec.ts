@@ -419,6 +419,29 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
     });
   });
 
+  it('leaves the cover of an album that always uses its newest item alone (FL-2210)', async () => {
+    const context = await arrange();
+    await source(context.connectionId, 'album');
+    const key = await membership(context, 'photo');
+    const other = await membership(context, 'other');
+    await finish(context);
+    const albumId = await mapped(context.connectionId, 'album');
+    await sql`INSERT INTO asset_lock("assetId",reason) VALUES(${key}::uuid,'marked')`.execute(db);
+    await sql`INSERT INTO public.album_cover_follows_newest("albumId") VALUES(${albumId}::uuid)`.execute(db);
+    await sql`UPDATE album SET "albumThumbnailAssetId"=${other}::uuid WHERE id=${albumId}::uuid`.execute(db);
+    // the album's cover still follows iCloud, as far as the sync state says
+    await sql`UPDATE public.icloud_album SET source=jsonb_set(source,'{_sync,appliedCover}',to_jsonb(${other}::text))
+      WHERE "albumId"=${albumId}::uuid`.execute(db);
+    await sql`INSERT INTO public.icloud_record("connectionId","libraryKey","recordId","recordType",fields)
+      VALUES(${context.connectionId}::uuid,'private','photo-IN-album','CPLContainerRelation','{"isKeyAsset":{"value":1}}'::jsonb)`.execute(
+      db,
+    );
+    await finish(context);
+    expect(await first(sql`SELECT "albumThumbnailAssetId" AS cover FROM album WHERE id=${albumId}::uuid`)).toEqual({
+      cover: other,
+    });
+  });
+
   it('keeps iCloud sibling order, photo order, date sort and cover, and the user wins (FL-1952)', async () => {
     const context = await arrange();
     const album = async (sourceId: string, parent: string | null, fields: Record<string, unknown>, folder = false) => {

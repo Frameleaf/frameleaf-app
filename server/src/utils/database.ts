@@ -120,6 +120,7 @@ export const getKyselyConfig = (
           }),
           undefined,
           monitorPool,
+          maxConnections,
         ),
       ),
     }),
