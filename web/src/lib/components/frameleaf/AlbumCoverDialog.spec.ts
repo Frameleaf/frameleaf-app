@@ -152,29 +152,10 @@ describe('AlbumCoverDialog', () => {
     expect(use()).toBeEnabled();
   });
 
-  it('hides Locked photos when 80% or fewer items are Locked', async () => {
-    const items = [
-      assetFactory.build({ id: 'l1', originalFileName: 'locked-1.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l2', originalFileName: 'locked-2.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l3', originalFileName: 'locked-3.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l4', originalFileName: 'locked-4.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'p1', originalFileName: 'plain.jpg', visibility: AssetVisibility.Timeline }),
-    ];
-    sdkMock.searchAssets.mockResolvedValue(searchResult(items));
-    renderDialog({ albumThumbnailAssetId: 'p1' });
-
-    expect(await screen.findByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: 'locked-1.jpg' })).not.toBeInTheDocument();
-  });
-
-  it('offers Locked photos when strictly more than 80% of items are Locked', async () => {
+  it('offers the album owner any of their own Locked photos the server returns (FL-2210)', async () => {
     const ownerId = 'owner-1';
     const items = [
       assetFactory.build({ id: 'l1', ownerId, originalFileName: 'locked-1.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l2', ownerId, originalFileName: 'locked-2.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l3', ownerId, originalFileName: 'locked-3.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l4', ownerId, originalFileName: 'locked-4.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'l5', ownerId, originalFileName: 'locked-5.jpg', visibility: AssetVisibility.Locked }),
       assetFactory.build({ id: 'p1', ownerId, originalFileName: 'plain.jpg', visibility: AssetVisibility.Timeline }),
     ];
     sdkMock.searchAssets.mockResolvedValue(searchResult(items));
@@ -222,41 +203,20 @@ describe('AlbumCoverDialog', () => {
     expect(screen.queryByRole('radio', { name: 'editor-locked.jpg' })).not.toBeInTheDocument();
   });
 
-  it('uses album-wide statistics when paginated and hides Locked photos at exactly 80%', async () => {
+  it('offers Locked photos older than the first page (FL-2210)', async () => {
     const ownerId = 'owner-1';
-    const items = [
-      assetFactory.build({ id: 'l1', ownerId, originalFileName: 'locked-1.jpg', visibility: AssetVisibility.Locked }),
-      assetFactory.build({ id: 'p1', ownerId, originalFileName: 'plain.jpg', visibility: AssetVisibility.Timeline }),
-    ];
-    sdkMock.searchAssets.mockResolvedValue({
-      assets: { items, count: items.length, total: items.length, facets: [], nextPage: '2' },
-    } as never as SearchResponseDto);
-    sdkMock.searchAssetStatistics.mockResolvedValueOnce({ total: 150 }).mockResolvedValueOnce({ total: 120 });
-    renderDialog({ ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'p1' }, ownerId);
-
-    expect(await screen.findByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: 'locked-1.jpg' })).not.toBeInTheDocument();
-  });
-
-  it('fetches Locked candidates beyond the first page when album-wide Locked ratio exceeds 80%', async () => {
-    const ownerId = 'owner-1';
-    const plainFirstPage = [
-      assetFactory.build({ id: 'p1', ownerId, originalFileName: 'plain.jpg', visibility: AssetVisibility.Timeline }),
-    ];
-    const lockedItems = [
-      assetFactory.build({
-        id: 'l1',
-        ownerId,
-        originalFileName: 'older-locked.jpg',
-        visibility: AssetVisibility.Locked,
-      }),
-    ];
+    const plain = assetFactory.build({ id: 'p1', ownerId, originalFileName: 'plain.jpg' });
+    const locked = assetFactory.build({
+      id: 'l1',
+      ownerId,
+      originalFileName: 'older-locked.jpg',
+      visibility: AssetVisibility.Locked,
+    });
     sdkMock.searchAssets
       .mockResolvedValueOnce({
-        assets: { items: plainFirstPage, count: 1, total: 1, facets: [], nextPage: '2' },
+        assets: { items: [plain], count: 1, total: 1, facets: [], nextPage: '2' },
       } as never as SearchResponseDto)
-      .mockResolvedValueOnce(searchResult(lockedItems));
-    sdkMock.searchAssetStatistics.mockResolvedValueOnce({ total: 601 }).mockResolvedValueOnce({ total: 481 });
+      .mockResolvedValueOnce(searchResult([locked]));
     renderDialog({ ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'p1' }, ownerId);
 
     expect(await screen.findByRole('radio', { name: 'older-locked.jpg' })).toBeInTheDocument();

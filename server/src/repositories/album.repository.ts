@@ -30,7 +30,7 @@ import { DB } from 'src/schema/index.js';
 import { AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
-import { albumAllowsLockedCover, albumCoverCandidates } from 'src/utils/album-cover.js';
+import { albumCoverCandidates, isMostlyLockedAlbum } from 'src/utils/album-cover.js';
 import {
   type AlbumFolderChoices,
   type AlbumFolderView,
@@ -1878,11 +1878,11 @@ export class AlbumRepository {
    * - Removing thumbnails from albums without assets
    * - Removing references of thumbnails to assets outside the album
    * - Setting a thumbnail when none is set and the album contains assets
-   * - Replacing a Locked or trashed thumbnail (see `albumCoverCandidates`)
+   * - Replacing a trashed thumbnail, or a Locked one the album's owner does not own (see `albumCoverCandidates`)
    *
    * The replacement is the same picker `releaseLockedCoverReferences` uses when a Locked photo
    * releases the cover it was (FL-53, `albumCoverReplacement`): a Best Photo first, the highest score
-   * first, then the newest; never Locked or trashed, and never sensitive for an album someone besides
+   * first, then the newest; never trashed, Locked only after every unlocked one, and never sensitive for an album someone besides
    * its owner sees (a member, a shared link, or one linked into a shared space). One picker, so an
    * automatic cover never disagrees with what a Locked or trashed cover falls back to.
    *
@@ -1980,8 +1980,8 @@ export class AlbumRepository {
   /**
    * Picks the best cover candidate from `assetIds` using the unified weighted picker (favorites,
    * 4-5 star ratings, Best Photos >= 0.9 overriding newest only when present). Never picks trashed
-   * items; Locked items owned by `ownerId` are eligible only when strictly more than 80% of the
-   * non-deleted items in `assetIds` are Locked.
+   * items; a Locked item is eligible only when `ownerId` owns it, and comes after every unlocked one
+   * unless strictly more than 80% of the non-deleted items in `assetIds` are Locked.
    */
   async getFirstCoverCandidate(
     assetIds: string[],
@@ -1991,7 +1991,7 @@ export class AlbumRepository {
       return undefined;
     }
     const scores = await getBestPhotoScoreTable(this.db);
-    const allowsLocked = sql<boolean>`(
+    const mostlyLocked = sql<boolean>`(
       select count(*) filter (where ${isLocked('candidate')}) * 5 > count(*) * 4
       from asset as candidate
       where candidate.id = ${anyUuid(assetIds)}
@@ -2005,12 +2005,16 @@ export class AlbumRepository {
       .select('asset.id')
       .where('asset.id', '=', anyUuid(assetIds))
       .where('asset.deletedAt', 'is', null)
-      .where((eb) => eb.or([isNotLocked('asset'), eb.and([allowsLocked, ownedByOwner])]))
+      .where((eb) => eb.or([isNotLocked('asset'), ownedByOwner]))
       .$if(!!options.shared, (qb) =>
         qb.where((eb) =>
-          eb.or([sql<boolean>`not ${nsfwAssetIdExists(sql.ref('asset.id'))}`, eb.and([allowsLocked, ownedByOwner])]),
+          eb.or([
+            sql<boolean>`not ${nsfwAssetIdExists(sql.ref('asset.id'))}`,
+            eb.and([ownedByOwner, eb.or([isLocked('asset'), mostlyLocked])]),
+          ]),
         ),
       )
+      .orderBy(sql<boolean>`(${isLocked('asset')} and not ${mostlyLocked})`, 'asc')
       .orderBy(sql<boolean>`${nsfwAssetIdExists(sql.ref('asset.id'))}`, 'asc')
       .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
       .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
@@ -2022,17 +2026,14 @@ export class AlbumRepository {
     return row?.id;
   }
 
-  /**
-   * True when strictly more than 80% of non-deleted items in `albumId` (direct or nested) are Locked,
-   * allowing the owner to assign an owner-owned Locked photo as its cover.
-   */
-  async allowsLockedCover(albumId: string): Promise<boolean> {
+  /** Whether more than 80% of the album is Locked, so that it takes a Locked automatic cover like any other. */
+  async isMostlyLocked(albumId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('album')
-      .select(albumAllowsLockedCover(sql.ref('album.id')).as('allowed'))
+      .select(isMostlyLockedAlbum(sql.ref('album.id')).as('mostlyLocked'))
       .where('album.id', '=', asUuid(albumId))
       .executeTakeFirst();
-    return row?.allowed === true;
+    return row?.mostlyLocked === true;
   }
 
   /**

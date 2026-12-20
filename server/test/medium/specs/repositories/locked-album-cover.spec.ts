@@ -10,9 +10,9 @@ import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 /**
- * Owner decision, September 22, 2026 (FL-53): an album cover is never a Locked photo. Whatever moves
- * a cover into the Locked folder removes it as the cover of every album that uses it, in the same
- * transaction, and the album falls back to its automatic cover (never Locked) or to none.
+ * Owner decision, December 19, 2026 (FL-2210, replaces FL-53 and the 80% rule of FL-2186): any Locked photo may
+ * be the cover of its owner's album, where only they see it, when unlocked. Locking a cover keeps it there; every
+ * other album that uses it falls back, in the same transaction, to its automatic cover or to none.
  */
 
 let defaultDatabase: Kysely<DB>;
@@ -77,17 +77,17 @@ describe('Locked album covers (FL-53)', () => {
   });
 
   describe(AssetRepository.prototype.update.name, () => {
-    it('removes a cover that becomes Locked from every album and falls back to the automatic cover', async () => {
+    it("keeps a cover that becomes Locked on its owner's album and removes it from everyone else's", async () => {
       const context = setup();
       const { ctx, sut } = context;
-      const { cover, fallback, ownAlbum, otherAlbum } = await seed(context);
+      const { cover, ownAlbum, otherAlbum } = await seed(context);
 
       // `locked` is a lock record (FL-34): the stored visibility stays as it was
       await expect(sut.update({ id: cover.id, visibility: AssetVisibility.Locked })).resolves.toEqual(
         expect.objectContaining({ id: cover.id, visibility: AssetVisibility.Timeline }),
       );
 
-      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(fallback.id);
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
       await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBeNull();
     });
 
@@ -106,17 +106,17 @@ describe('Locked album covers (FL-53)', () => {
     it('joins the transaction it is bound to, so a rollback keeps both the visibility and the cover', async () => {
       const context = setup();
       const { ctx } = context;
-      const { cover, fallback, ownAlbum } = await seed(context);
+      const { cover, otherAlbum } = await seed(context);
 
       await expect(
         ctx.database.transaction().execute(async (tx) => {
           await new AssetRepository(tx).update({ id: cover.id, visibility: AssetVisibility.Locked });
-          await expect(coverOf(tx, ownAlbum.id)).resolves.toBe(fallback.id);
+          await expect(coverOf(tx, otherAlbum.id)).resolves.toBeNull();
           throw new Error('rollback');
         }),
       ).rejects.toThrow('rollback');
 
-      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
+      await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBe(cover.id);
       await expect(
         ctx.database.selectFrom('asset').select('visibility').where('id', '=', cover.id).executeTakeFirstOrThrow(),
       ).resolves.toEqual({ visibility: AssetVisibility.Timeline });
@@ -124,7 +124,7 @@ describe('Locked album covers (FL-53)', () => {
   });
 
   describe(AssetRepository.prototype.updateAll.name, () => {
-    it('removes covers that become Locked in a bulk update and falls back to the automatic cover', async () => {
+    it("keeps covers locked in a bulk update on their owner's albums and removes them from everyone else's", async () => {
       const context = setup();
       const { ctx, sut } = context;
       const { cover, fallback, ownAlbum, otherAlbum } = await seed(context);
@@ -132,19 +132,43 @@ describe('Locked album covers (FL-53)', () => {
 
       await sut.updateAll([cover.id, unrelated.id], { visibility: AssetVisibility.Locked });
 
-      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(fallback.id);
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
       await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBeNull();
     });
 
-    it('keeps an owner-owned Locked cover when every remaining album member is Locked (>80%) and clears others', async () => {
+    it('moves a cover that follows the newest item on to the newest unlocked one', async () => {
       const context = setup();
       const { ctx, sut } = context;
-      const { cover, fallback, ownAlbum, otherAlbum } = await seed(context);
+      const { cover, fallback, ownAlbum } = await seed(context);
+      await new AlbumRepository(ctx.database).setCoverFollowsNewest(ownAlbum.id, true);
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
 
-      await sut.updateAll([cover.id, fallback.id], { visibility: AssetVisibility.Locked });
+      await sut.updateAll([cover.id], { visibility: AssetVisibility.Locked });
+
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(fallback.id);
+    });
+
+    it('moves a cover that follows the newest item back when that item is unlocked', async () => {
+      const context = setup();
+      const { ctx, sut } = context;
+      const { cover, ownAlbum } = await seed(context);
+      await new AlbumRepository(ctx.database).setCoverFollowsNewest(ownAlbum.id, true);
+      await sut.updateAll([cover.id], { visibility: AssetVisibility.Locked });
+
+      await sut.unlock([cover.id]);
 
       await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
-      await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBeNull();
+    });
+
+    it('keeps the cover when it is unlocked again', async () => {
+      const context = setup();
+      const { ctx, sut } = context;
+      const { cover, ownAlbum } = await seed(context);
+
+      await sut.updateAll([cover.id], { visibility: AssetVisibility.Locked });
+      await sut.unlock([cover.id]);
+
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
     });
 
     it('keeps the cover for any other bulk change', async () => {
@@ -159,10 +183,10 @@ describe('Locked album covers (FL-53)', () => {
   });
 
   describe('canonical locked-cover cleanup', () => {
-    it('repairs albums whose saved cover is already Locked and leaves the others alone', async () => {
+    it('clears a saved Locked cover only from albums its owner does not own', async () => {
       const context = setup();
       const { ctx } = context;
-      const { cover, fallback, alreadyLocked, ownAlbum, otherAlbum } = await seed(context);
+      const { cover, alreadyLocked, ownAlbum, otherAlbum } = await seed(context);
       const { asset: plain } = await ctx.newAsset({ ownerId: cover.ownerId });
       const { album: untouched } = await ctx.newAlbum({ ownerId: cover.ownerId, albumThumbnailAssetId: plain.id }, [
         plain.id,
@@ -184,7 +208,7 @@ describe('Locked album covers (FL-53)', () => {
 
       await releaseLockedCoverReferences(ctx.database, [cover.id, alreadyLocked.id]);
 
-      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(fallback.id);
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
       await expect(coverOf(ctx.database, otherAlbum.id)).resolves.toBeNull();
       await expect(coverOf(ctx.database, untouched.id)).resolves.toBe(plain.id);
     });

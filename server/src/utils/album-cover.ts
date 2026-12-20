@@ -27,11 +27,10 @@ export const isOwnedByAlbumOwner = (albumId: Expression<unknown> = sql.ref('albu
 
 /**
  * SQL: strictly more than 80% of the album's non-deleted items (direct or in nested albums) are Locked
- * (`locked * 5 > total * 4`). Only such albums may store an owner-owned Locked photo as their cover;
- * the locked cover is shown only to the owner when unlocked, and shared viewers always see a safe
- * substitute cover in their view only.
+ * (`locked * 5 > total * 4`). Such an album takes a Locked photo as its automatic cover like any other; every other
+ * album takes an unlocked one first. It never limits which Locked photo the owner may choose (FL-2210).
  */
-export const albumAllowsLockedCover = (albumId: Expression<unknown> = sql.ref('album.id')) => sql<boolean>`(
+export const isMostlyLockedAlbum = (albumId: Expression<unknown> = sql.ref('album.id')) => sql<boolean>`(
   select count(distinct album_asset."assetId") filter (where ${isLocked('asset')}) * 5
        > count(distinct album_asset."assetId") * 4
   from album_asset
@@ -43,21 +42,18 @@ export const albumAllowsLockedCover = (albumId: Expression<unknown> = sql.ref('a
  * The album assets (direct or in nested albums) that may serve as its stored cover:
  * - Never trashed.
  * - Unlocked items are always eligible.
- * - Owner-owned Locked items are eligible only when strictly more than 80% of the album's items are Locked.
+ * - Any Locked item the album's owner owns is eligible (FL-2210): it is shown only to them, when unlocked, and
+ *   everyone else sees a safe substitute in their view only.
  */
 export const albumCoverCandidates = (eb: ExpressionBuilder<DB, 'album'>) =>
   eb
     .selectFrom('album_asset')
     .innerJoin('asset', (join) => join.onRef('album_asset.assetId', '=', 'asset.id').on('asset.deletedAt', 'is', null))
     .where(isInAlbumOrDescendant(sql.ref('album.id')))
-    .where((inner) =>
-      inner.or([
-        isNotLocked('asset'),
-        inner.and([albumAllowsLockedCover(sql.ref('album.id')), isOwnedByAlbumOwner(sql.ref('album.id'))]),
-      ]),
-    );
+    .where((inner) => inner.or([isNotLocked('asset'), isOwnedByAlbumOwner(sql.ref('album.id'))]));
 
 // The automatic cover an album takes (which candidate, in what order) is `albumCoverReplacement` in
 // `src/utils/cover-references.ts`: weighted attributes (favorites, 4-5 star ratings, Best Photos >= 0.9)
-// overriding newest only when present, direct items before nested albums, never sensitive for a shared
-// album unless >80% locked (and shared viewers always receive a safe substitute on read).
+// overriding newest only when present, unlocked items before Locked ones unless the album is mostly Locked, direct
+// items before nested albums, never an unlocked sensitive one for a shared album unless it is mostly Locked (and
+// shared viewers always receive a safe substitute on read).

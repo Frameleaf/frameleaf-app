@@ -274,7 +274,7 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
     await expect(coverOf(ctx.database, collection.id)).resolves.toBe(nestedOld.id);
   });
 
-  it('allows Locked covers only when strictly more than 80% of album items are Locked and substitutes for shared viewers', async () => {
+  it('keeps any Locked cover its album owner owns, prefers unlocked photos by itself, and substitutes for shared viewers (FL-2210)', async () => {
     const { ctx, sut } = setup();
     const owner = await ctx.newUser();
     const member = await ctx.newUser();
@@ -285,22 +285,38 @@ describe(AlbumRepository.prototype.updateThumbnails.name, () => {
     );
     const { asset: plain } = await ctx.newAsset({ ownerId: owner.user.id, fileCreatedAt: older });
 
-    // Exactly 80% (4/5): locked cover is NOT allowed
+    // An automatic cover is an unlocked photo while the album is not mostly Locked (4/5 is exactly 80%)
     const { album: at80 } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
       ...lockedAssets.slice(0, 4).map(({ asset }) => asset.id),
       plain.id,
     ]);
-    await expect(sut.allowsLockedCover(at80.id)).resolves.toBe(false);
     await sut.updateThumbnails([at80.id]);
     await expect(coverOf(ctx.database, at80.id)).resolves.toBe(plain.id);
 
-    // Strictly > 80% (5/6 = 83.3%): locked cover IS allowed, and shared viewers receive the unlocked substitute
+    // A Locked photo chosen as the cover stays, whatever else is in the album
+    const { asset: chosen } = lockedAssets[0];
+    const { album: mostlyPlain } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: chosen.id }, [
+      chosen.id,
+      plain.id,
+    ]);
+    await sut.updateThumbnails([mostlyPlain.id]);
+    await expect(coverOf(ctx.database, mostlyPlain.id)).resolves.toBe(chosen.id);
+
+    // ... but only its owner's: another member's Locked photo is never the cover
+    const { asset: foreign } = await ctx.newAsset({ ownerId: member.user.id, visibility: AssetVisibility.Locked });
+    const { album: foreignCover } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: foreign.id }, [
+      foreign.id,
+      plain.id,
+    ]);
+    await sut.updateThumbnails([foreignCover.id]);
+    await expect(coverOf(ctx.database, foreignCover.id)).resolves.toBe(plain.id);
+
+    // A mostly Locked album (5/6 = 83.3%) takes a Locked one by itself; shared viewers receive the unlocked substitute
     const { album: over80 } = await ctx.newAlbum({ ownerId: owner.user.id, albumThumbnailAssetId: null }, [
       ...lockedAssets.map(({ asset }) => asset.id),
       plain.id,
     ]);
     await ctx.newAlbumUser({ albumId: over80.id, userId: member.user.id });
-    await expect(sut.allowsLockedCover(over80.id)).resolves.toBe(true);
     await sut.updateThumbnails([over80.id]);
     const storedCover = await coverOf(ctx.database, over80.id);
     expect(lockedAssets.map(({ asset }) => asset.id)).toContain(storedCover);

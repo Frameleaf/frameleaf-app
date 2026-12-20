@@ -69,7 +69,7 @@ import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 's
 import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { companionFileName } from 'src/utils/asset-companion.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
-import { releaseDisallowedLockedAlbumCovers, releaseLockedCoverReferences } from 'src/utils/cover-references.js';
+import { refreshNewestCoversAfterUnlock, releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
   anyUuid,
   asUuid,
@@ -1516,7 +1516,7 @@ export class AssetRepository {
    * photo lock with any one of them. An asset that is already locked keeps its lock and reason.
    *
    * In the same transaction every cover, featured photo and face thumbnail the newly locked assets
-   * were is released (FL-53, `releaseLockedCoverReferences`), and the assets are touched so clients
+   * were is released (FL-53, `releaseLockedCoverReferences`; its owner's albums keep it, FL-2210), and the assets are touched so clients
    * that sync learn of the change. Returns the ids this call locked, for the caller to queue the
    * released face thumbnails and sidecar writes. With `kysely` (a caller's transaction) the lock
    * commits with the caller's own writes, such as the sensitive review that caused it.
@@ -1757,7 +1757,7 @@ export class AssetRepository {
       // owner locked them directly. They are not part of what this unlock returns: the caller reviews
       // and checks exactly the group it asked for.
       const releasedDerived = await releaseDerivedResults(tx, unlockedIds);
-      await releaseDisallowedLockedAlbumCovers(tx, [...unlockedIds, ...releasedDerived]);
+      await refreshNewestCoversAfterUnlock(tx, [...unlockedIds, ...releasedDerived]);
     }
     return unlocked;
   }

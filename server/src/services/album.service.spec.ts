@@ -50,7 +50,7 @@ describe(AlbumService.name, () => {
     mocks.album.getBookmarkCounts.mockResolvedValue(new Map());
     mocks.album.getUnlockedItemsInLockedAlbums.mockResolvedValue([]);
     mocks.album.getFirstCoverCandidate.mockImplementation((ids) => Promise.resolve(ids[0]));
-    mocks.album.allowsLockedCover.mockResolvedValue(false);
+    mocks.album.isMostlyLocked.mockResolvedValue(false);
     mocks.album.getSharedViewerCovers.mockImplementation((covers) =>
       Promise.resolve(new Map(covers.map(({ albumId, coverId }) => [albumId, coverId]))),
     );
@@ -835,7 +835,7 @@ describe(AlbumService.name, () => {
       expect(mocks.album.update).not.toHaveBeenCalled();
     });
 
-    it("should refuse the caller's own Locked photo as the cover with a clear error (FL-53)", async () => {
+    it("should ask for the PIN before the caller's own Locked photo can be the cover (FL-2210)", async () => {
       const album = AlbumFactory.create();
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       const locked = AssetFactory.create({ ownerId: owner.id, visibility: AssetVisibility.Locked });
@@ -845,7 +845,7 @@ describe(AlbumService.name, () => {
 
       await expect(
         sut.update(AuthFactory.create(owner), album.id, { albumThumbnailAssetId: locked.id }),
-      ).rejects.toThrow('A Locked photo cannot be an album cover');
+      ).rejects.toThrow('Unlock Locked to use one of its photos as a cover');
 
       expect(mocks.asset.getById).toHaveBeenCalledWith(locked.id);
       expect(mocks.album.update).not.toHaveBeenCalled();
@@ -4417,7 +4417,7 @@ describe(AlbumService.name, () => {
       );
     });
 
-    it('allows an elevated owner to assign a Locked cover when the album is >80% Locked', async () => {
+    it('allows an elevated owner to assign any of their Locked photos as the cover (FL-2210)', async () => {
       const album = AlbumFactory.create();
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       const locked = AssetFactory.from({ ownerId: owner.id, visibility: AssetVisibility.Locked }).build();
@@ -4425,7 +4425,6 @@ describe(AlbumService.name, () => {
       mocks.album.getById.mockResolvedValue({ ...getForAlbum(album), assets: [] });
       mocks.asset.getById.mockResolvedValue(locked as never);
       mocks.album.getAssetIds.mockResolvedValue(new Set([locked.id]));
-      mocks.album.allowsLockedCover.mockResolvedValue(true);
       mocks.album.update.mockResolvedValue({ ...getForAlbum(album), albumThumbnailAssetId: locked.id });
       mocks.asset.getLockedAssetOwners.mockResolvedValue(new Map([[locked.id, owner.id]]));
 

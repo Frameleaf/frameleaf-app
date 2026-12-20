@@ -1790,6 +1790,26 @@ describe(PartnerCopyService.name, () => {
       },
     );
 
+    it("never passes on the owner's Locked cover (FL-2210)", async () => {
+      const { sut, ctx, alice, album, first, second, copyOf, albumCopy } = await shareWithAlbum();
+      const choose = async (assetId: string) => {
+        await db.updateTable('album').set({ albumThumbnailAssetId: assetId }).where('id', '=', album.id).execute();
+        await sut.handlePropagate({ kind: 'album', sourceId: album.id, fields: [AlbumOriginField.Cover] });
+        const copy = await db
+          .selectFrom('album')
+          .select('albumThumbnailAssetId')
+          .where('id', '=', albumCopy)
+          .executeTakeFirstOrThrow();
+        return copy.albumThumbnailAssetId;
+      };
+      await expect(choose(first.id)).resolves.toBe(await copyOf(first.id));
+      await expect(choose(second.id)).resolves.toBe(await copyOf(second.id));
+
+      await ctx.get(AssetRepository).lock([first.id], AssetLockReason.Marked, alice.id);
+
+      await expect(choose(first.id)).resolves.toBe(await copyOf(second.id));
+    });
+
     it("copies an album the partner owns, holding the recipient's copies, and mirrors its membership", async () => {
       const { sut, ctx, albums, albumCtx, alice, bob, album, first, second, third, copyOf, albumCopy } =
         await shareWithAlbum();

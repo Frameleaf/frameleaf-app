@@ -14,7 +14,7 @@ import { LockedEncryptionRepository } from 'src/repositories/locked-encryption.r
 import { LockedKeyRepository } from 'src/repositories/locked-key.repository.js';
 import { countPathReferences, filePathLockKey, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
-import { releaseDisallowedLockedAlbumCovers } from 'src/utils/cover-references.js';
+import { refreshNewestCoversAfterUnlock } from 'src/utils/cover-references.js';
 import { asUuid } from 'src/utils/database.js';
 import { releaseDerivedResults } from 'src/utils/derivative-locks.js';
 import { LOCKED_TEMP_NAME } from 'src/utils/locked-backup.js';
@@ -787,7 +787,7 @@ export class LockedFileRepository {
       }
       await tx.updateTable('asset').set({ updatedAt: new Date() }).where('id', '=', asUuid(assetId)).execute();
       const releasedDerived = await releaseDerivedResults(tx, [assetId]);
-      await releaseDisallowedLockedAlbumCovers(tx, [assetId, ...releasedDerived]);
+      await refreshNewestCoversAfterUnlock(tx, [assetId, ...releasedDerived]);
       return true;
     });
   }
