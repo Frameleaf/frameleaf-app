@@ -149,6 +149,8 @@ export class AlbumActionsService extends BaseService {
     const sourceCoverMoved = !!source.albumThumbnailAssetId && moved.includes(source.albumThumbnailAssetId);
     if (sourceCoverMoved) {
       await this.albumRepository.updateThumbnails([id]);
+    } else if (moved.length > 0) {
+      await this.albumRepository.updateNewestCovers([id]);
     }
     await this.eventRepository.emit('AlbumUpdate', {
       id,

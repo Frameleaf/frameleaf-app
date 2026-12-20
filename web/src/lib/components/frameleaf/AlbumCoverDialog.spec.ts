@@ -202,4 +202,24 @@ describe('AlbumCoverDialog', () => {
     expect(await screen.findByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'editor-locked.jpg' })).not.toBeInTheDocument();
   });
+
+  it('offers Locked photos older than the first page (FL-2210)', async () => {
+    const ownerId = 'owner-1';
+    const plain = assetFactory.build({ id: 'p1', ownerId, originalFileName: 'plain.jpg' });
+    const locked = assetFactory.build({
+      id: 'l1',
+      ownerId,
+      originalFileName: 'older-locked.jpg',
+      visibility: AssetVisibility.Locked,
+    });
+    sdkMock.searchAssets
+      .mockResolvedValueOnce({
+        assets: { items: [plain], count: 1, total: 1, facets: [], nextPage: '2' },
+      } as never as SearchResponseDto)
+      .mockResolvedValueOnce(searchResult([locked]));
+    renderDialog({ ...albumOwnedBy(ownerId), albumThumbnailAssetId: 'p1' }, ownerId);
+
+    expect(await screen.findByRole('radio', { name: 'older-locked.jpg' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'plain.jpg' })).toBeInTheDocument();
+  });
 });

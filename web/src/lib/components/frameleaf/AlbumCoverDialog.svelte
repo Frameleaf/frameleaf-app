@@ -67,17 +67,31 @@
       const pages = await Promise.all(
         albumIds.map((id) => searchAssets({ metadataSearchDto: { albumIds: [id], size: PAGE } })),
       );
-      const byId = new Map(pages.flatMap((page) => page.assets.items).map((asset) => [asset.id, asset]));
-      const all = [...byId.values()];
       const viewerId = currentUserId ?? (authManager.authenticated ? authManager.user.id : undefined);
       const albumOwnerId = ownerOf(album)?.id;
-      // FL-2210: the owner may use any of their own Locked photos, which the server returns only once unlocked.
-      assets = all
-        .filter(
-          (asset) =>
-            asset.visibility !== AssetVisibility.Locked || (viewerId === albumOwnerId && asset.ownerId === viewerId),
-        )
-        .slice(0, PAGE);
+      const isAlbumOwner = !!viewerId && viewerId === albumOwnerId;
+      // FL-2210: the owner may use any of their own Locked photos, which the server returns only once unlocked. Where
+      // an album has more than one page, they get a page of their own, so newer photos never crowd them out.
+      const locked =
+        isAlbumOwner && pages.some((page) => page.assets.nextPage)
+          ? await searchAssets({
+              metadataSearchDto: {
+                filter: { albumIds: { any: albumIds }, visibility: { eq: AssetVisibility.Locked } },
+                size: PAGE,
+              },
+            }).catch(() => null)
+          : null;
+      const usable = (items: AssetResponseDto[]) =>
+        items.filter(
+          (asset) => asset.visibility !== AssetVisibility.Locked || (isAlbumOwner && asset.ownerId === viewerId),
+        );
+      const first = usable(pages.flatMap((page) => page.assets.items));
+      const byId = new Map(first.map((asset) => [asset.id, asset]));
+      const shown = new Map([...byId].slice(0, PAGE));
+      for (const asset of usable(locked?.assets.items ?? [])) {
+        shown.set(asset.id, asset);
+      }
+      assets = [...shown.values()];
     } catch {
       failed = true;
     } finally {

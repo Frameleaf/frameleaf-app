@@ -148,6 +148,18 @@ describe('Locked album covers (FL-53)', () => {
       await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(fallback.id);
     });
 
+    it('moves a cover that follows the newest item back when that item is unlocked', async () => {
+      const context = setup();
+      const { ctx, sut } = context;
+      const { cover, ownAlbum } = await seed(context);
+      await new AlbumRepository(ctx.database).setCoverFollowsNewest(ownAlbum.id, true);
+      await sut.updateAll([cover.id], { visibility: AssetVisibility.Locked });
+
+      await sut.unlock([cover.id]);
+
+      await expect(coverOf(ctx.database, ownAlbum.id)).resolves.toBe(cover.id);
+    });
+
     it('keeps the cover when it is unlocked again', async () => {
       const context = setup();
       const { ctx, sut } = context;
