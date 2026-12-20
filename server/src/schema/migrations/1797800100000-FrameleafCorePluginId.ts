@@ -39,8 +39,8 @@ const syncWorkflowDefinitionsAndHashes = async (
   pattern: RegExp,
   replacementPrefix: string,
 ): Promise<void> => {
-  const definitions = await sql<{ id: string; definition: unknown }>`
-    SELECT id, definition FROM workflow_definition
+  const definitions = await sql<{ workflowId: string; definition: unknown }>`
+    SELECT "workflowId", definition FROM workflow_definition
   `.execute(db);
 
   for (const row of definitions.rows) {
@@ -55,13 +55,13 @@ const syncWorkflowDefinitionsAndHashes = async (
     await sql`
       UPDATE workflow_definition
       SET definition = ${nextJson}::jsonb, "updatedAt" = now()
-      WHERE id = ${row.id}::uuid
+      WHERE "workflowId" = ${row.workflowId}::uuid
     `.execute(db);
 
     await sql`
       UPDATE workflow_schedule
       SET "definitionSha256" = ${newHash}
-      WHERE "workflowId" = ${row.id}::uuid
+      WHERE "workflowId" = ${row.workflowId}::uuid
         AND "definitionSha256" = ${oldHash}
     `.execute(db);
 
@@ -69,7 +69,7 @@ const syncWorkflowDefinitionsAndHashes = async (
       UPDATE job
       SET data = jsonb_set(data, '{definitionSha256}', to_jsonb(${newHash}::text), false)
       WHERE state IN ('pending', 'waiting', 'active')
-        AND data->>'workflowId' = ${row.id}
+        AND data->>'workflowId' = ${row.workflowId}
         AND data->>'definitionSha256' = ${oldHash}
     `.execute(db);
   }
@@ -116,6 +116,18 @@ export async function up(db: Kysely<any>): Promise<void> {
   const canonicalPlugin = existingPlugins.rows.find((row) => row.name === CANONICAL_CORE_PLUGIN_NAME);
 
   if (legacyPlugin && canonicalPlugin) {
+    // Repoint any workflow steps referencing superseded legacy plugin methods before deduplicating.
+    await sql`
+      UPDATE workflow_step ws
+      SET "pluginMethodId" = canon_m.id
+      FROM plugin_method legacy_m
+      JOIN plugin_method canon_m
+        ON canon_m."pluginId" = ${canonicalPlugin.id}::uuid
+        AND canon_m.name = legacy_m.name
+      WHERE ws."pluginMethodId" = legacy_m.id
+        AND legacy_m."pluginId" = ${legacyPlugin.id}::uuid
+    `.execute(db);
+
     // Reassign non-conflicting methods to the canonical plugin row and drop the superseded legacy row.
     await sql`
       DELETE FROM plugin_method legacy_m

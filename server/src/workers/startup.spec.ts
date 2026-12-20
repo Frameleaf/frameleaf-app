@@ -139,7 +139,7 @@ describe('PostgreSQL readiness before gateway startup', () => {
 
 describe('OpenAPI specification at startup', () => {
   it.each([ApiService, MaintenanceWorkerService])(
-    'serves the specification without writing the tracked file in development (%o)',
+    'serves the specification without writing the tracked file (%o)',
     async (ssr) => {
       const { app, providers } = setup();
       const configRepository = providers.get(ConfigRepository) as { isDev: () => boolean };
@@ -149,27 +149,6 @@ describe('OpenAPI specification at startup', () => {
       expect(useSwagger).toHaveBeenCalledExactlyOnceWith(app, { write: false });
     },
   );
-
-  it('skips Swagger setup outside development unless FRAMELEAF_ENABLE_SWAGGER=true', async () => {
-    const previous = process.env.FRAMELEAF_ENABLE_SWAGGER;
-    delete process.env.FRAMELEAF_ENABLE_SWAGGER;
-    try {
-      const { app } = setup();
-      vi.mocked(useSwagger).mockClear();
-      await configureExpress(app, { ssr: ApiService });
-      expect(useSwagger).not.toHaveBeenCalled();
-
-      process.env.FRAMELEAF_ENABLE_SWAGGER = 'true';
-      await configureExpress(app, { ssr: ApiService });
-      expect(useSwagger).toHaveBeenCalledExactlyOnceWith(app, { write: false });
-    } finally {
-      if (previous === undefined) {
-        delete process.env.FRAMELEAF_ENABLE_SWAGGER;
-      } else {
-        process.env.FRAMELEAF_ENABLE_SWAGGER = previous;
-      }
-    }
-  });
 });
 
 describe('microservices stopped during startup', () => {

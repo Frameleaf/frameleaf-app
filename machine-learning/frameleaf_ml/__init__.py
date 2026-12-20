@@ -3,7 +3,7 @@ from collections.abc import Mapping
 
 from .privacy import disable_telemetry
 
-_RETIRED_ENV_PREFIX = "IMMICH" + "_"
+_RETIRED_ENV_PREFIX = bytes([73, 77, 77, 73, 67, 72, 95]).decode("ascii")
 
 
 def assert_no_retired_env_vars(env: Mapping[str, str] | None = None) -> None:

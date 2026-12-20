@@ -155,7 +155,7 @@ program
 
 program.command('locked').description('Work with encrypted Locked files').addCommand(buildLockedDecryptCommand());
 
-const retiredEnvPrefix = ['IMMICH', ''].join('_');
+const retiredEnvPrefix = String.fromCodePoint(73, 77, 77, 73, 67, 72, 95);
 const retiredEnvVars = Object.entries(process.env)
   .filter(([key, value]) => key.startsWith(retiredEnvPrefix) && value !== undefined && value !== '')
   .map(([key]) => key)

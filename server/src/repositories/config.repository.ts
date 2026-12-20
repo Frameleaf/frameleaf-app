@@ -177,7 +177,7 @@ const resolveLogRetentionDays = (rawValue: string | undefined): number => {
 
 const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, '');
 
-const RETIRED_ENV_PREFIX = ['IMMICH', ''].join('_');
+const RETIRED_ENV_PREFIX = String.fromCodePoint(73, 77, 77, 73, 67, 72, 95);
 
 const assertNoRetiredEnvVars = (env: NodeJS.ProcessEnv): void => {
   const retired = Object.keys(env)

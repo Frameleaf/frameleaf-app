@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { get } from 'lodash-es';
+import { cloneDeep, get } from 'lodash-es';
 import {
   AdminConfigDto,
   LoginPageMessageFormat,
@@ -561,6 +561,9 @@ const updatedConfig = Object.freeze<SystemConfig>({
   icloud: { enabled: true },
   sharedLinks: { defaultExpiryDays: null },
 });
+
+const sampleOverrides = partialConfig;
+const mergedExpectedConfig = updatedConfig;
 
 describe('SystemConfigService', suiteBlock_1);
 function suiteBlock_1() {

@@ -51,10 +51,9 @@ test('container health accepts additive ping identity and rejects failed or inva
   }
 });
 
-// FL-294: `immich-healthcheck` and the IMMICH_* names keep working for unchanged Immich Compose files
-test('the deprecated immich-healthcheck name and IMMICH_* variables still work', () => {
+test('frameleaf-healthcheck honors canonical FRAMELEAF_* variables and ignores retired aliases', () => {
   const directory = mkdtempSync(join(tmpdir(), 'frameleaf-healthcheck-'));
-  const legacy = fileURLToPath(new URL('../../bin/immich-healthcheck', import.meta.url));
+  const script = fileURLToPath(new URL('../../bin/frameleaf-healthcheck', import.meta.url));
   try {
     // curl records the address it was asked for and answers pong
     writeFileSync(
@@ -66,7 +65,7 @@ test('the deprecated immich-healthcheck name and IMMICH_* variables still work',
     );
     const urlFile = join(directory, 'url');
     const run = (env) =>
-      spawnSync('sh', [legacy], {
+      spawnSync('bash', [script], {
         encoding: 'utf8',
         env: {
           PATH: `${directory}:${process.env.PATH}`,
@@ -75,15 +74,15 @@ test('the deprecated immich-healthcheck name and IMMICH_* variables still work',
         },
       });
 
-    let result = run({ IMMICH_HOST: '10.0.0.5', IMMICH_PORT: '3001' });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(readFileSync(urlFile, 'utf8'), 'http://10.0.0.5:3001/api/server/ping');
-
-    result = run({ FRAMELEAF_HOST: '10.0.0.6', IMMICH_HOST: '10.0.0.5', FRAMELEAF_PORT: '3002' });
+    let result = run({ FRAMELEAF_HOST: '10.0.0.6', FRAMELEAF_PORT: '3002' });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(readFileSync(urlFile, 'utf8'), 'http://10.0.0.6:3002/api/server/ping');
 
-    result = run({ IMMICH_WORKERS_EXCLUDE: 'api' });
+    result = run({ IMMICH_HOST: '10.0.0.5', IMMICH_PORT: '3001' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(readFileSync(urlFile, 'utf8'), 'http://localhost:2283/api/server/ping');
+
+    result = run({ FRAMELEAF_WORKERS_EXCLUDE: 'api' });
     assert.equal(result.status, 0);
     assert.match(result.stdout, /API worker excluded/);
 
