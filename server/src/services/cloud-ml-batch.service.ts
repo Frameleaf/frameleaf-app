@@ -512,6 +512,15 @@ export class CloudMlBatchService extends BaseService {
     dto: CloudMlDescriptionBatchCreateDto,
     now = new Date(),
   ): Promise<CloudMlDescriptionBatchesResponseDto> {
+    // FL-2211: asking Frameleaf Cloud can take a while, so it is done before the locks. A refusal is answered under
+    // them, after what an estimate already started or expired answers; the wallet is still read under them.
+    const kept = (
+      await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudDescriptionEstimates)
+    )?.records.find(({ id }) => id === dto.estimateId);
+    const cloud =
+      kept && !kept.started && Date.parse(kept.expiresAt) > now.getTime()
+        ? await this.describingCloud().catch((error: unknown) => ({ error }))
+        : undefined;
     return this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlBackfill, async () => {
       const store = (await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudDescriptionEstimates)) ?? {
         records: [],
@@ -528,8 +537,13 @@ export class CloudMlBatchService extends BaseService {
         throw new BadRequestException('This estimate expired; estimate again');
       }
 
-      const { gateway, destination } = await this.requireCloud();
-      const { model } = await this.resolveModel(gateway);
+      if (!cloud) {
+        throw new BadRequestException('This estimate changed; estimate again');
+      }
+      if ('error' in cloud) {
+        throw cloud.error;
+      }
+      const { gateway, destination, model } = cloud;
       if (model.sku !== record.modelSku) {
         throw new BadRequestException('The description model changed since the estimate; estimate again');
       }
@@ -544,6 +558,12 @@ export class CloudMlBatchService extends BaseService {
       }
       return { batches: started.batches, photos: started.photos, operationIds: started.operationIds };
     });
+  }
+
+  private async describingCloud() {
+    const { gateway, destination } = await this.requireCloud();
+    const { model } = await this.resolveModel(gateway);
+    return { gateway, destination, model };
   }
 
   /** The part of a backfill that must not race automatic batching: open batches, then the new ones. */
@@ -682,6 +702,18 @@ export class CloudMlBatchService extends BaseService {
       return;
     }
 
+    const waiting = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudDescriptionQueue);
+    if (!waiting?.items.length) {
+      return;
+    }
+    // FL-2211: asked before the lock, which a backfill waits for
+    const resolution = await resolveCloudGateway(this.gatewayDeps());
+    const destination = await this.routedCloudDestination();
+    if (resolution.state !== CloudConnectionState.Ready || !destination) {
+      return;
+    }
+    const { model } = await this.resolveModel(resolution.gateway);
+
     await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlBatchQueue, async () => {
       const queue = (await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudDescriptionQueue)) ?? {
         items: [],
@@ -690,12 +722,6 @@ export class CloudMlBatchService extends BaseService {
       if (queue.items.length === 0) {
         return;
       }
-      const resolution = await resolveCloudGateway(this.gatewayDeps());
-      const destination = await this.routedCloudDestination();
-      if (resolution.state !== CloudConnectionState.Ready || !destination) {
-        return;
-      }
-      const { model } = await this.resolveModel(resolution.gateway);
 
       const perOwner = new Map<string, typeof queue.items>();
       for (const item of queue.items) {

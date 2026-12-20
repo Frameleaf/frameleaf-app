@@ -820,6 +820,37 @@ describe(CloudMlBatchService.name, () => {
       ]);
     });
 
+    it('asks for the gateway and the model before taking a lock, and reads the wallet under it (FL-2211)', async () => {
+      addAssets(photos(ownerA, 3));
+      const estimateId = await estimateFirst();
+      let depth = 0;
+      mocks.database.withLock.mockImplementation(async (_lock, callback) => {
+        depth++;
+        try {
+          return await callback();
+        } finally {
+          depth--;
+        }
+      });
+      const asked: number[] = [];
+      const catalog = mocks.frameleafCloudMl.getCatalog.getMockImplementation()!;
+      mocks.frameleafCloudMl.getCatalog.mockImplementation((...args) => {
+        asked.push(depth);
+        return catalog(...args);
+      });
+      const wallets: number[] = [];
+      const wallet = mocks.frameleafCloudMl.getWallet.getMockImplementation()!;
+      mocks.frameleafCloudMl.getWallet.mockImplementation((...args) => {
+        wallets.push(depth);
+        return wallet(...args);
+      });
+
+      await sut.startBackfill({ estimateId }, now);
+
+      expect(asked).toEqual([0]);
+      expect(wallets.at(-1)).toBe(2);
+    });
+
     it('answers a second request for the same estimate with the first, queueing nothing more (review P2)', async () => {
       addAssets(photos(ownerA, 3));
       const estimateId = await estimateFirst();
@@ -1387,6 +1418,35 @@ describe(CloudMlBatchService.name, () => {
         returnAttempt: true,
       });
       expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+    });
+
+    it('asks for the model without holding the queue of new photos (FL-2211)', async () => {
+      configure({ autoDescribe: true });
+      addAssets(photos(ownerA, 20));
+      metadata.set(SystemMetadataKey.FrameleafCloudDescriptionQueue, {
+        items: photos(ownerA, 20).map(({ id }) => ({ assetId: id, ownerId: ownerA, queuedAt: now.toISOString() })),
+        lastBatchAt: {},
+      });
+      let depth = 0;
+      mocks.database.withLock.mockImplementation(async (_lock, callback) => {
+        depth++;
+        try {
+          return await callback();
+        } finally {
+          depth--;
+        }
+      });
+      const asked: number[] = [];
+      const catalog = mocks.frameleafCloudMl.getCatalog.getMockImplementation()!;
+      mocks.frameleafCloudMl.getCatalog.mockImplementation((...args) => {
+        asked.push(depth);
+        return catalog(...args);
+      });
+
+      await sut.batchNewPhotos(now, 2);
+
+      expect(asked).toEqual([0]);
+      expect(mocks.mediaOperation.createCloudDescriptionBatches).toHaveBeenCalledTimes(1);
     });
 
     it('starts no new automatic batch once the budget is spent', async () => {
