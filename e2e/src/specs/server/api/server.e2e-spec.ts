@@ -18,9 +18,9 @@ const anyNum = () => expect.any(Number);
 const anyBool = () => expect.any(Boolean);
 const anyArr = () => expect.any(Array);
 
-const emptyUserUsage = (userId: string, userName: string) => ({
+const emptyUserUsage = (userId: string, username: string) => ({
   userId,
-  userName,
+  userName: username,
   photos: 0,
   videos: 0,
   usage: 0,
@@ -116,8 +116,10 @@ describe('Server metadata and diagnostics (/server)', () => {
     });
 
     it('POST and GET /server/version-check enforce role rules and expose check metadata (FL-80)', async () => {
-      expect((await request(app).post('/server/version-check')).status).toBe(401);
-      expect((await request(app).post('/server/version-check').set(authOf(memberAccount))).status).toBe(403);
+      const unauthCheck = await request(app).post('/server/version-check');
+      expect(unauthCheck.status).toBe(401);
+      const memberCheck = await request(app).post('/server/version-check').set(authOf(memberAccount));
+      expect(memberCheck.status).toBe(403);
 
       const readRes = await request(app).get('/server/version-check').set(authOf(memberAccount));
       expect(readRes.status).toBe(200);

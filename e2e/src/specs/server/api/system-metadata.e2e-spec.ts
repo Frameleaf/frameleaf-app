@@ -14,13 +14,15 @@ describe('System metadata endpoints', () => {
   });
 
   it('toggles isOnboarded via POST /system-metadata/admin-onboarding', async () => {
-    expect((await getServerConfig({})).isOnboarded).toBe(false);
+    const beforeConfig = await getServerConfig({});
+    expect(beforeConfig.isOnboarded).toBe(false);
 
     const payload = { isOnboarded: true };
     const res = await request(app).post('/system-metadata/admin-onboarding').set(authHeaders()).send(payload);
     expect(res.status).toBe(204);
 
-    expect((await getServerConfig({})).isOnboarded).toBe(true);
+    const afterConfig = await getServerConfig({});
+    expect(afterConfig.isOnboarded).toBe(true);
   });
 
   it('returns geodata import metadata from GET /system-metadata/reverse-geocoding-state', async () => {

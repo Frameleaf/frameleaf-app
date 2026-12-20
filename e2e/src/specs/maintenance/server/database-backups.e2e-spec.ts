@@ -151,11 +151,11 @@ describe('Database backup and restore API (/admin/database-backups)', () => {
 
   describe('POST /admin/database-backups/start-restore', { concurrent: false }, () => {
     afterAll(async () => {
-      await postMaintenance({ action: 'end' }, { cookie: maintenanceCookie!, deadline: 5_000 }).expect(201);
+      await postMaintenance({ action: 'end' }, { cookie: maintenanceCookie!, deadline: 5000 }).expect(201);
 
       await vi.waitFor(
         async () => {
-          const res = await readServerConfig(5_000);
+          const res = await readServerConfig(5000);
           expect({ status: res.status, maintenanceMode: res.body.maintenanceMode }).toEqual({
             status: 200,
             maintenanceMode: false,
@@ -248,10 +248,16 @@ describe('Database backup and restore API (/admin/database-backups)', () => {
         await pollMaintenanceMode(false, 150_000);
 
         await expect
-          .poll(async () => (await utils.getAssetInfo(adminAccount.accessToken, asset.id)).landmarks, {
-            interval: 500,
-            timeout: 10_000,
-          })
+          .poll(
+            async () => {
+              const info = await utils.getAssetInfo(adminAccount.accessToken, asset.id);
+              return info.landmarks;
+            },
+            {
+              interval: 500,
+              timeout: 10_000,
+            },
+          )
           .toEqual(prior.landmarks);
       },
     );

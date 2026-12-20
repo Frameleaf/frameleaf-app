@@ -74,7 +74,7 @@ const fullSharedDetail = (base: AlbumResponseDto, ownerId: string, includeCount 
   smartKind: null,
   coverFollowsNewest: false,
   ...sharedDetailFields(ownerId, 1),
-  ...(includeCount ? { assetCount: 1 } : {}),
+  ...(includeCount && { assetCount: 1 }),
   groups: [],
 });
 
@@ -91,7 +91,6 @@ describe('/albums API', () => {
 
   let aliceEditorAlbum: AlbumResponseDto;
   let aliceLinkAlbum: AlbumResponseDto;
-  let alicePrivateAlbum: AlbumResponseDto;
   let aliceViewerAlbum: AlbumResponseDto;
 
   let bobCollabAlbum: AlbumResponseDto;
@@ -158,7 +157,9 @@ describe('/albums API', () => {
       }),
     ]);
 
-    [aliceEditorAlbum, aliceLinkAlbum, alicePrivateAlbum, aliceViewerAlbum] = aliceSet;
+    aliceEditorAlbum = aliceSet[0];
+    aliceLinkAlbum = aliceSet[1];
+    aliceViewerAlbum = aliceSet[3];
     [bobCollabAlbum, bobLinkAlbum] = bobSet;
     danaTrashedAlbum = danaTrashed;
 
@@ -269,8 +270,7 @@ describe('/albums API', () => {
         expect(res.body).toEqual(
           expect.arrayContaining([ownerSummaryMatcher(NAMES.alicePrivate, alice.userId, false)]),
         );
-      }
-      if (query === '?isOwned=false') {
+      } else if (query === '?isOwned=false') {
         expect(res.body).toEqual(expect.arrayContaining([ownerSummaryMatcher(NAMES.bobShared, bob.userId, true)]));
       }
     });

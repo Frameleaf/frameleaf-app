@@ -16,12 +16,12 @@ import {
 } from './timeline-config';
 
 const parseAspectRatio = (label: string): number => {
-  const [w, h] = label.split(':');
+  const [w, h] = label.split(':', 2);
   return Number(w) / Number(h);
 };
 
 const sortNewestFirst = (items: MockTimelineAsset[]): MockTimelineAsset[] =>
-  items.sort(
+  items.toSorted(
     (left, right) => DateTime.fromISO(right.localDateTime).toMillis() - DateTime.fromISO(left.localDateTime).toMillis(),
   );
 
@@ -173,8 +173,7 @@ const buildSampleAlbum = (allAssets: MockTimelineAsset[], rng: SeededRandom): Mo
     }
   }
 
-  sortNewestFirst(picked);
-  const assetIds = picked.map((item) => item.id);
+  const assetIds = sortNewestFirst(picked).map((item) => item.id);
   const timestamp = new Date().toISOString();
 
   return {
@@ -206,7 +205,7 @@ export function generateTimelineData(config: TimelineConfig): MockTimelineData {
     }
   }
 
-  const flattenedAssets = [...buckets.values()].flat();
+  const flattenedAssets = buckets.values().toArray().flat();
   const album = buildSampleAlbum(flattenedAssets, rootRng);
 
   if (config.writeToFile) {
@@ -218,8 +217,8 @@ export function generateTimelineData(config: TimelineConfig): MockTimelineData {
     try {
       writeFileSync(destination, JSON.stringify(serialized, null, 2));
       console.log(`Timeline data written to ${destination}`);
-    } catch (err) {
-      console.error(`Failed to write timeline data to ${destination}:`, err);
+    } catch (error) {
+      console.error(`Failed to write timeline data to ${destination}:`, error);
     }
   }
 

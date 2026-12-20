@@ -387,10 +387,16 @@ describe('/libraries API', () => {
         await dockerExec([`rm ${addedPath}`]).promise;
 
         await expect
-          .poll(async () => (await utils.getAssetInfo(adminSession.accessToken, id)).isOffline, {
-            timeout: 45_000,
-            interval: 1000,
-          })
+          .poll(
+            async () => {
+              const info = await utils.getAssetInfo(adminSession.accessToken, id);
+              return info.isOffline;
+            },
+            {
+              timeout: 45_000,
+              interval: 1000,
+            },
+          )
           .toBe(true);
       },
     );

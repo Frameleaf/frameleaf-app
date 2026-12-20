@@ -131,7 +131,8 @@ describe('/users', () => {
     });
 
     it('enforces optimistic revision locking on Locked rule updates', async () => {
-      expect((await elevateSession(ownerAccount.accessToken, accountPin)).status).toBe(204);
+      const unlockRes = await elevateSession(ownerAccount.accessToken, accountPin);
+      expect(unlockRes.status).toBe(204);
 
       const snapshot = await readPreferences(ownerAccount.accessToken);
       expect(snapshot.status).toBe(200);
@@ -162,7 +163,8 @@ describe('/users', () => {
     });
 
     it('redacts Locked rule ids for un-elevated sessions while preserving scope', async () => {
-      expect((await elevateSession(ownerAccount.accessToken, accountPin)).status).toBe(204);
+      const firstUnlockRes = await elevateSession(ownerAccount.accessToken, accountPin);
+      expect(firstUnlockRes.status).toBe(204);
       await writePreferences(ownerAccount.accessToken, {
         privacy: { suppression: { tagIds: [suppressedTagId], scope: 'owned' } },
       });
@@ -181,7 +183,8 @@ describe('/users', () => {
       const lockedPrefs = await readPreferences(ownerAccount.accessToken);
       expect(lockedPrefs.body.privacy.suppression.tagIds).toEqual([]);
 
-      expect((await elevateSession(ownerAccount.accessToken, accountPin)).status).toBe(204);
+      const secondUnlockRes = await elevateSession(ownerAccount.accessToken, accountPin);
+      expect(secondUnlockRes.status).toBe(204);
       const revealedPrefs = await readPreferences(ownerAccount.accessToken);
       expect(revealedPrefs.body.privacy.suppression.tagIds).toEqual([suppressedTagId]);
     });

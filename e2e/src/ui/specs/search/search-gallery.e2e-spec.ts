@@ -46,7 +46,7 @@ test.describe('Search gallery viewer', () => {
     ownerId = faker.string.uuid();
     timelineCtx.adminId = ownerId;
     timelineData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId });
-    catalog.splice(0, catalog.length, ...[...timelineData.buckets.values()].flat());
+    catalog.splice(0, catalog.length, ...timelineData.buckets.values().toArray().flat());
   });
 
   test.beforeEach(async ({ context }) => {

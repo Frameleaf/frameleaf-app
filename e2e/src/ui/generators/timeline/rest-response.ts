@@ -348,7 +348,7 @@ export function getTimelineHighlights(
       cityFrequency.set(city, (cityFrequency.get(city) ?? 0) + 1);
     }
 
-    const topPlaces = [...cityFrequency.entries()]
+    const topPlaces = [...cityFrequency]
       .toSorted(([cityA, countA], [cityB, countB]) => countB - countA || cityA.localeCompare(cityB))
       .slice(0, 3)
       .map(([city]) => city);

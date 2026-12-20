@@ -73,7 +73,8 @@ test.describe('First-run setup and account registration', () => {
     await page.getByRole('button', { name: 'Add person', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Frameleaf Member is added' })).toBeVisible();
 
-    const tempPassword = (await page.locator('p.password code').innerText()).trim();
+    const rawPassword = await page.locator('p.password code').innerText();
+    const tempPassword = rawPassword.trim();
     expect(tempPassword.length).toBeGreaterThan(7);
 
     await context.clearCookies();

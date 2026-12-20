@@ -49,7 +49,7 @@ const buildMemorySuiteHarness = (specs: MemoryPlan[], seed: number) => {
     state.ownerId = faker.string.uuid();
     ctx.adminId = state.ownerId;
     state.timeline = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId: state.ownerId });
-    state.items = [...state.timeline.buckets.values()].flat();
+    state.items = state.timeline.buckets.values().toArray().flat();
     state.list = generateMemoriesFromTimeline(state.items, state.ownerId, specs, seed);
   });
 

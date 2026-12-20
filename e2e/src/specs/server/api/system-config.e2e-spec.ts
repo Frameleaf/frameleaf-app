@@ -202,7 +202,7 @@ describe('/system-config', () => {
     });
 
     it('rejects whitespace-only credential values', async () => {
-      const res = await putCredential(adminAccount.accessToken, credentialName, '   ');
+      const res = await putCredential(adminAccount.accessToken, credentialName, ' '.repeat(3));
       expect(res.status).toBe(400);
     });
 

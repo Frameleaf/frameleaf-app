@@ -90,7 +90,7 @@ test('job admission refuses an aborted owner and binds the admitted request sign
   let calls = 0;
   const create = new Function(
     'ownedWait',
-    'queueWaitTimeout',
+    'defaultQueueBudgetMs',
     'createJob',
     'asBearerAuth',
     stripTypeScriptTypes(`function bind() { return (${admission}); }`) + '\nreturn bind();',
@@ -113,7 +113,7 @@ test('job admission refuses an aborted owner and binds the admitted request sign
 test('integrity fixture restoration joins admitted work and latches uncertain settlement', async () => {
   const source = readFileSync(new URL('./specs/server/api/integrity.e2e-spec.ts', import.meta.url), 'utf8');
   const start = source.indexOf('  afterEach(async ({ signal }) => {');
-  const end = source.indexOf("\n\n  describe('GET /runs", start);
+  const end = source.indexOf("\n\n  describe('check run timestamps", start);
   assert.ok(start >= 0 && end > start);
   for (const failurePhase of ['settlement', 'restoration']) {
     let restore;
@@ -126,9 +126,9 @@ test('integrity fixture restoration joins admitted work and latches uncertain se
       'utils',
       'withDeadline',
       'QueueName',
-      'admin',
-      'runIntegrityFixtureCommand',
-      `let fixtureRestorationFailed = false; let fixtureRestorationFailure; ${source.slice(start, end)}`,
+      'adminSession',
+      'execContainerFixtureCmd',
+      `let restoreErrored = false; let restoreCause; ${source.slice(start, end)}`,
     )(
       (callback) => {
         restore = callback;
@@ -162,8 +162,8 @@ test('integrity fixture restoration joins admitted work and latches uncertain se
 
 test('integrity native fixture command requires confirmed close and rejects nonzero completion', async () => {
   const source = readFileSync(new URL('./specs/server/api/integrity.e2e-spec.ts', import.meta.url), 'utf8');
-  const start = source.indexOf('const runIntegrityFixtureCommand =');
-  const end = source.indexOf("\n\ndescribe('/admin/integrity'", start);
+  const start = source.indexOf('const execContainerFixtureCmd =');
+  const end = source.indexOf('\n\nconst bearer =', start);
   assert.ok(start >= 0 && end > start);
   let close;
   let data;
@@ -172,7 +172,7 @@ test('integrity native fixture command requires confirmed close and rejects nonz
     'spawn',
     'randomUUID',
     'process',
-    stripTypeScriptTypes(`function bind() { ${source.slice(start, end)} return runIntegrityFixtureCommand; }`) +
+    stripTypeScriptTypes(`function bind() { ${source.slice(start, end)} return execContainerFixtureCmd; }`) +
       '\nreturn bind();',
   )(
     () => {
@@ -213,15 +213,15 @@ test('integrity native fixture command requires confirmed close and rejects nonz
   await assert.rejects(pending, /^Error: Safe restoration failure$/);
   await assert.rejects(
     command({ remaining: () => 3000 }, ['rm'], 'Safe deletion failure'),
-    /without a complete native stop budget/,
+    /without sufficient stop budget/,
   );
   assert.equal(spawns, 1);
 });
 
 test('reset reads all queues in one request and refuses incomplete or invalid aggregate status', async () => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
-  const start = source.indexOf('const readQueues =');
-  const end = source.indexOf('\nconst waitForQueue =', start);
+  const start = source.indexOf('const fetchAllQueueStates =');
+  const end = source.indexOf('\n\nconst waitForQueue =', start);
   assert.ok(start >= 0 && end > start);
   const names = Array.from({ length: 25 }, (_, index) => `queue-${index}`);
   const queues = names.map((name, index) => ({ name, hasUnfinishedWork: index === 24 }));
@@ -232,7 +232,7 @@ test('reset reads all queues in one request and refuses incomplete or invalid ag
     'getQueues',
     'QueueName',
     'asBearerAuth',
-    `${stripTypeScriptTypes(source.slice(start, end))}\nreturn readQueues;`,
+    `${stripTypeScriptTypes(source.slice(start, end))}\nreturn fetchAllQueueStates;`,
   )(
     ({ signal }) => {
       calls++;
@@ -265,8 +265,8 @@ test('reset reads all queues in one request and refuses incomplete or invalid ag
 
 test('reset skips only empty clean queues and rechecks periodic work without leaving held work or failures', async () => {
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
-  const start = source.indexOf('const headers = asBearerAuth(token);', source.indexOf('drainQueues:'));
-  const tail = 'return operations.length > 0;';
+  const start = source.indexOf('const authHeaders = asBearerAuth(adminToken);', source.indexOf('const drainQueues ='));
+  const tail = 'return remainingOps.length > 0;';
   const end = source.indexOf(tail, start) + tail.length;
   assert.ok(start >= 0 && end > start);
   const idle = { name: 'idle', hasUnfinishedWork: false, statistics: { failed: 0 } };
@@ -279,13 +279,13 @@ test('reset skips only empty clean queues and rechecks periodic work without lea
   let reads = 0;
   const clears = [];
   const drain = new Function(
-    'readQueues',
-    'query',
+    'fetchAllQueueStates',
+    'execQuery',
     'emptyQueue',
-    'unfinishedOperations',
+    'queryUnfinishedMediaOps',
     'asBearerAuth',
-    `${stripTypeScriptTypes(`const drain = async (context) => {
-      const token = 'token'; let phase; let lastUnfinished;
+    `${stripTypeScriptTypes(`const drain = async (drainCtx) => {
+      const adminToken = 'token'; let controlPhase; let lastUnfinishedFlag; let lastBusyQueues;
       ${source.slice(start, end)} };`)}\nreturn drain;`,
   )(
     (_token, context) => {
@@ -339,12 +339,12 @@ test('a failed queue joins remaining work before reporting the failure', async (
   // Exercise the actual predicate without loading the application SDK or runner fixtures.
   const source = readFileSync(new URL('./utils.ts', import.meta.url), 'utf8');
   const start = source.indexOf('const waitForQueue =');
-  const end = source.indexOf('\n/**', start);
+  const end = source.indexOf('\n\nconst probeMaintenanceState =', start);
   assert.ok(start >= 0 && end > start);
   let reads = 0;
   const waitForQueue = new Function(
     'waitUntil',
-    'readQueue',
+    'fetchQueueState',
     `${stripTypeScriptTypes(source.slice(start, end))}\nreturn waitForQueue;`,
   )(waitUntil, async () => ({ hasUnfinishedWork: ++reads === 1, statistics: { failed: 1 } }));
   await assert.rejects(
@@ -624,8 +624,9 @@ for (const outcome of ['published', 'empty', 'wrong-kind', 'aborted']) {
     const headers = { Authorization: 'Bearer owner' };
     const waitForAssetReady = new Function(
       'ownedWait',
-      'queueWaitTimeout',
+      'defaultQueueBudgetMs',
       'QueueName',
+      'ASSET_READY_BASE_QUEUES',
       'waitForQueue',
       'asBearerAuth',
       'getAssetInfo',
@@ -635,7 +636,13 @@ for (const outcome of ['published', 'empty', 'wrong-kind', 'aborted']) {
     )(
       withDeadline,
       () => 1000,
-      { MetadataExtraction: 'metadata', StorageTemplateMigration: 'storage', ThumbnailGeneration: 'thumbnail' },
+      {
+        MetadataExtraction: 'metadata',
+        StorageTemplateMigration: 'storage',
+        ThumbnailGeneration: 'thumbnail',
+        VideoConversion: 'video',
+      },
+      ['metadata', 'storage', 'thumbnail'],
       async (token, queue, context) => {
         assert.equal(token, 'admin');
         calls.push(queue);

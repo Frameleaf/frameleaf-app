@@ -170,7 +170,8 @@ describe('/oauth API', () => {
       );
 
       const replayFlow = await completeIdpFlow('oauth-auto-register');
-      expect((await postCallback(replayFlow)).status).toBe(201);
+      const initialReplayRes = await postCallback(replayFlow);
+      expect(initialReplayRes.status).toBe(201);
 
       const replayRes = await postCallback(replayFlow);
       expect(replayRes.status).toBe(400);

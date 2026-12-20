@@ -297,5 +297,6 @@ def __getattr__(name: str) -> type:
     if name in _LAZY_WORKER_EXPORTS:
         from . import gunicorn_worker
 
-        return getattr(gunicorn_worker, name)
+        worker_cls: type = getattr(gunicorn_worker, name)
+        return worker_cls
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

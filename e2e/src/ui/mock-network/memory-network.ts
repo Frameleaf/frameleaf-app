@@ -62,8 +62,8 @@ const applyCuration = (memory: MemoryResponseDto, changes: MemoryChanges): Memor
 
   return {
     ...memory,
-    ...(curation.title !== undefined ? { title: curation.title } : {}),
-    ...(curation.isSaved !== undefined ? { isSaved: curation.isSaved } : {}),
+    ...(curation.title !== undefined && { title: curation.title }),
+    ...(curation.isSaved !== undefined && { isSaved: curation.isSaved }),
     isHidden: (changes.hiddenMemories ?? []).includes(memory.id),
     assets,
   };

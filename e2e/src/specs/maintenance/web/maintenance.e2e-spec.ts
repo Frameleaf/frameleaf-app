@@ -78,7 +78,7 @@ test.describe('Maintenance Mode UI', () => {
 
     await pollUntilPageReady(async () => {
       await page.goto('/');
-      await page.waitForURL('**/maintenance?**', { timeout: 1_000 });
+      await page.waitForURL('**/maintenance?**', { timeout: 1000 });
     });
 
     await expect(page.getByRole('heading', { name: MAINTENANCE_HEADING })).toBeVisible();
@@ -98,7 +98,7 @@ test.describe('Maintenance Mode UI', () => {
 
     await pollUntilPageReady(async () => {
       await page.goto(`/maintenance?${new URLSearchParams({ token: 'expired.sign-in.link' })}`);
-      await expect(page.getByRole('heading', { name: MAINTENANCE_HEADING })).toBeVisible({ timeout: 1_000 });
+      await expect(page.getByRole('heading', { name: MAINTENANCE_HEADING })).toBeVisible({ timeout: 1000 });
     });
 
     await expect(page.getByRole('alert')).toContainText('This maintenance sign-in link is no longer valid.');

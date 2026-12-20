@@ -65,7 +65,7 @@ export function setupAssetViewerFixture(seed: number): AssetViewerTestFixture {
 
     const generated = timelineGen.generateTimelineData({ ...timelineGen.createDefaultTimelineConfig(), ownerId });
     state.timelineRestData = generated;
-    state.assets.splice(0, state.assets.length, ...[...generated.buckets.values()].flat());
+    state.assets.splice(0, state.assets.length, ...generated.buckets.values().toArray().flat());
 
     const imageAssets = state.assets.filter((item) => item.isImage);
     state.primaryAsset = timelineGen.selectRandom(imageAssets, random);

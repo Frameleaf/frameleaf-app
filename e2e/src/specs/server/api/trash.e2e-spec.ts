@@ -231,7 +231,8 @@ describe('/trash', { timeout: process.env.CI ? 120_000 : 15_000 }, () => {
     it('restores a trashed asset by id', async () => {
       const { id: assetId } = await utils.createAsset(adminAccount.accessToken);
       await utils.deleteAssets(adminAccount.accessToken, [assetId]);
-      expect((await utils.getAssetInfo(adminAccount.accessToken, assetId)).isTrashed).toBe(true);
+      const beforeRestore = await utils.getAssetInfo(adminAccount.accessToken, assetId);
+      expect(beforeRestore.isTrashed).toBe(true);
 
       const res = await request(app)
         .post('/trash/restore/assets')
@@ -239,7 +240,8 @@ describe('/trash', { timeout: process.env.CI ? 120_000 : 15_000 }, () => {
         .send({ ids: [assetId] });
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ count: 1 });
-      expect((await utils.getAssetInfo(adminAccount.accessToken, assetId)).isTrashed).toBe(false);
+      const afterRestore = await utils.getAssetInfo(adminAccount.accessToken, assetId);
+      expect(afterRestore.isTrashed).toBe(false);
     });
 
     it(
@@ -251,13 +253,15 @@ describe('/trash', { timeout: process.env.CI ? 120_000 : 15_000 }, () => {
           const { assetId, hostFile } = await setupOfflineLibraryAsset('trash-restore-selected', true, signal);
           cleanupPath = hostFile;
 
-          expect((await utils.getAssetInfo(adminAccount.accessToken, assetId)).isTrashed).toBe(true);
+          const beforeOfflineRestore = await utils.getAssetInfo(adminAccount.accessToken, assetId);
+          expect(beforeOfflineRestore.isTrashed).toBe(true);
           const res = await request(app)
             .post('/trash/restore/assets')
             .set(bearer())
             .send({ ids: [assetId] });
           expect(res.status).toBe(200);
-          expect((await utils.getAssetInfo(adminAccount.accessToken, assetId)).isTrashed).toBe(true);
+          const afterOfflineRestore = await utils.getAssetInfo(adminAccount.accessToken, assetId);
+          expect(afterOfflineRestore.isTrashed).toBe(true);
         } finally {
           if (cleanupPath) {
             utils.removeImageFile(cleanupPath);
@@ -499,7 +503,8 @@ describe('/trash', { timeout: process.env.CI ? 120_000 : 15_000 }, () => {
       const { id } = await utils.createAsset(adminAccount.accessToken);
       const fetchActivity = () => request(app).get('/trash/activity').query({ tool: 'large-files' }).set(bearer());
 
-      const baselineCount = (await fetchActivity()).body.entries.length;
+      const baselineActivity = await fetchActivity();
+      const baselineCount = baselineActivity.body.entries.length;
 
       const trashRev = await postReview({ action: 'trash', ids: [id] });
       await postApply({ action: 'trash', ids: [id], token: trashRev.body.token, source: 'large-files' }).expect(200);

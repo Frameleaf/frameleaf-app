@@ -298,7 +298,7 @@ export const setupTimelineMockApiRoutes = async (
           ...pagedColumns,
           startCursor: sliceIds[0] ?? null,
           endCursor: sliceIds.at(-1) ?? null,
-          ...(membershipAlbumId ? { inAlbum: sliceIds.map((id) => memberSet.has(id)) } : {}),
+          ...(membershipAlbumId && { inAlbum: sliceIds.map((id) => memberSet.has(id)) }),
         },
       });
     }
@@ -439,6 +439,8 @@ export const setupTimelineMockApiRoutes = async (
   return { purge };
 };
 
+const isBulkTrashAction = (action: string) => action === 'empty' || action === 'restore-all';
+
 export const setupTrashMockApiRoutes = async (
   context: BrowserContext,
   timelineRestData: TimelineData,
@@ -458,8 +460,6 @@ export const setupTrashMockApiRoutes = async (
         trashedAt: new Date().toISOString(),
         type: item.type,
       }));
-
-  const isBulkTrashAction = (action: string) => action === 'empty' || action === 'restore-all';
 
   const resolveAffectedIds = (action: string, requestedIds: string[]) => {
     const chosen = new Set(requestedIds);
@@ -534,7 +534,7 @@ export const setupTrashMockApiRoutes = async (
 
       const mutatedIds = new Set(affected);
       for (const [reviewToken, entry] of pendingReviews) {
-        if ([...entry.idSet].some((id) => mutatedIds.has(id))) {
+        if (!entry.idSet.isDisjointFrom(mutatedIds)) {
           pendingReviews.delete(reviewToken);
         }
       }

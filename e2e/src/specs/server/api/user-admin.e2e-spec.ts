@@ -265,7 +265,7 @@ describe('/admin/users', () => {
         updatedAt: expect.any(String),
         deletedAt: expect.any(String),
       });
-      await utils.waitForWebsocketEvent({ event: 'userDelete', id: tempUser.userId, timeout: 5_000 });
+      await utils.waitForWebsocketEvent({ event: 'userDelete', id: tempUser.userId, timeout: 5000 });
     });
 
     it(
@@ -299,7 +299,7 @@ describe('/admin/users', () => {
           updatedAt: expect.any(String),
           deletedAt: expect.any(String),
         });
-        await utils.waitForWebsocketEvent({ event: 'userDelete', id: stackedOwner.userId, timeout: 5_000, signal });
+        await utils.waitForWebsocketEvent({ event: 'userDelete', id: stackedOwner.userId, timeout: 5000, signal });
       },
     );
 
@@ -573,10 +573,12 @@ describe('/admin/users', () => {
         .send({});
       expect(deleted.status).toBe(200);
 
-      expect((await request(app).get('/users/me').set(bearer(account.accessToken))).status).toBe(401);
-      expect(
-        (await request(app).post('/auth/login').send({ email: creds.email, password: creds.password })).status,
-      ).toBe(401);
+      const meWhileDeleted = await request(app).get('/users/me').set(bearer(account.accessToken));
+      expect(meWhileDeleted.status).toBe(401);
+      const loginWhileDeleted = await request(app)
+        .post('/auth/login')
+        .send({ email: creds.email, password: creds.password });
+      expect(loginWhileDeleted.status).toBe(401);
 
       const restored = await request(app)
         .post(`/admin/users/${account.userId}/restore`)
@@ -584,10 +586,12 @@ describe('/admin/users', () => {
       expect(restored.status).toBe(200);
       expect(restored.body).toMatchObject({ status: 'active', deletedAt: null });
 
-      expect((await request(app).get('/users/me').set(bearer(account.accessToken))).status).toBe(401);
-      expect(
-        (await request(app).post('/auth/login').send({ email: creds.email, password: creds.password })).status,
-      ).toBe(201);
+      const meAfterRestore = await request(app).get('/users/me').set(bearer(account.accessToken));
+      expect(meAfterRestore.status).toBe(401);
+      const loginAfterRestore = await request(app)
+        .post('/auth/login')
+        .send({ email: creds.email, password: creds.password });
+      expect(loginAfterRestore.status).toBe(201);
     });
   });
 });

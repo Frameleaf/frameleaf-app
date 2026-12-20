@@ -39,7 +39,7 @@ const terminateProcess = (proc: ChildProcess): Promise<void> =>
     proc.kill();
   });
 
-const awaitReadySignal = (proc: ChildProcess): Promise<void> => {
+const awaitReadySignal = async (proc: ChildProcess): Promise<void> => {
   let startupTimer: NodeJS.Timeout | undefined;
 
   const waitPromise = new Promise<void>((resolve, reject) => {
@@ -62,9 +62,11 @@ const awaitReadySignal = (proc: ChildProcess): Promise<void> => {
     });
   });
 
-  return waitPromise.finally(() => {
+  try {
+    await waitPromise;
+  } finally {
     clearTimeout(startupTimer);
-  });
+  }
 };
 
 const setupComposeEnvironment = async () => {

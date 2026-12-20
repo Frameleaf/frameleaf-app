@@ -106,7 +106,8 @@ describe('/jobs and /queues API', () => {
       expect(pausedState.hasUnfinishedWork).toBe(true);
       expect(pausedState.statistics.paused).toBeGreaterThan(0);
 
-      expect((await utils.getAssetInfo(adminSession.accessToken, id)).thumbhash).toBeNull();
+      const beforeThumb = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(beforeThumb.thumbhash).toBeNull();
 
       await sendQueueAction(adminSession.accessToken, QueueName.ThumbnailGeneration, QueueCommand.Empty);
       await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
@@ -117,7 +118,8 @@ describe('/jobs and /queues API', () => {
       await utils.waitForQueueFinish(adminSession.accessToken, QueueName.MetadataExtraction);
       await utils.waitForQueueFinish(adminSession.accessToken, QueueName.ThumbnailGeneration);
 
-      expect((await utils.getAssetInfo(adminSession.accessToken, id)).thumbhash).not.toBeNull();
+      const afterThumb = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(afterThumb.thumbhash).not.toBeNull();
     });
 
     it('preserves existing thumbnails when starting a missing-thumbnail pass', async () => {
@@ -248,17 +250,17 @@ describe('/jobs and /queues API', () => {
           expect(afterSeed.hasUnfinishedWork).toBe(false);
           expect(afterSeed.statistics.failed).toBe(1);
           failedCount = afterSeed.statistics.failed;
-        } catch (err) {
+        } catch (error) {
           if (inTx && pgClient) {
             try {
               await pgClient.query('ROLLBACK');
-            } catch (rollbackErr) {
-              throw new AggregateError([err, rollbackErr], 'Terminal fixture setup and rollback failed', {
-                cause: rollbackErr,
+            } catch (error_) {
+              throw new AggregateError([error, error_], 'Terminal fixture setup and rollback failed', {
+                cause: error_,
               });
             }
           }
-          throw err;
+          throw error;
         } finally {
           clearTimeout(deadline);
           abortCtrl.abort(new Error('Terminal fixture setup settled'));
@@ -314,31 +316,31 @@ describe('/jobs and /queues API', () => {
               priorPausedFlag,
             ]);
             await pgClient.query('COMMIT');
-          } catch (err) {
+          } catch (error) {
             try {
               await pgClient.query('ROLLBACK');
-            } catch (rollbackErr) {
-              throw new AggregateError([err, rollbackErr], 'Terminal fixture cleanup and rollback failed', {
-                cause: rollbackErr,
+            } catch (error_) {
+              throw new AggregateError([error, error_], 'Terminal fixture cleanup and rollback failed', {
+                cause: error_,
               });
             }
-            throw err;
+            throw error;
           }
         }
-      } catch (err) {
-        teardownErr = err;
+      } catch (error) {
+        teardownErr = error;
         teardownFailed = true;
       }
 
       try {
         await utils.disconnectDatabase(pgClient);
-      } catch (closeErr) {
+      } catch (error) {
         if (teardownFailed) {
-          throw new AggregateError([teardownErr, closeErr], 'Terminal fixture cleanup and connection close failed', {
-            cause: closeErr,
+          throw new AggregateError([teardownErr, error], 'Terminal fixture cleanup and connection close failed', {
+            cause: error,
           });
         }
-        throw closeErr;
+        throw error;
       }
       if (teardownFailed) {
         throw teardownErr;

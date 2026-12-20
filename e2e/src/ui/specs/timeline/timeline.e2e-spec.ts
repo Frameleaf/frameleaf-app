@@ -43,7 +43,10 @@ const measureTileRect = async (page: Page, assetId: string) => {
   return rect!;
 };
 
-const measureTileWidth = async (page: Page, assetId: string) => (await measureTileRect(page, assetId)).width;
+const measureTileWidth = async (page: Page, assetId: string) => {
+  const rect = await measureTileRect(page, assetId);
+  return rect.width;
+};
 
 const verticalCenter = (rect: { y: number; height: number } | null) => rect!.y + rect!.height / 2;
 
@@ -109,11 +112,11 @@ test.describe('Library timeline', () => {
     timelineCtx.adminId = ownerId;
     timelineData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId });
 
-    catalog.splice(0, catalog.length, ...[...timelineData.buckets.values()].flat());
+    catalog.splice(0, catalog.length, ...timelineData.buckets.values().toArray().flat());
     monthKeys.splice(
       0,
       monthKeys.length,
-      ...[...timelineData.buckets.keys()].map((bucketKey) => {
+      ...timelineData.buckets.keys().map((bucketKey) => {
         const [yr, mo] = bucketKey.split('-', 2);
         return `${yr}-${Number(mo)}`;
       }),
@@ -1072,7 +1075,8 @@ test.describe('Library timeline', () => {
         )
         .toBe(false);
 
-      expect((await thumbnailUtils.idsInViewport(page)).length).toBeGreaterThan(0);
+      const visibleIds = await thumbnailUtils.idsInViewport(page);
+      expect(visibleIds.length).toBeGreaterThan(0);
       await expect(selectAll).toBeFocused();
     });
 
@@ -1232,7 +1236,8 @@ test.describe('Library timeline', () => {
         (req) => req.method() === 'PUT' && req.url().includes('/users/me/preferences'),
       );
       await viewMenu.getByRole('switch', { name: 'File name' }).check();
-      expect((await prefReq).postDataJSON()).toEqual({ libraryView: { workNames: true } });
+      const resolvedPrefReq = await prefReq;
+      expect(resolvedPrefReq.postDataJSON()).toEqual({ libraryView: { workNames: true } });
 
       await expect(viewMenu).toBeVisible();
       await page.keyboard.press('Escape');
@@ -1414,7 +1419,9 @@ test.describe('Library timeline', () => {
       timelineCtx.slowBucket = true;
 
       const abortedUrls: string[] = [];
-      page.on('requestfailed', (req) => abortedUrls.push(req.url()));
+      page.on('requestfailed', (req) => {
+        abortedUrls.push(req.url());
+      });
 
       await scrubberUtils.clickMonth(page, monthKeys[12]);
       await scrubberUtils.clickMonth(page, monthKeys.at(-1)!);

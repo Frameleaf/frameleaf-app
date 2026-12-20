@@ -118,7 +118,8 @@ test.describe('OCR overlay scaling', () => {
   });
 
   test('grows OCR boxes proportionally on wheel zoom', async ({ page }) => {
-    const firstBox = (await openWithOcrOverlay(page, viewerFixture.primaryAsset)).first();
+    const ocrBoxes = await openWithOcrOverlay(page, viewerFixture.primaryAsset);
+    const firstBox = ocrBoxes.first();
     await expect(firstBox).toBeVisible();
 
     const beforeRect = await firstBox.boundingBox();
@@ -149,20 +150,23 @@ test.describe('OCR pointer and touch interactions', () => {
   });
 
   test('marks OCR text boxes as interactive overlays', async ({ page }) => {
-    const firstBox = (await openWithOcrOverlay(page, viewerFixture.primaryAsset)).first();
+    const ocrBoxes = await openWithOcrOverlay(page, viewerFixture.primaryAsset);
+    const firstBox = ocrBoxes.first();
     await expect(firstBox).toBeVisible();
     await expect(firstBox).toHaveAttribute('data-overlay-interactive');
   });
 
   test('focuses an OCR text box when clicked', async ({ page }) => {
-    const firstBox = (await openWithOcrOverlay(page, viewerFixture.primaryAsset)).first();
+    const ocrBoxes = await openWithOcrOverlay(page, viewerFixture.primaryAsset);
+    const firstBox = ocrBoxes.first();
     await expect(firstBox).toBeVisible();
     await firstBox.click();
     await expect(firstBox).toBeFocused();
   });
 
   test('suppresses image panning while dragging inside an OCR text box', async ({ page }) => {
-    const firstBox = (await openWithOcrOverlay(page, viewerFixture.primaryAsset)).first();
+    const ocrBoxes = await openWithOcrOverlay(page, viewerFixture.primaryAsset);
+    const firstBox = ocrBoxes.first();
     await expect(firstBox).toBeVisible();
 
     const transformBefore = await readPreviewTransform(page);
@@ -180,7 +184,8 @@ test.describe('OCR pointer and touch interactions', () => {
   });
 
   test('ignores a split pinch gesture with one touch outside the zoom stage', async ({ page }) => {
-    const firstBox = (await openWithOcrOverlay(page, viewerFixture.primaryAsset)).first();
+    const ocrBoxes = await openWithOcrOverlay(page, viewerFixture.primaryAsset);
+    const firstBox = ocrBoxes.first();
     await expect(firstBox).toBeVisible();
 
     const transformBefore = await readPreviewTransform(page);

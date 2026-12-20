@@ -271,7 +271,8 @@ describe('/map API', () => {
       );
 
       const assertCopyOnlyVisible = async () => {
-        const ids = (await fetchMarkers()).map(({ id }) => id);
+        const markers = await fetchMarkers();
+        const ids = markers.map(({ id }) => id);
         expect(ids).not.toContain(sourceId);
         expect(ids).toContain(copyId);
         expect(ids).toHaveLength(3);
@@ -364,8 +365,10 @@ describe('/map API', () => {
         expect.arrayContaining([expect.objectContaining({ id: firstMarker.id, lat: firstMarker.lat })]),
       );
 
-      expect((await bulkPut({ ids: [firstMarker.id], latitude: 12.5, longitude: 34.5 })).status).toBe(204);
-      expect((await bulkPut({ ids: [secondMarker.id], latitude: null, longitude: null })).status).toBe(204);
+      const moveRes = await bulkPut({ ids: [firstMarker.id], latitude: 12.5, longitude: 34.5 });
+      expect(moveRes.status).toBe(204);
+      const clearRes = await bulkPut({ ids: [secondMarker.id], latitude: null, longitude: null });
+      expect(clearRes.status).toBe(204);
 
       const updatedMarkers = await loadMarkers();
       expect(updatedMarkers).toContainEqual(expect.objectContaining({ id: firstMarker.id, lat: 12.5, lon: 34.5 }));

@@ -320,16 +320,19 @@ describe('Tag API (/tags)', () => {
 
     it('deletes standalone, root (cascading), and leaf tags cleanly', async () => {
       const solo = await makeTag(memberAccount.accessToken, { name: 'Solo' });
-      expect((await request(app).delete(`/tags/${solo.id}`).set(bearer(memberAccount.accessToken))).status).toBe(204);
+      const soloRes = await request(app).delete(`/tags/${solo.id}`).set(bearer(memberAccount.accessToken));
+      expect(soloRes.status).toBe(204);
 
       const rootA = await makeTag(memberAccount.accessToken, { name: 'TagA' });
       await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: rootA.id });
-      expect((await request(app).delete(`/tags/${rootA.id}`).set(bearer(memberAccount.accessToken))).status).toBe(204);
+      const rootARes = await request(app).delete(`/tags/${rootA.id}`).set(bearer(memberAccount.accessToken));
+      expect(rootARes.status).toBe(204);
       await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toHaveLength(0);
 
       const rootB = await makeTag(memberAccount.accessToken, { name: 'TagA' });
       const leafB = await makeTag(memberAccount.accessToken, { name: 'TagB', parentId: rootB.id });
-      expect((await request(app).delete(`/tags/${leafB.id}`).set(bearer(memberAccount.accessToken))).status).toBe(204);
+      const leafBRes = await request(app).delete(`/tags/${leafB.id}`).set(bearer(memberAccount.accessToken));
+      expect(leafBRes.status).toBe(204);
       await expect(getAllTags({ headers: asBearerAuth(memberAccount.accessToken) })).resolves.toEqual([rootB]);
     });
   });

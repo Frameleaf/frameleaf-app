@@ -333,8 +333,8 @@ describe('/admin/integrity API', () => {
                   },
                   { headers: asBearerAuth(adminSession.accessToken), signal: ctx.signal },
                 );
-              } catch (err) {
-                errs.push(err);
+              } catch (error) {
+                errs.push(error);
               }
             }
             if (errs.length > 0) {
@@ -385,10 +385,10 @@ describe('/admin/integrity API', () => {
           'Failed restoring admin upload directory from backup',
         );
       });
-    } catch (err) {
+    } catch (error) {
       restoreErrored = true;
-      restoreCause = err;
-      throw err;
+      restoreCause = error;
+      throw error;
     }
   });
 

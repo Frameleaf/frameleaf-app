@@ -33,9 +33,9 @@ test('Manager acquires exactly the v3 release assets and uses the authenticated 
             ? [
                 'services:',
                 '  frameleaf-server:',
-                '    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}',
+                '    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}',
                 '  frameleaf-machine-learning:',
-                '    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}',
+                '    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}',
                 '  database:',
                 `    image: ${postgres}`,
                 '',

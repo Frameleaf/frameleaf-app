@@ -33,7 +33,8 @@ const runWithVp9Codec = async (token: string, action: () => Promise<void>) => {
     ffmpeg: { ...originalCfg.ffmpeg, targetVideoCodec: VideoCodec.Vp9, acceptedVideoCodecs: [VideoCodec.Vp9] },
   };
   await updateConfig({ adminConfigDto: vp9Cfg }, { headers: asBearerAuth(token) });
-  expect((await utils.getSystemConfig(token)).ffmpeg.targetVideoCodec).toBe(VideoCodec.Vp9);
+  const updatedCfg = await utils.getSystemConfig(token);
+  expect(updatedCfg.ffmpeg.targetVideoCodec).toBe(VideoCodec.Vp9);
 
   try {
     await action();
@@ -65,11 +66,11 @@ test.describe('Duplicate review workflow', () => {
     const [first, second] = await Promise.all([
       utils.createAsset(owner.accessToken, {
         ...captureTimeDto(IDENTICAL_TIMESTAMP),
-        ...(prefix ? { assetData: { filename: `${prefix}-1.png` } } : {}),
+        ...(prefix && { assetData: { filename: `${prefix}-1.png` } }),
       }),
       utils.createAsset(owner.accessToken, {
         ...captureTimeDto(IDENTICAL_TIMESTAMP),
-        ...(prefix ? { assetData: { filename: `${prefix}-2.png` } } : {}),
+        ...(prefix && { assetData: { filename: `${prefix}-2.png` } }),
       }),
     ]);
     const groupId = randomUUID();
@@ -123,7 +124,8 @@ test.describe('Duplicate review workflow', () => {
 
   test('keeps all copies with key A without confirmation and supports Undo after reload', async ({ page }) => {
     await seedIdenticalPair();
-    const initialCount = (await listGroups()).length;
+    const initialGroups = await listGroups();
+    const initialCount = initialGroups.length;
 
     await page.goto('/utilities/duplicates');
     const workspace = page.getByTestId('frameleaf-duplicate-review');
@@ -131,13 +133,29 @@ test.describe('Duplicate review workflow', () => {
 
     await page.keyboard.press('a');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(async () => (await listGroups()).length, { timeout: 30_000 }).toBe(initialCount - 1);
+    await expect
+      .poll(
+        async () => {
+          const groups = await listGroups();
+          return groups.length;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(initialCount - 1);
 
     await page.reload();
     const undoBtn = page.getByRole('button', { name: /^Undo/ }).first();
     await expect(undoBtn).toBeEnabled();
     await undoBtn.click();
-    await expect.poll(async () => (await listGroups()).length, { timeout: 30_000 }).toBe(initialCount);
+    await expect
+      .poll(
+        async () => {
+          const groups = await listGroups();
+          return groups.length;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(initialCount);
   });
 
   test('picks two keepers on the Look-alikes contact sheet using shortcuts and undoes after reload', async ({
@@ -154,7 +172,8 @@ test.describe('Duplicate review workflow', () => {
       { headers: asBearerAuth(owner.accessToken) },
     );
 
-    const group = (await listGroups()).find((candidate) => candidate.duplicateId === groupId);
+    const reviewGroups = await listGroups();
+    const group = reviewGroups.find((candidate) => candidate.duplicateId === groupId);
     if (!group || group.assets.length !== 3 || !group.lookAlike) {
       throw new Error('Expected a three-photo look-alike group');
     }
@@ -193,7 +212,8 @@ test.describe('Duplicate review workflow', () => {
     await expect
       .poll(
         async () => {
-          const restored = (await listGroups()).find((candidate) => candidate.duplicateId === groupId);
+          const currentGroups = await listGroups();
+          const restored = currentGroups.find((candidate) => candidate.duplicateId === groupId);
           return restored ? sortLex(restored.assets.map((entry) => entry.id)) : undefined;
         },
         { timeout: 30_000 },
@@ -204,9 +224,10 @@ test.describe('Duplicate review workflow', () => {
   test('keeps the Keep button stationary across Same photo triage and accepts number + Enter', async ({ page }) => {
     const pairA = await seedIdenticalPair('triage-a');
     const pairB = await seedIdenticalPair('triage-b');
-    const seededIds: string[] = [pairA.groupId, pairB.groupId];
+    const seededIds: Set<string> = new Set([pairA.groupId, pairB.groupId]);
 
-    const matchedGroups = (await listGroups()).filter((entry) => seededIds.includes(entry.duplicateId));
+    const currentGroups = await listGroups();
+    const matchedGroups = currentGroups.filter((entry) => seededIds.has(entry.duplicateId));
     expect(matchedGroups.map((entry) => entry.kind)).toEqual([
       DuplicateGroupKind.Duplicates,
       DuplicateGroupKind.Duplicates,
@@ -293,7 +314,8 @@ test.describe('Duplicate review workflow', () => {
         { headers: asBearerAuth(owner.accessToken) },
       );
 
-      const group = (await listGroups()).find((candidate) => candidate.duplicateId === groupId);
+      const groups = await listGroups();
+      const group = groups.find((candidate) => candidate.duplicateId === groupId);
       expect(group?.assets.map((entry) => [entry.id, entry.type]).toSorted(comparePairs)).toEqual(
         [
           [clipA.id, AssetTypeEnum.Video],
@@ -367,9 +389,8 @@ test.describe('Duplicate review workflow', () => {
     await expect(titleHeading).toBeVisible();
 
     const visibleRows = await queueScroller.locator('.fl-dr-queue-row').count();
-    const initialStems = new Set(
-      (await queueScroller.locator('.fl-dr-queue-row strong').allTextContents()).map((text) => text.trim()),
-    );
+    const rawStems = await queueScroller.locator('.fl-dr-queue-row strong').allTextContents();
+    const initialStems = new Set(rawStems.map((text) => text.trim()));
     expect(visibleRows).toBeGreaterThan(0);
     expect(visibleRows).toBeLessThan(allGroups.length);
 

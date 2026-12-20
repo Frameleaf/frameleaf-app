@@ -269,7 +269,7 @@ describe('/search', () => {
         { headers: asBearerAuth(adminAccount.accessToken), signal },
       );
     }),
-    SETUP_BUDGET_MS + 5_000,
+    SETUP_BUDGET_MS + 5000,
   );
 
   describe('POST /search/metadata', () => {
@@ -431,9 +431,9 @@ describe('/search', () => {
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body.assets?.items)).toBe(true);
       expect(res.body.assets.items).toHaveLength(expected.length);
-      expected.forEach((item, index) => {
+      for (const [index, item] of expected.entries()) {
         expect(res.body.assets.items[index]).toEqual(expect.objectContaining({ id: item.id }));
-      });
+      }
     });
 
     it('rejects shared-link search without albumIds', async () => {
@@ -540,7 +540,7 @@ describe('/search', () => {
           await utils.waitForAssetReady(adminAccount.accessToken, item.id, { signal });
         }
       }),
-      SETUP_BUDGET_MS + 5_000,
+      SETUP_BUDGET_MS + 5000,
     );
 
     describe.each([1, 2])('size=%i', (requestedSize) => {

@@ -310,7 +310,8 @@ describe('CLI upload', () => {
     });
 
     it('deletes both new and duplicate local files when --delete and --delete-duplicates are combined', async () => {
-      expect((await immichCli(['upload', SILVER_FIR])).exitCode).toBe(0);
+      const seedRes = await immichCli(['upload', SILVER_FIR]);
+      expect(seedRes.exitCode).toBe(0);
 
       await stageNatureSymlinks(['silver_fir.jpg', 'el_torcal_rocks.jpg']);
       const res = await immichCli(['upload', STAGING_DIR, '--delete', '--delete-duplicates']);
@@ -327,7 +328,8 @@ describe('CLI upload', () => {
     });
 
     it('deletes only the duplicate local file when --delete-duplicates is used alone', async () => {
-      expect((await immichCli(['upload', SILVER_FIR])).exitCode).toBe(0);
+      const seedRes = await immichCli(['upload', SILVER_FIR]);
+      expect(seedRes.exitCode).toBe(0);
 
       await stageNatureSymlinks(['silver_fir.jpg', 'el_torcal_rocks.jpg']);
       const res = await immichCli(['upload', STAGING_DIR, '--delete-duplicates']);

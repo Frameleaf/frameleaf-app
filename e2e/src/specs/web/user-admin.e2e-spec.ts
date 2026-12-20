@@ -29,7 +29,8 @@ const createPersonFromUi = async (page: Page, displayName: string, email: string
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Add person', exact: true }).click();
   await expect(page.getByRole('heading', { name: `${displayName} is added` })).toBeVisible();
-  return (await page.locator('p.password code').innerText()).trim();
+  const rawPassword = await page.locator('p.password code').innerText();
+  return rawPassword.trim();
 };
 
 const setPinInDialog = async (page: Page, code: string) => {
@@ -48,8 +49,10 @@ const clearPinInDialog = async (page: Page) => {
   await expect(modal).toHaveCount(0);
 };
 
-const hasPinCode = async (adminToken: string, userId: string) =>
-  (await getUserPinCodeStateAdmin({ id: userId }, { headers: asBearerAuth(adminToken) })).pinCode;
+const hasPinCode = async (adminToken: string, userId: string) => {
+  const state = await getUserPinCodeStateAdmin({ id: userId }, { headers: asBearerAuth(adminToken) });
+  return state.pinCode;
+};
 
 test.describe('User administration', () => {
   test.beforeAll(() => {
@@ -103,9 +106,10 @@ test.describe('User administration', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
     await expect
-      .poll(
-        async () => (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).isAdmin,
-      )
+      .poll(async () => {
+        const user = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+        return user.isAdmin;
+      })
       .toBe(true);
   });
 
@@ -128,9 +132,10 @@ test.describe('User administration', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
     await expect
-      .poll(
-        async () => (await getUserAdmin({ id: coAdmin.userId }, { headers: asBearerAuth(owner.accessToken) })).isAdmin,
-      )
+      .poll(async () => {
+        const user = await getUserAdmin({ id: coAdmin.userId }, { headers: asBearerAuth(owner.accessToken) });
+        return user.isAdmin;
+      })
       .toBe(false);
   });
 
@@ -146,19 +151,19 @@ test.describe('User administration', () => {
     const pauseSwitch = page.getByRole('switch', { name: 'Pause new uploads' });
     await pauseSwitch.click();
     await expect
-      .poll(
-        async () =>
-          (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).uploadsPaused,
-      )
+      .poll(async () => {
+        const user = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+        return user.uploadsPaused;
+      })
       .toBe(true);
     await expect(utils.createAsset(member.accessToken)).rejects.toThrow('HTTP 403');
 
     await pauseSwitch.click();
     await expect
-      .poll(
-        async () =>
-          (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).uploadsPaused,
-      )
+      .poll(async () => {
+        const user = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+        return user.uploadsPaused;
+      })
       .toBe(false);
     await expect(utils.createAsset(member.accessToken)).resolves.toHaveProperty('id');
   });
@@ -404,7 +409,8 @@ test.describe('User administration', () => {
       await expect
         .poll(async () => {
           try {
-            return (await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) })).status;
+            const user = await getUserAdmin({ id: member.userId }, { headers: asBearerAuth(owner.accessToken) });
+            return user.status;
           } catch {
             return 'gone';
           }

@@ -61,12 +61,25 @@ test.describe('Asset viewer navigation and deletion', () => {
   const activeTrashList = () =>
     catalog.filter((item) => mutations.assetDeletions.includes(item.id) && !purgedIds.has(item.id));
 
+  const pickIndexed = () => {
+    const item = selectRandom(catalog, random);
+    return { item, pos: catalog.indexOf(item) };
+  };
+
+  const seedTrashSlice = () => {
+    const anchor = selectRandom(catalog, random);
+    const pos = catalog.indexOf(anchor);
+    const sliceIds = catalog.slice(pos - 10, pos + 10).map((entry) => entry.id);
+    mutations.assetDeletions.push(...sliceIds);
+    return { anchor, pos };
+  };
+
   test.beforeAll(async () => {
     utils.initSdk();
     ownerId = faker.string.uuid();
     timelineCtx.adminId = ownerId;
     timelineData = generateTimelineData({ ...createDefaultTimelineConfig(), ownerId });
-    catalog.splice(0, catalog.length, ...[...timelineData.buckets.values()].flat());
+    catalog.splice(0, catalog.length, ...timelineData.buckets.values().toArray().flat());
   });
 
   test.beforeEach(async ({ context }) => {
@@ -80,11 +93,6 @@ test.describe('Asset viewer navigation and deletion', () => {
   });
 
   test.describe('Library viewer (/photos/:id)', () => {
-    const pickIndexed = () => {
-      const item = selectRandom(catalog, random);
-      return { item, pos: catalog.indexOf(item) };
-    };
-
     test('steps forward with the next button', async ({ page }) => {
       const { item, pos } = pickIndexed();
       await openPhotoViewer(page, item);
@@ -210,14 +218,6 @@ test.describe('Asset viewer navigation and deletion', () => {
   });
 
   test.describe('Command Center trash viewer', () => {
-    const seedTrashSlice = () => {
-      const anchor = selectRandom(catalog, random);
-      const pos = catalog.indexOf(anchor);
-      const sliceIds = catalog.slice(pos - 10, pos + 10).map((entry) => entry.id);
-      mutations.assetDeletions.push(...sliceIds);
-      return { anchor, pos };
-    };
-
     test.beforeEach(async ({ context }) => {
       await setupTrashMockApiRoutes(context, activeTrashList, (restoredIds) => {
         mutations.assetDeletions = mutations.assetDeletions.filter((id) => !restoredIds.includes(id));

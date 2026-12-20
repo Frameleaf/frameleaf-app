@@ -56,7 +56,8 @@ describe('Session management (/sessions)', () => {
 
   it('DELETE /sessions/:id signs out the current device token', async () => {
     const [active] = await getSessions({ headers: asBearerAuth(primary.accessToken) });
-    expect((await deleteSession(primary.accessToken, active.id)).status).toBe(204);
+    const signOutRes = await deleteSession(primary.accessToken, active.id);
+    expect(signOutRes.status).toBe(204);
 
     const validateRes = await request(app).post('/auth/validateToken').set(authOf(primary.accessToken));
     expect(validateRes.status).toBe(401);
@@ -70,7 +71,8 @@ describe('Session management (/sessions)', () => {
     const target = list.find((entry) => !entry.current);
     expect(target).toBeDefined();
 
-    expect((await deleteSession(peer.accessToken, target!.id)).status).toBe(204);
+    const revokeRes = await deleteSession(peer.accessToken, target!.id);
+    expect(revokeRes.status).toBe(204);
 
     const revoked = await request(app).get('/users/me').set(authOf(primary.accessToken));
     expect(revoked.status).toBe(401);

@@ -437,17 +437,17 @@ const connectDatabase = async (): Promise<pg.Client> => {
         ctx.remaining();
         sharedDbClient = candidate;
         return candidate;
-      } catch (connectErr) {
+      } catch (error) {
         try {
           await candidate.end();
-        } catch (endErr) {
-          throw new AggregateError([connectErr, endErr], 'Test database connection and cleanup failed', {
-            cause: endErr,
+        } catch (error_) {
+          throw new AggregateError([error, error_], 'Test database connection and cleanup failed', {
+            cause: error_,
           });
         }
         ctx.remaining();
-        if (attempt === 5 || !isRetryableDbError(connectErr)) {
-          throw connectErr;
+        if (attempt === 5 || !isRetryableDbError(error)) {
+          throw error;
         }
         await delay(Math.min(500 * attempt, ctx.remaining()), undefined, { signal: ctx.signal });
       }
@@ -572,21 +572,19 @@ const drainQueues = async (
                 { id: op.id },
                 { headers: asBearerAuth(await issueOwnerToken(ctx, op.ownerId)), signal: ctx.signal },
               );
-            } catch (cancelErr) {
+            } catch (error) {
               let stillOpen: UnfinishedMediaOperationRow[];
               try {
                 stillOpen = await queryUnfinishedMediaOps(ctx, op.id);
-              } catch (checkErr) {
-                throw new AggregateError(
-                  [cancelErr, checkErr],
-                  `Reset could not confirm media operation ${op.id} stopped`,
-                  { cause: checkErr },
-                );
+              } catch (error_) {
+                throw new AggregateError([error, error_], `Reset could not confirm media operation ${op.id} stopped`, {
+                  cause: error_,
+                });
               }
               if (stillOpen.length > 0) {
                 throw new Error(
                   `Reset refused: owner cancellation of media operation ${op.id} (${op.status}) was not accepted`,
-                  { cause: cancelErr },
+                  { cause: error },
                 );
               }
             }
@@ -622,16 +620,16 @@ const drainQueues = async (
                         );
                         await execQuery(drainCtx, `SELECT pg_notify('frameleaf_jobs', '')`);
                         return true;
-                      } catch (updateErr) {
-                        const pgErr = updateErr as { code?: string; message?: string; where?: string };
+                      } catch (error) {
+                        const pgErr = error as { code?: string; message?: string; where?: string };
                         const isRetryableRowLock =
                           pgErr?.code === '57014' &&
                           pgErr.message === 'canceling statement due to statement timeout' &&
                           LOCK_CONTENTION_PATTERN.test(pgErr.where ?? '');
                         if (!isRetryableRowLock) {
-                          throw updateErr;
+                          throw error;
                         }
-                        lockContentionErr = updateErr;
+                        lockContentionErr = error;
                         drainCtx.remaining();
                         return false;
                       }
@@ -639,15 +637,15 @@ const drainQueues = async (
                     Boolean,
                     100,
                   );
-                } catch (err) {
+                } catch (error) {
                   if (lockContentionErr && drainCtx.signal.aborted) {
                     throw new AggregateError(
-                      [err, lockContentionErr],
+                      [error, lockContentionErr],
                       'Active-job cancellation did not settle within reset ownership',
-                      { cause: err },
+                      { cause: error },
                     );
                   }
-                  throw err;
+                  throw error;
                 }
 
                 await waitUntil(
@@ -754,17 +752,17 @@ const drainQueues = async (
                         signal: workContext.signal,
                       },
                     );
-                  } catch (err) {
-                    const refusal = err as { status?: number; data?: { message?: string } };
+                  } catch (error) {
+                    const refusal = error as { status?: number; data?: { message?: string } };
                     const isExpectedRefusal =
                       refusal.status === 400 &&
                       refusal.data?.message === 'This edit finishes once it has started and cannot be cancelled';
                     if (!isExpectedRefusal) {
-                      throw err;
+                      throw error;
                     }
                     const current = await queryUnfinishedMediaOps(workContext, op.id);
                     if (current.some((row) => row.status === 'queued' && !row.claimed && !row.remotePending)) {
-                      throw err;
+                      throw error;
                     }
                   }
                 }
@@ -789,7 +787,7 @@ const drainQueues = async (
                     );
                     if (lock?.rows?.[0]?.acquired === false) {
                       await resetDb.query('ROLLBACK');
-                      return undefined;
+                      return;
                     }
                     const { rows } = await execQuery(
                       workContext,
@@ -798,15 +796,15 @@ const drainQueues = async (
                     await execQuery(workContext, 'UPDATE job_queue SET paused = true');
                     await execQuery(workContext, 'COMMIT');
                     return rows as QueuePauseSnapshot;
-                  } catch (pauseErr) {
+                  } catch (error) {
                     try {
                       await resetDb.query('ROLLBACK');
-                    } catch (rollbackErr) {
-                      throw new AggregateError([pauseErr, rollbackErr], 'Pausing queues and its rollback failed', {
-                        cause: rollbackErr,
+                    } catch (error_) {
+                      throw new AggregateError([error, error_], 'Pausing queues and its rollback failed', {
+                        cause: error_,
                       });
                     }
-                    throw pauseErr;
+                    throw error;
                   }
                 },
                 (value) => value !== undefined,
@@ -851,50 +849,51 @@ const drainQueues = async (
                     [JSON.stringify(snapshot)],
                   );
                   await execQuery(cleanupCtx, 'COMMIT');
-                } catch (restoreErr) {
+                } catch (error) {
                   try {
                     await resetDb.query('ROLLBACK');
-                  } catch (rollbackErr) {
-                    throw new AggregateError(
-                      [restoreErr, rollbackErr],
-                      'Restoring queue settings and its rollback failed',
-                      { cause: rollbackErr },
-                    );
+                  } catch (error_) {
+                    throw new AggregateError([error, error_], 'Restoring queue settings and its rollback failed', {
+                      cause: error_,
+                    });
                   }
-                  throw restoreErr;
+                  throw error;
                 }
               }),
           });
-        } catch (err) {
+        } catch (error) {
           hadFailure = true;
-          primaryErr = err;
+          primaryErr = error;
         }
 
         try {
           if (sessions.size > 0) {
             cleanupPhase = 'remove reset sessions';
-            const hashedTokens = [...sessions.values()].map((entry) => entry.hashed);
+            const hashedTokens = sessions
+              .values()
+              .map((entry) => entry.hashed)
+              .toArray();
             await withDeadline('Removing reset session', cleanupBudget(), (cleanupCtx) =>
               execQuery(cleanupCtx, 'DELETE FROM "session" WHERE token = ANY($1::bytea[])', [hashedTokens]),
             );
           }
-        } catch (sessionErr) {
+        } catch (error) {
           primaryErr = hadFailure
-            ? new AggregateError([primaryErr, sessionErr], 'Reset and temporary session cleanup failed', {
-                cause: sessionErr,
+            ? new AggregateError([primaryErr, error], 'Reset and temporary session cleanup failed', {
+                cause: error,
               })
-            : sessionErr;
+            : error;
           hadFailure = true;
         } finally {
           try {
             cleanupPhase = 'close reset connection';
             await resetDb.end();
-          } catch (closeErr) {
+          } catch (error) {
             primaryErr = hadFailure
-              ? new AggregateError([primaryErr, closeErr], 'Reset and owned connection cleanup failed', {
-                  cause: closeErr,
+              ? new AggregateError([primaryErr, error], 'Reset and owned connection cleanup failed', {
+                  cause: error,
                 })
-              : closeErr;
+              : error;
             hadFailure = true;
           }
         }
@@ -905,11 +904,11 @@ const drainQueues = async (
       },
       signal,
     );
-  } catch (err) {
+  } catch (error) {
     const busyQueueSummary = lastBusyQueues === undefined ? 'unknown' : lastBusyQueues.join(',') || 'none';
     priorResetError = new Error(
       `Reset failed: lastControlPhase=${controlPhase}; lastCleanupPhase=${cleanupPhase}; elapsedMs=${Math.round(performance.now() - startedAt)}; lastUnfinished=${lastUnfinishedFlag ?? 'unknown'}; lastUnfinishedQueues=${busyQueueSummary}`,
-      { cause: err },
+      { cause: error },
     );
     throw priorResetError;
   } finally {
@@ -955,15 +954,15 @@ export const utils = {
             }
             ctx.remaining();
             await db.query('COMMIT');
-          } catch (txErr) {
+          } catch (error) {
             try {
               await db.query('ROLLBACK');
-            } catch (rollbackErr) {
-              throw new AggregateError([txErr, rollbackErr], 'Fixture reset and rollback failed', {
-                cause: rollbackErr,
+            } catch (error_) {
+              throw new AggregateError([error, error_], 'Fixture reset and rollback failed', {
+                cause: error_,
               });
             }
-            throw txErr;
+            throw error;
           }
         }),
       signal,
@@ -1038,10 +1037,10 @@ export const utils = {
         },
         signal,
       );
-    } catch (err) {
+    } catch (error) {
       createdSocket?.removeAllListeners();
       createdSocket?.disconnect();
-      throw err;
+      throw error;
     }
   },
 
@@ -1764,9 +1763,9 @@ export const utils = {
         },
         options.signal,
       );
-    } catch (err: unknown) {
+    } catch (error: unknown) {
       throw new Error(`Asset readiness failed: phase=${step}; elapsedMs=${Math.round(performance.now() - startedAt)}`, {
-        cause: err,
+        cause: error,
       });
     }
   },

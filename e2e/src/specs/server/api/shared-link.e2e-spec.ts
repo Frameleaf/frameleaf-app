@@ -515,7 +515,8 @@ describe('Shared link API (/shared-links)', () => {
 
       for (const link of [multi, noDl]) {
         expect(link.directUrl).toBeNull();
-        expect((await request(baseUrl).get(`/api/shared-links/direct/key/${link.key}.jpg`)).status).toBe(404);
+        const directRes = await request(baseUrl).get(`/api/shared-links/direct/key/${link.key}.jpg`);
+        expect(directRes.status).toBe(404);
       }
     });
   });

@@ -77,7 +77,7 @@ test.describe('Database Backups UI', () => {
     expect(new URL(page.url()).searchParams.has('token')).toBe(false);
 
     await context.setOffline(true);
-    await page.waitForTimeout(1_000);
+    await page.waitForTimeout(1000);
     await context.setOffline(false);
     await page.reload();
 

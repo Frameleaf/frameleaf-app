@@ -49,7 +49,7 @@ const waitWs = (
   id: string,
   timeout?: number,
   signal?: AbortSignal,
-) => utils.waitForWebsocketEvent({ event, id, ...(timeout ? { timeout } : {}), ...(signal ? { signal } : {}) });
+) => utils.waitForWebsocketEvent({ event, id, ...(timeout && { timeout }), ...(signal && { signal }) });
 
 type FormatTuple = {
   relPath: string;
@@ -105,7 +105,7 @@ const buildFormatSpec = (t: FormatTuple) => {
     expected: {
       type: AssetTypeEnum.Image,
       originalFileName: basename(t.relPath),
-      ...(t.fileCreatedAt ? { fileCreatedAt: t.fileCreatedAt } : {}),
+      ...(t.fileCreatedAt && { fileCreatedAt: t.fileCreatedAt }),
       exifInfo,
     },
   };
@@ -219,7 +219,7 @@ const UPLOAD_FORMAT_SPECS = (
       orient: '1',
     },
   ] satisfies FormatTuple[]
-).map(buildFormatSpec);
+).map((tuple) => buildFormatSpec(tuple));
 
 // Reference SHA-1 digests of embedded motion-photo video tracks exported directly from stock mobile galleries.
 const MOTION_PHOTO_VECTORS = [
@@ -468,10 +468,10 @@ describe('/assets API', () => {
     });
   });
 
-  describe('updating single assets (PUT /assets/:id)', () => {
-    const putPrimary = (payload: object, caller = primaryUser) =>
-      request(app).put(`/assets/${primaryAssets[0].id}`).set(bearer(caller)).send(payload);
+  const putPrimary = (payload: object, caller = primaryUser) =>
+    request(app).put(`/assets/${primaryAssets[0].id}`).set(bearer(caller)).send(payload);
 
+  describe('updating single assets (PUT /assets/:id)', () => {
     it('updates favorite status, archive visibility, and original timestamp', async () => {
       const initial = await utils.getAssetInfo(primaryUser.accessToken, primaryAssets[0].id);
       expect(initial.isFavorite).toBe(false);
@@ -714,11 +714,13 @@ describe('/assets API', () => {
       expect(missingRes.body).toEqual(errorDto.badRequest('Not found or no asset.delete access'));
 
       const { id } = await utils.createAsset(adminSession.accessToken);
-      expect((await utils.getAssetInfo(adminSession.accessToken, id)).isTrashed).toBe(false);
+      const initialAsset = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(initialAsset.isTrashed).toBe(false);
 
       const trashRes = await deleteAssetsReq(adminSession, [id]);
       expect(trashRes.status).toBe(204);
-      expect((await utils.getAssetInfo(adminSession.accessToken, id)).isTrashed).toBe(true);
+      const trashedAsset = await utils.getAssetInfo(adminSession.accessToken, id);
+      expect(trashedAsset.isTrashed).toBe(true);
     });
 
     it(
@@ -729,7 +731,8 @@ describe('/assets API', () => {
 
         const trashRes = await deleteAssetsReq(adminSession, [id]);
         expect(trashRes.status).toBe(204);
-        expect((await utils.getAssetInfo(adminSession.accessToken, id)).isTrashed).toBe(true);
+        const trashedAsset = await utils.getAssetInfo(adminSession.accessToken, id);
+        expect(trashedAsset.isTrashed).toBe(true);
         await utils.waitForAllQueuesFinish(adminSession.accessToken);
 
         const purgeRes = await deleteAssetsReq(adminSession, [id], true);
@@ -759,7 +762,8 @@ describe('/assets API', () => {
 
         await waitWs('assetUpload', stillId, LIVE_PHOTO_BUDGET_MS, signal);
         await waitWs('assetHidden', clipId, LIVE_PHOTO_BUDGET_MS, signal);
-        expect((await utils.getAssetInfo(adminSession.accessToken, stillId)).livePhotoVideoId).toBe(clipId);
+        const stillInfo = await utils.getAssetInfo(adminSession.accessToken, stillId);
+        expect(stillInfo.livePhotoVideoId).toBe(clipId);
         await utils.waitForAllQueuesFinish(adminSession.accessToken, signal);
 
         const res = await deleteAssetsReq(adminSession, [stillId], true);
@@ -794,7 +798,8 @@ describe('/assets API', () => {
         await waitWs('assetUpload', firstStill, LIVE_PHOTO_BUDGET_MS, signal);
         await waitWs('assetUpload', secondStill, LIVE_PHOTO_BUDGET_MS, signal);
         await waitWs('assetHidden', clipId, LIVE_PHOTO_BUDGET_MS, signal);
-        expect((await utils.getAssetInfo(adminSession.accessToken, firstStill)).livePhotoVideoId).toBe(clipId);
+        const firstStillInfo = await utils.getAssetInfo(adminSession.accessToken, firstStill);
+        expect(firstStillInfo.livePhotoVideoId).toBe(clipId);
         await utils.waitForAllQueuesFinish(adminSession.accessToken, signal);
 
         const res = await deleteAssetsReq(adminSession, [firstStill], true);

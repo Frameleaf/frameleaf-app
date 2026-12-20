@@ -21,7 +21,7 @@ export const poll = async <T>(
   query: () => Promise<T>,
   callback?: (result: Awaited<T> | undefined) => boolean,
 ) => {
-  const isDone = callback ?? ((value: Awaited<T> | undefined) => Boolean(value));
+  const isDone = callback ?? Boolean;
   const deadline = Date.now() + POLL_WINDOW_MS;
   let latest: Awaited<T> | undefined;
 
@@ -108,7 +108,7 @@ export const thumbnailUtils = {
 
   async someInViewport(page: Page, predicate: (assetId: string) => boolean) {
     const visibleIds = await thumbnailUtils.idsInViewport(page);
-    return visibleIds.some(predicate);
+    return visibleIds.some((assetId) => predicate(assetId));
   },
 
   activeAssetId: (page: Page) =>
@@ -237,7 +237,7 @@ export const flowUtils = {
         list.push({ id: el.dataset.assetId!, left: rect.left, right: rect.right });
         grouped.set(key, list);
       }
-      return [...grouped.entries()]
+      return [...grouped]
         .toSorted(([topA], [topB]) => topA - topB)
         .map(([, items]) => items.toSorted((a, b) => a.left - b.left));
     }, ASSET_TILE_SELECTOR);
@@ -342,6 +342,6 @@ export const pageUtils = {
 
   async pauseTestDebug() {
     console.log('NOTE: pausing test indefinitely for debug');
-    await new Promise<never>(() => undefined);
+    await new Promise<never>(() => {});
   },
 };

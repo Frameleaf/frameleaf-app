@@ -44,15 +44,19 @@ describe('Asset stacks (/stacks)', () => {
         utils.createAsset(adminAccount.accessToken),
       ]);
 
-      expect((await postStack(memberAccount, [own.id, foreign.id])).status).toBe(400);
-      expect((await postStack(memberAccount, [own.id, UNKNOWN_UUID])).status).toBe(400);
+      const foreignRes = await postStack(memberAccount, [own.id, foreign.id]);
+      expect(foreignRes.status).toBe(400);
+      const missingRes = await postStack(memberAccount, [own.id, UNKNOWN_UUID]);
+      expect(missingRes.status).toBe(400);
     });
 
     it('merges overlapping assets into an existing stack without creating a duplicate stack', async () => {
       const [first, second, third] = await uploadBatch(memberAccount, 3);
-      expect((await postStack(memberAccount, [first.id, second.id])).status).toBe(201);
+      const initialStack = await postStack(memberAccount, [first.id, second.id]);
+      expect(initialStack.status).toBe(201);
 
-      const priorCount = (await searchStacks({}, { headers: asBearerAuth(memberAccount.accessToken) })).length;
+      const priorStacks = await searchStacks({}, { headers: asBearerAuth(memberAccount.accessToken) });
+      const priorCount = priorStacks.length;
       const merged = await postStack(memberAccount, [first.id, third.id]);
 
       expect(merged.status).toBe(201);

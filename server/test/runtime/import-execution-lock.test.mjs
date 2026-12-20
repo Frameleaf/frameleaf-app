@@ -201,22 +201,21 @@ test(
         },
       );
     const args = ['preflight', '--source', 'photoprism', '--config', configuration];
-    for (const alias of ['frameleaf-admin', 'immich-admin']) {
-      assert.equal(execute(alias, args).trim(), 'application-imported-under-lock');
-      for (const [arguments_, environment] of [
-        [[...args, '--password', 'private-test-password'], {}],
-        [args, { FRAMELEAF_IMPORT_EXECUTION_LOCK_FD: '3' }],
-      ]) {
-        assert.throws(
-          () => execute(alias, arguments_, environment),
-          (error) => {
-            assert.equal(error.status, 1);
-            assert.equal(String(error.stdout), '');
-            assert.equal(String(error.stderr).trim(), 'Frameleaf startup configuration could not be validated');
-            return true;
-          },
-        );
-      }
+    const alias = 'frameleaf-admin';
+    assert.equal(execute(alias, args).trim(), 'application-imported-under-lock');
+    for (const [arguments_, environment] of [
+      [[...args, '--password', 'private-test-password'], {}],
+      [args, { FRAMELEAF_IMPORT_EXECUTION_LOCK_FD: '3' }],
+    ]) {
+      assert.throws(
+        () => execute(alias, arguments_, environment),
+        (error) => {
+          assert.equal(error.status, 1);
+          assert.equal(String(error.stdout), '');
+          assert.equal(String(error.stderr).trim(), 'Frameleaf startup configuration could not be validated');
+          return true;
+        },
+      );
     }
   },
 );

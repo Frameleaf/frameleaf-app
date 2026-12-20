@@ -19,6 +19,15 @@ const bearer = (session: LoginResponseDto) => ({ Authorization: `Bearer ${sessio
 
 const pairKey = (a: string, b: string) => [a, b].toSorted((x, y) => x.localeCompare(y)).join('|');
 
+const containsPair = (
+  suggestions: { person: { id: string }; suggestion: { id: string } }[],
+  idA: string,
+  idB: string,
+) => {
+  const target = pairKey(idA, idB);
+  return suggestions.some(({ person, suggestion }) => pairKey(person.id, suggestion.id) === target);
+};
+
 describe('/people API', () => {
   let adminSession: LoginResponseDto;
 
@@ -352,15 +361,6 @@ describe('/people API', () => {
   });
 
   describe('merge suggestion generation and rejection', SUGGESTION_SUITE_OPTS, () => {
-    const containsPair = (
-      suggestions: { person: { id: string }; suggestion: { id: string } }[],
-      idA: string,
-      idB: string,
-    ) => {
-      const target = pairKey(idA, idB);
-      return suggestions.some(({ person, suggestion }) => pairKey(person.id, suggestion.id) === target);
-    };
-
     it('suppresses pairs marked different and restores them when the verdict is undone', async () => {
       const [first, second] = await Promise.all([
         utils.createPerson(adminSession.accessToken, { name: 'Twin one' }),
@@ -443,7 +443,8 @@ describe('/people API', () => {
       expect(mergeRes.status).toBe(200);
       expect(mergeRes.body).toEqual([{ id: absorbed.id, success: true }]);
 
-      expect((await request(app).get(`/people/${absorbed.id}`).set(bearer(adminSession))).status).toBe(404);
+      const absorbedRes = await request(app).get(`/people/${absorbed.id}`).set(bearer(adminSession));
+      expect(absorbedRes.status).toBe(404);
 
       const keptRes = await request(app).get(`/people/${survivor.id}`).set(bearer(adminSession));
       expect(keptRes.body).toEqual(expect.objectContaining({ name: 'Survivor', birthDate: '1990-01-01' }));
@@ -525,8 +526,10 @@ describe('/people API', () => {
       expect(getRes.status).toBe(404);
       expect(getRes.body).toEqual(notFoundBody);
 
-      expect((await request(app).get(`/people/${visible.id}/statistics`).set(headers)).status).toBe(404);
-      expect((await request(app).get(`/people/${visible.id}/thumbnail`).set(headers)).status).toBe(404);
+      const foreignStatsRes = await request(app).get(`/people/${visible.id}/statistics`).set(headers);
+      expect(foreignStatsRes.status).toBe(404);
+      const foreignThumbRes = await request(app).get(`/people/${visible.id}/thumbnail`).set(headers);
+      expect(foreignThumbRes.status).toBe(404);
 
       const putRes = await request(app)
         .put(`/people/${visible.id}`)
@@ -564,10 +567,16 @@ describe('/people API', () => {
     it('refuses foreign face operations, bulk edits, listing, and suggestions', async () => {
       const headers = bearer(otherAccount);
 
-      expect(
-        (await request(app).put(`/faces/${otherOwnPerson.id}`).set(headers).send({ id: adminFaceId })).status,
-      ).toBe(400);
-      expect((await request(app).delete(`/faces/${adminFaceId}`).set(headers).send({ force: false })).status).toBe(400);
+      const foreignPutFaceRes = await request(app)
+        .put(`/faces/${otherOwnPerson.id}`)
+        .set(headers)
+        .send({ id: adminFaceId });
+      expect(foreignPutFaceRes.status).toBe(400);
+      const foreignDeleteFaceRes = await request(app)
+        .delete(`/faces/${adminFaceId}`)
+        .set(headers)
+        .send({ force: false });
+      expect(foreignDeleteFaceRes.status).toBe(400);
 
       const mergeForeign = await request(app)
         .post('/people/merge')
@@ -649,7 +658,8 @@ describe('/people API', () => {
         expect(res.body).toEqual(notFoundBody);
       }
 
-      expect((await request(app).get(`/people/${suppressedPerson.id}/thumbnail`).set(headers)).status).toBe(404);
+      const thumbRes = await request(app).get(`/people/${suppressedPerson.id}/thumbnail`).set(headers);
+      expect(thumbRes.status).toBe(404);
 
       const rename = await request(app).put(`/people/${suppressedPerson.id}`).set(headers).send({ name: 'Renamed' });
       expect(rename.status).toBe(404);

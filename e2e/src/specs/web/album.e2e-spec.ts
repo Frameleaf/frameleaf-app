@@ -320,10 +320,10 @@ test.describe('Albums and collections', () => {
     await expect(tagDialog).toBeHidden();
 
     await expect
-      .poll(
-        async () =>
-          (await getFaces({ id: alphaPhoto.id }, { headers: asBearerAuth(author.accessToken) }))[0]?.person?.name,
-      )
+      .poll(async () => {
+        const faces = await getFaces({ id: alphaPhoto.id }, { headers: asBearerAuth(author.accessToken) });
+        return faces[0]?.person?.name;
+      })
       .toBe('Journey face');
     await expect(detailPanel).toContainText('Journey face');
 
@@ -337,7 +337,8 @@ test.describe('Albums and collections', () => {
       selectionBar.getByRole('button', { name: 'Quick edit', exact: true }).click(),
     ]);
     await developRes.finished();
-    expect((await developRes.json()).revisions).toEqual([]);
+    const developBody = await developRes.json();
+    expect(developBody.revisions).toEqual([]);
 
     const editorModal = page.getByRole('dialog', { name: /Edit/ });
     const exposureSlider = editorModal.getByRole('slider', { name: 'Exposure' });
@@ -423,7 +424,8 @@ test.describe('Albums and collections', () => {
       await viewerContext.close();
     }
 
-    expect((await request.post('/api/faces', { data: unauthorizedFacePayload })).status()).toBe(401);
+    const unauthFacePost = await request.post('/api/faces', { data: unauthorizedFacePayload });
+    expect(unauthFacePost.status()).toBe(401);
     expect(await getFaces({ id: alphaPhoto.id }, { headers: asBearerAuth(author.accessToken) })).toEqual(savedFaces);
 
     const albumAfter = await getAlbumInfo({ id: journeyAlbum.id }, { headers: asBearerAuth(author.accessToken) });

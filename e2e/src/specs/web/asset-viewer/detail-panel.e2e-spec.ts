@@ -74,7 +74,10 @@ test.describe('Asset viewer information panel', () => {
 
     const panel = infoPanel(page);
     await expect(panel).toBeVisible();
-    const measuredWidth = async () => Math.round((await panel.boundingBox())?.width ?? 0);
+    const measuredWidth = async () => {
+      const box = await panel.boundingBox();
+      return Math.round(box?.width ?? 0);
+    };
 
     await expect.poll(measuredWidth).toBe(340);
     const desktopRect = (await panel.boundingBox())!;
@@ -187,7 +190,10 @@ test.describe('Asset viewer information panel', () => {
       await expect(locationModal).toHaveCount(0);
 
       await expect
-        .poll(async () => (await getAssetInfo({ id: item.id }, { headers: asBearerAuth(owner.accessToken) })).exifInfo)
+        .poll(async () => {
+          const info = await getAssetInfo({ id: item.id }, { headers: asBearerAuth(owner.accessToken) });
+          return info.exifInfo;
+        })
         .toMatchObject({ city: 'Banff', country: 'Canada', latitude: 51.1784, longitude: -115.5708 });
       await expect(page.getByTestId('frameleaf-info-location')).toContainText('Banff');
     });
@@ -281,11 +287,10 @@ test.describe('Asset viewer information panel', () => {
       await expect(dateModal).toHaveCount(0);
 
       await expect
-        .poll(
-          async () =>
-            (await getAssetInfo({ id: item.id }, { headers: asBearerAuth(owner.accessToken) })).exifInfo
-              ?.dateTimeOriginal,
-        )
+        .poll(async () => {
+          const info = await getAssetInfo({ id: item.id }, { headers: asBearerAuth(owner.accessToken) });
+          return info.exifInfo?.dateTimeOriginal;
+        })
         .toMatch(/^2024-03-05T09:15:00/);
     });
 
@@ -300,7 +305,8 @@ test.describe('Asset viewer information panel', () => {
         expect(pinRes.status()).toBe(400);
         expect(await pinRes.text()).toContain('User already has a PIN code');
       }
-      expect((await page.request.post('/api/auth/session/unlock', { data: pinBody })).ok()).toBe(true);
+      const unlockRes = await page.request.post('/api/auth/session/unlock', { data: pinBody });
+      expect(unlockRes.ok()).toBe(true);
 
       await openViewerInfo(page, `/photos/${primaryPhoto.id}`);
       await page.getByTestId('detail-panel-edit-date-button').click();
