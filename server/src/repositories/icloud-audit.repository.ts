@@ -2,8 +2,7 @@ import { ConflictException, ForbiddenException, Injectable } from '@nestjs/commo
 import { Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomUUID } from 'node:crypto';
-import type { VerifiedMedia } from 'src/repositories/media-recovery.repository.js';
-import type { MediaIntegrityResult } from 'src/services/media-integrity.service.js';
+import type { ConfirmUnchanged, VerifiedMedia } from 'src/repositories/media-recovery.repository.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { ICloudVerifyDto, ICloudVerifyResponseDto } from 'src/dtos/icloud-identity.dto.js';
 import { ICLOUD_MAX_CONCURRENCY } from 'src/dtos/icloud-sync.dto.js';
@@ -670,11 +669,12 @@ export class ICloudAuditRepository {
         .then(({ rows }) => rows[0]);
     });
   }
+  /** FL-2211: `verified` was read before the locks; under them the file is only confirmed `unchanged`. */
   async publishMatch(
     authority: AuditAuthority,
     resource: ICloudResource,
     verified: VerifiedMedia,
-    validate: () => Promise<MediaIntegrityResult>,
+    unchanged: ConfirmUnchanged,
   ): Promise<boolean> {
     return this.db.transaction().execute(async (db) => {
       await lockAuditOwner(db, resource.ownerId, verified.sha256);
@@ -691,14 +691,7 @@ export class ICloudAuditRepository {
       if (held.rows.length === 0) {
         return false;
       }
-      const final = await validate();
-      if (
-        final.status !== 'healthy' ||
-        !final.sha256.equals(verified.sha256) ||
-        !final.sha1.equals(verified.sha1) ||
-        final.sizeInBytes !== verified.sizeInBytes ||
-        !(await guardAudit(db, authority, resource.ownerId, true))
-      ) {
+      if (!(await unchanged(verified)) || !(await guardAudit(db, authority, resource.ownerId, true))) {
         return false;
       }
       const stillHeld = await sql`SELECT 1 FROM public.icloud_resource WHERE id=${resource.id}::uuid

@@ -60,7 +60,14 @@ export type ICloudConnection = {
   nextRunAt: Date | null;
   /** FL-296: the Apple Account, masked, from the last sign-in. */
   accountHint?: string | null;
+  authAttempts?: number;
+  authRetryAt?: Date | null;
 };
+/** FL-2211: one admitted sign-in step. Admission counts up inside a window, so no two steps share both values. */
+export type ICloudAuthAttempt = Pick<ICloudConnection, 'authAttempts' | 'authRetryAt'>;
+/** Whether no other sign-in step was admitted after this one. */
+export const isLatestAuth = (row: ICloudAuthAttempt, attempt: ICloudAuthAttempt) =>
+  row.authAttempts === attempt.authAttempts && row.authRetryAt?.getTime() === attempt.authRetryAt?.getTime();
 export type ICloudResource = {
   id: string;
   auditRequestId?: string | null;
@@ -378,6 +385,8 @@ export class ICloudSyncRepository {
       value: T;
       encryptedSession?: string;
       state?: string;
+      /** Written in the same statement, so nothing newer can land between them and be overwritten. */
+      fields?: Partial<Pick<ICloudConnection, 'lastError' | 'nextRunAt' | 'accountHint'>>;
     }>,
   ): Promise<T> {
     return this.active(async (db) => {
@@ -390,8 +399,12 @@ export class ICloudSyncRepository {
         throw new Error('icloud_connection_not_found');
       }
       const result = await callback(connection, db);
-      await sql`UPDATE public.icloud_connection SET "encryptedSession" = ${result.encryptedSession ?? connection.encryptedSession},
-        state = ${result.state ?? connection.state}, "updatedAt" = now() WHERE id = ${id}::uuid`.execute(db);
+      const fields = Object.entries(result.fields ?? {}).filter(([, value]) => value !== undefined);
+      await sql`UPDATE public.icloud_connection SET ${sql.join([
+        sql`"encryptedSession" = ${result.encryptedSession ?? connection.encryptedSession}`,
+        sql`state = ${result.state ?? connection.state}`,
+        ...fields.map(([key, value]) => sql`${sql.id(key)} = ${value}`),
+      ])}, "updatedAt" = now() WHERE id = ${id}::uuid`.execute(db);
       return result.value;
     });
   }
@@ -421,16 +434,22 @@ export class ICloudSyncRepository {
     }
     return result.value;
   }
-  async admitAuth(id: string, ownerId: string): Promise<boolean> {
+  /**
+   * Counts one sign-in step and marks the connection "authenticating" in the same statement: marked separately, a
+   * step could clear the lock a newer one had just recorded. Undefined when the window allows no more.
+   */
+  async admitAuth(id: string, ownerId: string): Promise<ICloudAuthAttempt | undefined> {
     return this.active(
       async (db) =>
-        (await sql`UPDATE public.icloud_connection
-      SET "authAttempts" = CASE WHEN "authRetryAt" < now() THEN 1 ELSE "authAttempts" + 1 END,
+        (
+          await sql<ICloudAuthAttempt>`UPDATE public.icloud_connection
+      SET state = 'authenticating', "lastError" = NULL, "updatedAt" = now(),
+        "authAttempts" = CASE WHEN "authRetryAt" < now() THEN 1 ELSE "authAttempts" + 1 END,
         "authRetryAt" = CASE WHEN "authRetryAt" IS NULL OR "authRetryAt" < now() THEN now() + interval '15 minutes' ELSE "authRetryAt" END
       WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid
-        AND ("authAttempts" < 5 OR "authRetryAt" < now()) RETURNING id`
-          .execute(db)
-          .then((result) => result.rows.length)) > 0,
+        AND "lastError" IS DISTINCT FROM 'owner_removed'
+        AND ("authAttempts" < 5 OR "authRetryAt" < now()) RETURNING "authAttempts", "authRetryAt"`.execute(db)
+        ).rows[0],
     );
   }
   async disconnect(id: string, ownerId: string): Promise<void> {
@@ -2341,17 +2360,27 @@ export class ICloudSyncRepository {
       );
     });
   }
-  async block(connectionId: string, ownerId: string, state: string, reason: string): Promise<void> {
+  /** With `attempt`, only while that sign-in step is the latest: its failure says nothing about a newer one. */
+  async block(
+    connectionId: string,
+    ownerId: string,
+    state: string,
+    reason: string,
+    attempt?: ICloudAuthAttempt,
+  ): Promise<void> {
     await this.active(async (db) => {
       // FL-1872: the notification below needs a key-share lock on the owner (its foreign key). Recovery and the
       // weekly check lock the owner and then the connection, so the owner is taken first here too: taking it
       // after the connection deadlocked with them, and the connection was then never marked.
       await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().execute();
-      const { rows } = await sql<{
-        state: string;
-      }>`SELECT state FROM public.icloud_connection WHERE id=${connectionId}::uuid
+      const { rows } = await sql<
+        ICloudAuthAttempt & { state: string }
+      >`SELECT state,"authAttempts","authRetryAt" FROM public.icloud_connection WHERE id=${connectionId}::uuid
         AND "ownerId"=${ownerId}::uuid FOR UPDATE`.execute(db);
       if (!rows[0] || ['paused', 'disconnected'].includes(rows[0].state)) {
+        return;
+      }
+      if (attempt && !isLatestAuth(rows[0], attempt)) {
         return;
       }
       await sql`UPDATE public.icloud_connection SET state=${state},"lastError"=${reason},"nextRunAt"=NULL WHERE id=${connectionId}::uuid`.execute(

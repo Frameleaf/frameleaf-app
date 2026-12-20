@@ -7,13 +7,15 @@ import { SharpOperationError } from 'src/queue/sharp-pool.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
-import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
+import { MediaIntegrityService, unchangedSince } from 'src/services/media-integrity.service.js';
 import { RawRenderError, renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
 import { noteServerStrain, serverStrainedSince } from 'src/utils/server-strain.js';
 import { getMocks } from 'test/utils.js';
 
 // a file that cannot be opened for reading now, though it was hashed a moment before (FL-1337)
 const unreadable = vi.hoisted(() => ({ path: undefined as string | undefined }));
+// storage that never answers (FL-2211)
+const hanging = vi.hoisted(() => ({ path: '/hanging/file' }));
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>();
   return {
@@ -22,6 +24,10 @@ vi.mock('node:fs/promises', async (original) => {
       path === unreadable.path
         ? Promise.reject(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }))
         : (actual.open as (...args: unknown[]) => ReturnType<typeof actual.open>)(path, ...rest),
+    stat: (path: string, ...rest: unknown[]) =>
+      path === hanging.path
+        ? new Promise(() => {})
+        : (actual.stat as (...args: unknown[]) => ReturnType<typeof actual.stat>)(path, ...rest),
   };
 });
 vi.mock('src/utils/raw-renderer.js', async (original) => ({
@@ -665,6 +671,9 @@ describe(MediaIntegrityService.name, () => {
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(await result).toEqual({ status: 'timeout', reason: 'validation_timeout' });
+  });
+  it('counts a file as changed when its storage does not answer in time (FL-2211)', async () => {
+    await expect(unchangedSince(hanging.path, 10)({ identity: {} as never })).resolves.toBe(false);
   });
   it('keeps timed-out native work within the global validation limit', async () => {
     vi.stubEnv('FRAMELEAF_MEDIA_VALIDATION_CONCURRENCY', '2');

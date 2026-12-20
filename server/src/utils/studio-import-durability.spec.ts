@@ -1,5 +1,56 @@
-import { describe, expect, it } from 'vitest';
-import { assertSameOwnedInode, syncAncestors } from 'src/utils/studio-import-durability.js';
+import { link, mkdtemp, open, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import {
+  type KnownDigests,
+  assertSameOwnedInode,
+  carryDigest,
+  digestOf,
+  syncAncestors,
+} from 'src/utils/studio-import-durability.js';
+
+describe('digests read before the locks (FL-2211)', () => {
+  const setup = async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'frameleaf-digest-'));
+    onTestFinished(() => rm(folder, { recursive: true, force: true }));
+    const path = join(folder, 'file');
+    await writeFile(path, 'good');
+    // whole seconds, so the times can be put back exactly
+    await utimes(path, 1000, 1000);
+    const handle = await open(path, 'r');
+    onTestFinished(() => handle.close());
+    const known: KnownDigests = new Map();
+    const stat = () => handle.stat({ bigint: true });
+    const digest = async () => digestOf(handle, await stat(), known);
+    return { path, known, stat, digest, good: await digest() };
+  };
+
+  it('reads again a file rewritten with its times put back, even when its link count changed too', async () => {
+    const { path, digest, good } = await setup();
+    await writeFile(path, 'evil');
+    await utimes(path, 1000, 1000);
+    await link(path, `${path}.2`);
+    expect(await digest()).not.toBe(good);
+  });
+
+  it('keeps a digest across our own link, and only one that was current before it', async () => {
+    const { path, known, stat, good } = await setup();
+    const [key] = known.keys();
+    const before = await stat();
+    await link(path, `${path}.2`);
+    const after = await stat();
+    carryDigest(before, after, known);
+    expect(known.get(key)).toEqual({ sha256: good, ctimeNs: after.ctimeNs });
+
+    await writeFile(path, 'evil');
+    await utimes(path, 1000, 1000);
+    const rewritten = await stat();
+    await link(path, `${path}.3`);
+    carryDigest(rewritten, await stat(), known);
+    expect(known.get(key)!.ctimeNs).toBe(after.ctimeNs);
+  });
+});
 
 describe('import namespace barriers (synthetic paths)', () => {
   it('includes new owner/project entries and stops at the first failed barrier', async () => {

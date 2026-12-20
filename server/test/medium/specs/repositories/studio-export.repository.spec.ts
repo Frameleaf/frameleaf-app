@@ -1681,6 +1681,64 @@ describe(StudioExportRepository.name, () => {
       expect(await lockOf(existing.id!)).toBeNull();
     });
 
+    it('reuses its own copy of the bytes while another owner’s export uses that item as a source (FL-2211)', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      const sources = [await ownSource(context.ctx, user.id)];
+      const staged = await stagedExport(context, user.id, sources);
+      const { asset: existing } = await context.ctx.newAsset({ ownerId: user.id, checksum: staged.checksum });
+      const published = await defaultDatabase.transaction().execute(async (tx) => {
+        await tx.selectFrom('asset').select('id').where('id', '=', existing.id!).forShare().execute();
+        return Promise.race([
+          context.sut.publish(publication(staged, sources)),
+          new Promise((done) => setTimeout(done, 3000, 'waited')),
+        ]);
+      });
+      expect(published).toMatchObject({ status: 'published', reusedAssetId: existing.id });
+    });
+
+    it('publishes two exports of one owner at once without a deadlock over the account row', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      let arrived = 0;
+      const publish = async () => {
+        const source = await ownSource(context.ctx, user.id);
+        const staged = await stagedExport(context, user.id, [source]);
+        const move = async () => {
+          arrived++;
+          // both hold the account row here, unless the first one makes the second wait
+          for (let attempt = 0; attempt < 50 && arrived < 2; attempt++) {
+            await new Promise((done) => setTimeout(done, 10));
+          }
+        };
+        return publication(staged, [source], { files: { paths: [], move, rollback: () => Promise.resolve() } });
+      };
+      const inputs = [await publish(), await publish()];
+      const results = await Promise.allSettled(inputs.map((input) => context.sut.publish(input)));
+      expect(results.map((result) => (result.status === 'rejected' ? String(result.reason) : 'published'))).toEqual([
+        'published',
+        'published',
+      ]);
+    });
+
+    it('publishes into the project while another owner’s export shares the account row (FL-2211)', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      const source = await ownSource(context.ctx, user.id);
+      const staged = await stagedExport(context, user.id, [source]);
+      // what an export of someone else's holds while it uses an item this owner shared with them
+      const published = await defaultDatabase.transaction().execute(async (tx) => {
+        await tx.selectFrom('user').select('id').where('id', '=', user.id).forShare().execute();
+        return Promise.race([
+          context.sut.publish(
+            publication(staged, [source], { expectedScope: StudioExportScope.Project, retainInProject: true }),
+          ),
+          new Promise((done) => setTimeout(done, 3000, 'waited')),
+        ]);
+      });
+      expect(published).toMatchObject({ status: 'published' });
+    });
+
     it('refuses a result that does not fit the owner’s quota, changing nothing', async () => {
       const context = setup();
       const { user } = await context.ctx.newUser({ quotaSizeInBytes: 100 });

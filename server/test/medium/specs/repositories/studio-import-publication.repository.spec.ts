@@ -5,6 +5,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   rename,
   rmdir,
@@ -28,6 +29,7 @@ import { StudioProjectRepository } from 'src/repositories/studio-project.reposit
 import { assertStudioStorageAdmission } from 'src/repositories/studio-storage-admission.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { type KnownDigests, carryDigest } from 'src/utils/studio-import-durability.js';
 import { STUDIO_IMPORT_MAX_PER_PROJECT } from 'src/utils/studio-imports.js';
 import { DECLARATION } from 'test/fixtures/studio-import-retention.js';
 import { getLibraryQueueDB as createRetentionTestDatabase } from 'test/medium/library-queue-database.js';
@@ -90,14 +92,21 @@ const file = async (key: PublicationKey, changes: Partial<ImportDeclaration> = {
 };
 
 // These callbacks model an acknowledged file barrier for DB tests; they do not qualify storage durability.
-const linkFile = async (prepared: PreparedImport) => {
+const linkFile = async (prepared: PreparedImport, known?: KnownDigests) => {
+  const before = await lstat(prepared.stagedPath, { bigint: true });
   await link(prepared.stagedPath, prepared.targetPath);
+  carryDigest(before, await lstat(prepared.stagedPath, { bigint: true }), known);
 };
-const removeFile = async (prepared: PreparedImport, role: 'stage' | 'aborted') => {
+const removeFile = async (prepared: PreparedImport, role: 'stage' | 'aborted', known?: KnownDigests) => {
   for (const path of role === 'stage' ? [prepared.stagedPath] : [prepared.stagedPath, prepared.targetPath]) {
-    await unlink(path).catch((error: NodeJS.ErrnoException) => {
+    const handle = await open(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
+    if (!handle) continue;
+    const before = await handle.stat({ bigint: true });
+    await unlink(path);
+    carryDigest(before, await handle.stat({ bigint: true }), known);
+    await handle.close();
   }
 };
 
@@ -195,8 +204,72 @@ const projectLockHeld = async (tx: Transaction<DB>, projectId: string) => {
   expect(rows[0].available).toBe(false);
 };
 
+/** Counts whole-file reads, and those made while a transaction holds the owner's account row. */
+const watchReads = async (ownerId: string) => {
+  const probe = await open(root);
+  const prototype = Object.getPrototypeOf(probe);
+  await probe.close();
+  const reads = { total: 0, underOwnerLock: 0 };
+  const original = prototype.createReadStream;
+  const spy = vi.spyOn(prototype, 'createReadStream').mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const stream = original.apply(this, args);
+    return (async function* () {
+      reads.total++;
+      await sql`SELECT id FROM public."user" WHERE id=${ownerId}::uuid FOR NO KEY UPDATE NOWAIT`
+        .execute(db)
+        .catch(() => reads.underOwnerLock++);
+      yield* stream;
+    })();
+  });
+  return { reads, restore: () => spy.mockRestore() };
+};
+
 // No journal transitions are emulated with SQL. Every register/prepare/publish/cancel/release calls the real repository.
 describe('Studio import publication — real journal SQL acceptance', () => {
+  it('reads no file while the owner account is locked', async () => {
+    const f = await setup();
+    const prepared = await file(f.key);
+    await f.repo.register(f.key);
+    const { reads, restore } = await watchReads(f.user.id);
+    try {
+      await f.repo.prepare(f.key, prepared, removeScratch);
+      await f.repo.publish(f.key, linkFile);
+      await f.repo.publish(f.key, linkFile);
+      await f.repo.cancel(f.key);
+      await f.repo.release(f.key, removeFile);
+      const retry = await file(f.key);
+      await f.repo.prepare(f.key, retry, removeScratch);
+    } finally {
+      restore();
+    }
+    expect(reads.total).toBeGreaterThan(0);
+    expect(reads.underOwnerLock).toBe(0);
+    expect(await ready(f.key)).toHaveLength(1);
+  });
+  it('reads the file again under the locks when its bytes changed after the first read', async () => {
+    const f = await setup();
+    const prepared = await prepare(f);
+    const operation = f.repo.publish(f.key, async (known) => {
+      await linkFile(known);
+      await writeFile(known.stagedPath, 'evil');
+    });
+    await expect(operation).rejects.toThrow('publication_identity_changed');
+    expect(await ready(f.key)).toHaveLength(0);
+    expect(await readFile(prepared.stagedPath, 'utf8')).toBe('evil');
+  });
+  it('reads the file again under the locks when someone else linked it and put its times back', async () => {
+    const f = await setup();
+    const prepared = await prepare(f);
+    // whole seconds, so the times can be put back exactly
+    await utimes(prepared.stagedPath, 1000, 1000);
+    const operation = f.repo.publish(f.key, async (known) => {
+      await writeFile(known.stagedPath, 'evil');
+      await utimes(known.stagedPath, 1000, 1000);
+      await linkFile(known);
+    });
+    await expect(operation).rejects.toThrow('publication_identity_changed');
+    expect(await ready(f.key)).toHaveLength(0);
+  });
   it('atomically transfers the exact request reservation without double-counting its quota', async () => {
     const f = await setup();
     const scratch = await file(f.key);
@@ -429,7 +502,7 @@ describe('Studio import publication — real journal SQL acceptance', () => {
     const discard = vi.fn(removeScratch);
     const result = await f.repo.prepare(f.key, duplicate, discard);
     expect(result).toEqual({ status: 'prepared', file: original });
-    expect(discard).toHaveBeenCalledExactlyOnceWith(duplicate);
+    expect(discard).toHaveBeenCalledExactlyOnceWith(duplicate, expect.any(Map));
     expect(await lstat(original.stagedPath)).toBeDefined();
     expect(await journal(f.key)).toMatchObject({
       stagedPath: original.stagedPath,
@@ -583,7 +656,7 @@ describe('Studio import publication — real journal SQL acceptance', () => {
         processingProvenance: original.declaration.processingProvenance,
       },
     });
-    expect(discard).toHaveBeenCalledExactlyOnceWith(scratch);
+    expect(discard).toHaveBeenCalledExactlyOnceWith(scratch, expect.any(Map));
     await expect(lstat(scratch.stagedPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await lstat(original.stagedPath)).toBeDefined();
     expect(await f.projects.getUpload(reservation.id, f.user.id)).toBeUndefined();

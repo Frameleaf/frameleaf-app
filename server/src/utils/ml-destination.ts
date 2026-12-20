@@ -993,6 +993,26 @@ export const summarizeProbe = (probe: MlEndpointProbe): string => {
 const budgetWindowStart = () => new Date(Date.now() - ML_BUDGET_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
 /**
+ * FL-2211: throws when this server's own rules (on or off, allow-list, consent, budget) refuse the work. Asks
+ * nothing remote, so it can run under a lock to confirm an admission made before it.
+ */
+export const assertLocallyAllowed = async (
+  mlDestinationRepository: Pick<MlDestinationRepository, 'getSpend'>,
+  destination: MlDestinationRow,
+  workload: MlWorkload,
+) => {
+  const spentUsd =
+    destination.budgetLimitUsd === null
+      ? 0
+      : await mlDestinationRepository.getSpend(destination.id, budgetWindowStart());
+  const verdict = evaluateAdmission({ destination, workload, endpoint: null, probe: null, spentUsd });
+  // without a probe, "unhealthy" means every rule this server settles by itself has passed
+  if (!verdict.admitted && verdict.refusal !== MlAdmissionRefusal.DestinationUnhealthy) {
+    throw new MlDestinationRefusedError(verdict.refusal, workload, destination.id, verdict.detail);
+  }
+};
+
+/**
  * Admit one request against one explicitly named destination, or refuse it.
  *
  * The probe is live (bounded by `ML_PROBE_FRESHNESS_MS`) so an endpoint that vanished since

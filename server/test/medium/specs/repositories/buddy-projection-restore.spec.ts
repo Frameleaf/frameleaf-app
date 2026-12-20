@@ -213,9 +213,18 @@ describe('Buddy photo projection publication and deferred jobs', () => {
       return Promise.resolve(true);
     });
     const fail = vi.fn();
+    // FL-2211: files are read before the metadata transaction, which locks the owner and the item
+    let locked = 0;
+    const readUnderLocks: string[] = [];
+    const crypto = new CryptoRepository();
+    const hashFile = crypto.hashFile.bind(crypto);
+    vi.spyOn(crypto, 'hashFile').mockImplementation((path, algorithm) => {
+      if (locked > 0) readUnderLocks.push(String(path));
+      return hashFile(path, algorithm);
+    });
     const service = Object.assign(Object.create(BuddyBackupRestoreService.prototype), {
       repository: { db, root: () => join(directory, 'buddy') },
-      crypto: new CryptoRepository(),
+      crypto,
       storage: new StorageRepository(ctx.getMock(LoggingRepository)),
       logger: ctx.getMock(LoggingRepository),
       details,
@@ -231,7 +240,15 @@ describe('Buddy photo projection publication and deferred jobs', () => {
         _snapshot: unknown,
         _file: unknown,
         action: (trx: Transaction<DB>, ownerId: string) => Promise<unknown>,
-      ) => db.transaction().execute((trx) => action(trx, targetOwner.id)),
+      ) =>
+        db.transaction().execute(async (trx) => {
+          locked++;
+          try {
+            return await action(trx, targetOwner.id);
+          } finally {
+            locked--;
+          }
+        }),
       index: {
         getOwnerRestoreIdentities: (ids: string[]) => index.getOwnerRestoreIdentities(ids),
         getOwnerRestoreAuth: () => Promise.resolve({ auth: { user: { isAdmin: true } } }),
@@ -264,6 +281,7 @@ describe('Buddy photo projection publication and deferred jobs', () => {
     const published = vi.spyOn(BuddyBackupFidelityRepository.prototype, 'publish');
     await service.run(operation, 'token');
     expect(published).toHaveBeenCalledOnce();
+    expect(readUnderLocks).toEqual([]);
     if (conflict) {
       await expect(published.mock.results[0].value).rejects.toThrow(/identity conflicts|immutable version/);
       expect(fail).toHaveBeenCalledOnce();

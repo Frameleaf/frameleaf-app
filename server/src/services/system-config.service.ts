@@ -706,11 +706,13 @@ export class SystemConfigService extends BaseService {
       return { name, configured: value !== '' };
     }
 
-    const result = await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const changed = await withEffectiveConfigWrite(this.configRepos, async (repos) => {
+    let result: { oldConfig: SystemConfig; newConfig: SystemConfig } | undefined;
+    for (let attempt = 0; attempt < 3 && !result; attempt++) {
+      const { revision } = checked;
+      const changed = await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
+        const outcome = await withEffectiveConfigWrite(this.configRepos, async (repos) => {
           const current = await this.readConfigForUpdate(repos);
-          if (getConfigRevision(current) !== checked!.revision) return { retry: current };
+          if (getConfigRevision(current) !== revision) return { retry: current };
           if (readCredential(current, name) === value) {
             return;
           }
@@ -720,24 +722,28 @@ export class SystemConfigService extends BaseService {
           const saved = await this.updateConfig(newConfig, repos);
           return { oldConfig: current, newConfig: saved };
         });
-        if (!changed) return;
-        if (changed.retry) {
-          checked = await this.prepareCredential(name, value, changed.retry);
-          if (!checked) return;
-          continue;
+        if (outcome && !outcome.retry) {
+          // FL-71 (CC-10): the credential's own entry, such as "Updated SMTP password" (CommandCenter.jsx:1447).
+          await this.recordConfigHistory(outcome.oldConfig, outcome.newConfig, auth, {
+            kind: 'credential',
+            title: credentialHistoryTitle(name, value ? 'replaced' : 'cleared'),
+          });
         }
-        // FL-71 (CC-10): the credential's own entry, such as "Updated SMTP password" (CommandCenter.jsx:1447).
-        await this.recordConfigHistory(changed.oldConfig, changed.newConfig, auth, {
-          kind: 'credential',
-          title: credentialHistoryTitle(name, value ? 'replaced' : 'cleared'),
-        });
-        return changed;
+        return outcome;
+      });
+      if (changed?.retry) {
+        // checked again without the settings lock: the check may reach the network
+        checked = await this.prepareCredential(name, value, changed.retry);
       }
-      throw new ConflictException(SYSTEM_CONFIG_CHANGED_MESSAGE);
-    });
-
+      if (!changed || !checked) {
+        return { name, configured: value !== '' };
+      }
+      if (!changed.retry) {
+        result = changed;
+      }
+    }
     if (!result) {
-      return { name, configured: value !== '' };
+      throw new ConflictException(SYSTEM_CONFIG_CHANGED_MESSAGE);
     }
 
     const { oldConfig, newConfig: updated } = result;

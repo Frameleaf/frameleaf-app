@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { type Kysely, type Transaction, sql } from 'kysely';
+import { type Kysely, type RawBuilder, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { AlbumKind, AlbumUserRole, AssetType, AssetVisibility, UserStatus } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
@@ -14,7 +14,6 @@ const HOUSEHOLD_FACES_PER_PERSON = 5000;
 const DIRECTORY_LIMIT = 1000;
 
 const uuidArray = (ids: string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
-const moveRow = sql`on conflict ("shareId", kind, "entityId") do update set seq = default, "changedAt" = now()`;
 
 /** FL-979: the shares of spaces offered to linked households, their remote members and their change feed. */
 @Injectable()
@@ -107,9 +106,13 @@ export class HouseholdShareRepository {
   /**
    * Adds a member, creating and seeding the share on first use. Counts and writes hold the feed lock, so two
    * invitations cannot pass a limit together. Inviting someone who left starts them again as invited.
+   *
+   * The share is seeded once more after it commits: a write that landed behind the first seeding found no share
+   * yet, so it wrote no row of its own (see `move`). Every invitation does it, so one sent again after that
+   * seeding failed makes up for it.
    */
-  invite(member: { albumId: string; linkId: string; remoteUserId: string; displayName: string; role: string }) {
-    return this.inFeed(async (trx) => {
+  async invite(member: { albumId: string; linkId: string; remoteUserId: string; displayName: string; role: string }) {
+    const result = await this.inFeed(async (trx) => {
       let share = await trx
         .selectFrom('household_share')
         .select('id')
@@ -161,6 +164,8 @@ export class HouseholdShareRepository {
         .execute();
       return share.id;
     });
+    await this.seedAlbum(member.albumId);
+    return result;
   }
 
   async setRole(albumId: string, shareId: string, remoteUserId: string, role: string) {
@@ -243,7 +248,10 @@ export class HouseholdShareRepository {
 
   /* ------------------------------ the change feed: written ------------------------------ */
 
-  /** A row for every item and linked person of the album that has none. Existing rows keep their `seq`. */
+  /**
+   * A row for every item, linked person and comment of the album that has none. Existing rows keep their `seq`,
+   * except a comment that came before its item: the reader would skip it, so it moves behind.
+   */
   private async addMissing(trx: Kysely<DB>, albumId: string) {
     await sql`
       insert into household_share_change ("shareId", kind, "entityId")
@@ -270,19 +278,38 @@ export class HouseholdShareRepository {
       from household_share hs
       inner join activity on activity."albumId" = hs."albumId"
       where hs."albumId" = ${albumId}::uuid
-      on conflict ("shareId", kind, "entityId") do nothing
+      on conflict ("shareId", kind, "entityId") do update set seq = default, "changedAt" = now()
+      where household_share_change.seq < (
+        select item.seq from household_share_change item
+        where item."shareId" = household_share_change."shareId" and item.kind = 'asset'
+          and item."entityId" = household_share_change."assetId"
+      )
     `.execute(trx);
   }
 
-  /** The comment rows of these items move after them: an item is always read before the comments on it. */
-  private async touchCommentsOn(trx: Kysely<DB>, assetIds: string[]) {
-    await sql`
-      insert into household_share_change ("shareId", kind, "entityId", "assetId")
-      select change."shareId", change.kind, change."entityId", change."assetId"
-      from household_share_change change
-      where change.kind = 'comment' and change."assetId" = any(${uuidArray(assetIds)})
-      ${moveRow}
-    `.execute(trx);
+  /**
+   * Writes these rows of the feed, or moves them to a new `seq`, one query after the other. FL-2211: every feed
+   * write on the server waits for one lock, so it is taken only when there is a row to write. A share not
+   * committed yet is not seen here; `invite` seeds it again once it is.
+   */
+  private async move(...rows: RawBuilder<unknown>[]) {
+    const found = await sql<{ any: boolean }>`
+      select ${sql.join(
+        rows.map((query) => sql`exists (${query})`),
+        sql` or `,
+      )} as any
+    `.execute(this.db);
+    if (!found.rows[0].any) {
+      return;
+    }
+    await this.inFeed(async (trx) => {
+      for (const query of rows) {
+        await sql`
+          insert into household_share_change ("shareId", kind, "entityId", "assetId") ${query}
+          on conflict ("shareId", kind, "entityId") do update set seq = default, "changedAt" = now()
+        `.execute(trx);
+      }
+    });
   }
 
   /** Comments written, edited or removed in this space. A removed one keeps its row and reads as `stop`. */
@@ -290,17 +317,13 @@ export class HouseholdShareRepository {
     if (ids.length === 0) {
       return;
     }
-    await this.inFeed(async (trx) => {
-      await sql`
-        insert into household_share_change ("shareId", kind, "entityId", "assetId")
-        select hs.id, 'comment', target.id, activity."assetId"
-        from household_share hs
-        cross join unnest(${uuidArray(ids)}) as target(id)
-        left join activity on activity.id = target.id
-        where hs."albumId" = ${albumId}::uuid
-        ${moveRow}
-      `.execute(trx);
-    });
+    await this.move(sql`
+      select hs.id, 'comment', target.id, activity."assetId"
+      from household_share hs
+      cross join unnest(${uuidArray(ids)}) as target(id)
+      left join activity on activity.id = target.id
+      where hs."albumId" = ${albumId}::uuid
+    `);
   }
 
   /** New items of a space, for album writes that name no items. */
@@ -318,18 +341,16 @@ export class HouseholdShareRepository {
     if (ids.length === 0) {
       return;
     }
-    await this.inFeed(async (trx) => {
-      await sql`
-        with targets as (
+    await this.move(
+      sql`
+        select distinct hs.id, 'asset', targets.id, null::uuid
+        from household_share hs
+        cross join (
           select target.id from unnest(${uuidArray(ids)}) as target(id)
           union
           select asset."livePhotoVideoId" from asset
           where asset.id = any(${uuidArray(ids)}) and asset."livePhotoVideoId" is not null
-        )
-        insert into household_share_change ("shareId", kind, "entityId")
-        select distinct hs.id, 'asset', targets.id
-        from household_share hs
-        cross join targets
+        ) targets
         where exists (
             select 1 from album_asset
             where album_asset."albumId" = hs."albumId" and album_asset."assetId" = targets.id
@@ -343,61 +364,55 @@ export class HouseholdShareRepository {
             select 1 from household_share_change named
             where named."shareId" = hs.id and named.kind = 'asset' and named."entityId" = targets.id
           )
-        ${moveRow}
-      `.execute(trx);
-      await sql`
-        insert into household_share_change ("shareId", kind, "entityId")
-        select distinct hs.id, 'person', link.id
+      `,
+      sql`
+        select distinct hs.id, 'person', link.id, null::uuid
         from household_share hs
         inner join shared_space_person link on link."albumId" = hs."albumId"
         inner join asset_face face on face."personGroupId" = link."personGroupId"
         where face."assetId" = any(${uuidArray(ids)})
-        ${moveRow}
-      `.execute(trx);
-      await this.touchCommentsOn(trx, ids);
-    });
+      `,
+      // the comment rows of these items move after them: an item is always read before the comments on it
+      sql`
+        select change."shareId", change.kind, change."entityId", change."assetId"
+        from household_share_change change
+        where change.kind = 'comment' and change."assetId" = any(${uuidArray(ids)})
+      `,
+    );
   }
 
   /** A person was linked to or unlinked from a space. */
   async touchPerson(albumId: string, personLinkId: string) {
-    await this.inFeed(async (trx) => {
-      await sql`
-        insert into household_share_change ("shareId", kind, "entityId")
-        select hs.id, 'person', ${personLinkId}::uuid
-        from household_share hs
-        where hs."albumId" = ${albumId}::uuid
-        ${moveRow}
-      `.execute(trx);
-    });
+    await this.move(sql`
+      select hs.id, 'person', ${personLinkId}::uuid, null::uuid
+      from household_share hs
+      where hs."albumId" = ${albumId}::uuid
+    `);
   }
 
   /** An owner's Locked rules changed: every row of theirs, and the people of the shares holding them, in one statement. */
   async touchOwner(ownerId: string) {
-    await this.inFeed(async (trx) => {
-      await sql`
-        with owned as (
-          select change."shareId", change.kind, change."entityId"
-          from household_share_change change
-          inner join asset on asset.id = change."entityId"
-          where change.kind = 'asset' and asset."ownerId" = ${ownerId}::uuid
-        )
-        insert into household_share_change ("shareId", kind, "entityId")
-        select "shareId", kind, "entityId" from owned
+    const owned = sql`
+      select change."shareId", change.kind, change."entityId", null::uuid
+      from household_share_change change
+      inner join asset on asset.id = change."entityId"
+      where change.kind = 'asset' and asset."ownerId" = ${ownerId}::uuid
+    `;
+    await this.move(
+      sql`
+        ${owned}
         union
-        select people."shareId", people.kind, people."entityId"
+        select people."shareId", people.kind, people."entityId", null::uuid
         from household_share_change people
-        where people.kind = 'person' and people."shareId" in (select "shareId" from owned)
-        ${moveRow}
-      `.execute(trx);
-      await sql`
-        insert into household_share_change ("shareId", kind, "entityId", "assetId")
+        where people.kind = 'person' and people."shareId" in (select owned."shareId" from (${owned}) owned)
+      `,
+      sql`
         select change."shareId", change.kind, change."entityId", change."assetId"
         from household_share_change change
         inner join asset on asset.id = change."assetId"
         where change.kind = 'comment' and asset."ownerId" = ${ownerId}::uuid
-        ${moveRow}
-      `.execute(trx);
-    });
+      `,
+    );
   }
 
   /* ------------------------------ the change feed: read ------------------------------ */

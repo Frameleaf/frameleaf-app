@@ -1280,6 +1280,88 @@ describe(CloudMlJobService.name, () => {
       expect(mocks.mediaOperation.create).toHaveBeenCalledTimes(1);
     });
 
+    it('asks whether the work is admitted before taking the estimates lock, and creates the job under it', async () => {
+      const estimate = await sut.estimate(owner, preview({ upscale: 2 }), now);
+      let depth = 0;
+      mocks.database.withLock.mockImplementation(async (_lock, callback) => {
+        depth++;
+        try {
+          return await callback();
+        } finally {
+          depth--;
+        }
+      });
+      const admissions: number[] = [];
+      const probe = mocks.machineLearning.probe.getMockImplementation()!;
+      mocks.machineLearning.probe.mockImplementation((...args) => {
+        admissions.push(depth);
+        return probe(...args);
+      });
+      const token = mocks.frameleafCloud.accessToken.getMockImplementation()!;
+      mocks.frameleafCloud.accessToken.mockImplementation((...args) => {
+        admissions.push(depth);
+        return token(...args);
+      });
+      const jobs: number[] = [];
+      const create = mocks.mediaOperation.createWithin.getMockImplementation()!;
+      mocks.mediaOperation.createWithin.mockImplementation((...args) => {
+        jobs.push(depth);
+        return create(...args);
+      });
+      const dto = {
+        estimateId: estimate.estimateId,
+        consentVersion: estimate.consent.version,
+        acknowledgeDataLeaves: true as const,
+      };
+      await sut.create(owner, dto, now);
+      expect(admissions.length).toBeGreaterThan(0);
+      expect(admissions.every((value) => value === 0)).toBe(true);
+      expect(jobs).toEqual([1]);
+
+      // a repeated confirmation answers with the job, whatever Frameleaf Cloud says now
+      admissions.length = 0;
+      await sut.create(owner, dto, now);
+      expect(admissions).toEqual([]);
+    });
+
+    it('sends nothing when cloud processing was turned off while the work was being admitted', async () => {
+      const estimate = await sut.estimate(owner, preview({ upscale: 2 }), now);
+      mocks.database.withLock.mockImplementation((_lock, callback) => {
+        configure({ enabled: false });
+        return callback() as never;
+      });
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow('turned off');
+      expect(mocks.mediaOperation.createWithin).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['turned off', { enabled: false }],
+      ['no longer allowed this work', { workloads: [] }],
+      ['without consent', { consentAcknowledgedAt: null }],
+      ['over its lowered budget', { budgetLimitUsd: 5 }],
+    ])('sends nothing when the destination is %s while the work was being admitted', async (_name, change) => {
+      const estimate = await sut.estimate(owner, preview({ upscale: 2 }), now);
+      mocks.mlDestination.getSpend.mockResolvedValue(10);
+      mocks.database.withLock.mockImplementation((_lock, callback) => {
+        mocks.mlDestination.getById.mockResolvedValue({ ...cloud, ...change });
+        return callback() as never;
+      });
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow('refused');
+      expect(mocks.mediaOperation.createWithin).not.toHaveBeenCalled();
+    });
+
     it('refuses an expired estimate with estimate-expired: it is estimated again, never reused', async () => {
       const estimate = await sut.estimate(owner, preview(), now);
 
