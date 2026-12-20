@@ -48,10 +48,11 @@ const resolveQualificationScope = (env: NodeJS.ProcessEnv): QualificationScope =
   };
 };
 
-const buildTemplateContainer = async (scope: QualificationScope, baseImageOverride?: string) => {
-  const buildArgs: Record<string, string> = baseImageOverride ? { POSTGRES_IMAGE: baseImageOverride } : {};
+const buildTemplateContainer = async (scope: QualificationScope) => {
   const image = await GenericContainer.fromDockerfile(postgresImageContext)
-    .withBuildArgs(buildArgs)
+    .withBuildArgs(
+      process.env.FRAMELEAF_CI_POSTGRES_IMAGE ? { POSTGRES_IMAGE: process.env.FRAMELEAF_CI_POSTGRES_IMAGE } : {},
+    )
     .build(scope.imageTag, { deleteOnExit: false });
 
   if (scope.active) {
@@ -90,7 +91,7 @@ const stopTemplateContainer = async (container: StartedTestContainer): Promise<v
 
 export default async function globalSetup() {
   const scope = resolveQualificationScope(process.env);
-  const container = await buildTemplateContainer(scope, process.env.FRAMELEAF_CI_POSTGRES_IMAGE);
+  const container = await buildTemplateContainer(scope);
   const mappedPort = container.getMappedPort(POSTGRES_PORT);
   const postgresUrl = `postgres://postgres:postgres@localhost:${mappedPort}/${TEMPLATE_DATABASE}`;
 

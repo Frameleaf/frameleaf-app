@@ -64,9 +64,7 @@ jobs: # breaking-change validation
       - name: Verify legacy comparison-base equivalence and breaking controls
         run: node --test scripts/openapi-comparison-base.test.mjs
       - name: Derive explicit legacy-dialect comparison base
-        run: >-
-          node scripts/prepare-openapi-comparison-base.mjs .frameleaf-api-base/open-api/frameleaf-openapi.json
-          .frameleaf-api-base/open-api/immich-openapi-comparison-base.json
+        run: node scripts/prepare-openapi-comparison-base.mjs .frameleaf-api-base/open-api/frameleaf-openapi.json .frameleaf-api-base/open-api/immich-openapi-comparison-base.json
       - id: oasdiff
         name: Check for breaking API changes
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'api-breaking-approved') }}

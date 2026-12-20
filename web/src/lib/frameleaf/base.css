@@ -724,8 +724,7 @@
    * declarations are !important (a layered !important still loses to nothing a component writes).
    */
   :where(
-    :is(.frameleaf, .fl-scope)
-      select:not([multiple], [size], [class~='ring-1'], .fl-form-input, [class~='ring-1'] > *)
+    :is(.frameleaf, .fl-scope) select:not([multiple], [size], [class~='ring-1'], .fl-form-input, [class~='ring-1'] > *)
   ) {
     appearance: none;
     padding-inline-end: 36px !important;
@@ -740,8 +739,7 @@
   }
 
   :where(
-    .frameleaf
-      :is(input, select, textarea):not([class~='ring-1'], .fl-form-input, [class~='ring-1'] > *):focus-visible
+    .frameleaf :is(input, select, textarea):not([class~='ring-1'], .fl-form-input, [class~='ring-1'] > *):focus-visible
   ) {
     border-color: var(--fl-accent);
   }

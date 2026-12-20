@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { ThemePreference } from '@frameleaf/ui';
+import { readFileSync } from 'node:fs';
 import { clearPrivateBrowserState } from './private-browser-state';
 
 const load = () => import('@frameleaf/ui');

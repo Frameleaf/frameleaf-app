@@ -1,5 +1,3 @@
-import { cleanup, render } from '@testing-library/svelte';
-import { DateTime } from 'luxon';
 import { GithubLink, Link } from '@frameleaf/ui';
 import {
   asGithubLink,
@@ -11,6 +9,8 @@ import {
   resolveMetadata,
   resolveUrl,
 } from '@frameleaf/ui/common';
+import { cleanup, render } from '@testing-library/svelte';
+import { DateTime } from 'luxon';
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: navigation.goto }));

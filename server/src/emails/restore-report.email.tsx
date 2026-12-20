@@ -44,7 +44,9 @@ export const RestoreReportEmail = ({ baseUrl, showBranding, ...data }: RestoreRe
       </Text>
       {baseUrl && (
         <Section className="my-6">
-          <FrameleafButton href={`${baseUrl}${data.link}`}>{t(passed ? 'see_report' : 'check_recovery_key')}</FrameleafButton>
+          <FrameleafButton href={`${baseUrl}${data.link}`}>
+            {t(passed ? 'see_report' : 'check_recovery_key')}
+          </FrameleafButton>
         </Section>
       )}
       <Text className="text-sm">{t('restore_footer')}</Text>

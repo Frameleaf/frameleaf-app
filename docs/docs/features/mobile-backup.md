@@ -25,21 +25,21 @@ Control when uploads run so backups respect data plans and battery life. Wheneve
 
 ### iPhone and iPad defaults
 
-| Setting                    | Default | Behavior                                                  |
-| -------------------------- | ------- | --------------------------------------------------------- |
-| Photos on mobile data      | On      | Permits photo uploads over cellular as well as Wi-Fi.     |
-| Videos on mobile data      | Off     | Holds video uploads until connected to Wi-Fi.             |
-| Videos only while charging | Off     | Waits until the device is plugged in before sending video.|
-| Pause in Low Power Mode    | On      | Suspends backup while iOS Low Power Mode is active.       |
-| Pause in Low Data Mode     | On      | Suspends backup on networks flagged for Low Data Mode.    |
+| Setting                    | Default | Behavior                                                   |
+| -------------------------- | ------- | ---------------------------------------------------------- |
+| Photos on mobile data      | On      | Permits photo uploads over cellular as well as Wi-Fi.      |
+| Videos on mobile data      | Off     | Holds video uploads until connected to Wi-Fi.              |
+| Videos only while charging | Off     | Waits until the device is plugged in before sending video. |
+| Pause in Low Power Mode    | On      | Suspends backup while iOS Low Power Mode is active.        |
+| Pause in Low Data Mode     | On      | Suspends backup on networks flagged for Low Data Mode.     |
 
 ### Android defaults
 
-| Setting               | Default | Behavior                                                   |
-| --------------------- | ------- | ---------------------------------------------------------- |
-| Only on Wi-Fi         | Off     | Disallows all uploads over cellular data when switched on. |
+| Setting               | Default | Behavior                                                       |
+| --------------------- | ------- | -------------------------------------------------------------- |
+| Only on Wi-Fi         | Off     | Disallows all uploads over cellular data when switched on.     |
 | Videos wait for Wi-Fi | On      | Allows photos over mobile data while holding videos for Wi-Fi. |
-| Only while charging   | Off     | Waits until the device is connected to power.              |
+| Only while charging   | Off     | Waits until the device is connected to power.                  |
 
 ## Integrity verification and resumable uploads
 

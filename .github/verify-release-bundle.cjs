@@ -175,7 +175,7 @@ async function verifyBundle(
     ])
       assert.equal(
         services?.[service]?.image,
-        `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-\${IMMICH_VERSION:-latest}}`,
+        `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-latest}`,
         `${name}: ${service} image version differs`,
       );
   }

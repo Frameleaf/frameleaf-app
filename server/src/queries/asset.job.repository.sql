@@ -1107,14 +1107,14 @@ select
   coalesce(
     (
       select
-        min(asset_face."eyesOpen")::double precision
+        min("asset_face"."eyesOpen")::double precision
       from
         asset_face
       where
         asset_face."assetId" = asset.id
         and asset_face."deletedAt" is null
         and asset_face."isVisible" is true
-        and asset_face."eyesOpen" is not null
+        and "asset_face"."eyesOpen" is not null
         and asset_face."imageWidth" > 0
         and asset_face."imageHeight" > 0
         and (
@@ -1127,27 +1127,27 @@ select
     ),
     (
       select
-        min(asset_face."eyesOpen")::double precision
+        min("asset_face"."eyesOpen")::double precision
       from
         asset_face
       where
         asset_face."assetId" = asset.id
         and asset_face."deletedAt" is null
         and asset_face."isVisible" is true
-        and asset_face."eyesOpen" is not null
+        and "asset_face"."eyesOpen" is not null
     )
   ) as "minEyesOpen",
   coalesce(
     (
       select
-        min(asset_face."eyeSharpness")::double precision
+        min("asset_face"."eyeSharpness")::double precision
       from
         asset_face
       where
         asset_face."assetId" = asset.id
         and asset_face."deletedAt" is null
         and asset_face."isVisible" is true
-        and asset_face."eyeSharpness" is not null
+        and "asset_face"."eyeSharpness" is not null
         and asset_face."imageWidth" > 0
         and asset_face."imageHeight" > 0
         and (
@@ -1160,14 +1160,14 @@ select
     ),
     (
       select
-        min(asset_face."eyeSharpness")::double precision
+        min("asset_face"."eyeSharpness")::double precision
       from
         asset_face
       where
         asset_face."assetId" = asset.id
         and asset_face."deletedAt" is null
         and asset_face."isVisible" is true
-        and asset_face."eyeSharpness" is not null
+        and "asset_face"."eyeSharpness" is not null
     )
   ) as "minEyeSharpness",
   (

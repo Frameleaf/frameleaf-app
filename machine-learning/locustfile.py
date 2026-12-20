@@ -24,7 +24,7 @@ def _render_test_jpeg(edge_px: int) -> bytes:
 
 
 @events.init_command_line_parser.add_listener
-def register_cli_flags(parser: ArgumentParser) -> None:
+def _(parser: ArgumentParser) -> None:
     parser.add_argument("--clip-model", type=str, default="ViT-B-32::openai")
     parser.add_argument("--face-model", type=str, default="buffalo_l")
     parser.add_argument(

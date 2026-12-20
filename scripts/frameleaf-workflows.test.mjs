@@ -974,7 +974,7 @@ test("Buddy artifacts retain sanitized state, evidence and the two app logs, nev
 test("API generation refuses artifacts recreated outside Git tracking", () => {
   const artifacts = [
     "open-api/frameleaf-openapi.json",
-    "packages/sdk/src/fetch-client.ts",
+    "packages/sdk/src/generated/index.ts",
   ];
   for (const [file, job, generation] of [
     ["test.yml", "generated-api-up-to-date", "Run API generation"],
@@ -2194,10 +2194,7 @@ test("all Docker publication routes require same-run Assistant qualification whe
   );
   assert.equal(qualification.steps.at(-2)["continue-on-error"], undefined);
   const evidence = qualification.steps.at(-1);
-  assert.match(
-    evidence.uses,
-    /^actions\/upload-artifact@[a-f0-9]{40}$/,
-  );
+  assert.match(evidence.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/);
   assert.equal(evidence.if, undefined);
   assert.equal(evidence["continue-on-error"], undefined);
   assert.equal(evidence.with["if-no-files-found"], "error");

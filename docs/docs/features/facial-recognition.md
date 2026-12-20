@@ -40,11 +40,11 @@ When a face is processed, Frameleaf searches for nearby faces within the configu
 
 Because libraries grow continuously, Frameleaf adapts classic DBSCAN in two practical ways:
 
-- **Incremental updates** — standard DBSCAN clusters an entire dataset at once, whereas Frameleaf must integrate newly uploaded photos without discarding existing named people. Recognition therefore waits for queued thumbnail and face-detection jobs so batches are as large as possible; running recognition again across *All* assets behaves closely to full DBSCAN.
-- **Top-K vector search** — high-dimensional vector indexes optimize for retrieving the nearest *K* neighbors rather than exhaustive range queries. Frameleaf fetches a bounded set of close candidates per face, and a scheduled nightly pass reconciles unassigned faces that may now match existing clusters.
+- **Incremental updates** — standard DBSCAN clusters an entire dataset at once, whereas Frameleaf must integrate newly uploaded photos without discarding existing named people. Recognition therefore waits for queued thumbnail and face-detection jobs so batches are as large as possible; running recognition again across _All_ assets behaves closely to full DBSCAN.
+- **Top-K vector search** — high-dimensional vector indexes optimize for retrieving the nearest _K_ neighbors rather than exhaustive range queries. Frameleaf fetches a bounded set of close candidates per face, and a scheduled nightly pass reconciles unassigned faces that may now match existing clusters.
 
 :::tip[Improving early clusters]
-If photos arrived in small dribbles and early clustering looks fragmented, re-running facial recognition across all assets gives the cleanest baseline before you invest time naming people. If you have already labeled clusters, manually assign a few unassigned faces and queue a *Missing* facial recognition run to help Frameleaf attach similar faces automatically.
+If photos arrived in small dribbles and early clustering looks fragmented, re-running facial recognition across all assets gives the cleanest baseline before you invest time naming people. If you have already labeled clusters, manually assign a few unassigned faces and queue a _Missing_ facial recognition run to help Frameleaf attach similar faces automatically.
 :::
 
 ## Tuning recognition settings

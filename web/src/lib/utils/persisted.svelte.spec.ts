@@ -1,8 +1,5 @@
+import { PersistedBase, PersistedLocalStorage as SharedPersistedLocalStorage } from '@frameleaf/ui/persisted';
 import { flushSync } from 'svelte';
-import {
-  PersistedBase,
-  PersistedLocalStorage as SharedPersistedLocalStorage,
-} from '@frameleaf/ui/persisted';
 import { PersistedLocalStorage } from './persisted';
 
 const blockStorage = (operation: 'getItem' | 'setItem') => {

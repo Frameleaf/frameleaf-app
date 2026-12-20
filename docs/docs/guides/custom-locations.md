@@ -48,7 +48,8 @@ docker compose up -d
 ```
 
 :::note[Bind mount behavior and storage reporting]
+
 - Avoid separately bind-mounting `upload/` and `library/` when both live on the same filesystem; mount your base drive or NAS at `/data` and selectively override only the subdirectories you need on different disks.
 - `thumbs/` holds both timeline thumbnails and full-screen previews together and cannot be split further.
 - Frameleaf's server storage indicator measures free space on `UPLOAD_LOCATION`, so monitor custom mounts separately to prevent running out of disk space (`profile/` stays tiny, typically under 1 MB).
-:::
+  :::

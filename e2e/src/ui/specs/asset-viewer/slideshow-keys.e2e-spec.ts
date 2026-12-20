@@ -89,7 +89,9 @@ test.describe('slideshow keys and states', () => {
     const last = fixture.assets.at(-1)!;
     await openFromTimeline(page, first.id);
     await page.keyboard.press('s');
-    await expect(page.locator('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', last.id, { timeout: 15_000 });
+    await expect(page.locator('#frameleaf-asset-viewer')).toHaveAttribute('data-asset-id', last.id, {
+      timeout: 15_000,
+    });
     // the address follows, so the next step and a reload both start from here
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/photos/${last.id}`);
     await expect(footer(page).getByRole('button', { name: 'Pause slideshow' })).toBeVisible();

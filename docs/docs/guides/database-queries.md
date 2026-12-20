@@ -10,6 +10,7 @@ Connect straight to the database container using the `DB_DATABASE_NAME` and `DB_
 ```bash
 docker exec -it frameleaf_postgres psql --dbname=<DB_DATABASE_NAME> --username=<DB_USERNAME>
 ```
+
 :::
 
 ## Asset lookups
@@ -160,7 +161,7 @@ WHERE "personGroupId" = 'person-group-id-from-above'
 SELECT "key", "value" FROM "system_metadata" WHERE "key" = 'system-config';
 ```
 
-*(Applies only when not managing settings via a [configuration file](/install/config-file).)*
+_(Applies only when not managing settings via a [configuration file](/install/config-file).)_
 
 ```sql title="Timeline assets missing thumbnails or previews"
 SELECT *

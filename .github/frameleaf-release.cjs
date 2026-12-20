@@ -95,7 +95,7 @@ const REQUIRED_TOOL_IMAGES = Object.freeze([
 ]);
 // Only the server and ML variants follow the release version; their candidates are verified above.
 const RELEASE_MANAGED_IMAGE =
-  /^ghcr\.io\/frameleaf\/(?:frameleaf-server|frameleaf-machine-learning):\$\{FRAMELEAF_VERSION:-\$\{IMMICH_VERSION/;
+  /^ghcr\.io\/frameleaf\/(?:frameleaf-server|frameleaf-machine-learning):\$\{FRAMELEAF_VERSION:-latest\}$/;
 const OWNED_IMAGE =
   /^ghcr\.io\/frameleaf\/([a-z0-9-]+)(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?(?:@(sha256:[a-f0-9]{64}))?$/;
 const hash = (bytes) =>
@@ -1766,7 +1766,7 @@ async function createBundle(
       );
     } else if (name.startsWith("docker-compose")) {
       assert(
-        body.includes("${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}"),
+        body.includes("${FRAMELEAF_VERSION:-latest}"),
         "Missing Compose latest fallback",
       );
     }

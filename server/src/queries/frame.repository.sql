@@ -283,7 +283,6 @@ where
       "asset"."type" = 'IMAGE'
       and (
         "asset"."originalFileName" ~* $8
-        -- FL-1284: the iOS "Screenshot" user comment, read by the metadata scan
         or coalesce(
           "asset_exif"."mediaKinds" && '{screenshot}'::character varying[],
           false

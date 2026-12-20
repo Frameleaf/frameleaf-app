@@ -106,7 +106,7 @@ jobs:
           pnpm --filter @frameleaf/plugin-sdk build
           pnpm --filter @frameleaf/plugin-core build
       - name: Verify generated API artifacts are tracked
-        run: git ls-files --error-unmatch -- open-api/frameleaf-openapi.json packages/sdk/src/fetch-client.ts
+        run: git ls-files --error-unmatch -- open-api/frameleaf-openapi.json packages/sdk/src/generated/index.ts
       - name: Generate OpenAPI and TypeScript client
         id: api-generation
         run: |
@@ -120,11 +120,11 @@ jobs:
           name: generated-api-${{ github.sha }}
           path: |
             open-api/frameleaf-openapi.json
-            packages/sdk/src/fetch-client.ts
+            packages/sdk/src/generated
           if-no-files-found: error
       - name: Verify OpenAPI and TypeScript client freshness
         run: |
-          git diff --exit-code -- open-api/frameleaf-openapi.json packages/sdk/src/fetch-client.ts
+          git diff --exit-code -- open-api/frameleaf-openapi.json packages/sdk/src/generated
           pnpm --filter @frameleaf/sdk build
           pnpm --filter @frameleaf/sdk test
       # Server lint/types and web types/unit tests run in test.yml (Test & Lint Server, Test Web),

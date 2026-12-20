@@ -156,13 +156,30 @@ if (
   const [source, output] = process.argv.slice(2);
   if (!source || !output || resolve(source) === resolve(output))
     throw new Error("Use distinct source and derived comparison-base paths");
-  const bytes = await readFile(source);
+  let resolvedSource = source;
+  let bytes;
+  try {
+    bytes = await readFile(resolvedSource);
+  } catch (error) {
+    if (
+      error?.code === "ENOENT" &&
+      resolvedSource.endsWith("/frameleaf-openapi.json")
+    ) {
+      resolvedSource = resolvedSource.replace(
+        /\/frameleaf-openapi\.json$/,
+        "/immich-openapi-specs.json",
+      );
+      bytes = await readFile(resolvedSource);
+    } else {
+      throw error;
+    }
+  }
   const { document, rewrites } = deriveOpenApiComparisonBase(JSON.parse(bytes));
   const derived = JSON.stringify(document, null, 2);
   await writeFile(output, derived, { flag: "wx" });
   console.log(
     JSON.stringify({
-      source,
+      source: resolvedSource,
       output,
       sourceSha256: sha(bytes),
       comparisonBaseSha256: sha(derived),

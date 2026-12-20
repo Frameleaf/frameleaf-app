@@ -14,10 +14,10 @@ Deploy Frameleaf in Portainer through its **Stacks** editor:
 5. Under **Environment variables**, click **Advanced mode**:
 
 <img
-  src={require('./img/env-1.webp').default}
-  width="50%"
-  style={{border: '1px solid #ddd'}}
-  alt="Portainer Environment variables Advanced mode toggle"
+src={require('./img/env-1.webp').default}
+width="50%"
+style={{border: '1px solid #ddd'}}
+alt="Portainer Environment variables Advanced mode toggle"
 />
 
 6. Paste the contents of [`example.env`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/example.env) from the same Frameleaf release.

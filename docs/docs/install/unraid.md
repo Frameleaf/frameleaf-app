@@ -23,7 +23,7 @@ Always pull Compose files and images from a published [Frameleaf release](https:
 2. Enter **Frameleaf** as the stack label and click **OK**.
 3. Click the gear icon next to **Frameleaf** and pick **Edit Stack → Compose File**.
 4. Clear any placeholder text and paste [`docker-compose.yml`](https://github.com/Frameleaf/frameleaf-app/releases/latest/download/docker-compose.yml) from the latest Frameleaf release.
-   - *Unraid v6.12.x note:* Docker Engine `24.0.9` predates Docker v25's `start_interval` healthcheck key; comment out `start_interval` and `start_period` under `database` so the stack starts cleanly (the first health check will simply run after the regular `interval`).
+   - _Unraid v6.12.x note:_ Docker Engine `24.0.9` predates Docker v25's `start_interval` healthcheck key; comment out `start_interval` and `start_period` under `database` so the stack starts cleanly (the first health check will simply run after the regular `interval`).
 
 <details>
 <summary>Connecting to an external PostgreSQL 19 server instead of the bundled database</summary>
@@ -35,9 +35,9 @@ Provision a dedicated database per [standalone PostgreSQL requirements](/adminis
 - Comment out any unused database volume declaration:
 
 <img
-  src={require('./img/unraid04.webp').default}
-  width="20%"
-  alt="Commenting out database volume in Unraid Compose editor"
+src={require('./img/unraid04.webp').default}
+width="20%"
+alt="Commenting out database volume in Unraid Compose editor"
 />
 
 </details>
@@ -74,7 +74,7 @@ Proceed to [Post Installation](/install/post-install.mdx) to create your admin u
 Always read the [general upgrade guide](/install/upgrading.md) and the release notes for the target version before updating.
 :::
 
-Because Compose Manager stacks operate outside Unraid's native Docker template manager, Unraid's Docker tab permanently shows an *update ready* badge on Compose containers—ignore that indicator and upgrade when Frameleaf announces a new release:
+Because Compose Manager stacks operate outside Unraid's native Docker template manager, Unraid's Docker tab permanently shows an _update ready_ badge on Compose containers—ignore that indicator and upgrade when Frameleaf announces a new release:
 
 1. Open the **Docker** tab and scroll to the Compose Manager section.
 2. Click **Update Stack** beside **Frameleaf** (do **not** click **Compose Down** beforehand).

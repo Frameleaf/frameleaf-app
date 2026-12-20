@@ -1,4 +1,3 @@
-import { cleanup, render } from '@testing-library/svelte';
 import {
   CommandPaletteItem,
   asArray,
@@ -9,6 +8,7 @@ import {
   isIconLike,
   resolveIcon,
 } from '@frameleaf/ui/internal';
+import { cleanup, render } from '@testing-library/svelte';
 
 afterEach(cleanup);
 

@@ -21,10 +21,11 @@ Follow TrueNAS's [dataset creation guide](https://www.truenas.com/docs/scale/sca
 - `/mnt/tank/frameleaf/pgData` — stores the PostgreSQL 19 cluster
 
 :::info[Required dataset ownership]
+
 - Create the parent `frameleaf` dataset with the **Generic** preset.
 - Create `data` with the **Apps** preset so the default app user (`apps`, UID `568` / GID `568`) receives **modify** permission automatically. If you run Frameleaf under a different UID/GID, keep **Generic** and grant **modify** permission to that account.
 - Create `pgData` with the **Generic** preset and assign ownership to user `netdata` (UID `999`) so PostgreSQL can initialize and start.
-:::
+  :::
 
 :::tip[SSD placement]
 Put `pgData` on an SSD pool for responsive search and timeline browsing. Advanced setups can optionally place thumbnails on SSD storage as well.

@@ -6830,13 +6830,13 @@ with
   matched_exif as materialized (
     select
       m."coverKey",
-      e.rating,
-      nullif(trim("e"."city"), '') as city,
-      nullif(trim("e"."country"), '') as country,
-      nullif(trim("e"."make"), '') as make,
-      nullif(trim("e"."model"), '') as model,
+      "e"."rating",
+      nullif(trim("e"."city"), '') as "city",
+      nullif(trim("e"."country"), '') as "country",
+      nullif(trim("e"."make"), '') as "make",
+      nullif(trim("e"."model"), '') as "model",
       nullif(trim("e"."lensModel"), '') as "lensModel",
-      e."mediaKinds"
+      "e"."mediaKinds"
     from
       matched m
       left join asset_exif e on e."assetId" = m.id
@@ -7169,13 +7169,13 @@ with
   matched_exif as materialized (
     select
       m."coverKey",
-      e.rating,
-      nullif(trim("e"."city"), '') as city,
-      nullif(trim("e"."country"), '') as country,
-      nullif(trim("e"."make"), '') as make,
-      nullif(trim("e"."model"), '') as model,
+      "e"."rating",
+      nullif(trim("e"."city"), '') as "city",
+      nullif(trim("e"."country"), '') as "country",
+      nullif(trim("e"."make"), '') as "make",
+      nullif(trim("e"."model"), '') as "model",
       nullif(trim("e"."lensModel"), '') as "lensModel",
-      e."mediaKinds"
+      "e"."mediaKinds"
     from
       matched m
       left join asset_exif e on e."assetId" = m.id

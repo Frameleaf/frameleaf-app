@@ -29,10 +29,10 @@ Turning on GPU acceleration takes effect for all future machine-learning jobs wi
 
 Image enrichment splits across two independent inference pipelines:
 
-| Enrichment task             | CUDA image                                                      | OpenVINO image                        |
-| --------------------------- | --------------------------------------------------------------- | ------------------------------------- |
-| NSFW detection              | ONNX Runtime via `onnx-community/nsfw_image_detection-ONNX`     | ONNX Runtime with OpenVINO provider   |
-| Image descriptions and tags | PyTorch / Transformers inside the CUDA container                | OpenVINO GenAI                        |
+| Enrichment task             | CUDA image                                                  | OpenVINO image                      |
+| --------------------------- | ----------------------------------------------------------- | ----------------------------------- |
+| NSFW detection              | ONNX Runtime via `onnx-community/nsfw_image_detection-ONNX` | ONNX Runtime with OpenVINO provider |
+| Image descriptions and tags | PyTorch / Transformers inside the CUDA container            | OpenVINO GenAI                      |
 
 Standard ONNX workloads continue to use NVIDIA acceleration in the CUDA image—OpenVINO support never disables CUDA, and the service prefers `CUDAExecutionProvider` whenever the CUDA runtime is present.
 
@@ -44,11 +44,11 @@ See [Image Enrichment → Hardware and model notes](/features/image-enrichment#h
 
 Certain bundled or selectable models carry non-commercial licence clauses. Following legal review (2026-10-17), they are permitted for personal use on your own server, a home-network worker, or a dedicated Frameleaf Cloud container rented for you. Review each licence before deploying a model outside personal installations.
 
-| Model                                                          | Licence                                         |
-| -------------------------------------------------------------- | ----------------------------------------------- |
-| `Qwen/Qwen2.5-VL-3B-Instruct` (`llmware/qwen2.5-vl-3b-ov`)     | Qwen Research License Agreement (Alibaba Cloud) |
-| `nllb-clip` search models (base and large variants)            | CC-BY-NC-4.0                                    |
-| MusicGen-small (`Xenova/musicgen-small`)                       | CC-BY-NC-4.0                                    |
+| Model                                                      | Licence                                         |
+| ---------------------------------------------------------- | ----------------------------------------------- |
+| `Qwen/Qwen2.5-VL-3B-Instruct` (`llmware/qwen2.5-vl-3b-ov`) | Qwen Research License Agreement (Alibaba Cloud) |
+| `nllb-clip` search models (base and large variants)        | CC-BY-NC-4.0                                    |
+| MusicGen-small (`Xenova/musicgen-small`)                   | CC-BY-NC-4.0                                    |
 
 ### Selecting models per workload
 

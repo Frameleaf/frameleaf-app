@@ -1550,7 +1550,7 @@ jobs: # Frameleaf CI jobs
       - name: Install locked server closure
         run: pnpm --filter 'frameleaf...' install --frozen-lockfile
       - name: Verify generated API artifacts are tracked
-        run: git ls-files --error-unmatch -- open-api/frameleaf-openapi.json packages/sdk/src/fetch-client.ts
+        run: git ls-files --error-unmatch -- open-api/frameleaf-openapi.json packages/sdk/src/generated/index.ts
       - name: Run API generation # OpenAPI + TypeScript SDK
         run: |
           mise run //:plugins
@@ -1577,7 +1577,7 @@ jobs: # Frameleaf CI jobs
         with:
           name: frameleaf-generated-api
           path: |
-            packages/sdk/src/fetch-client.ts
+            packages/sdk/src/generated
             open-api/frameleaf-openapi.json
           retention-days: 7
     timeout-minutes: 60

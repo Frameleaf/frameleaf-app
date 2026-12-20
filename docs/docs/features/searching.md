@@ -6,21 +6,21 @@ Frameleaf stores both structured metadata indexes and visual embeddings inside P
 
 Open the filter panel from the search bar to combine exact criteria with visual queries:
 
-| Filter criterion                    | What it matches                                                  |
-| ----------------------------------- | ---------------------------------------------------------------- |
-| People                              | Recognized faces appearing in photos or videos                   |
-| Contextual                          | Visual scenes, subjects, and concepts via embeddings             |
-| File name or extension              | Exact or partial filenames and extensions                        |
-| Full path or folder                 | Substrings of original directory or file paths                   |
-| Description                         | User-entered or imported asset descriptions                      |
-| Optical Character Recognition (OCR) | Text recognized inside images                                    |
-| Locations                           | Cities, states, and countries from reverse geocoding             |
-| Tags                                | Assigned or sidecar-extracted hierarchical tags                  |
-| Camera                              | Camera make, model, and lens model                               |
-| Time frame                          | Start and end dates for a capture window                         |
-| Media type                          | Images only, videos only, or both                                |
-| Display options                     | Archived items, favorites, or items not in any album             |
-| Star rating                         | User-assigned star rating                                        |
+| Filter criterion                    | What it matches                                      |
+| ----------------------------------- | ---------------------------------------------------- |
+| People                              | Recognized faces appearing in photos or videos       |
+| Contextual                          | Visual scenes, subjects, and concepts via embeddings |
+| File name or extension              | Exact or partial filenames and extensions            |
+| Full path or folder                 | Substrings of original directory or file paths       |
+| Description                         | User-entered or imported asset descriptions          |
+| Optical Character Recognition (OCR) | Text recognized inside images                        |
+| Locations                           | Cities, states, and countries from reverse geocoding |
+| Tags                                | Assigned or sidecar-extracted hierarchical tags      |
+| Camera                              | Camera make, model, and lens model                   |
+| Time frame                          | Start and end dates for a capture window             |
+| Media type                          | Images only, videos only, or both                    |
+| Display options                     | Archived items, favorites, or items not in any album |
+| Star rating                         | User-assigned star rating                            |
 
 To browse images containing detected text or fix OCR output, see [Documents](./documents.md).
 
@@ -73,17 +73,17 @@ Pick a model based on the languages your users search in:
 
 The table below highlights Pareto-optimal models spanning lightweight to high-recall configurations (CPU benchmarks measured at `f32` precision on an AMD 7800X3D without GPU acceleration; recall averages zero-shot recall@1/5/10 across Crossmodal-3600, XTD-10, and Flickr30k):
 
-| Model ID                                             | Language profile          | Est. RAM (MiB) | CPU Latency (ms) | English Recall (%) |
-| ---------------------------------------------------- | ------------------------- | -------------- | ---------------- | ------------------ |
-| `ViT-B-16-SigLIP__webli`                             | English (fast baseline)   | 1081           | 5.8              | 81.9               |
-| `ViT-B-16-SigLIP-384__webli`                         | English (compact, sharp)  | 1128           | 13.5             | 83.2               |
-| `ViT-B-16-SigLIP2__webli`                            | Multilingual (balanced)   | 3038           | 5.8              | 84.9               |
-| `ViT-L-16-SigLIP2-256__webli`                        | Multilingual (high)       | 2830           | 23.8             | 85.0               |
-| `ViT-L-16-SigLIP2-384__webli`                        | Multilingual (higher)     | 3057           | 51.7             | 85.5               |
-| `ViT-SO400M-16-SigLIP2-384__webli`                   | Multilingual (top recall) | 3854           | 56.6             | 86.0               |
-| `nllb-clip-large-siglip__v1`                         | Native UI language        | 4226           | 75.1             | 83.2               |
-| `XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k`       | Multilingual (fastest)    | 3030           | 3.2              | 75.2               |
-| `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k` | Multilingual (broad)    | 4014           | 39.1             | 82.4               |
+| Model ID                                               | Language profile          | Est. RAM (MiB) | CPU Latency (ms) | English Recall (%) |
+| ------------------------------------------------------ | ------------------------- | -------------- | ---------------- | ------------------ |
+| `ViT-B-16-SigLIP__webli`                               | English (fast baseline)   | 1081           | 5.8              | 81.9               |
+| `ViT-B-16-SigLIP-384__webli`                           | English (compact, sharp)  | 1128           | 13.5             | 83.2               |
+| `ViT-B-16-SigLIP2__webli`                              | Multilingual (balanced)   | 3038           | 5.8              | 84.9               |
+| `ViT-L-16-SigLIP2-256__webli`                          | Multilingual (high)       | 2830           | 23.8             | 85.0               |
+| `ViT-L-16-SigLIP2-384__webli`                          | Multilingual (higher)     | 3057           | 51.7             | 85.5               |
+| `ViT-SO400M-16-SigLIP2-384__webli`                     | Multilingual (top recall) | 3854           | 56.6             | 86.0               |
+| `nllb-clip-large-siglip__v1`                           | Native UI language        | 4226           | 75.1             | 83.2               |
+| `XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k`         | Multilingual (fastest)    | 3030           | 3.2              | 75.2               |
+| `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k` | Multilingual (broad)      | 4014           | 39.1             | 82.4               |
 
 Memory and latency numbers are comparative estimates—actual usage varies with hardware acceleration, concurrency, and image decoding overhead.
 

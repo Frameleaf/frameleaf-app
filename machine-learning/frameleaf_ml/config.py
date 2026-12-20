@@ -18,7 +18,7 @@ from rich.logging import RichHandler
 from .schemas import ModelPrecision
 
 HUGGING_FACE_HOST = "huggingface.co"
-DEFAULT_MODEL_SOURCE_URL = f"https://{HUGGING_FACE_HOST}"
+DEFAULT_MODEL_SOURCE_URL = "https://huggingface.co"
 
 _BYTES_PER_GIB = 1024**3
 _DEFAULT_FALLBACK_CPUS = 4

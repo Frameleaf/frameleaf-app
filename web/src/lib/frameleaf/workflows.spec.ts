@@ -293,7 +293,9 @@ describe('workflowProblems', () => {
     expect(
       workflowProblems(draft([step('frameleaf-plugin-core#webhook', {}, ['headerValue'])]), secretMethods, triggers),
     ).toEqual([]);
-    expect(workflowProblems(draft([step('frameleaf-plugin-core#webhook', {})]), secretMethods, triggers)).toHaveLength(1);
+    expect(workflowProblems(draft([step('frameleaf-plugin-core#webhook', {})]), secretMethods, triggers)).toHaveLength(
+      1,
+    );
   });
 
   it('finds versioned method names', () => {
