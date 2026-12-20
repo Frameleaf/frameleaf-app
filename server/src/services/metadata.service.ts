@@ -985,6 +985,13 @@ export class MetadataService extends BaseService {
       }
       const currentMetadata = await this.assetRepository.getForMetadataExtractionTags(asset.id);
       const imported = await isImportedMetadataJob();
+      // FL-2215: a library file that changed on disk since it was last looked at is a new picture. A re-read that
+      // starts nothing else (no source) would record the new time and leave the old previews, so no later check
+      // would see the change: it is processed as a new file instead.
+      const source =
+        !data.source && !imported && current.isExternal && current.fileModifiedAt.valueOf() !== stats.mtime.valueOf()
+          ? ('upload' as const)
+          : data.source;
       // A video edit published since the probe has its own file and has stored its own size.
       const editedSize =
         editedVideoSize && (await this.assetRepository.getForVideo(asset.id))?.editedVideoPath === editedVideoSize.path
@@ -1051,18 +1058,21 @@ export class MetadataService extends BaseService {
       const firstExtraction = !(await this.assetRepository.isMetadataExtracted(asset.id));
       await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
 
-      if (data.source === 'motion-photo') {
+      if (source === 'motion-photo') {
         // Encoding requires the EXIF/video rows accepted in this same publication.
         await this.jobRepository.queue({ name: JobName.AssetEncodeVideo, data: { id: asset.id } });
       }
 
       if (queueExecution.getStore()) {
-        await this.jobRepository.queue({ name: JobName.AssetMetadataPostprocess, data: { ...data, firstExtraction } });
+        await this.jobRepository.queue({
+          name: JobName.AssetMetadataPostprocess,
+          data: { ...data, source, firstExtraction },
+        });
       } else {
         await this.eventRepository.emit('AssetMetadataExtracted', {
           assetId: asset.id,
           userId: asset.ownerId,
-          source: data.source,
+          source,
           firstExtraction,
         });
       }
