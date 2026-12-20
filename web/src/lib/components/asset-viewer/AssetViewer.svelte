@@ -1634,8 +1634,10 @@
       return;
     }
     if (!fullscreenSupported()) {
-      // FL-2218: a video goes to the system's player instead; a Locked one never does.
+      // FL-2218: a video goes to the system's player instead; a Locked one never does. Not in a
+      // slideshow: it moves on to the next item, and leaving the system player would not end it.
       const systemPlayer =
+        $slideshowState === SlideshowState.None &&
         asset.type === AssetTypeEnum.Video &&
         asset.visibility !== AssetVisibility.Locked &&
         enterSystemVideoFullscreen(assetViewerHtmlElement);
