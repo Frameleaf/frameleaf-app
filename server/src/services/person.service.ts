@@ -2449,6 +2449,16 @@ export class PersonService extends BaseService {
         }
       }
 
+      // The photo may have been Locked, archived or moved to another household while this job searched and waited
+      // for the row lock: then nothing read before the lock is used, and the face is read and searched again here.
+      if (
+        prefetched &&
+        JSON.stringify((await this.personRepository.getFaceForFacialRecognitionJob(id))?.asset) !==
+          JSON.stringify(prefetched.face.asset)
+      ) {
+        prefetched = undefined;
+      }
+
       let face: FaceForRecognition;
       let matches: FaceSearchMatch[];
       let isCore: boolean;

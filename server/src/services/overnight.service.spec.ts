@@ -654,6 +654,29 @@ describe(OvernightService.name, () => {
     await startPromise;
     expect(stored.state?.run).toBeNull();
   });
+
+  it('does not start a step again beside itself when starting it outlasts the lease (FL-2214)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sut, mocks } = setup();
+      const finishCleanup = Promise.withResolvers<void>();
+      mocks.queue.handleNightlyJobs.mockImplementation(() => finishCleanup.promise);
+      const startPromise = sut.handleStart();
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+
+      // what the 30-second watch timer does
+      const watch = (sut as unknown as { advance: () => Promise<void> }).advance();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.queue.handleNightlyJobs).toHaveBeenCalledTimes(1);
+
+      finishCleanup.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([startPromise, watch]);
+      expect(mocks.queue.handleNightlyJobs).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('overnight rules', () => {

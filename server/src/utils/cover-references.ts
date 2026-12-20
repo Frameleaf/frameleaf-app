@@ -379,7 +379,19 @@ export const refreshNewestCoversAfterUnlock = async (db: Kysely<DB>, assetIds: s
     )
     .where((eb) => eb('album.albumThumbnailAssetId', 'is distinct from', albumNewestCover(eb)))
     .execute();
+  await resendAlbumsWithCover(db, assetIds);
 };
+
+/**
+ * Sync sends an album only when its row changes, and works out the cover each viewer may see as it sends. An album
+ * that keeps a cover whose Locked state just changed is touched, so every device gets the cover it may see now.
+ */
+const resendAlbumsWithCover = (db: Kysely<DB>, assetIds: string[]) =>
+  db
+    .updateTable('album')
+    .set({ updatedAt: new Date() })
+    .where('album.albumThumbnailAssetId', '=', anyUuid(assetIds))
+    .execute();
 
 /** A Locked photo stays the cover of its owner's albums (FL-2210), except where the cover follows the newest item. */
 const releaseAlbumCovers = async (db: Kysely<DB>, assetIds: string[], scores: BestPhotoScoreTable) => {
@@ -408,6 +420,7 @@ const releaseAlbumCovers = async (db: Kysely<DB>, assetIds: string[], scores: Be
       ]),
     )
     .execute();
+  await resendAlbumsWithCover(db, assetIds);
 };
 /**
  * The picture a shared space shows for a linked person in place of one that became Locked: an item

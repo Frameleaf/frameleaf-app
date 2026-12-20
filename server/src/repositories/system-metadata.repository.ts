@@ -84,6 +84,12 @@ export class SystemMetadataRepository {
     return Number(result.numAffectedRows ?? 0) > 0;
   }
 
+  /** Take out an entry `setEntry` wrote, in one statement, leaving the others as they are. */
+  async deleteEntry(key: SystemMetadataKey, field: string, entry: string): Promise<void> {
+    await sql`UPDATE system_metadata SET value = value #- ARRAY[${field}::text, ${entry}::text]
+      WHERE key = ${key}`.execute(this.db);
+  }
+
   /**
    * Replace a value only while its `field` still holds `expected`, in one statement: a writer that lost the
    * race (another writer changed it first) changes nothing and is told so.

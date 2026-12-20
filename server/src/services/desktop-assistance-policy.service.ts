@@ -157,15 +157,29 @@ export class DesktopAssistancePolicyService {
    */
   async removeHelper(auth: AuthDto, deviceId: string): Promise<void> {
     z.uuid().parse(deviceId);
-    await this.asAdministrator(auth, async (metadata, tx) => {
+    await this.asAdministrator(auth, (metadata, tx) => this.remove(metadata, tx, deviceId));
+  }
+
+  /**
+   * FL-2214: an account removing its own computer is the same removal. Left on the household or video lists, the
+   * computer got everyone's photos back the moment its account signed in on it again, with no administrator asked.
+   */
+  async removeOwn(ownerId: string, deviceId: string): Promise<void> {
+    z.uuid().parse(deviceId);
+    await this.metadata.withConfigTransaction((metadata, tx) => this.remove(metadata, tx, deviceId, ownerId));
+  }
+
+  /** `ownerId` limits the removal to that account's computers, of any kind; without it, to helper computers. */
+  private async remove(metadata: SystemMetadataRepository, tx: Transaction<DB>, deviceId: string, ownerId?: string) {
+    {
       const device = await tx
         .selectFrom('desktop_device')
         .select(['id', 'revokedAt'])
         .where('id', '=', deviceId)
-        .where('mode', '=', 'client-worker')
+        .where((eb) => (ownerId ? eb('userId', '=', ownerId) : eb('mode', '=', 'client-worker')))
         .forUpdate()
         .executeTakeFirst();
-      if (!device) throw new NotFoundException('Computer not found');
+      if (!device) throw new NotFoundException(ownerId ? 'Desktop device not found' : 'Computer not found');
       const canonicalId = device.id;
 
       if (!device.revokedAt) {
@@ -233,7 +247,7 @@ export class DesktopAssistancePolicyService {
       if (policyChanged) {
         await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
       }
-    });
+    }
   }
 
   /** An administrator signed in on a photo session, checked again inside the settings transaction. */

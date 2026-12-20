@@ -1,8 +1,10 @@
+import { NotFoundException } from '@nestjs/common';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
 import { DesktopEnrollmentSchema, enrollmentMessage } from 'src/dtos/desktop.dto.js';
 import { DesktopDeviceService } from 'src/services/desktop-device.service.js';
+import { DESKTOP_RENDER_LINK_METADATA_KEY } from 'src/utils/desktop-gpu-policy.js';
 
 const accountId = '8da8d162-c2c3-4d1d-b6e1-9148b0bfd327';
 const installationId = '431cfab8-ea69-40e0-aee0-f47f64d2914d';
@@ -37,12 +39,13 @@ describe('desktop enrollment authority', () => {
     });
   });
   let service: DesktopDeviceService;
-  const policy = { enable: vi.fn() };
+  const policy = { enable: vi.fn(), removeOwn: vi.fn() };
   const repository = { enroll: vi.fn(), list: vi.fn(), revoke: vi.fn(), endSession: vi.fn() };
   const metadata = { get: vi.fn().mockResolvedValue({ id: 'server' }) };
   beforeEach(() => {
     vi.clearAllMocks();
     policy.enable.mockResolvedValue(undefined);
+    repository.list.mockResolvedValue([]);
     service = new DesktopDeviceService(repository as never, metadata as never, policy as never);
   });
   it('rejects unknown protocols and unbounded or newline-bearing display names', () => {
@@ -145,10 +148,31 @@ describe('desktop enrollment authority', () => {
       expect((await sut().capabilities(auth)).features.renderAdmission).toBe(true);
     });
 
-    it('ends the render worker of a desktop that is unpaired', async () => {
-      repository.revoke.mockResolvedValue(true);
+    it('ends the render worker of a desktop that is unpaired, and forgets it so a new pairing gets a new one', async () => {
+      const deleteEntry = vi.fn();
+      Object.assign(metadata, { deleteEntry });
       await sut().revoke(auth, 'device');
+      // FL-2214: through the policy, which also takes the computer off the household and video lists
+      expect(policy.removeOwn).toHaveBeenCalledWith(accountId, 'device');
+      expect(repository.revoke).not.toHaveBeenCalled();
       expect(renderWorkers.revokeWorker).toHaveBeenCalledWith('worker');
+      // the revoked worker stays revoked; kept as this computer's link, it refused every later render admission
+      expect(deleteEntry).toHaveBeenCalledWith(DESKTOP_RENDER_LINK_METADATA_KEY, 'devices', 'device');
+    });
+
+    it('clears a removed computer from the household lists before it is linked again', async () => {
+      metadata.get.mockResolvedValue({ id: 'server' });
+      const dto = request();
+      repository.list.mockResolvedValue([
+        { id: 'removed', installationId: dto.installationId, revokedAt: new Date() },
+        { id: 'other', installationId: 'another installation', revokedAt: new Date() },
+      ]);
+      repository.enroll.mockImplementation((row) =>
+        Promise.resolve({ ...row, id: 'removed', revokedAt: null, createdAt: new Date() }),
+      );
+      await service.enroll(auth, dto);
+      expect(policy.removeOwn).toHaveBeenCalledExactlyOnceWith(accountId, 'removed');
+      expect(policy.removeOwn.mock.invocationCallOrder[0]).toBeLessThan(repository.enroll.mock.invocationCallOrder[0]);
     });
 
     it('ends the render sessions of a desktop that signs out, and lets it render again later', async () => {
@@ -159,7 +183,7 @@ describe('desktop enrollment authority', () => {
     });
 
     it('never touches the render worker of another account', async () => {
-      repository.revoke.mockResolvedValue(false);
+      policy.removeOwn.mockRejectedValueOnce(new NotFoundException('Desktop device not found'));
       await expect(sut().revoke(auth, 'device')).rejects.toThrow('Desktop device not found');
       expect(renderWorkers.revokeWorker).not.toHaveBeenCalled();
     });
@@ -189,7 +213,8 @@ describe('desktop enrollment authority', () => {
     await expect(service.endSession(auth, 'other-device')).rejects.toThrow('Desktop device not found');
   });
   it('cannot revoke another account device', async () => {
-    repository.revoke.mockResolvedValue(false);
+    policy.removeOwn.mockRejectedValueOnce(new NotFoundException('Desktop device not found'));
     await expect(service.revoke(auth, 'other-device')).rejects.toThrow('Desktop device not found');
+    expect(policy.removeOwn).toHaveBeenCalledWith(accountId, 'other-device');
   });
 });

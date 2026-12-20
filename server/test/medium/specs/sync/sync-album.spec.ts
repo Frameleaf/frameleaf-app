@@ -1,7 +1,8 @@
 import { Kysely } from 'kysely';
-import { AlbumKind, AlbumUserRole, SyncEntityType, SyncRequestType } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetLockReason, SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SyncTestContext } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -38,6 +39,29 @@ describe(SyncRequestType.AlbumsV1, () => {
 
     await ctx.syncAckAll(auth, response);
     await ctx.assertSyncIsComplete(auth, [SyncRequestType.AlbumsV1]);
+  });
+
+  it('sends an album again when its kept cover is Locked or unlocked (FL-2214)', async () => {
+    const { auth, user, ctx } = await setup();
+    const { user: owner } = await ctx.newUser();
+    const { asset: cover } = await ctx.newAsset({ ownerId: owner.id });
+    const { asset: other } = await ctx.newAsset({ ownerId: owner.id });
+    const { album } = await ctx.newAlbum({ ownerId: owner.id, albumThumbnailAssetId: cover.id }, [cover.id, other.id]);
+    await ctx.newAlbumUser({ albumId: album.id, userId: user.id });
+    const sentCover = async () => {
+      const response = await ctx.syncStream(auth, [SyncRequestType.AlbumsV2]);
+      await ctx.syncAckAll(auth, response);
+      return response
+        .filter(({ type }) => type !== SyncEntityType.SyncCompleteV1)
+        .map(({ data }) => (data as { thumbnailAssetId: string | null }).thumbnailAssetId);
+    };
+    expect(await sentCover()).toEqual([cover.id]);
+
+    await ctx.get(AssetRepository).lock([cover.id], AssetLockReason.Marked, owner.id);
+    expect(await sentCover()).toEqual([other.id]);
+
+    await ctx.get(AssetRepository).unlock([cover.id]);
+    expect(await sentCover()).toEqual([cover.id]);
   });
 
   it('sends a member only a cover they can open, and the owner their own (FL-2195)', async () => {

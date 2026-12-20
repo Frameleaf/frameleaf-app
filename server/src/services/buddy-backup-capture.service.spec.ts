@@ -49,6 +49,7 @@ describe('Buddy effective configuration file capture', () => {
   let studioImport: Record<string, unknown> | undefined;
   let queries: string[];
   let rowsFor: (sql: string) => unknown[] | undefined;
+  let refuseConnections: boolean;
   const plaintext = Buffer.from('{"oauth":{"clientSecret":"synthetic-config-secret"}}');
   const ring = createBuddyKeyring(randomUUID());
 
@@ -71,8 +72,10 @@ describe('Buddy effective configuration file capture', () => {
     studioImport = undefined;
     queries = [];
     rowsFor = () => {};
+    refuseConnections = false;
     class CaptureDriver extends DummyDriver {
       override async acquireConnection(): Promise<DatabaseConnection> {
+        if (refuseConnections) throw new Error('synthetic: no connection');
         const connection = await super.acquireConnection();
         return {
           ...connection,
@@ -137,6 +140,11 @@ describe('Buddy effective configuration file capture', () => {
     await db.destroy();
     await rm(directory, { recursive: true, force: true });
   });
+
+  it('fails instead of waiting for ever when the barrier connection cannot open (FL-2214)', async () => {
+    refuseConnections = true;
+    await expect(capture(randomUUID())).rejects.toThrow('synthetic: no connection');
+  }, 5000);
 
   it('captures ready import lineage and its pinned bytes without operational journal records', async () => {
     const path = join(directory, 'retained.mp4');

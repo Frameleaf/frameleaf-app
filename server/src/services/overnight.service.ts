@@ -64,6 +64,8 @@ export const isWeeklyScanOverdue = (lastRunAt: string | undefined, now = Date.no
 const WATCH_INTERVAL_MS = 30_000;
 /** How long an in-flight `begin(step)` claim blocks a duplicate start before a crashed worker's claim expires. */
 const STEP_START_LEASE_MS = 10 * 60_000;
+/** How often a `begin(step)` still running renews its claim: starting the tidy-up of a large library can outlast the lease. */
+const STEP_START_RENEW_MS = 60_000;
 
 /**
  * FL-363: the overnight schedule. Until now the night's work had separate timers that piled up (the
@@ -483,6 +485,7 @@ export class OvernightService {
       const stopAt = run.manual ? null : overnightStopAt(run.startedAt, config.nightlyTasks.stopTime, zone);
       const step: OvernightStep = run.step;
       let result: OvernightStepResult;
+      let claim: string | null = null;
 
       if (run.begunAt) {
         let busy = false;
@@ -576,6 +579,22 @@ export class OvernightService {
           if (!claimed) {
             return;
           }
+          claim = claimAt;
+          const renew = setInterval(() => {
+            void this.databaseRepository
+              .withLock(DatabaseLock.OvernightSequenceRun, async () => {
+                const current = await this.state();
+                if (current.run?.startedAt !== run.startedAt || current.run.startingAt !== claim) {
+                  return;
+                }
+                const renewed = new Date().toISOString();
+                await this.save({ ...current, run: { ...current.run, startingAt: renewed } });
+                claim = renewed;
+              })
+              .catch((error: unknown) =>
+                this.logger.warn(`Overnight run: could not renew the ${step} start: ${error}`),
+              );
+          }, STEP_START_RENEW_MS);
 
           try {
             const weekly = isStepDue(OvernightStepTiming.Weekly, {
@@ -589,7 +608,12 @@ export class OvernightService {
             );
             const saved = await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
               const current = await this.state();
-              if (!current.run || current.run.startedAt !== run.startedAt || current.run.step !== step) {
+              if (
+                !current.run ||
+                current.run.startedAt !== run.startedAt ||
+                current.run.step !== step ||
+                current.run.startingAt !== claim
+              ) {
                 return false;
               }
               await this.save({
@@ -611,6 +635,8 @@ export class OvernightService {
             // The next step still gets its turn.
             this.logger.warn(`Overnight run: ${step} did not start: ${error}`);
             result = 'failed';
+          } finally {
+            clearInterval(renew);
           }
         }
       }
@@ -634,7 +660,9 @@ export class OvernightService {
           !current.run ||
           current.run.startedAt !== run.startedAt ||
           current.run.step !== step ||
-          current.run.begunAt !== run.begunAt
+          current.run.begunAt !== run.begunAt ||
+          // a start that failed records its result only while the claim is still its own
+          (claim && current.run.startingAt !== claim)
         ) {
           return false;
         }
