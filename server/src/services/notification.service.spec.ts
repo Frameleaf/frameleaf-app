@@ -625,6 +625,19 @@ describe(NotificationService.name, () => {
         expect.anything(),
       );
     });
+    it.each([
+      { source: undefined, sent: true },
+      { source: 'upload' as const, sent: false },
+    ])('announces a re-read that starts nothing else, not an upload (source: $source) (FL-2215)', async (options) => {
+      const asset = AssetFactory.create();
+      mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([{ ...getForAsset(asset), faces: [] }] as never);
+      mocks.search.getAssetLandmarks.mockResolvedValue([]);
+
+      await sut.onAssetMetadataExtracted({ assetId: asset.id, userId: asset.ownerId, source: options.source });
+
+      expect(mocks.websocket.clientSend.mock.calls.some(([name]) => name === 'on_asset_update')).toBe(options.sent);
+    });
+
     it("sends a Locked item's details to the owner's unlocked sessions only (FL-1767)", async () => {
       const asset = AssetFactory.create();
       mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([

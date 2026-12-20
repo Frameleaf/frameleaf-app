@@ -3495,6 +3495,27 @@ describe(MetadataService.name, () => {
       ).toEqual([true, false]);
     });
 
+    it.each([
+      { changed: true, source: 'upload' },
+      { changed: false, source: undefined },
+    ])(
+      'processes a re-read library file as new only when it changed on disk (changed: $changed) (FL-2215)',
+      async ({ changed, source }) => {
+        const asset = AssetFactory.create({ isExternal: true, libraryId: 'library-id' });
+        mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+        const mtime = changed ? new Date(asset.fileModifiedAt.valueOf() + 1000) : asset.fileModifiedAt;
+        mocks.storage.stat.mockResolvedValue({ size: 123_456, mtime, mtimeMs: mtime.valueOf() } as Stats);
+        mockReadTags({});
+
+        await sut.handleMetadataExtraction({ id: asset.id });
+
+        expect(mocks.event.emit).toHaveBeenCalledWith(
+          'AssetMetadataExtracted',
+          expect.objectContaining({ assetId: asset.id, source }),
+        );
+      },
+    );
+
     it('should search by libraryId', async () => {
       const motionAsset = AssetFactory.create({ type: AssetType.Video, libraryId: 'library-id' });
       const asset = AssetFactory.create({ libraryId: 'library-id' });

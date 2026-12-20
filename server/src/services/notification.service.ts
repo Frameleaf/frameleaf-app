@@ -260,7 +260,8 @@ export class NotificationService extends BaseService {
 
   @OnEvent({ name: 'AssetMetadataExtracted' })
   async onAssetMetadataExtracted({ assetId, userId, source }: ArgOf<'AssetMetadataExtracted'>) {
-    if (source !== 'sidecar-write') {
+    // No source is a re-read that starts nothing else (FL-2215), so nothing later announces what it changed.
+    if (source !== 'sidecar-write' && source !== undefined) {
       return;
     }
 

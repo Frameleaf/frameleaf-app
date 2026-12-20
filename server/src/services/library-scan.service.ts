@@ -794,12 +794,19 @@ export class LibraryScanService {
     const toOnline: string[] = [];
     const trashedToOnline: string[] = [];
     const toUpdate: string[] = [];
+    // "Check every file again" on a file whose modified time did not change: its details are read again, but its
+    // picture is the same, so previews, search, faces and the rest are not made again.
+    const toReread: string[] = [];
 
     for (const [index, asset] of assets.entries()) {
       const stat = stats[index];
       if (stat === undefined) continue;
       const outcome = checkExistingAsset(asset, stat);
-      switch (everyFile && outcome === AssetSyncResult.DO_NOTHING ? AssetSyncResult.UPDATE : outcome) {
+      if (everyFile && outcome === AssetSyncResult.DO_NOTHING) {
+        toReread.push(asset.id);
+        continue;
+      }
+      switch (outcome) {
         case AssetSyncResult.OFFLINE: {
           (asset.status === AssetStatus.Trashed ? trashedToOffline : toOffline).push(asset.id);
           break;
@@ -859,6 +866,7 @@ export class LibraryScanService {
         const online = toOnline.filter((id) => !excludedSet.has(id));
         const trashedOnline = trashedToOnline.filter((id) => !excludedSet.has(id));
         toUpdate.splice(0, toUpdate.length, ...toUpdate.filter((id) => !excludedSet.has(id)));
+        toReread.splice(0, toReread.length, ...toReread.filter((id) => !excludedSet.has(id)));
         const now = new Date();
         if (offline.length > 0) await assets.updateAll(offline, { isOffline: true, deletedAt: now });
         if (trashedOffline.length > 0) await assets.updateAll(trashedOffline, { isOffline: true });
@@ -868,13 +876,14 @@ export class LibraryScanService {
         return {
           offlined: offline.length + trashedOffline.length,
           onlined: online.length + trashedOnline.length,
-          updated: toUpdate.length,
+          updated: toUpdate.length + toReread.length,
           missing: toOffline.filter((id) => !excludedSet.has(id)).length,
         };
       },
       {
         examined: assetIds.length,
         sourceIds: () => toUpdate,
+        metadataOnlyIds: () => toReread,
         checkpoint: (counts) => ({
           ...result,
           cursor,
@@ -1067,6 +1076,8 @@ export class LibraryScanService {
     options: {
       examined?: number;
       sourceIds?: (value: T) => string[];
+      /** Items whose details are read again with none of the work a new or changed file starts. */
+      metadataOnlyIds?: (value: T) => string[];
       checkpoint?: (value: T) => LibraryScanResult;
       close?: boolean;
     } = {},
@@ -1079,6 +1090,7 @@ export class LibraryScanService {
         options.examined ?? 0,
         async (tx) => {
           let sourceIds: string[] = [];
+          let metadataOnlyIds: string[] = [];
           const outcome = await this.libraryRepository.withScanClaim(
             {
               operationId: operation.id,
@@ -1115,12 +1127,13 @@ export class LibraryScanService {
               )
                 throw new LibraryBatchStopped(written);
               sourceIds = options.sourceIds?.(value) ?? [];
+              metadataOnlyIds = options.metadataOnlyIds?.(value) ?? [];
               signal.throwIfAborted();
               return value;
             },
             tx,
           );
-          return { value: outcome, assetIds: sourceIds, accepted: !!outcome && 'value' in outcome };
+          return { value: outcome, assetIds: sourceIds, metadataOnlyIds, accepted: !!outcome && 'value' in outcome };
         },
         options.close ?? false,
         // FL-1590: a library's first scan starts processing for everything it imports, so its batches commit while the
