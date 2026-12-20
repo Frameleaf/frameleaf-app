@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import type { StillRung } from 'src/types.js';
 import { AssetType, Colorspace, MediaHealthStatus } from 'src/enum.js';
@@ -112,6 +112,18 @@ export type MediaIntegrityValidation = {
 /** Over the pixel or memory limit, or the image worker died: nothing about the file. */
 const isDecoderLimit = (error: unknown) =>
   error instanceof SharpResourceLimitError || (error instanceof Error && /^Sharp child closed \(/.test(error.message));
+
+/** The file at `path` is still the one a verification read: same file, size and times. */
+export const unchangedSince =
+  (path: string) =>
+  async ({ identity }: { identity: MediaIntegrityIdentity }): Promise<boolean> => {
+    const now = await stat(path).catch(() => {});
+    return (
+      !!now &&
+      now.isFile() &&
+      Object.entries(identity).every(([key, value]) => now[key as keyof MediaIntegrityIdentity] === value)
+    );
+  };
 
 @Injectable()
 export class MediaIntegrityService {

@@ -14,7 +14,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { ICloudScheduledWorkerService } from 'src/services/icloud-scheduled-worker.service.js';
 import { ICloudStagingService } from 'src/services/icloud-staging.service.js';
-import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
+import { MediaIntegrityService, unchangedSince } from 'src/services/media-integrity.service.js';
 import { MediaRecoveryService } from 'src/services/media-recovery.service.js';
 import { hasWeeklyAuthorityInput } from 'src/utils/icloud-weekly.js';
 
@@ -224,15 +224,13 @@ export class ICloudAuditService {
           }
           const originalFileName =
             typeof resource.source.originalFileName === 'string' ? resource.source.originalFileName : resource.id;
-          const validate = () =>
-            this.integrity.validate({
-              path,
-              originalFileName,
-              type,
-              expected: { sizeInBytes: resource.expectedSize },
-              deep: true,
-            });
-          const verified = await validate();
+          const verified = await this.integrity.validate({
+            path,
+            originalFileName,
+            type,
+            expected: { sizeInBytes: resource.expectedSize },
+            deep: true,
+          });
           if (verified.status !== 'healthy') {
             throw new Error('audit_validation_failed');
           }
@@ -242,7 +240,7 @@ export class ICloudAuditService {
             throw new Error('audit_authority_changed');
           }
           if (verified.sha256.equals(current.request.expectedSha256)) {
-            if (!(await this.repository.publishMatch(authority, resource, verified, validate))) {
+            if (!(await this.repository.publishMatch(authority, resource, verified, unchangedSince(path)))) {
               await stopIfInterrupted();
               throw new Error('audit_authority_changed');
             }

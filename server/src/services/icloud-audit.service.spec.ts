@@ -51,6 +51,7 @@ describe(ICloudAuditService.name, () => {
     complete: vi.fn(),
   };
   const recovery = { reconcile: vi.fn() };
+  let decodes: () => number;
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -194,13 +195,17 @@ describe(ICloudAuditService.name, () => {
     operations.heartbeat.mockResolvedValue(true);
     operations.beginValidation.mockResolvedValue(true);
     operations.complete.mockResolvedValue(true);
-    repository.publishMatch.mockImplementation(async (_authority, _resource, verified, validate) => {
+    repository.publishMatch.mockImplementation(async (_authority, _resource, verified, unchanged) => {
       expect(verified.sha256).toEqual(createHash('sha256').update(fresh).digest());
-      expect((await validate()).sha256).toEqual(verified.sha256);
+      // FL-2211: under the locks the staged file is only looked at, never read again
+      const reads = decodes();
+      expect(await unchanged(verified)).toBe(true);
+      expect(decodes()).toBe(reads);
       return current;
     });
     recovery.reconcile.mockResolvedValue({ outcome: 'imported', assetId: randomUUID() });
     const mocks = getMocks();
+    decodes = () => mocks.media.decodeImage.mock.calls.length;
     mocks.media.decodeImage.mockResolvedValue({ data: fresh, info: {} } as never);
     const staging = new ICloudStagingService(
       sync as never,
