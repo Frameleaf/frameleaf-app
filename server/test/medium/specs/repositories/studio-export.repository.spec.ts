@@ -1705,6 +1705,24 @@ describe(StudioExportRepository.name, () => {
       ]);
     });
 
+    it('publishes into the project while another owner’s export shares the account row (FL-2211)', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      const source = await ownSource(context.ctx, user.id);
+      const staged = await stagedExport(context, user.id, [source]);
+      // what an export of someone else's holds while it uses an item this owner shared with them
+      const published = await defaultDatabase.transaction().execute(async (tx) => {
+        await tx.selectFrom('user').select('id').where('id', '=', user.id).forShare().execute();
+        return Promise.race([
+          context.sut.publish(
+            publication(staged, [source], { expectedScope: StudioExportScope.Project, retainInProject: true }),
+          ),
+          new Promise((done) => setTimeout(done, 3000, 'waited')),
+        ]);
+      });
+      expect(published).toMatchObject({ status: 'published' });
+    });
+
     it('refuses a result that does not fit the owner’s quota, changing nothing', async () => {
       const context = setup();
       const { user } = await context.ctx.newUser({ quotaSizeInBytes: 100 });

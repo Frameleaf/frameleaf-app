@@ -215,6 +215,43 @@ describe('HouseholdShareService (medium)', () => {
     expect(await repository.getLastSeq(shareId)).toBeGreaterThan(after);
   });
 
+  it('names what was added while the first invitation was being saved (FL-2211)', async () => {
+    const { ctx, repository, owner, space } = await setup();
+    const link = await database
+      .insertInto('household_link')
+      .values({
+        cloudLinkId: factory.uuid(),
+        peerInstanceId: factory.uuid(),
+        peerName: 'Ben',
+        householdName: 'Ben',
+        peerPublicKey: 'k',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const { asset: late } = await ctx.newAsset({ ownerId: owner.id });
+    const seeding = repository as unknown as { addMissing: (trx: unknown, albumId: string) => Promise<void> };
+    const seed = seeding.addMissing.bind(repository);
+    vi.spyOn(seeding, 'addMissing').mockImplementationOnce(async (trx, albumId) => {
+      await seed(trx, albumId);
+      // the share is not committed yet, so this write sees none and names the item to nobody
+      await ctx.newAlbumAsset({ albumId: space.id, assetId: late.id });
+      await repository.touchAssets([late.id]);
+    });
+    await repository.invite({
+      albumId: space.id,
+      linkId: link.id,
+      remoteUserId: factory.uuid(),
+      displayName: 'Ben',
+      role: AlbumUserRole.Viewer,
+    });
+    const rows = await database
+      .selectFrom('household_share_change')
+      .select('entityId')
+      .where('entityId', '=', late.id)
+      .execute();
+    expect(rows).toHaveLength(1);
+  });
+
   it('T6: a share resolves only over its own link', async () => {
     const { repository, space, item } = await setup();
     await item();

@@ -8,7 +8,7 @@ import {
   ICloudSyncRepository,
   UNSUPPORTED_PAGE,
 } from 'src/repositories/icloud-sync.repository.js';
-import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
+import { ICloudTransportError, ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
 import { DB } from 'src/schema/index.js';
 import { ICloudSyncService } from 'src/services/icloud-sync.service.js';
 import { getKyselyConfig } from 'src/utils/database.js';
@@ -1067,6 +1067,41 @@ describe(ICloudSyncRepository.name, () => {
       await expect(
         sut.authenticate(auth(), connection.id, { action: 'two-factor', code: '123456' }, true),
       ).resolves.toMatchObject({ state: 'awaiting-2fa', encryptedSession: 'newer-login' });
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('keeps the newer of two sign-ins, whatever the older one is answered and however late', async () => {
+      const answers = [
+        () => Promise.resolve({ state: 'connected', session: 'older' }),
+        () => Promise.reject(new ICloudTransportError('account_locked')),
+        () => Promise.reject(new ICloudTransportError('icloud_transport_timeout')),
+      ];
+      for (const answer of answers) {
+        await sql`UPDATE public.icloud_connection SET "authAttempts"=0,"authRetryAt"=NULL
+          WHERE id=${connection.id}::uuid`.execute(db);
+        const newer = service(() => Promise.resolve({ state: 'awaiting-2fa', session: 'newer' }));
+        const older = service(async () => {
+          await newer.sut.authenticate(auth(), connection.id, { ...login, appleId: 'newer@example.test' }, true);
+          return answer();
+        });
+        const saved = { state: 'awaiting-2fa', encryptedSession: 'newer', lastError: null };
+        await expect(older.sut.authenticate(auth(), connection.id, login, true)).resolves.toMatchObject(saved);
+        expect((await repository.get(connection.id))!.accountHint).toMatch(/^n/);
+        expect(older.queue).not.toHaveBeenCalled();
+      }
+    });
+
+    it('keeps the lock Apple put on the account while a sign-in was being answered', async () => {
+      const { sut, queue } = service(async () => {
+        await repository.block(connection.id, connection.ownerId, 'reauthentication-required', 'account_locked');
+        return { state: 'connected', session: 'too-late' };
+      });
+      const { encryptedSession } = (await repository.get(connection.id))!;
+      await expect(sut.authenticate(auth(), connection.id, login, true)).resolves.toMatchObject({
+        state: 'reauthentication-required',
+        lastError: 'account_locked',
+        encryptedSession,
+      });
       expect(queue).not.toHaveBeenCalled();
     });
 

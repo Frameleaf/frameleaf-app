@@ -39,6 +39,7 @@ import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authorit
 import { ICloudIdentityRepository } from 'src/repositories/icloud-identity.repository.js';
 import {
   COLLECTION_ALBUM,
+  ICloudAuthAttempt,
   ICloudConnection,
   ICloudLibrary,
   ICloudResource,
@@ -46,6 +47,7 @@ import {
   ICloudSyncRepository,
   OPEN_RESOURCE_STATUSES,
   UNSUPPORTED_PAGE,
+  isLatestAuth,
 } from 'src/repositories/icloud-sync.repository.js';
 import {
   ICloudPage,
@@ -494,10 +496,10 @@ export class ICloudSyncService {
     if (before.lastError === ACCOUNT_LOCKED && !accountUnlocked) {
       throw new BadRequestException(ACCOUNT_LOCKED);
     }
-    if (!(await this.repository.admitAuth(id, auth.user.id))) {
+    const attempt = await this.repository.admitAuth(id, auth.user.id);
+    if (!attempt) {
       throw new BadRequestException('icloud_auth_rate_limited');
     }
-    await this.repository.update(id, auth.user.id, { state: 'authenticating', lastError: null });
     // where a step that changes nothing leaves the sign-in
     const standing = before.state === 'authenticating' ? 'reauthentication-required' : before.state;
     try {
@@ -510,31 +512,35 @@ export class ICloudSyncService {
       const session = isLogin ? undefined : await this.transport.decodeSession(id, asked.encryptedSession);
       const result = await this.transport.authenticate(dto, session);
       const encryptedSession = await this.transport.encodeSession(id, result.session);
-      const disconnected = await this.repository.withSession(id, auth.user.id, async (current, db) => {
-        if (current.state === 'disconnected') {
-          // the owner disconnected meanwhile, and that stands
+      const superseded = await this.repository.withSession(id, auth.user.id, async (current, db) => {
+        if (
+          current.state === 'disconnected' ||
+          current.lastError === ACCOUNT_LOCKED ||
+          !isLatestAuth(current, attempt)
+        ) {
+          // the owner disconnected, Apple locked the account or a newer step began meanwhile, and that stands
           return { value: true };
         }
+        const fields = {
+          lastError: null,
+          nextRunAt: null,
+          // FL-296: the account, masked, so the app can show which one a connection syncs
+          ...(dto.action === 'login' && dto.appleId && { accountHint: maskAppleAccount(dto.appleId) }),
+        };
         if (!isLogin && current.encryptedSession !== asked.encryptedSession) {
           // a newer session (a download's, or another sign-in's) is kept, and the step stands where it was
-          return { value: false, state: current.state === 'authenticating' ? standing : current.state };
+          return { value: false, state: current.state === 'authenticating' ? standing : current.state, fields };
         }
         if (isLogin) {
           // FL-1685: a listing left unfinished is resumed by the next run; a new sign-in may be another Apple
           // Account, so its listing starts again rather than carrying on from the last account's pages.
           await this.repository.forgetListing(id, db);
         }
-        return { value: false, state: result.state, encryptedSession };
+        return { value: false, state: result.state, encryptedSession, fields };
       });
-      if (disconnected) {
+      if (superseded) {
         return this.response((await this.repository.get(id, auth.user.id))!);
       }
-      await this.repository.update(id, auth.user.id, {
-        lastError: null,
-        nextRunAt: null,
-        // FL-296: the account, masked, so the app can show which one a connection syncs
-        ...(dto.action === 'login' && dto.appleId && { accountHint: maskAppleAccount(dto.appleId) }),
-      });
       const connection = await this.repository.get(id, auth.user.id);
       if (connection?.state === 'connected') {
         // Signing in is the owner asking for a sync; an unfinished run simply carries on.
@@ -546,15 +552,15 @@ export class ICloudSyncService {
       if (error instanceof ICloudTransportError && TRANSIENT_AUTH_CODES.has(error.code)) {
         // The step never got an answer, so the sign-in stands where it was: a waiting code or approval is not
         // "connected", which is what the run back-off would make it.
-        const current = await this.repository.get(id, auth.user.id);
-        if (current?.state === 'authenticating') {
-          await this.repository.update(id, auth.user.id, {
-            state: standing,
-            lastError: error.code,
-          });
-        }
+        await this.repository.withSession(id, auth.user.id, (current) =>
+          Promise.resolve(
+            current.state === 'authenticating' && isLatestAuth(current, attempt)
+              ? { value: undefined, state: standing, fields: { lastError: error.code } }
+              : { value: undefined },
+          ),
+        );
       } else {
-        await this.failure(id, auth.user.id, error);
+        await this.failure(id, auth.user.id, error, attempt);
       }
     }
     return this.response((await this.repository.get(id, auth.user.id))!);
@@ -1953,7 +1959,7 @@ export class ICloudSyncService {
     }
   }
 
-  private async failure(id: string, ownerId: string, error: unknown): Promise<void> {
+  private async failure(id: string, ownerId: string, error: unknown, attempt?: ICloudAuthAttempt): Promise<void> {
     const code = failureCode(error);
     if (code === 'invalid_change_token') {
       await this.repository.invalidateCursor(id, ownerId);
@@ -1969,6 +1975,6 @@ export class ICloudSyncService {
         : code === 'device_approval_required'
           ? 'awaiting-device-approval'
           : 'error';
-    await this.repository.block(id, ownerId, state, code);
+    await this.repository.block(id, ownerId, state, code, ...(attempt ? [attempt] : []));
   }
 }

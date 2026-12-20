@@ -118,6 +118,7 @@ import {
   MlDestinationRefusedError,
   STOPS_CREATED_CLOUD_JOB,
   admissionRefusalOf,
+  assertLocallyAllowed,
   cloudRouteAllows,
   consentUnconfirmedOf,
   hasRequiredConsent,
@@ -543,7 +544,10 @@ export class CloudMlBatchService extends BaseService {
       if ('error' in cloud) {
         throw cloud.error;
       }
-      const { gateway, destination, model } = cloud;
+      const { gateway, model } = cloud;
+      // this server's own settings may have changed while Frameleaf Cloud answered
+      const destination = await this.allowedDestination();
+      assertLocallyAllowed(destination, MlWorkload.Enrichment);
       if (model.sku !== record.modelSku) {
         throw new BadRequestException('The description model changed since the estimate; estimate again');
       }
@@ -708,8 +712,7 @@ export class CloudMlBatchService extends BaseService {
     }
     // FL-2211: asked before the lock, which a backfill waits for
     const resolution = await resolveCloudGateway(this.gatewayDeps());
-    const destination = await this.routedCloudDestination();
-    if (resolution.state !== CloudConnectionState.Ready || !destination) {
+    if (resolution.state !== CloudConnectionState.Ready || !(await this.routedCloudDestination())) {
       return;
     }
     const { model } = await this.resolveModel(resolution.gateway);
@@ -719,7 +722,9 @@ export class CloudMlBatchService extends BaseService {
         items: [],
         lastBatchAt: {},
       };
-      if (queue.items.length === 0) {
+      // read again: descriptions may have been routed elsewhere while Frameleaf Cloud answered
+      const destination = await this.routedCloudDestination();
+      if (queue.items.length === 0 || !destination) {
         return;
       }
 
@@ -2109,25 +2114,7 @@ export class CloudMlBatchService extends BaseService {
    * recorded consent and admission come before anything else is asked of the cloud.
    */
   private async requireCloud(): Promise<{ gateway: CloudMlGateway; destination: MlDestinationRow }> {
-    if (!descriptionsOnCloud(await this.cloudMlSettings())) {
-      throw new BadRequestException(
-        'Turn on Frameleaf Cloud processing and allow descriptions on it in Where each job runs first',
-      );
-    }
-    const destination = (await this.mlDestinationRepository.getAll()).find(
-      (row) => row.kind === MlDestinationKind.FrameleafCloud,
-    );
-    if (!destination) {
-      throw new BadRequestException('Add Frameleaf Cloud as a processing destination first');
-    }
-    if (!hasRequiredConsent(destination)) {
-      throw new BadRequestException({
-        message: 'Review and accept the Frameleaf Cloud processing terms first',
-        error: 'Bad Request',
-        statusCode: 400,
-        code: MlAdmissionRefusal.ConsentMissing,
-      });
-    }
+    const destination = await this.allowedDestination();
     try {
       await this.admit(destination.id, null);
     } catch (error) {
@@ -2149,6 +2136,30 @@ export class CloudMlBatchService extends BaseService {
       throw new BadRequestException(resolution.detail);
     }
     return { gateway: resolution.gateway, destination };
+  }
+
+  /** The Frameleaf Cloud destination, when this server's own settings and consent allow descriptions there. */
+  private async allowedDestination(): Promise<MlDestinationRow> {
+    if (!descriptionsOnCloud(await this.cloudMlSettings())) {
+      throw new BadRequestException(
+        'Turn on Frameleaf Cloud processing and allow descriptions on it in Where each job runs first',
+      );
+    }
+    const destination = (await this.mlDestinationRepository.getAll()).find(
+      (row) => row.kind === MlDestinationKind.FrameleafCloud,
+    );
+    if (!destination) {
+      throw new BadRequestException('Add Frameleaf Cloud as a processing destination first');
+    }
+    if (!hasRequiredConsent(destination)) {
+      throw new BadRequestException({
+        message: 'Review and accept the Frameleaf Cloud processing terms first',
+        error: 'Bad Request',
+        statusCode: 400,
+        code: MlAdmissionRefusal.ConsentMissing,
+      });
+    }
+    return destination;
   }
 
   /** The Frameleaf Cloud destination the description stage is routed to, or undefined when it is routed elsewhere. */

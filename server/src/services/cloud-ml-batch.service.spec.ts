@@ -851,6 +851,33 @@ describe(CloudMlBatchService.name, () => {
       expect(wallets.at(-1)).toBe(2);
     });
 
+    it.each([
+      ['cloud processing is turned off', () => configure({ enabled: false })],
+      [
+        'the destination is turned off',
+        () => mocks.mlDestination.getAll.mockResolvedValue([{ ...cloud, enabled: false }]),
+      ],
+      [
+        'consent is withdrawn',
+        () => mocks.mlDestination.getAll.mockResolvedValue([{ ...cloud, consentAcknowledgedAt: null }]),
+      ],
+    ])('queues nothing, and keeps the estimate, when %s while the cloud answers (FL-2211)', async (_name, change) => {
+      addAssets(photos(ownerA, 3));
+      const estimateId = await estimateFirst();
+      mocks.database.withLock.mockImplementation((_lock, callback) => {
+        change();
+        return callback() as never;
+      });
+
+      await expect(sut.startBackfill({ estimateId }, now)).rejects.toThrow();
+
+      expect(mocks.mediaOperation.createCloudDescriptionBatches).not.toHaveBeenCalled();
+      const store = metadata.get(SystemMetadataKey.FrameleafCloudDescriptionEstimates) as {
+        records: CloudDescriptionEstimateRecord[];
+      };
+      expect(store.records.find(({ id }) => id === estimateId)?.started).toBeFalsy();
+    });
+
     it('answers a second request for the same estimate with the first, queueing nothing more (review P2)', async () => {
       addAssets(photos(ownerA, 3));
       const estimateId = await estimateFirst();
@@ -1447,6 +1474,24 @@ describe(CloudMlBatchService.name, () => {
 
       expect(asked).toEqual([0]);
       expect(mocks.mediaOperation.createCloudDescriptionBatches).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves new photos waiting when descriptions are routed elsewhere while the cloud answers (FL-2211)', async () => {
+      configure({ autoDescribe: true });
+      addAssets(photos(ownerA, 20));
+      const items = photos(ownerA, 20).map(({ id }) => ({ assetId: id, ownerId: ownerA, queuedAt: now.toISOString() }));
+      metadata.set(SystemMetadataKey.FrameleafCloudDescriptionQueue, { items, lastBatchAt: {} });
+      mocks.database.withLock.mockImplementation((lock, callback) => {
+        if (lock === DatabaseLock.FrameleafCloudMlBatchQueue) {
+          mocks.mlDestination.getRoute.mockResolvedValue(undefined);
+        }
+        return callback() as never;
+      });
+
+      await sut.batchNewPhotos(now, 2);
+
+      expect(mocks.mediaOperation.createCloudDescriptionBatches).not.toHaveBeenCalled();
+      expect(metadata.get(SystemMetadataKey.FrameleafCloudDescriptionQueue)).toMatchObject({ items });
     });
 
     it('starts no new automatic batch once the budget is spent', async () => {

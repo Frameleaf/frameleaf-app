@@ -830,9 +830,11 @@ export class StudioExportRepository {
         .select('id')
         .where('id', '=', input.ownerId)
         .where('deletedAt', 'is', null)
-        // FL-2211: not FOR SHARE. A library result raises this row's usage below, so two exports that both
-        // shared the row would each wait for the other.
-        .forNoKeyUpdate()
+        // FL-2211: a library result raises this row's usage below, so two of them sharing the row would each wait
+        // for the other. Any other result only reads it: two owners exporting each other's items share both rows.
+        .$call((query) =>
+          input.expectedScope === StudioExportScope.Library ? query.forNoKeyUpdate() : query.forShare(),
+        )
         .executeTakeFirst();
       if (!owner) {
         throw new StudioExportRefusal('owner-unavailable', 'The account this export belongs to is being deleted');

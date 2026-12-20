@@ -29,6 +29,7 @@ import { StudioProjectRepository } from 'src/repositories/studio-project.reposit
 import { assertStudioStorageAdmission } from 'src/repositories/studio-storage-admission.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { type KnownDigests, carryDigest } from 'src/utils/studio-import-durability.js';
 import { STUDIO_IMPORT_MAX_PER_PROJECT } from 'src/utils/studio-imports.js';
 import { DECLARATION } from 'test/fixtures/studio-import-retention.js';
 import { getLibraryQueueDB as createRetentionTestDatabase } from 'test/medium/library-queue-database.js';
@@ -91,14 +92,21 @@ const file = async (key: PublicationKey, changes: Partial<ImportDeclaration> = {
 };
 
 // These callbacks model an acknowledged file barrier for DB tests; they do not qualify storage durability.
-const linkFile = async (prepared: PreparedImport) => {
+const linkFile = async (prepared: PreparedImport, known?: KnownDigests) => {
+  const before = await lstat(prepared.stagedPath, { bigint: true });
   await link(prepared.stagedPath, prepared.targetPath);
+  carryDigest(before, await lstat(prepared.stagedPath, { bigint: true }), known);
 };
-const removeFile = async (prepared: PreparedImport, role: 'stage' | 'aborted') => {
+const removeFile = async (prepared: PreparedImport, role: 'stage' | 'aborted', known?: KnownDigests) => {
   for (const path of role === 'stage' ? [prepared.stagedPath] : [prepared.stagedPath, prepared.targetPath]) {
-    await unlink(path).catch((error: NodeJS.ErrnoException) => {
+    const handle = await open(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
+    if (!handle) continue;
+    const before = await handle.stat({ bigint: true });
+    await unlink(path);
+    carryDigest(before, await handle.stat({ bigint: true }), known);
+    await handle.close();
   }
 };
 
@@ -248,6 +256,19 @@ describe('Studio import publication — real journal SQL acceptance', () => {
     await expect(operation).rejects.toThrow('publication_identity_changed');
     expect(await ready(f.key)).toHaveLength(0);
     expect(await readFile(prepared.stagedPath, 'utf8')).toBe('evil');
+  });
+  it('reads the file again under the locks when someone else linked it and put its times back', async () => {
+    const f = await setup();
+    const prepared = await prepare(f);
+    // whole seconds, so the times can be put back exactly
+    await utimes(prepared.stagedPath, 1000, 1000);
+    const operation = f.repo.publish(f.key, async (known) => {
+      await writeFile(known.stagedPath, 'evil');
+      await utimes(known.stagedPath, 1000, 1000);
+      await linkFile(known);
+    });
+    await expect(operation).rejects.toThrow('publication_identity_changed');
+    expect(await ready(f.key)).toHaveLength(0);
   });
   it('atomically transfers the exact request reservation without double-counting its quota', async () => {
     const f = await setup();

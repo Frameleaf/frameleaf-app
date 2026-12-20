@@ -217,6 +217,7 @@ import {
   MlDestinationRefusedError,
   STOPS_CREATED_CLOUD_JOB,
   admissionRefusalOf,
+  assertLocallyAllowed,
   cloudRouteAllows,
   consentUnconfirmedOf,
   selectMlDestination,
@@ -5139,6 +5140,7 @@ export class CloudMlJobService {
         'Where each job runs keeps this work on this server; nothing is sent to Frameleaf Cloud',
       );
     }
+    assertLocallyAllowed(destination, workload);
     return destination;
   }
 

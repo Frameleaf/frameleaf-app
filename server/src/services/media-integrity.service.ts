@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { open, stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Stats } from 'node:fs';
 import type { StillRung } from 'src/types.js';
 import { AssetType, Colorspace, MediaHealthStatus } from 'src/enum.js';
@@ -113,11 +114,18 @@ export type MediaIntegrityValidation = {
 const isDecoderLimit = (error: unknown) =>
   error instanceof SharpResourceLimitError || (error instanceof Error && /^Sharp child closed \(/.test(error.message));
 
-/** The file at `path` is still the one a verification read: same file, size and times. */
+/**
+ * The file at `path` is still the one a verification read: same file, size and times. It is asked under database
+ * locks, so storage that does not answer in time counts as changed instead of holding them (FL-2211).
+ */
 export const unchangedSince =
-  (path: string) =>
+  (path: string, timeoutMs = 2000) =>
   async ({ identity }: { identity: MediaIntegrityIdentity }): Promise<boolean> => {
-    const now = await stat(path).catch(() => {});
+    const answered = new AbortController();
+    const now = await Promise.race([
+      stat(path).catch(() => {}),
+      delay(timeoutMs, undefined, { signal: answered.signal }),
+    ]).finally(() => answered.abort());
     return (
       !!now &&
       now.isFile() &&

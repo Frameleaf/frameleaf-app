@@ -106,9 +106,13 @@ export class HouseholdShareRepository {
   /**
    * Adds a member, creating and seeding the share on first use. Counts and writes hold the feed lock, so two
    * invitations cannot pass a limit together. Inviting someone who left starts them again as invited.
+   *
+   * A new share is seeded once more after it commits: a write that landed behind the first seeding found no share
+   * yet, so it wrote no row of its own (see `move`).
    */
-  invite(member: { albumId: string; linkId: string; remoteUserId: string; displayName: string; role: string }) {
-    return this.inFeed(async (trx) => {
+  async invite(member: { albumId: string; linkId: string; remoteUserId: string; displayName: string; role: string }) {
+    let created = false;
+    const result = await this.inFeed(async (trx) => {
       let share = await trx
         .selectFrom('household_share')
         .select('id')
@@ -130,6 +134,7 @@ export class HouseholdShareRepository {
           .returning('id')
           .executeTakeFirstOrThrow();
         await this.addMissing(trx, member.albumId);
+        created = true;
       }
       const { count } = await trx
         .selectFrom('household_share_member')
@@ -160,6 +165,10 @@ export class HouseholdShareRepository {
         .execute();
       return share.id;
     });
+    if (created) {
+      await this.seedAlbum(member.albumId);
+    }
+    return result;
   }
 
   async setRole(albumId: string, shareId: string, remoteUserId: string, role: string) {
@@ -275,8 +284,8 @@ export class HouseholdShareRepository {
 
   /**
    * Writes these rows of the feed, or moves them to a new `seq`, one query after the other. FL-2211: every feed
-   * write on the server waits for one lock, so it is taken only when there is a row to write. A share made meanwhile
-   * needs none: its rows are read from what is committed by then.
+   * write on the server waits for one lock, so it is taken only when there is a row to write. A share not
+   * committed yet is not seen here; `invite` seeds it again once it is.
    */
   private async move(...rows: RawBuilder<unknown>[]) {
     const found = await sql<{ any: boolean }>`

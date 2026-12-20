@@ -17,6 +17,7 @@ import { StorageFolder } from 'src/enum.js';
 import {
   type KnownDigests,
   assertSameOwnedInode,
+  carryDigest,
   digestOf,
   syncAncestors,
 } from 'src/utils/studio-import-durability.js';
@@ -32,8 +33,8 @@ export interface DurabilityAdapter {
   hash(path: string, expected: FileIdentity, known?: KnownDigests): Promise<string>;
   syncFile(path: string): Promise<void>;
   syncDirectory(path: string): Promise<void>;
-  linkExclusive(stage: string, target: string): Promise<void>;
-  unlinkExact(path: string, identity: FileIdentity): Promise<void>;
+  linkExclusive(stage: string, target: string, known?: KnownDigests): Promise<void>;
+  unlinkExact(path: string, identity: FileIdentity, known?: KnownDigests): Promise<void>;
 }
 
 const inside = (root: string, path: string) => {
@@ -199,7 +200,7 @@ export class StudioImportFileRepository implements FilePort {
     await fs.mkdir(dirname(file.targetPath), { recursive: true, mode: 0o700 });
     await this.getAdapter().requireQualified(dirname(file.targetPath));
     try {
-      await this.getAdapter().linkExclusive(file.stagedPath, file.targetPath);
+      await this.getAdapter().linkExclusive(file.stagedPath, file.targetPath, known);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
@@ -235,7 +236,7 @@ export class StudioImportFileRepository implements FilePort {
       } catch (error) {
         if (!absent(error)) throw error;
       }
-      await this.getAdapter().unlinkExact(path, file.identity);
+      await this.getAdapter().unlinkExact(path, file.identity, known);
       if (path === file.stagedPath) await this.faults.reached('stage-unlink');
       await this.barriers(dirname(path));
       if (path === file.stagedPath) await this.faults.reached('cleanup-namespace-barrier');
@@ -372,7 +373,7 @@ export class LinuxDurabilityAdapter implements DurabilityAdapter {
     }
   }
 
-  async linkExclusive(stage: string, target: string): Promise<void> {
+  async linkExclusive(stage: string, target: string, known?: KnownDigests): Promise<void> {
     const record = await this.record();
     inside(this.root, stage);
     inside(this.root, target);
@@ -404,6 +405,7 @@ export class LinuxDurabilityAdapter implements DurabilityAdapter {
         if (after.nlink !== 2n) throw new Error('publication_identity_changed');
         assertSameOwnedInode(identity(before), identity(after));
         assertSameOwnedInode(identity(before), identity(await fs.lstat(to, { bigint: true })));
+        carryDigest(before, after, known);
         await this.checkDirectories(source, record);
         await this.checkDirectories(destination, record);
       } finally {
@@ -418,7 +420,7 @@ export class LinuxDurabilityAdapter implements DurabilityAdapter {
     }
   }
 
-  async unlinkExact(path: string, expected: FileIdentity): Promise<void> {
+  async unlinkExact(path: string, expected: FileIdentity, known?: KnownDigests): Promise<void> {
     const record = await this.record();
     inside(this.root, path);
     const chain = await this.directories(dirname(path), record, true);
@@ -446,6 +448,7 @@ export class LinuxDurabilityAdapter implements DurabilityAdapter {
         await this.checkDirectories(chain, record);
         // Node has no conditional unlink; active qualified namespace isolation is mandatory.
         await fs.unlink(checked);
+        carryDigest(current, await handle.stat({ bigint: true }), known);
         await this.checkDirectories(chain, record);
         try {
           await fs.lstat(checked, { bigint: true });

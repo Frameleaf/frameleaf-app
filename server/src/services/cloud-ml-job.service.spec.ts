@@ -1340,6 +1340,26 @@ describe(CloudMlJobService.name, () => {
       expect(mocks.mediaOperation.createWithin).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['turned off', { enabled: false }],
+      ['no longer allowed this work', { workloads: [] }],
+      ['without consent', { consentAcknowledgedAt: null }],
+    ])('sends nothing when the destination is %s while the work was being admitted', async (_name, change) => {
+      const estimate = await sut.estimate(owner, preview({ upscale: 2 }), now);
+      mocks.database.withLock.mockImplementation((_lock, callback) => {
+        mocks.mlDestination.getById.mockResolvedValue({ ...cloud, ...change });
+        return callback() as never;
+      });
+      await expect(
+        sut.create(
+          owner,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow('refused');
+      expect(mocks.mediaOperation.createWithin).not.toHaveBeenCalled();
+    });
+
     it('refuses an expired estimate with estimate-expired: it is estimated again, never reused', async () => {
       const estimate = await sut.estimate(owner, preview(), now);
 
