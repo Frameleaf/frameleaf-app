@@ -348,6 +348,8 @@ describe('Sharp resource configuration', () => {
     expect(config.maxPixels).toBeGreaterThanOrEqual(200_000_000);
   });
   it.each([
+    [4, 2, 1], // low-RAM container (< 4 GiB)
+    [2, 3, 1], // 3 GiB host
     [4, 4, 2], // small NAS
     [16, 8, 2], // many cores, little memory
     [16, 32, 8],

@@ -2,11 +2,13 @@ import { availableParallelism, totalmem } from 'node:os';
 
 /**
  * Default image children: one per two cores and per 4 GiB of the container's memory (its cgroup limit when it has
- * one), between 2 and 8. Each active child can hold its own 1 GiB+ budget, so a small NAS keeps 2 while a large
- * server stops funnelling every thumbnail, metadata read and render of a big import through two cores.
+ * one), between 2 and 8 on 4 GiB+ hosts, or 1 on sub-4 GiB servers where two 1 GiB image children risk OOMing
+ * alongside Postgres, ML, and FFmpeg during an initial library import.
  */
-export const automaticSharpWorkers = (cpus = availableParallelism(), memory = containerMemory()) =>
-  Math.min(8, Math.max(2, Math.min(Math.floor(cpus / 2), Math.floor(memory / (4 * 1024 ** 3)))));
+export const automaticSharpWorkers = (cpus = availableParallelism(), memory = containerMemory()) => {
+  const floor = memory < 4 * 1024 ** 3 ? 1 : 2;
+  return Math.min(8, Math.max(floor, Math.min(Math.floor(cpus / 2), Math.floor(memory / (4 * 1024 ** 3)))));
+};
 
 /**
  * Default surface budget of one image child: 3 GiB, which holds a 24-megapixel gain-map photo for an HDR edit or an
@@ -15,7 +17,7 @@ export const automaticSharpWorkers = (cpus = availableParallelism(), memory = co
  */
 export const automaticSharpMaxBytes = (memory = containerMemory()) => (memory >= 7 * 1024 ** 3 ? 3 : 1) * 1024 ** 3;
 
-const containerMemory = () => {
+export const containerMemory = () => {
   const limit = process.constrainedMemory?.() ?? 0;
   return limit > 0 && limit < totalmem() ? limit : totalmem();
 };

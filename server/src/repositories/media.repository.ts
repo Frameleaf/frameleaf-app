@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { ExifDateTime, WriteTags, exiftool } from 'exiftool-vendored';
 import ffmpeg, { FfprobeData, FfprobeStream } from 'fluent-ffmpeg';
 import { camelCase, upperFirst } from 'lodash-es';
@@ -44,8 +44,10 @@ import {
   LogLevel,
   RawExtractedFormat,
 } from 'src/enum.js';
+import { automaticFfmpegConcurrency, readFfmpegConcurrency } from 'src/queue/configuration.js';
 import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
 import { superviseMediaProcess } from 'src/queue/process-lifetime.js';
+import { containerMemory } from 'src/queue/sharp-configuration.js';
 import { SharpOperationError, imageWorkerDiagnostics, sharpProcessPool } from 'src/queue/sharp-pool.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -167,8 +169,44 @@ export const withPercentFreePath = async <T>(source: string, use: (path: string)
 };
 
 @Injectable()
-export class MediaRepository {
+export class MediaRepository implements OnModuleInit, OnModuleDestroy {
   private hdrCodecProbe?: { value: Promise<HdrCodecCapabilities | null>; expires: number };
+  private ffmpegConcurrency = readFfmpegConcurrency() ?? automaticFfmpegConcurrency();
+  private activeFfmpeg = 0;
+  private ffmpegWaiters: Array<() => void> = [];
+
+  private async withFfmpegSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    if (this.activeFfmpeg < this.ffmpegConcurrency) {
+      this.activeFfmpeg++;
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const wake = () => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        const onAbort = () => {
+          const index = this.ffmpegWaiters.indexOf(wake);
+          if (index !== -1) this.ffmpegWaiters.splice(index, 1);
+          reject(signal!.reason);
+        };
+        this.ffmpegWaiters.push(wake);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    try {
+      signal?.throwIfAborted();
+      return await work();
+    } finally {
+      const next = this.ffmpegWaiters.shift();
+      if (next) {
+        // Transfer the counted permit directly to the next waiter so no concurrent entrant can slip past the limit.
+        next();
+      } else {
+        this.activeFfmpeg--;
+      }
+    }
+  }
 
   getHdrCodecCapabilities(): Promise<HdrCodecCapabilities | null> {
     if (this.hdrCodecProbe && this.hdrCodecProbe.expires > Date.now()) return this.hdrCodecProbe.value;
@@ -248,11 +286,17 @@ export class MediaRepository {
 
   onModuleInit() {
     imageWorkerDiagnostics.subscribe(this.logImageWorker);
+    // Keep the vendored exiftool singleton bounded so low-RAM hosts do not spawn one Perl process per core.
+    const maxProcs = Math.min(2, Math.max(1, Math.floor(containerMemory() / (4 * 1024 ** 3))));
+    exiftool.batchCluster.setMaxProcs(maxProcs);
   }
 
   async onModuleDestroy() {
     await sharpProcessPool.close();
     imageWorkerDiagnostics.unsubscribe(this.logImageWorker);
+    if (exiftool.batchCluster.spawnedProcCount > 0) {
+      await exiftool.end();
+    }
   }
 
   /**
@@ -1352,16 +1396,18 @@ export class MediaRepository {
         }
       });
     if (!options.twoPass) {
-      await run(output);
+      await this.withFfmpegSlot(signal, () => run(output));
       return;
     }
     if (typeof output !== 'string') {
       throw new TypeError('Two-pass transcoding does not support writing to a stream');
     }
     try {
-      await run('/dev/null', 1);
-      signal?.throwIfAborted();
-      await run(output, 2);
+      await this.withFfmpegSlot(signal, async () => {
+        await run('/dev/null', 1);
+        signal?.throwIfAborted();
+        await run(output, 2);
+      });
     } finally {
       await Promise.all([fs.rm(`${output}-0.log`, { force: true }), fs.rm(`${output}-0.log.mbtree`, { force: true })]);
     }
@@ -1398,9 +1444,17 @@ export class MediaRepository {
   }
 
   private configureFfmpegCall(input: string, output: string | Writable, options: TranscodeCommand) {
+    const hasExplicitThreads = options.outputOptions.some(
+      (option) => option === '-threads' || option.startsWith('-threads '),
+    );
+    // On sub-4 GiB hosts, unbounded FFmpeg thread pools allocate excessive frame buffers per encode.
+    const outputOptions =
+      !hasExplicitThreads && containerMemory() < 4 * 1024 ** 3
+        ? [...options.outputOptions, '-threads 2']
+        : options.outputOptions;
     const ffmpegCall = ffmpeg(input, { niceness: 10 })
       .inputOptions(options.inputOptions)
-      .outputOptions(options.outputOptions)
+      .outputOptions(outputOptions)
       .output(output)
       .on('start', (command: string) => this.logger.debug(command))
       .on('error', (error, _, stderr) => this.logger.error(stderr || error));

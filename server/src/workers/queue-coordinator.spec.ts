@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import type { MessagePort } from 'node:worker_threads';
+import { QueueName } from 'src/enum.js';
 import { QUEUE_EXECUTION_CAPACITY } from 'src/queue/admission.js';
 import { pruneQueueHistoryPage } from 'src/queue/retention.js';
 import { QUEUE_BATCH, QUEUE_TIMING, QueueClaim, QueueDispatch } from 'src/queue/types.js';
@@ -503,5 +504,79 @@ describe('coordinator capacity admission', () => {
     fixture.wake!();
     await vi.waitFor(() => expect(fixture.store.claim).toHaveBeenCalledTimes(3));
     expect(fixture.store.queuesWithUnfinishedWork).not.toHaveBeenCalled();
+  });
+
+  it('drains ingest and video backlogs before ML and keeps ML stages in deterministic model-affinity order', async () => {
+    const pipelineQueues = [
+      QueueName.ImageDescription,
+      QueueName.FaceDetection,
+      QueueName.VideoConversion,
+      QueueName.SmartSearch,
+      QueueName.ThumbnailGeneration,
+      QueueName.MetadataExtraction,
+    ];
+    const dispatched: QueueClaim[] = [];
+    const remaining: Record<string, number> = {
+      [QueueName.MetadataExtraction]: 1,
+      [QueueName.ThumbnailGeneration]: 1,
+      [QueueName.VideoConversion]: 1,
+      [QueueName.SmartSearch]: 2,
+      [QueueName.FaceDetection]: 1,
+      [QueueName.ImageDescription]: 1,
+    };
+    fixture.port!.postMessage = (message) => {
+      if (message.type === 'execute') dispatched.push(message.claim);
+    };
+    fixture.store.queuesWithUnfinishedWork.mockImplementation(() =>
+      Promise.resolve(pipelineQueues.filter((queue) => (remaining[queue] ?? 0) > 0)),
+    );
+    fixture.store.claim.mockImplementation((queue: string, workerId: string, capacity: number) => {
+      const available = remaining[queue] ?? 0;
+      const take = Math.min(available, capacity);
+      remaining[queue] = available - take;
+      return Promise.resolve(
+        Array.from({ length: take }, (_, index) => ({
+          id: `${queue}-${dispatched.length + index}`,
+          queue,
+          workerId,
+          deadlineMs: 60_000,
+        })),
+      );
+    });
+    await coordinate({ ...coordinatorData, queues: pipelineQueues, capacity: 1 });
+    while (dispatched.length < 7) {
+      const current = dispatched.at(-1)!;
+      fixture.port!.emit('message', { type: 'settled', id: current.id });
+      const target = dispatched.length + 1;
+      await vi.waitFor(() => expect(dispatched.length).toBeGreaterThanOrEqual(target));
+    }
+    expect(dispatched.map(({ queue }) => queue)).toEqual([
+      QueueName.ThumbnailGeneration,
+      QueueName.MetadataExtraction,
+      QueueName.VideoConversion,
+      QueueName.SmartSearch,
+      QueueName.SmartSearch,
+      QueueName.FaceDetection,
+      QueueName.ImageDescription,
+    ]);
+  });
+
+  it('advances past a paused ML stage without stalling and lets front-of-line ML preempt backlogs', async () => {
+    const pipelineQueues = [QueueName.ImageDescription, QueueName.SmartSearch, QueueName.FaceDetection];
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue(pipelineQueues);
+    fixture.store.claim.mockImplementation((queue: string) =>
+      Promise.resolve(queue === QueueName.SmartSearch ? [] : [{ id: queue, queue, deadlineMs: 60_000 }]),
+    );
+    await coordinate({ ...coordinatorData, queues: pipelineQueues, capacity: 1 });
+    // SmartSearch returned [] (paused/capped), so coordinator moved on to FaceDetection.
+    expect(fixture.store.claim.mock.calls.map(([queue]) => queue)).toEqual([
+      QueueName.SmartSearch,
+      QueueName.FaceDetection,
+    ]);
+
+    fixture.store.claim.mockClear();
+    fixture.store.queuesWithFrontWork.mockResolvedValue([QueueName.ImageDescription]);
+    fixture.port!.emit('message', { type: 'settled', id: QueueName.FaceDetection });
+    await vi.waitFor(() => expect(fixture.store.claim).toHaveBeenCalledWith(QueueName.ImageDescription, 'worker', 1));
   });
 });

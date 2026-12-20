@@ -402,6 +402,11 @@ export class MediaOperationService {
     this.logger.setContext(MediaOperationService.name);
   }
 
+  /** Wake cross-worker pollers after another repository inserts a queued media_operation directly. */
+  notifyWorkQueued(): void {
+    this.repository.notifyWorkQueued?.();
+  }
+
   async search(auth: AuthDto, dto: MediaOperationSearchDto): Promise<MediaOperationListResponseDto> {
     const { items, total } = await this.repository.list({
       ownerId: auth.user.id,

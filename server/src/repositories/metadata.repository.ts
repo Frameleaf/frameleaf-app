@@ -6,6 +6,7 @@ import { lstat, mkdir, readdir, realpath, rm, stat, utimes } from 'node:fs/promi
 import { extname, join, resolve } from 'node:path';
 import type { CameraIdentification } from 'src/utils/camera-identification.js';
 import { StorageCore } from 'src/cores/storage.core.js';
+import { containerMemory } from 'src/queue/sharp-configuration.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { CAPTURE_NUMERIC_TAGS } from 'src/utils/capture-details.js';
 import { LOCATION_DELETE_ARGS, LOCATION_TAG_SELECTORS, SAMSUNG_TRAILER_DELETE_ARGS } from 'src/utils/location-tags.js';
@@ -130,6 +131,8 @@ const LOCATION_FREE_SWEEP_MS = 60 * 60 * 1000;
  */
 const LOCATION_TASK_TIMEOUT_MS = 30 * 60 * 1000;
 const LOCATION_TASK_MAX_PROCS = 2;
+const defaultExiftoolMaxProcs = (memory = containerMemory()) =>
+  Math.min(4, Math.max(1, Math.floor(memory / (2 * 1024 ** 3))));
 
 export type LocationInspection = {
   /** location tags found, `group:name` */
@@ -189,57 +192,67 @@ type LocationFreeEntry = {
 
 @Injectable()
 export class MetadataRepository {
-  private exiftool = new ExifTool({
-    defaultVideosToUTC: true,
-    backfillTimezones: true,
-    inferTimezoneFromDatestamps: true,
-    inferTimezoneFromTimeStamp: true,
-    useMWG: true,
-    numericTags: [
-      ...DefaultReadTaskOptions.numericTags,
-      'FocalLength',
-      'FileSize',
-      'Rotation',
-      ...CAPTURE_NUMERIC_TAGS,
-      ...MEDIA_KIND_NUMERIC_TAGS,
-    ],
-    /* eslint unicorn/no-array-callback-reference: off, unicorn/no-array-method-this-argument: off */
-    // eslint-disable-next-line import-x/no-named-as-default-member
-    geoTz: (lat, lon) => geotz.find(lat, lon)[0],
-    geolocation: true,
-    readArgs: [
-      // Enable exiftool LFS to parse metadata for files larger than 2GB.
-      '-api',
-      'largefilesupport=1',
-      '--ICC_Profile:DeviceManufacturer',
-      '--ICC_Profile:DeviceModelName',
-      // Ignore embedded thumbnail dimensions/orientation for the main asset.
-      '--IFD1:Orientation',
-      '--MWG:Orientation',
-      '--IFD1:ImageWidth',
-      '--IFD1:ImageHeight',
-    ],
-    writeArgs: ['-api', 'largefilesupport=1', '-overwrite_original'],
-    taskTimeoutMillis: 2 * 60 * 1000,
-  });
+  private _exiftool?: ExifTool;
+  private _locationTool?: ExifTool;
+  private maxProcs?: number;
 
   constructor(private logger: LoggingRepository) {
     this.logger.setContext(MetadataRepository.name);
   }
 
-  setMaxConcurrency(concurrency: number) {
-    this.exiftool.batchCluster.setMaxProcs(concurrency);
+  private get exiftool(): ExifTool {
+    return (this._exiftool ??= new ExifTool({
+      maxProcs: this.maxProcs ?? defaultExiftoolMaxProcs(),
+      defaultVideosToUTC: true,
+      backfillTimezones: true,
+      inferTimezoneFromDatestamps: true,
+      inferTimezoneFromTimeStamp: true,
+      useMWG: true,
+      numericTags: [
+        ...DefaultReadTaskOptions.numericTags,
+        'FocalLength',
+        'FileSize',
+        'Rotation',
+        ...CAPTURE_NUMERIC_TAGS,
+        ...MEDIA_KIND_NUMERIC_TAGS,
+      ],
+      /* eslint unicorn/no-array-callback-reference: off, unicorn/no-array-method-this-argument: off */
+      // eslint-disable-next-line import-x/no-named-as-default-member
+      geoTz: (lat, lon) => geotz.find(lat, lon)[0],
+      geolocation: true,
+      readArgs: [
+        // Enable exiftool LFS to parse metadata for files larger than 2GB.
+        '-api',
+        'largefilesupport=1',
+        '--ICC_Profile:DeviceManufacturer',
+        '--ICC_Profile:DeviceModelName',
+        // Ignore embedded thumbnail dimensions/orientation for the main asset.
+        '--IFD1:Orientation',
+        '--MWG:Orientation',
+        '--IFD1:ImageWidth',
+        '--IFD1:ImageHeight',
+      ],
+      writeArgs: ['-api', 'largefilesupport=1', '-overwrite_original'],
+      taskTimeoutMillis: 2 * 60 * 1000,
+    }));
   }
 
-  /** FL-54: a separate pool, so a long strip neither times out at 2 minutes nor blocks metadata reads */
-  private locationTool = new ExifTool({
-    maxProcs: LOCATION_TASK_MAX_PROCS,
-    taskTimeoutMillis: LOCATION_TASK_TIMEOUT_MS,
-    // batch-cluster requires a process to be allowed to live at least as long as one task
-    maxProcAgeMillis: 2 * LOCATION_TASK_TIMEOUT_MS,
-    geolocation: false,
-    useMWG: false,
-  });
+  setMaxConcurrency(concurrency: number) {
+    this.maxProcs = concurrency;
+    this._exiftool?.batchCluster.setMaxProcs(concurrency);
+  }
+
+  /** FL-54: a separate pool, lazily created only when location stripping is actually requested. */
+  private get locationTool(): ExifTool {
+    return (this._locationTool ??= new ExifTool({
+      maxProcs: LOCATION_TASK_MAX_PROCS,
+      taskTimeoutMillis: LOCATION_TASK_TIMEOUT_MS,
+      // batch-cluster requires a process to be allowed to live at least as long as one task
+      maxProcAgeMillis: 2 * LOCATION_TASK_TIMEOUT_MS,
+      geolocation: false,
+      useMWG: false,
+    }));
+  }
   private locationFree = new Map<string, LocationFreeEntry>();
   private locationFreeSweep?: NodeJS.Timeout;
   private locationFreeDirProblemReported = false;
@@ -250,7 +263,10 @@ export class MetadataRepository {
     for (const [key, entry] of this.locationFree) {
       await this.evictLocationFree(key, entry);
     }
-    await Promise.all([this.exiftool.end(), this.locationTool.end()]);
+    const tools = [this._exiftool, this._locationTool].filter((tool): tool is ExifTool => tool !== undefined);
+    this._exiftool = undefined;
+    this._locationTool = undefined;
+    await Promise.all(tools.map((tool) => tool.end()));
   }
 
   readAllTags(path: string): Promise<Record<string, unknown>> {
