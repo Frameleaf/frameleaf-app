@@ -1,6 +1,6 @@
 import { CommandFactory } from 'nest-commander';
 
-vi.mock('src/app.module.js', () => ({ ImmichAdminModule: vi.fn() }));
+vi.mock('src/app.module.js', () => ({ FrameleafAdminModule: vi.fn() }));
 
 // Importing the entrypoint loads the whole application graph, which can take seconds under a busy suite.
 it('returns a failing admin exit status when a command rejects (frameleaf-admin)', { timeout: 30_000 }, async () => {

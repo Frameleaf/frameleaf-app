@@ -1,5 +1,4 @@
-// Must be imported before eslint-plugin-svelte / svelte-eslint-parser.
-// Enables svelte-eslint-parser's ts.sys hook so typescript-eslint can reuse
-// its TypeScript program across .svelte files instead of rebuilding it per
-// file (~4x faster lint). See https://github.com/sveltejs/eslint-plugin-svelte/issues/1552
-process.env.SVELTE_ESLINT_PARSER_EXPERIMENTAL_TS_SYS_HOOK ??= '1';
+// Loaded prior to eslint-plugin-svelte and svelte-eslint-parser so typescript-eslint
+// reuses a single TypeScript program across .svelte modules instead of recreating it per file.
+const TS_SYS_HOOK_ENV = 'SVELTE_ESLINT_PARSER_EXPERIMENTAL_TS_SYS_HOOK';
+process.env[TS_SYS_HOOK_ENV] ??= '1';

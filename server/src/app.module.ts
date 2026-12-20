@@ -178,7 +178,7 @@ export class MicroservicesModule extends BaseModule {}
   imports: [...createDatabaseImports('admin')],
   providers: [...coreProviders, ...commandsAndQuestions, MaintenanceHealthRepository, SchedulerRegistry],
 })
-export class ImmichAdminModule implements OnModuleInit, OnModuleDestroy {
+export class FrameleafAdminModule implements OnModuleInit, OnModuleDestroy {
   constructor(
     private service: CliService,
     private databaseService: DatabaseService,

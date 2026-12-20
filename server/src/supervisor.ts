@@ -376,7 +376,7 @@ export class Workers {
       return;
     }
 
-    // restart immich server
+    // restart frameleaf server
     if (exitCode === ExitCode.AppRestart || this.restarting) {
       if (!this.restarting) this.invalidateWorkerRestarts();
       this.restarting = true;
@@ -510,12 +510,12 @@ export class Workers {
 
 /** Runs an admin command, or prints the banner and starts every server worker. */
 async function main() {
-  const immichApp = process.argv[2];
-  if (immichApp) {
+  const subcommand = process.argv[2];
+  if (subcommand) {
     process.argv.splice(2, 1);
   }
 
-  if (immichApp === 'frameleaf-admin') {
+  if (subcommand === 'frameleaf-admin') {
     if (process.argv[2] === 'buddy-backup') {
       const { runBuddyBackupCommand } = await import('./utils/buddy-backup-offline.js');
       return runBuddyBackupCommand(process.argv.slice(3));
@@ -525,9 +525,9 @@ async function main() {
 
     // imported lazily, so that the supervisor process does not build the whole application
     // graph on every start.
-    const { ImmichAdminModule } = await import('./app.module.js');
+    const { FrameleafAdminModule } = await import('./app.module.js');
 
-    return CommandFactory.run(ImmichAdminModule, {
+    return CommandFactory.run(FrameleafAdminModule, {
       serviceErrorHandler: (error) => {
         console.error(error);
         process.exitCode = 1;
@@ -535,15 +535,15 @@ async function main() {
     });
   }
 
-  if (immichApp === 'immich' || immichApp === 'microservices') {
+  if (subcommand === 'immich' || subcommand === 'microservices') {
     console.error(
-      `Using "start.sh ${immichApp}" has been deprecated. Start the container without a command; the server runs every worker by default.`,
+      `Using "start.sh ${subcommand}" has been deprecated. Start the container without a command; the server runs every worker by default.`,
     );
     process.exit(1);
   }
 
-  if (immichApp) {
-    console.error(`Unknown command: "${immichApp}"`);
+  if (subcommand) {
+    console.error(`Unknown command: "${subcommand}"`);
     process.exit(1);
   }
 

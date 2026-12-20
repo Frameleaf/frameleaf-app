@@ -1,4 +1,4 @@
-import { ImmichAdminModule } from 'src/app.module.js';
+import { FrameleafAdminModule } from 'src/app.module.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { CliService } from 'src/services/cli.service.js';
 import { DatabaseService } from 'src/services/database.service.js';
@@ -10,7 +10,7 @@ it.each(['import-immich', 'import-library'])('prepares %s offline without starti
   const setup = vi.fn();
   const startWorkers = vi.fn();
   const initializeMediaLocation = vi.fn();
-  const admin = new ImmichAdminModule(
+  const admin = new FrameleafAdminModule(
     {} as CliService,
     { initialize } as unknown as DatabaseService,
     { setup, startWorkers } as unknown as JobRepository,

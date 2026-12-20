@@ -17,12 +17,10 @@ export interface ApiHttpError extends HttpError {
   data: ApiExceptionResponse;
 }
 
-export function isHttpError(error: unknown): error is ApiHttpError {
-  return error instanceof HttpError;
-}
+export const isHttpError = (value: unknown): value is ApiHttpError => value instanceof HttpError;
 
 export class MalformedResponseError extends Error {
-  override name = 'MalformedResponseError';
+  override readonly name = 'MalformedResponseError';
 
   constructor(
     reason: string,
@@ -30,14 +28,10 @@ export class MalformedResponseError extends Error {
     readonly status: number,
     readonly contentType: string | null,
   ) {
-    super(
-      `${reason} (${url}, HTTP ${status}, content-type: ${contentType ?? 'none'})`,
-    );
+    const mediaType = contentType ?? 'none';
+    super(`${reason} (${url}, HTTP ${status}, content-type: ${mediaType})`);
   }
 }
 
-export function isMalformedResponseError(
-  error: unknown,
-): error is MalformedResponseError {
-  return error instanceof MalformedResponseError;
-}
+export const isMalformedResponseError = (value: unknown): value is MalformedResponseError =>
+  value instanceof MalformedResponseError;

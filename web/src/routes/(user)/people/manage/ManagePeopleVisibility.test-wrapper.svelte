@@ -1,15 +1,15 @@
 <script lang="ts">
   import { TooltipProvider } from '@frameleaf/ui';
   import type { ComponentProps } from 'svelte';
-  import ManagePeoplePage from './+page.svelte';
+  import Page from './+page.svelte';
 
-  type WrapperProps = {
-    data: ComponentProps<typeof ManagePeoplePage>['data'];
-  };
+  interface Props {
+    data: ComponentProps<typeof Page>['data'];
+  }
 
-  let { data }: WrapperProps = $props();
+  const { data }: Props = $props();
 </script>
 
 <TooltipProvider>
-  <ManagePeoplePage {data} />
+  <Page {data} />
 </TooltipProvider>

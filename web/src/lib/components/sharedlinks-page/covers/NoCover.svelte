@@ -1,24 +1,25 @@
 <script lang="ts">
   import { cleanClass } from '$lib';
 
-  interface Props {
+  type Props = {
     alt?: string;
     preload?: boolean;
     class?: string;
-  }
+  };
 
-  const { alt = '', preload = false, class: extraClass }: Props = $props();
+  const BASE_COVER_CLASS = 'size-full rounded-xl object-cover aspect-square';
+  const { alt = '', preload = false, class: className }: Props = $props();
 
-  const loadingMode = $derived<'eager' | 'lazy'>(preload ? 'eager' : 'lazy');
-  const imageClasses = $derived(cleanClass('size-full rounded-xl object-cover aspect-square', extraClass));
+  const loadingStrategy = $derived<'eager' | 'lazy'>(preload ? 'eager' : 'lazy');
+  const mergedClass = $derived(cleanClass(BASE_COVER_CLASS, className));
 </script>
 
 <enhanced:img
   src="$lib/assets/no-thumbnail.png"
   {alt}
-  class={imageClasses}
+  class={mergedClass}
   data-testid="album-image"
   draggable="false"
-  loading={loadingMode}
+  loading={loadingStrategy}
   sizes="min(271px,186px)"
 />

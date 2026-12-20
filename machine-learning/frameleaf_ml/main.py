@@ -356,12 +356,10 @@ class BearerAuthMiddleware:
         self._expected_bytes: bytes | None = expected_token.encode("utf-8") if expected_token else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        # No token configured -> auth disabled; serve every request. This is the
-        # default for local / same-LAN deployments — upstream Immich ships the ML
-        # service without authentication. A token is only present when something
-        # sets FRAMELEAF_ML_AUTH_TOKEN, e.g. a LAN worker reached through a proxy,
-        # whose endpoint may be exposed beyond this host and must stay authenticated.
-        # Non-HTTP scopes (lifespan, websocket) also pass straight through.
+        # When FRAMELEAF_ML_AUTH_TOKEN is unset, bearer auth is disabled so trusted
+        # local and loopback deployments work without extra configuration. Setting a
+        # token enables enforcement for workers reachable across a LAN or reverse
+        # proxy. Non-HTTP scopes (lifespan, websocket) always pass through.
         if self._expected_bytes is None or scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -389,11 +387,10 @@ class BearerAuthMiddleware:
 
 _expected_token = os.environ.get("FRAMELEAF_ML_AUTH_TOKEN", "").strip() or None
 
-# Startup banner so the auth state is visible in worker logs — a single log
-# line is easy to miss when gunicorn boots, so the banner mirrors other Immich
-# startup output. Bearer auth is enforced only when a token is set (e.g. a LAN
-# worker configured with one); otherwise the service is open, matching upstream
-# Immich, which ships the ML service without authentication.
+# Log a prominent startup banner so operators can immediately confirm whether
+# bearer authentication is active in gunicorn worker logs. Enforcement is opt-in
+# via FRAMELEAF_ML_AUTH_TOKEN (for example on remote or LAN-exposed workers),
+# while unconfigured local deployments remain open on the internal network.
 _auth_state = (
     "ENABLED  (bearer token required for /predict)"
     if _expected_token

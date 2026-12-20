@@ -1,4 +1,4 @@
-"""Locust load-test scenarios targeting the Frameleaf ML `/predict` endpoint."""
+"""Locust load-test profiles for the Frameleaf ML inference endpoint."""
 
 from __future__ import annotations
 
@@ -11,11 +11,20 @@ from locust import HttpUser, events, task
 from locust.env import Environment
 from PIL import Image
 
-byte_image: bytes = b""
+DEFAULT_HOST = "http://127.0.0.1:3003"
+PREDICT_PATH = "/predict"
+
+synthetic_jpeg: bytes = b""
+
+
+def _render_test_jpeg(edge_px: int) -> bytes:
+    with Image.new("RGB", (edge_px, edge_px)) as canvas, BytesIO() as stream:
+        canvas.save(stream, format="jpeg")
+        return stream.getvalue()
 
 
 @events.init_command_line_parser.add_listener
-def _(parser: ArgumentParser) -> None:
+def register_cli_flags(parser: ArgumentParser) -> None:
     parser.add_argument("--clip-model", type=str, default="ViT-B-32::openai")
     parser.add_argument("--face-model", type=str, default="buffalo_l")
     parser.add_argument(
@@ -29,45 +38,55 @@ def _(parser: ArgumentParser) -> None:
 
 @events.test_start.add_listener
 def on_test_start(environment: Environment, **kwargs: Any) -> None:
-    global byte_image
-    assert environment.parsed_options is not None
-    edge = int(environment.parsed_options.image_size)
-    with Image.new("RGB", (edge, edge)) as image, BytesIO() as buf:
-        image.save(buf, format="jpeg")
-        byte_image = buf.getvalue()
+    global synthetic_jpeg
+    options = environment.parsed_options
+    assert options is not None
+    synthetic_jpeg = _render_test_jpeg(int(options.image_size))
 
 
 class InferenceLoadTest(HttpUser):
     abstract: bool = True
-    host = "http://127.0.0.1:3003"
+    host = DEFAULT_HOST
     data: bytes
 
     def on_start(self) -> None:
-        self.data = byte_image
+        self.data = synthetic_jpeg
+
+    def _post_entries(self, entries: dict[str, Any], *, text: str | None = None, include_image: bool = False) -> None:
+        form_fields: list[tuple[str, str]] = [("entries", json.dumps(entries))]
+        if text is not None:
+            form_fields.append(("text", text))
+        files = {"image": self.data} if include_image else None
+        self.client.post(PREDICT_PATH, data=form_fields, files=files)
 
 
 class CLIPTextFormDataLoadTest(InferenceLoadTest):
     @task
     def encode_text(self) -> None:
-        payload = {"clip": {"textual": {"modelName": self.environment.parsed_options.clip_model}}}
-        self.client.post("/predict", data=[("entries", json.dumps(payload)), ("text", "test search query")])
+        clip_model = self.environment.parsed_options.clip_model
+        entries = {"clip": {"textual": {"modelName": clip_model}}}
+        self._post_entries(entries, text="test search query")
 
 
 class CLIPVisionFormDataLoadTest(InferenceLoadTest):
     @task
     def encode_image(self) -> None:
-        payload = {"clip": {"visual": {"modelName": self.environment.parsed_options.clip_model, "options": {}}}}
-        self.client.post("/predict", data=[("entries", json.dumps(payload))], files={"image": self.data})
+        clip_model = self.environment.parsed_options.clip_model
+        entries = {"clip": {"visual": {"modelName": clip_model, "options": {}}}}
+        self._post_entries(entries, include_image=True)
 
 
 class RecognitionFormDataLoadTest(InferenceLoadTest):
     @task
     def recognize(self) -> None:
-        opts = self.environment.parsed_options
-        payload = {
+        options = self.environment.parsed_options
+        entries = {
             "facial-recognition": {
-                "recognition": {"modelName": opts.face_model},
-                "detection": {"modelName": opts.face_model, "options": {"minScore": opts.face_min_score}},
+                "recognition": {"modelName": options.face_model},
+                "detection": {
+                    "modelName": options.face_model,
+                    "options": {"minScore": options.face_min_score},
+                },
             }
         }
-        self.client.post("/predict", data=[("entries", json.dumps(payload))], files={"image": self.data})
+        self._post_entries(entries, include_image=True)

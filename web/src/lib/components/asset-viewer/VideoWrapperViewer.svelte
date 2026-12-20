@@ -4,7 +4,7 @@
   import VideoPanoramaViewer from '$lib/components/asset-viewer/VideoPanoramaViewer.svelte';
   import { isPanoramaVideoProjection } from '$lib/frameleaf/viewer-media';
 
-  interface Props {
+  type Props = {
     asset: AssetResponseDto;
     assetId?: string;
     projectionType: string | null | undefined;
@@ -19,45 +19,23 @@
     onVideoEnded?: () => void;
     onVideoStarted?: () => void;
     onPlayEncoded?: () => void;
-  }
+  };
 
   const {
     asset,
     assetId,
     projectionType,
-    cacheKey,
-    loopVideo,
-    playOriginalVideo,
     extendedControls = false,
     zoomable = false,
-    onClose,
-    onPreviousAsset,
-    onNextAsset,
-    onVideoEnded,
-    onVideoStarted,
-    onPlayEncoded,
+    ...playerProps
   }: Props = $props();
 
-  const resolvedAssetId = $derived(assetId ?? asset.id);
-  const usePanoramaPlayer = $derived(isPanoramaVideoProjection(projectionType));
+  const effectiveAssetId = $derived(assetId ?? asset.id);
+  const isPanorama = $derived(isPanoramaVideoProjection(projectionType));
 </script>
 
-{#if usePanoramaPlayer}
+{#if isPanorama}
   <VideoPanoramaViewer {asset} {projectionType} />
 {:else}
-  <VideoNativeViewer
-    {asset}
-    assetId={resolvedAssetId}
-    {cacheKey}
-    {loopVideo}
-    {playOriginalVideo}
-    {extendedControls}
-    {zoomable}
-    {onClose}
-    {onPreviousAsset}
-    {onNextAsset}
-    {onVideoEnded}
-    {onVideoStarted}
-    {onPlayEncoded}
-  />
+  <VideoNativeViewer {asset} assetId={effectiveAssetId} {extendedControls} {zoomable} {...playerProps} />
 {/if}
