@@ -2077,6 +2077,13 @@ describe(ICloudSyncService.name, () => {
   });
 
   describe('sign-in', () => {
+    const attempt = { authAttempts: 1, authRetryAt: new Date() };
+    beforeEach(() => {
+      repository.withSession.mockImplementation(
+        async (_id, _owner, callback) => (await callback({ ...connection, ...attempt })).value,
+      );
+    });
+
     it('rejects cross-owner and insecure credential submission before calling Apple, and redacts provider errors', async () => {
       const auth = { user: { id: 'owner' }, session: {} } as never;
       const dto = { action: 'login', appleId: 'user@example.test', password: 'private-password' } as const;
@@ -2085,7 +2092,7 @@ describe(ICloudSyncService.name, () => {
       repository.get.mockResolvedValueOnce(undefined);
       await expect(sut.authenticate(auth, 'other-connection', dto, true)).rejects.toThrow();
       expect(transport.authenticate).not.toHaveBeenCalled();
-      repository.admitAuth.mockResolvedValue(true);
+      repository.admitAuth.mockResolvedValue(attempt);
       transport.authenticate.mockRejectedValue(new ICloudTransportError('reauthentication_required'));
       const response = await sut.authenticate(auth, 'connection', dto, true);
       expect(repository.block).toHaveBeenCalledWith(
@@ -2093,6 +2100,7 @@ describe(ICloudSyncService.name, () => {
         'owner',
         'reauthentication-required',
         'reauthentication_required',
+        attempt,
       );
       expect(JSON.stringify(response)).not.toContain('private-password');
       expect(repository.queueOperation).not.toHaveBeenCalled();
@@ -2101,7 +2109,7 @@ describe(ICloudSyncService.name, () => {
     it('sends no more sign-ins for an account Apple locked until its owner says it is unlocked', async () => {
       const auth = { user: { id: 'owner' }, session: {} } as never;
       const dto = { action: 'login', appleId: 'user@example.test', password: 'x' } as const;
-      repository.admitAuth.mockResolvedValue(true);
+      repository.admitAuth.mockResolvedValue(attempt);
       transport.authenticate.mockRejectedValue(new ICloudTransportError('account_locked'));
       await sut.authenticate(auth, 'connection', dto, true);
       expect(repository.block).toHaveBeenCalledWith(
@@ -2109,6 +2117,7 @@ describe(ICloudSyncService.name, () => {
         'owner',
         'reauthentication-required',
         'account_locked',
+        attempt,
       );
 
       transport.authenticate.mockClear();
@@ -2130,7 +2139,7 @@ describe(ICloudSyncService.name, () => {
 
     it('queues a run once the account is connected, and not while a code is awaited', async () => {
       const auth = { user: { id: 'owner' }, session: {} } as never;
-      repository.admitAuth.mockResolvedValue(true);
+      repository.admitAuth.mockResolvedValue(attempt);
       transport.authenticate.mockResolvedValue({ state: 'awaiting-2fa', session: {} });
       repository.get.mockResolvedValue({ ...connection, state: 'awaiting-2fa' });
       await sut.authenticate(auth, 'connection', { action: 'login', appleId: 'a@example.test', password: 'x' }, true);
@@ -2151,7 +2160,7 @@ describe(ICloudSyncService.name, () => {
 
     it('starts the listing again after a new sign-in, which may be another Apple Account (FL-1685)', async () => {
       const auth = { user: { id: 'owner' }, session: {} } as never;
-      repository.admitAuth.mockResolvedValue(true);
+      repository.admitAuth.mockResolvedValue(attempt);
       transport.authenticate.mockResolvedValue({ state: 'awaiting-2fa', session: {} });
       repository.get.mockResolvedValue({ ...connection, state: 'awaiting-2fa' });
       await sut.authenticate(auth, 'connection', { action: 'login', appleId: 'b@example.test', password: 'x' }, true);

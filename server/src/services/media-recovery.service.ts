@@ -14,10 +14,10 @@ import {
 } from 'src/repositories/media-recovery.repository.js';
 import { ICloudScheduledStagingService } from 'src/services/icloud-scheduled-staging.service.js';
 import {
-  MediaIntegrityIdentity,
   MediaIntegrityInput,
   MediaIntegrityResult,
   MediaIntegrityService,
+  unchangedSince,
 } from 'src/services/media-integrity.service.js';
 import { executionDelay, executionSignal } from 'src/utils/execution-signal.js';
 
@@ -72,16 +72,8 @@ export class MediaRecoveryService {
     }
   }
 
-  /** The file at `path` is still the one a verification read: same file, size and times. */
   private unchanged(path: string) {
-    return async ({ identity }: { identity: MediaIntegrityIdentity }) => {
-      const now = await stat(path).catch(() => {});
-      return (
-        !!now &&
-        now.isFile() &&
-        Object.entries(identity).every(([key, value]) => now[key as keyof MediaIntegrityIdentity] === value)
-      );
-    };
+    return unchangedSince(path);
   }
 
   async verifyMapped(input: RecoveryAuthority): Promise<RecoveryResult | undefined> {

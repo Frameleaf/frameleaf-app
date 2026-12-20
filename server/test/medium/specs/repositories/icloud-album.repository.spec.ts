@@ -248,6 +248,33 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
     }
   });
 
+  it('leaves the album hierarchy free while it waits to put photos in an album (FL-2211)', async () => {
+    const context = await arrange();
+    await source(context.connectionId, 'album');
+    await finish(context);
+    const albumId = await mapped(context.connectionId, 'album');
+    const assetId = await membership(context, 'photo');
+    let reconciling: Promise<void> | undefined;
+    await db.transaction().execute(async (tx) => {
+      await sql`SELECT id FROM album WHERE id=${albumId}::uuid FOR UPDATE`.execute(tx);
+      reconciling = finish(context);
+      reconciling.catch(() => {});
+      const waiting = () =>
+        sql<{ waiting: boolean }>`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting`
+          .execute(tx)
+          .then(({ rows }) => rows[0].waiting);
+      for (let attempt = 0; attempt < 100 && !(await waiting()); attempt++) {
+        await new Promise((done) => setTimeout(done, 10));
+      }
+      expect(await waiting()).toBe(true);
+      const { rows } = await sql<{ free: boolean }>`SELECT pg_try_advisory_xact_lock(
+        hashtextextended('frameleaf:album-hierarchy', 0)) AS free`.execute(tx);
+      expect(rows[0].free).toBe(true);
+    });
+    await reconciling;
+    expect(await rows(sql`SELECT "assetId" FROM album_asset WHERE "albumId"=${albumId}::uuid`)).toEqual([{ assetId }]);
+  });
   it('leaves manual collision provenance false and preserves manual membership', async () => {
     const context = await arrange();
     await source(context.connectionId, 'album');

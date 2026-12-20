@@ -8,8 +8,9 @@ import {
   ICloudSyncRepository,
   UNSUPPORTED_PAGE,
 } from 'src/repositories/icloud-sync.repository.js';
-import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
+import { ICloudTransportError, ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
 import { DB } from 'src/schema/index.js';
+import { ICloudSyncService } from 'src/services/icloud-sync.service.js';
 import { getKyselyConfig } from 'src/utils/database.js';
 import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
 import { canonicalDatabaseUrl, seedCanonicalAsset, seedCanonicalUser } from 'test/fixtures/canonical-database.js';
@@ -984,6 +985,150 @@ describe(ICloudSyncRepository.name, () => {
       ),
     ).resolves.toBe('downloaded');
     expect((await repository.get(connection.id))?.encryptedSession).toBe('from-download');
+  });
+
+  describe('the connection row is free while the service works on something else (FL-2211)', () => {
+    const service = (authenticate: () => Promise<{ state: string; session: string }>) => {
+      const queue = vi.fn().mockResolvedValue(undefined);
+      const sut = Object.assign(Object.create(ICloudSyncService.prototype), {
+        repository,
+        transport: {
+          authenticate,
+          decodeSession: (_id: string, stored: string | null) => Promise.resolve(stored),
+          encodeSession: (_id: string, session: string) => Promise.resolve(session),
+        },
+        logger: { warn: vi.fn() },
+        response: (row: ICloudConnection) => Promise.resolve(row),
+        queue,
+      });
+      return { sut, queue };
+    };
+    const auth = () => ({ user: { id: connection.ownerId }, session: {} });
+    const login = { action: 'login', appleId: 'user@example.test', password: 'x' };
+    const lockNow = () =>
+      db
+        .transaction()
+        .execute((tx) =>
+          sql`SELECT id FROM public.icloud_connection WHERE id=${connection.id}::uuid FOR UPDATE NOWAIT`.execute(tx),
+        );
+
+    it('asks Apple to sign in without holding the connection', async () => {
+      const { sut, queue } = service(async () => {
+        await lockNow();
+        return { state: 'connected', session: 'signed-in' };
+      });
+      await expect(sut.authenticate(auth(), connection.id, login, true)).resolves.toMatchObject({
+        state: 'connected',
+        lastError: null,
+        encryptedSession: 'signed-in',
+      });
+      expect(queue).toHaveBeenCalledOnce();
+    });
+
+    it('never brings back a connection its owner disconnected while Apple was answering', async () => {
+      for (const dto of [login, { action: 'validate' }]) {
+        const { sut, queue } = service(async () => {
+          await repository.disconnect(connection.id, connection.ownerId);
+          return { state: 'connected', session: 'too-late' };
+        });
+        await expect(sut.authenticate(auth(), connection.id, dto, true)).resolves.toMatchObject({
+          state: 'disconnected',
+          encryptedSession: null,
+        });
+        expect(queue).not.toHaveBeenCalled();
+      }
+    });
+
+    it('keeps a newer session over the one a session check was asked with', async () => {
+      await repository.update(connection.id, connection.ownerId, { encryptedSession: 'asked-with' });
+      const { sut } = service(async () => {
+        await repository.useSession(connection.id, connection.ownerId, () =>
+          Promise.resolve({ value: undefined, encryptedSession: 'from-download' }),
+        );
+        return { state: 'connected', session: 'from-check' };
+      });
+      await expect(sut.authenticate(auth(), connection.id, { action: 'validate' }, true)).resolves.toMatchObject({
+        state: 'connected',
+        encryptedSession: 'from-download',
+      });
+    });
+
+    it('never lets a late code replace the sign-in that came after it', async () => {
+      await repository.update(connection.id, connection.ownerId, {
+        encryptedSession: 'asked-with',
+        state: 'awaiting-2fa',
+      });
+      const { sut, queue } = service(async () => {
+        await repository.withSession(connection.id, connection.ownerId, () =>
+          Promise.resolve({ value: undefined, encryptedSession: 'newer-login', state: 'awaiting-2fa' }),
+        );
+        return { state: 'connected', session: 'from-code' };
+      });
+      await expect(
+        sut.authenticate(auth(), connection.id, { action: 'two-factor', code: '123456' }, true),
+      ).resolves.toMatchObject({ state: 'awaiting-2fa', encryptedSession: 'newer-login' });
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('keeps the newer of two sign-ins, whatever the older one is answered and however late', async () => {
+      const answers = [
+        () => Promise.resolve({ state: 'connected', session: 'older' }),
+        () => Promise.reject(new ICloudTransportError('account_locked')),
+        () => Promise.reject(new ICloudTransportError('icloud_transport_timeout')),
+      ];
+      for (const answer of answers) {
+        await sql`UPDATE public.icloud_connection SET "authAttempts"=0,"authRetryAt"=NULL
+          WHERE id=${connection.id}::uuid`.execute(db);
+        const newer = service(() => Promise.resolve({ state: 'awaiting-2fa', session: 'newer' }));
+        const older = service(async () => {
+          await newer.sut.authenticate(auth(), connection.id, { ...login, appleId: 'newer@example.test' }, true);
+          return answer();
+        });
+        const saved = { state: 'awaiting-2fa', encryptedSession: 'newer', lastError: null };
+        await expect(older.sut.authenticate(auth(), connection.id, login, true)).resolves.toMatchObject(saved);
+        expect((await repository.get(connection.id))!.accountHint).toMatch(/^n/);
+        expect(older.queue).not.toHaveBeenCalled();
+      }
+    });
+
+    it('keeps the lock Apple put on the account while a sign-in was being answered', async () => {
+      const { sut, queue } = service(async () => {
+        await repository.block(connection.id, connection.ownerId, 'reauthentication-required', 'account_locked');
+        return { state: 'connected', session: 'too-late' };
+      });
+      const { encryptedSession } = (await repository.get(connection.id))!;
+      await expect(sut.authenticate(auth(), connection.id, login, true)).resolves.toMatchObject({
+        state: 'reauthentication-required',
+        lastError: 'account_locked',
+        encryptedSession,
+      });
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('queues each page of found photos in a transaction of its own', async () => {
+      const save = (scope: string, libraryKey: string, records: unknown[] = []) =>
+        repository.savePage(connection.id, scope, libraryKey, records as never, null, true);
+      await save('libraries', '', [{ recordName: 'library', recordType: 'Library', fields: library }]);
+      for (const scope of ['counts', 'albums', 'assets', 'changes']) {
+        await save(`${scope}:library`, 'library');
+      }
+      const { sut } = service(() => Promise.reject(new Error('not asked')));
+      const transactions: string[] = [];
+      const pages = vi
+        .spyOn(repository, 'materializePage')
+        .mockImplementation(async (_connection, _libraryKey, _library, tx) => {
+          const { rows } = await sql<{ id: string }>`SELECT pg_current_xact_id()::text AS id`.execute(tx!);
+          transactions.push(rows[0].id);
+          return transactions.length === 4;
+        });
+      try {
+        await repository.update(connection.id, connection.ownerId, { encryptedSession: 'session' });
+        await expect(sut.enumerate((await repository.get(connection.id))!)).resolves.toBe(true);
+      } finally {
+        pages.mockRestore();
+      }
+      expect(new Set(transactions).size).toBe(4);
+    });
   });
 
   it('selection changes revoke pending leases and cleanup cannot run for a stale lease', async () => {

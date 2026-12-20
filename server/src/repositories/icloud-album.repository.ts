@@ -161,28 +161,70 @@ export function mergeICloudPresentation(
   }
   return { changes, state };
 }
+/** Albums and memberships one step changes. */
+const RECONCILE_BUDGET = 100;
+/** Albums changed while the album hierarchy is locked once. */
+const ALBUM_BATCH = 20;
+
 @Injectable()
 export class ICloudAlbumRepository {
   constructor(
     @InjectKysely()
     private readonly db: Kysely<DB>,
   ) {}
+  /** One bounded step: true once the albums, what is in them and how they look all match iCloud. */
   async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
+    // FL-2211: every album change on the server waits for the hierarchy lock, so a step takes it for a few albums
+    // at a time, and not at all for what is in them: adding a photo needs only the lock of its own album.
+    let budget = RECONCILE_BUDGET;
+    for (let more = true; more;) {
+      const step = await this.albums(connectionId, ownerId, Math.min(ALBUM_BATCH, budget));
+      budget -= step.changed;
+      more = step.more;
+      if (budget <= 0) {
+        return false;
+      }
+    }
+    const filled = await this.db.transaction().execute(async (db) => {
+      const { config } = await this.connected(db, connectionId, ownerId);
+      return this.memberships(db, connectionId, ownerId, budget, config);
+    });
+    if (!filled) {
+      return false;
+    }
+    await this.db.transaction().execute(async (db) => {
+      // kept here: a cover is chosen by who can see the album, and sharing an album takes this lock
+      await lockAlbumHierarchy(db);
+      const { config } = await this.connected(db, connectionId, ownerId);
+      await this.presentation(db, connectionId, ownerId, config);
+    });
+    return true;
+  }
+  private async connected(db: Kysely<DB>, connectionId: string, ownerId: string) {
+    const { rows } = await sql<{
+      label: string;
+      config: ICloudConfig;
+    }>`SELECT label,config FROM public.icloud_connection
+        WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`.execute(
+      db,
+    );
+    if (!rows[0]) {
+      throw new Error('icloud_connection_not_found');
+    }
+    return rows[0];
+  }
+  private async albums(
+    connectionId: string,
+    ownerId: string,
+    limit: number,
+  ): Promise<{ changed: number; more: boolean }> {
     return this.db.transaction().execute(async (db) => {
       await lockAlbumHierarchy(db);
-      const connection = await sql<{
-        label: string;
-        config: ICloudConfig;
-      }>`SELECT label,config FROM public.icloud_connection
-        WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`
-        .execute(db)
-        .then(({ rows }) => rows[0]);
-      if (!connection) {
-        throw new Error('icloud_connection_not_found');
-      }
+      const connection = await this.connected(db, connectionId, ownerId);
       const containerResult = await this.container(db, connectionId, ownerId, connection.label);
       const container = containerResult.id;
-      const budget = containerResult.created ? 99 : 100;
+      const created = containerResult.created ? 1 : 0;
+      const budget = limit - created;
       const { rows } = await this.pendingAlbums(db, connectionId, ownerId, connection.config, budget);
       for (const row of rows) {
         const parent = row.parentSourceId
@@ -231,12 +273,13 @@ export class ICloudAlbumRepository {
         }
         await this.saveState(db, row, { ...row.source._sync, ...merged.state });
       }
+      const changed = rows.length + created;
       if (rows.length === budget) {
-        return false;
+        return { changed, more: true };
       }
       const remaining = await this.pendingAlbums(db, connectionId, ownerId, connection.config, 1);
       if (remaining.rows.length > 0) {
-        return false;
+        return { changed, more: true };
       }
       const unresolved = await sql`SELECT 1 FROM public.icloud_album s WHERE s."connectionId"=${connectionId}::uuid
         AND s."libraryKey"<>'' AND NOT s.deleted AND s."albumId" IS NULL AND NOT coalesce((s.source->'_sync'->>'suppressed')::boolean,false)
@@ -244,11 +287,7 @@ export class ICloudAlbumRepository {
       if (unresolved.rows.length > 0) {
         throw new Error('icloud_album_parent_unresolved');
       }
-      const done = await this.memberships(db, connectionId, ownerId, budget - rows.length, connection.config);
-      if (done) {
-        await this.presentation(db, connectionId, ownerId, connection.config);
-      }
-      return done;
+      return { changed, more: false };
     });
   }
   /** FL-1952: iCloud's album order among siblings, sort, photo order and cover, once every membership is in place. */

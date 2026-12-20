@@ -1010,12 +1010,7 @@ export class StudioExportService {
         paths: [keptPath, finalPath],
         move: async () => {
           await assertOwnerRestorePath(roots, currentPath);
-          await assertOwnerRestoreFile(currentPath, evidence.identity, currentPath === finalPath);
-          const measured = await captureOwnerRestoreFile(currentPath, async (path) =>
-            (await this.crypto.hashFile(path, 'sha256')).toString('hex'),
-          );
-          if (measured.sha256 !== evidence.sha256 || measured.size !== evidence.size)
-            throw new StudioExportRefusal('output-rejected', 'The retained export file changed after admission');
+          // FL-2211: the bytes were read above, before the locks; here the file only has to be the same one, unwritten
           await assertOwnerRestoreFile(currentPath, evidence.identity, currentPath === finalPath);
           if (currentPath !== finalPath) {
             await assertOwnerRestorePath(roots, finalPath);
@@ -1901,17 +1896,8 @@ export class StudioExportService {
         paths: prepared.pair.flatMap((file) => [file.stagedPath, file.finalPath]),
         move: async () => {
           for (const file of prepared.pair!) {
+            // FL-2211: the bytes were read before the locks; here the file only has to be the same one, unwritten
             await assertOwnerRestoreFile(file.currentPath, file.identity, file.currentPath === file.finalPath);
-            const measured = await captureOwnerRestoreFile(file.currentPath, async (path) =>
-              (await this.crypto.hashFile(path, 'sha256')).toString('hex'),
-            );
-            await assertOwnerRestoreFile(file.currentPath, file.identity, file.currentPath === file.finalPath);
-            if (
-              !measured.identity ||
-              measured.sha256 !== file.checksum.toString('hex') ||
-              String(measured.size) !== file.size
-            )
-              throw new StudioExportRefusal('output-rejected', 'A required paired file changed after authority waits');
             if (file.currentPath !== file.finalPath) {
               await assertOwnerRestoreFile(file.finalPath, null);
               this.storage.mkdirSync(dirname(file.finalPath));

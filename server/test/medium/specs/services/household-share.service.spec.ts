@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { AlbumKind, AlbumUserRole, AssetLockReason, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
@@ -159,6 +159,97 @@ describe('HouseholdShareService (medium)', () => {
 
     await ctx.get(AssetRepository).lock([still.id], AssetLockReason.Marked, owner.id);
     await expect(sut.visibleAssetIds(space.id, [motion.id])).resolves.toEqual(new Set());
+  });
+
+  it('waits for the feed only for something a share names (FL-2211)', async () => {
+    const { ctx, repository, owner, space, item } = await setup();
+    const shared = await item();
+    const { user: stranger } = await ctx.newUser();
+    const apart = await item({ ownerId: stranger.id }, false);
+    const link = await database
+      .insertInto('household_link')
+      .values({
+        cloudLinkId: factory.uuid(),
+        peerInstanceId: factory.uuid(),
+        peerName: 'Ben',
+        householdName: 'Ben',
+        peerPublicKey: 'k',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await repository.invite({
+      albumId: space.id,
+      linkId: link.id,
+      remoteUserId: factory.uuid(),
+      displayName: 'Ben',
+      role: AlbumUserRole.Viewer,
+    });
+    const [{ id: shareId }] = await repository.getSharesOfAlbum(space.id);
+    const before = await repository.getLastSeq(shareId);
+
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writer = database.transaction().execute(async (trx) => {
+      await sql`select pg_advisory_xact_lock(-979, 1)`.execute(trx);
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    let moved = false;
+    const touching = repository.touchAssets([shared.id]).then(() => (moved = true));
+    try {
+      // nothing of these is in a share, so nothing waits
+      await repository.touchAssets([apart.id]);
+      await repository.touchOwner(stranger.id);
+      await repository.touchPerson(factory.uuid(), factory.uuid());
+      await repository.touchComments(factory.uuid(), [factory.uuid()]);
+      expect(moved).toBe(false);
+    } finally {
+      release.resolve();
+      await writer;
+      await touching;
+    }
+    const after = await repository.getLastSeq(shareId);
+    expect(after).toBeGreaterThan(before);
+    await repository.touchOwner(owner.id);
+    expect(await repository.getLastSeq(shareId)).toBeGreaterThan(after);
+  });
+
+  it('names what was added while the first invitation was being saved (FL-2211)', async () => {
+    const { ctx, repository, owner, space } = await setup();
+    const link = await database
+      .insertInto('household_link')
+      .values({
+        cloudLinkId: factory.uuid(),
+        peerInstanceId: factory.uuid(),
+        peerName: 'Ben',
+        householdName: 'Ben',
+        peerPublicKey: 'k',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const { asset: late } = await ctx.newAsset({ ownerId: owner.id });
+    const seeding = repository as unknown as { addMissing: (trx: unknown, albumId: string) => Promise<void> };
+    const seed = seeding.addMissing.bind(repository);
+    vi.spyOn(seeding, 'addMissing').mockImplementationOnce(async (trx, albumId) => {
+      await seed(trx, albumId);
+      // the share is not committed yet, so this write sees none and names the item to nobody
+      await ctx.newAlbumAsset({ albumId: space.id, assetId: late.id });
+      await repository.touchAssets([late.id]);
+    });
+    await repository.invite({
+      albumId: space.id,
+      linkId: link.id,
+      remoteUserId: factory.uuid(),
+      displayName: 'Ben',
+      role: AlbumUserRole.Viewer,
+    });
+    const rows = await database
+      .selectFrom('household_share_change')
+      .select('entityId')
+      .where('entityId', '=', late.id)
+      .execute();
+    expect(rows).toHaveLength(1);
   });
 
   it('T6: a share resolves only over its own link', async () => {
