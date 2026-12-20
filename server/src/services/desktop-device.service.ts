@@ -88,6 +88,11 @@ export class DesktopDeviceService {
     }
     // First, so a server that cannot take the account does not keep a computer that can never work
     if (dto.mode === 'client-worker') await this.policy.enable(auth.user.id);
+    // FL-2214: a computer removed by a release that left it on the household lists comes back without them
+    const removed = (await this.repository.list(auth.user.id)).find(
+      (device) => device.installationId === dto.installationId && device.revokedAt,
+    );
+    if (removed) await this.policy.removeOwn(auth.user.id, removed.id);
     const row = await this.repository.enroll(
       {
         userId: auth.user.id,
@@ -204,9 +209,19 @@ export class DesktopDeviceService {
 
   async revoke(auth: AuthDto, id: string): Promise<void> {
     this.requirePhotoSession(auth);
-    if (!(await this.repository.revoke(auth.user.id, id))) throw new NotFoundException('Desktop device not found');
+    // Not found for another account's computer; also takes it off the household and video lists (FL-2214)
+    await this.policy.removeOwn(auth.user.id, id);
     const renderWorkerId = await this.renderWorkerIdOf(id);
-    if (renderWorkerId) await this.renderWorkers?.revokeWorker(renderWorkerId);
+    if (renderWorkerId) {
+      await this.renderWorkers?.revokeWorker(renderWorkerId);
+      // The revoked worker stays revoked. Kept as this computer's link, it was found again when the computer was
+      // paired again and refused every render admission; without it the next pairing enrols a new worker (FL-2214).
+      await this.systemMetadataRepository.deleteEntry(
+        DESKTOP_RENDER_LINK_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        id,
+      );
+    }
   }
 
   private async renderWorkerIdOf(deviceId: string): Promise<string | undefined> {

@@ -4545,9 +4545,10 @@ describe(PersonService.name, () => {
       ]);
       mocks.person.getByGroupId.mockResolvedValue(existingPerson);
       mocks.person.reassignFaces.mockResolvedValue(1);
-      mocks.person.getFaceForFacialRecognitionJob
-        .mockResolvedValueOnce(getForFacialRecognitionJob(face1, asset))
-        .mockResolvedValueOnce(getForFacialRecognitionJob(face2, asset));
+      const reads = [getForFacialRecognitionJob(face1, asset), getForFacialRecognitionJob(face2, asset)];
+      mocks.person.getFaceForFacialRecognitionJob.mockImplementation((id) =>
+        Promise.resolve(reads.find((read) => read.id === id)),
+      );
 
       const makeExecution = (): QueueExecution => ({
         claim: {
@@ -4646,6 +4647,38 @@ describe(PersonService.name, () => {
         await sut.onShutdownFlushCloudLibraryQueue();
         vi.useRealTimers();
       }
+    });
+
+    it('decides from the photo as it is under the lock when it was Locked while the face was searched (FL-2214)', async () => {
+      const asset = AssetFactory.create();
+      const face = AssetFaceFactory.create({ assetId: asset.id });
+      const before = getForFacialRecognitionJob(face, asset);
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 2 } } });
+      mocks.person.getFaceForFacialRecognitionJob
+        .mockResolvedValueOnce(before)
+        .mockResolvedValue({ ...before, asset: { ...before.asset!, visibility: AssetVisibility.Locked } });
+      mocks.search.searchFaces.mockResolvedValue([
+        getForFaceSearch(face, 0),
+        { id: 'match', personGroupId: null, distance: 0.2 },
+      ] as never);
+      mocks.person.createGroup.mockResolvedValue({ id: 'group' } as never);
+      const execution = {
+        claim: { id: 'fixture', deadlineMs: 600_000, startedAt: new Date() },
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        afterCommit: [],
+        buffering: false,
+      } as unknown as QueueExecution;
+
+      await queueExecution.run(execution, () => sut.handleRecognizeFaces({ id: face.id }));
+      await queueExecution.run(execution, () => execution.adoptions[0]({} as never));
+
+      // a Locked photo is not a reason to create a person, and its face is never a person's picture
+      expect(mocks.person.create).not.toHaveBeenCalled();
+      expect(mocks.person.createGroup).not.toHaveBeenCalled();
     });
 
     it('runs initial HNSW searchFaces outside deferJobAdoption and skips adoption for isolated faces (FL-2206)', async () => {

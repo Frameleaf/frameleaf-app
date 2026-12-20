@@ -512,8 +512,14 @@ export class BuddyBackupCaptureService {
           }
         }
       });
-      // Prevent unhandled rejection if barrierLocked rejects before barrierConnection is awaited.
-      barrierConnection.catch(() => {});
+      // A connection that cannot open never enters the callback: fail the waiters below rather than hang. The
+      // no-op catches keep whichever of the three nobody is awaiting from being an unhandled rejection.
+      barrierConnection.catch((error) => {
+        barrierLocked.reject(error);
+        pinDone.reject(error);
+      });
+      barrierLocked.promise.catch(() => {});
+      pinDone.promise.catch(() => {});
 
       try {
         await barrierLocked.promise;

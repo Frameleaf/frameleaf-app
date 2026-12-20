@@ -148,6 +148,13 @@ describe(SystemMetadataRepository.name, () => {
     ).resolves.toBe(false);
     const { accounts } = (await sut.get(SystemMetadataKey.ClientsPayments))!;
     expect(accounts.owner).toEqual({ ...stored, status: 'disconnected', pausedUntil: 'later' });
+
+    // FL-2214: one entry is taken out and its neighbours stay; a missing entry or key changes nothing
+    await sut.setEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'neighbour', stored);
+    await sut.deleteEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'owner');
+    await sut.deleteEntry(SystemMetadataKey.ClientsPayments, 'accounts', 'missing');
+    await sut.deleteEntry(SystemMetadataKey.FrameleafDesktopAssistance, 'accounts', 'owner');
+    expect((await sut.get(SystemMetadataKey.ClientsPayments))!.accounts).toEqual({ neighbour: stored });
     expect(accounts.missing).toBeUndefined();
   });
 });

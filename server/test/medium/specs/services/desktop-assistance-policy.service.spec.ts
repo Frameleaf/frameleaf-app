@@ -9,6 +9,7 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
+import { DesktopDeviceService } from 'src/services/desktop-device.service.js';
 import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -104,4 +105,53 @@ it('lets the owner link a computer an administrator removed, without what it had
   expect(await work(first.authorizationEpoch, after)).toBeUndefined();
   expect((await service.snapshot()).household?.devices ?? []).not.toContain(first.id);
   expect(await work(again.authorizationEpoch, after)).toBeDefined();
+});
+
+it('takes a household computer its own account removed out of every list, so signing in again gives it nothing back (FL-2214)', async () => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user: administrator } = await ctx.newUser({ isAdmin: true });
+  const { session: adminSession } = await ctx.newSession({ userId: administrator.id });
+  const admin = { user: administrator, session: adminSession } as never;
+  const { user: member } = await ctx.newUser();
+  await service.enable(member.id);
+  const devices = new DesktopDeviceRepository(db);
+  const computer = {
+    userId: member.id,
+    installationId: randomUUID(),
+    publicKey: Buffer.alloc(32).toString('base64'),
+    name: 'synthetic helper',
+    platform: 'macos' as const,
+    architecture: 'arm64' as const,
+    mode: 'client-worker' as const,
+    state: 'preparing' as const,
+  };
+  const { session: before } = await ctx.newSession({ userId: member.id });
+  const first = (await devices.enroll(computer, before.id))!;
+  await service.setHousehold(admin, first.id, true);
+  await service.setTranscode(admin, first.id, { enabled: true, everyone: true });
+  expect(await service.snapshot()).toMatchObject({
+    household: { devices: [first.id], transcodeDevices: [first.id] },
+    transcodeEnabledDevices: [first.id],
+  });
+  const householdRevision = (await service.snapshot()).household!.revisionId;
+
+  // the member removes their own computer, with no administrator involved
+  const own = new DesktopDeviceService(devices, metadata, service);
+  await own.revoke({ user: member, session: before } as never, first.id);
+  // another account cannot remove it
+  const { user: stranger } = await ctx.newUser();
+  const { session: strangerSession } = await ctx.newSession({ userId: stranger.id });
+  await expect(own.revoke({ user: stranger, session: strangerSession } as never, first.id)).rejects.toThrow(
+    'Desktop device not found',
+  );
+
+  const { session: after } = await ctx.newSession({ userId: member.id });
+  const again = (await devices.enroll(computer, after.id))!;
+  expect(again).toMatchObject({ id: first.id, revokedAt: null });
+  const policy = await service.snapshot();
+  expect(policy.household?.devices ?? []).not.toContain(first.id);
+  expect(policy.household?.transcodeDevices ?? []).not.toContain(first.id);
+  expect(policy.transcodeEnabledDevices ?? []).not.toContain(first.id);
+  // work handed out under the old household list is no longer current
+  expect(policy.household?.revisionId).not.toBe(householdRevision);
 });
