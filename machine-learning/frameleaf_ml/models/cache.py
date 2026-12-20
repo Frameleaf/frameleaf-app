@@ -96,8 +96,8 @@ class ModelCache:
                         model = await asyncio.to_thread(
                             from_model_type, model_name, model_type, model_task, **model_kwargs
                         )
-                    await self.cache.set(key, model, ttl=None)
-                    self._schedule_ttl(key, ttl)
+                    await self.cache.set(key, model, ttl=ttl)
+                    self._attach_ttl_cleanup(key, ttl)
                     self._touch(key)
                     await self._evict_surplus()
                     return model
@@ -108,15 +108,17 @@ class ModelCache:
 
     async def revalidate(self, key: ModelCacheKey, ttl: int | None) -> None:
         if ttl is not None and key in self.cache._handlers:
-            self._schedule_ttl(key, ttl)
+            await self.cache.expire(key, ttl)
+            self._attach_ttl_cleanup(key, ttl)
 
-    def _schedule_ttl(self, key: ModelCacheKey, ttl: int | float | None) -> None:
+    def _attach_ttl_cleanup(self, key: ModelCacheKey, ttl: int | float | None) -> None:
+        if not ttl or key not in self.cache._handlers:
+            return
         handle = self.cache._handlers.pop(key, None)
         if handle:
             handle.cancel()
-        if ttl:
-            loop = asyncio.get_running_loop()
-            self.cache._handlers[key] = loop.call_later(ttl, self._on_ttl_expire, key)
+        loop = asyncio.get_running_loop()
+        self.cache._handlers[key] = loop.call_later(ttl, self._on_ttl_expire, key)
 
     def _touch(self, key: ModelCacheKey) -> None:
         self._recent[key] = None
