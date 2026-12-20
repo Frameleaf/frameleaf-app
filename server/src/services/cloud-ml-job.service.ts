@@ -1673,10 +1673,9 @@ export class CloudMlJobService {
       record.appWorkload,
       record.studio ? record.model : undefined,
       !!(record.generative || record.create),
-    ).then(
-      () => null,
-      (error: unknown) => ({ error }),
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => ({ error }));
     return () => {
       if (refusal) {
         throw refusal.error;
