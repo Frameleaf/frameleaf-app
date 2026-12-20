@@ -74,7 +74,7 @@ describe('asset lock (FL-34)', () => {
       await setDetectionHiding(defaultDatabase, undefined);
     });
 
-    it('locks live-photo companions idempotently and releases their covers', async () => {
+    it("locks live-photo companions idempotently and keeps their owner's covers", async () => {
       const { ctx } = setup();
       const { user } = await ctx.newUser();
       const { asset: motion } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Hidden });
@@ -98,13 +98,13 @@ describe('asset lock (FL-34)', () => {
       await expect(effectiveVisibilityOf(ctx.database, [still.id])).resolves.toEqual({
         [still.id]: AssetVisibility.Locked,
       });
-      // memberships stay; the cover does not
+      // memberships stay, and so does the cover (FL-2210)
       await expect(
         ctx.database.selectFrom('album_asset').select('assetId').where('albumId', '=', album.id).execute(),
       ).resolves.toHaveLength(2);
       await expect(
         ctx.database.selectFrom('album').select('albumThumbnailAssetId').where('id', '=', album.id).executeTakeFirst(),
-      ).resolves.toEqual({ albumThumbnailAssetId: open.id });
+      ).resolves.toEqual({ albumThumbnailAssetId: still.id });
 
       // running it again changes nothing
       await ctx.get(AssetRepository).lock([still.id], AssetLockReason.FrameleafLockedFolder, user.id);

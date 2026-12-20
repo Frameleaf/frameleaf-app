@@ -2763,21 +2763,22 @@ describe(AssetService.name, () => {
       return { sut, ctx, auth, cover, fallback, album, sharedAlbum, coverOf };
     };
 
-    it('releases the cover when one asset is moved', async () => {
-      const { sut, auth, cover, fallback, album, sharedAlbum, coverOf } = await coverSetup();
+    it("keeps the owner's cover and releases the one in another person's album when one asset is moved", async () => {
+      const { sut, auth, cover, album, sharedAlbum, coverOf } = await coverSetup();
 
       await sut.update(auth, cover.id, { visibility: AssetVisibility.Locked });
 
-      await expect(coverOf(album.id)).resolves.toBe(fallback.id);
+      // FL-2210: any Locked photo may be its owner's album cover
+      await expect(coverOf(album.id)).resolves.toBe(cover.id);
       await expect(coverOf(sharedAlbum.id)).resolves.toBeNull();
     });
 
-    it('releases the cover when assets are moved in bulk', async () => {
-      const { sut, auth, cover, fallback, album, sharedAlbum, coverOf } = await coverSetup();
+    it("keeps the owner's cover and releases the one in another person's album when assets are moved in bulk", async () => {
+      const { sut, auth, cover, album, sharedAlbum, coverOf } = await coverSetup();
 
       await sut.updateAll(auth, { ids: [cover.id], visibility: AssetVisibility.Locked });
 
-      await expect(coverOf(album.id)).resolves.toBe(fallback.id);
+      await expect(coverOf(album.id)).resolves.toBe(cover.id);
       await expect(coverOf(sharedAlbum.id)).resolves.toBeNull();
     });
 
