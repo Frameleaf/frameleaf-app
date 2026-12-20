@@ -574,7 +574,17 @@ export class StorageRepository {
    * (matching PostgreSQL `COLLATE "C"`). Directory entries are sorted by `isDirectory ? name + '/' : name`
    * so subdirectories and files interleave identically to full-path `COLLATE "C"` ordering.
    */
-  async *walkByteOrder(roots: string[], options: { signal?: AbortSignal } = {}): AsyncGenerator<string> {
+  async *walkByteOrder(
+    roots: string[],
+    options: {
+      signal?: AbortSignal;
+      /**
+       * Called for every folder read, files in it or not. With `error`, the folder could not be read (EACCES, EIO)
+       * and is passed over; without this callback such a folder ends the walk with its error.
+       */
+      onDirectory?: (directory: string, error?: NodeJS.ErrnoException) => void;
+    } = {},
+  ): AsyncGenerator<string> {
     const compareUtf8 = (a: string, b: string) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
     const normalizeRoot = (root: string) => {
       const normalized = path.normalize(root).replace(/\/+$/, '');
@@ -602,8 +612,13 @@ export class StorageRepository {
         if (code === 'ENOENT' || code === 'ENOTDIR') {
           return;
         }
-        throw error;
+        if (!options.onDirectory) {
+          throw error;
+        }
+        options.onDirectory(directory, error as NodeJS.ErrnoException);
+        return;
       }
+      options.onDirectory?.(directory);
       const visible = entries.filter((entry) => !entry.name.startsWith('.') && !entry.isSymbolicLink());
       visible.sort((a, b) =>
         compareUtf8(a.isDirectory() ? `${a.name}/` : a.name, b.isDirectory() ? `${b.name}/` : b.name),

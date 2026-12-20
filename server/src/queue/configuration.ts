@@ -1,5 +1,6 @@
 import { availableParallelism } from 'node:os';
-import { containerMemory } from 'src/queue/sharp-configuration.js';
+// eslint-disable-next-line no-restricted-imports -- Manager's tests load this file under plain Node, without the server's aliases.
+import { containerMemory } from './sharp-configuration.js';
 /** Deadlines are process-wide so the executor and independent coordinator agree. */
 export const readQueueDeadlineProfiles = (env: NodeJS.ProcessEnv = process.env) => {
   const finiteMilliseconds = (name: string, fallback: number, maximum = 86_400_000): number => {

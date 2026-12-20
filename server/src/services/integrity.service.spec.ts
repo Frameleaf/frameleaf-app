@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { ChecksumAlgorithm, IntegrityReport, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import { IntegrityService, csvText } from 'src/services/integrity.service.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -1112,6 +1113,99 @@ describe(IntegrityService.name, () => {
         },
       });
       expect(mocks.storage.walk).not.toHaveBeenCalled();
+    });
+
+    it("still checks a recently scanned library's photos that have a missing report, so the report can clear (FL-2213)", async () => {
+      mocks.crypto.randomUUID.mockReturnValueOnce('u-run').mockReturnValueOnce('m-run');
+      mocks.integrityReport.streamIntegrityReportsWithAssetChecksum.mockReturnValue(asAsyncStream([]) as never);
+      mocks.storage.stat.mockResolvedValue({} as never);
+      mocks.integrityReport.getRecentlyScannedLibraryIds.mockResolvedValue(new Set(['ext-lib-fresh']));
+      mocks.storage.walkByteOrder.mockReturnValue(asAsyncStream([]) as never);
+      const rows = [
+        { path: '/mnt/ext/back.jpg', reportId: 'old-report', assetId: 'asset-back', fileAssetId: null },
+        { path: '/mnt/ext/fresh.jpg', reportId: null, assetId: 'asset-fresh', fileAssetId: null },
+      ];
+      const stream = () => asAsyncStream(rows.map((row) => ({ ...row, libraryId: 'ext-lib-fresh' }))) as never;
+      mocks.integrityReport.streamAssetPathsForUnifiedScan.mockImplementation(stream);
+      mocks.systemMetadata.updateIntegrityRun.mockResolvedValue({ runId: 'u-run', startedAt: '', batches: 0, done: 0 });
+
+      await sut.handleUntrackedFilesQueueAll({
+        includeMissing: true,
+        skipExternalLibrariesSince: '2026-10-18T00:00:00.000Z',
+      });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityMissingFiles,
+        data: { runId: 'm-run', items: [rows[0]] },
+      });
+
+      // the missing-only check does the same
+      mocks.job.queue.mockClear();
+      mocks.crypto.randomUUID.mockReturnValueOnce('single-run');
+      await sut.handleMissingFilesQueueAll({ skipExternalLibrariesSince: '2026-10-18T00:00:00.000Z' });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityMissingFiles,
+        data: { runId: 'single-run', items: [rows[0]] },
+      });
+    });
+
+    it('skips a folder it cannot read and keeps the job alive while folders hold no files (FL-2213)', async () => {
+      mocks.crypto.randomUUID.mockReturnValueOnce('u-run').mockReturnValueOnce('m-run');
+      mocks.integrityReport.streamIntegrityReportsWithAssetChecksum.mockReturnValue(asAsyncStream([]) as never);
+      mocks.storage.stat.mockResolvedValue({} as never);
+      const progress = vi.fn();
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      mocks.storage.walkByteOrder.mockImplementation(async function* (
+        _roots: unknown,
+        options?: { onDirectory?: (directory: string, error?: unknown) => void },
+      ) {
+        await Promise.resolve();
+        // a root-only lost+found: reported, not thrown
+        options!.onDirectory!('/data/library/lost+found', Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+        expect(progress).not.toHaveBeenCalled();
+        // an hour of folders with no file in them
+        now += 60 * 60_000;
+        options!.onDirectory!('/data/thumbs/aa/bb');
+        expect(progress).toHaveBeenCalledTimes(1);
+        yield '/data/upload/x.jpg';
+      } as never);
+      mocks.integrityReport.streamAssetPathsForUnifiedScan.mockReturnValue(
+        asAsyncStream([
+          { path: '/data/library/lost+found/a.jpg', reportId: null, assetId: 'a1', fileAssetId: null, libraryId: null },
+        ]) as never,
+      );
+      mocks.systemMetadata.updateIntegrityRun.mockResolvedValue({ runId: 'u-run', startedAt: '', batches: 0, done: 0 });
+      try {
+        await queueExecution.run({ progress, progressUnits: 0 } as never, () =>
+          sut.handleUntrackedFilesQueueAll({ includeMissing: true }),
+        );
+      } finally {
+        clock.mockRestore();
+      }
+      // a row under the unreadable folder is checked on its own, where an unreadable path is never called missing
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityMissingFiles,
+        data: {
+          runId: 'm-run',
+          items: [{ path: '/data/library/lost+found/a.jpg', reportId: null, assetId: 'a1', fileAssetId: null }],
+        },
+      });
+    });
+
+    it('does not leave both checks shown as running when the scan fails (FL-2213)', async () => {
+      mocks.crypto.randomUUID.mockReturnValueOnce('u-run').mockReturnValueOnce('m-run');
+      mocks.integrityReport.streamIntegrityReportsWithAssetChecksum.mockReturnValue(asAsyncStream([]) as never);
+      mocks.storage.stat.mockResolvedValue({} as never);
+      mocks.storage.walkByteOrder.mockReturnValue({
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })),
+        }),
+      } as never);
+      mocks.integrityReport.streamAssetPathsForUnifiedScan.mockReturnValue(asAsyncStream([]) as never);
+
+      await expect(sut.handleUntrackedFilesQueueAll({ includeMissing: true })).rejects.toThrow('EIO');
+      expect(mocks.systemMetadata.clearIntegrityRun).toHaveBeenCalledWith(IntegrityReport.UntrackedFile, 'u-run');
+      expect(mocks.systemMetadata.clearIntegrityRun).toHaveBeenCalledWith(IntegrityReport.MissingFile, 'm-run');
     });
 
     it('skips unreachable managed roots so an unplugged drive never queues false missing candidates', async () => {

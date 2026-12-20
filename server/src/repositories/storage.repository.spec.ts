@@ -861,6 +861,40 @@ describe(StorageRepository.name, () => {
     }
   });
 
+  it('walkByteOrder passes over a folder it cannot read when asked to, and reports every folder it reads (FL-2213)', async () => {
+    await writeFiles({
+      '/unreadable/a/1.jpg': '1',
+      '/unreadable/lost+found/hidden.jpg': '2',
+      '/unreadable/z/empty/.keep': '3',
+    });
+    const root = fixturePath('/unreadable');
+    const locked = join(root, 'lost+found');
+    await fs.chmod(locked, 0o000);
+    try {
+      const collect = async (options?: Parameters<typeof sut.walkByteOrder>[1]) => {
+        const files: string[] = [];
+        for await (const file of sut.walkByteOrder([root], options)) files.push(file);
+        return files;
+      };
+      // as before: with nobody to tell, the walk ends with the error
+      await expect(collect()).rejects.toMatchObject({ code: 'EACCES' });
+
+      const read: string[] = [];
+      const unreadable: string[] = [];
+      const files = await collect({
+        onDirectory: (directory, error) => {
+          (error ? unreadable : read).push(directory);
+        },
+      });
+      expect(files).toEqual([join(root, 'a', '1.jpg')]);
+      expect(unreadable).toEqual([locked]);
+      // folders with no visible file are reported too, so a caller can show it is alive
+      expect(read).toEqual([root, join(root, 'a'), join(root, 'z'), join(root, 'z', 'empty')]);
+    } finally {
+      await fs.chmod(locked, 0o755);
+    }
+  });
+
   it('walkByteOrder yields regular non-hidden non-symlink files in exact UTF-8 COLLATE C order across punctuation boundaries', async () => {
     await writeFiles({
       '/order/a/z.jpg': '1',

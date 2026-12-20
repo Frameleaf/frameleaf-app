@@ -761,7 +761,8 @@ export class LibraryScanService {
         !asset.isOffline &&
         asset.status === AssetStatus.Active
       ) {
-        markRootSeen(asset.originalPath);
+        // Not counted as seen: it was read during the crawl, and the drive may have dropped since. Only a stat made
+        // now, or the walk in `requireNonemptySources`, shows the folder still has files (FL-2213).
         continue;
       }
       toStatIndices.push(index);
