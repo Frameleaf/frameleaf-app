@@ -1223,15 +1223,15 @@ export class StudioExportRepository {
     createdAssetId: string | null;
     reusedAssetId: string | null;
   }> {
-    // Locks an asset lockIn may also be locking; should Postgres pick this transaction as a deadlock
-    // victim, the publication attempt fails and its automatic retry publishes it (FL-104).
+    // FL-2211: the asset is only read, so it is shared. Another owner's export may hold it as a source while it
+    // waits for this owner's row, which a library result has locked.
     const duplicate = await tx
       .selectFrom('asset')
       .select(['id', 'deletedAt'])
       .where('ownerId', '=', input.ownerId)
       .where('libraryId', 'is', null)
       .where('checksum', '=', input.checksum)
-      .forUpdate()
+      .forShare()
       .executeTakeFirst();
     if (duplicate) {
       const existing = await this.privacy.getEvidence(tx, duplicate.id);

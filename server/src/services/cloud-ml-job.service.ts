@@ -5140,7 +5140,7 @@ export class CloudMlJobService {
         'Where each job runs keeps this work on this server; nothing is sent to Frameleaf Cloud',
       );
     }
-    assertLocallyAllowed(destination, workload);
+    await assertLocallyAllowed(this.mlDestinationRepository, destination, workload);
     return destination;
   }
 

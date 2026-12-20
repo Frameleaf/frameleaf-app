@@ -107,11 +107,11 @@ export class HouseholdShareRepository {
    * Adds a member, creating and seeding the share on first use. Counts and writes hold the feed lock, so two
    * invitations cannot pass a limit together. Inviting someone who left starts them again as invited.
    *
-   * A new share is seeded once more after it commits: a write that landed behind the first seeding found no share
-   * yet, so it wrote no row of its own (see `move`).
+   * The share is seeded once more after it commits: a write that landed behind the first seeding found no share
+   * yet, so it wrote no row of its own (see `move`). Every invitation does it, so one sent again after that
+   * seeding failed makes up for it.
    */
   async invite(member: { albumId: string; linkId: string; remoteUserId: string; displayName: string; role: string }) {
-    let created = false;
     const result = await this.inFeed(async (trx) => {
       let share = await trx
         .selectFrom('household_share')
@@ -134,7 +134,6 @@ export class HouseholdShareRepository {
           .returning('id')
           .executeTakeFirstOrThrow();
         await this.addMissing(trx, member.albumId);
-        created = true;
       }
       const { count } = await trx
         .selectFrom('household_share_member')
@@ -165,9 +164,7 @@ export class HouseholdShareRepository {
         .execute();
       return share.id;
     });
-    if (created) {
-      await this.seedAlbum(member.albumId);
-    }
+    await this.seedAlbum(member.albumId);
     return result;
   }
 
@@ -251,7 +248,10 @@ export class HouseholdShareRepository {
 
   /* ------------------------------ the change feed: written ------------------------------ */
 
-  /** A row for every item and linked person of the album that has none. Existing rows keep their `seq`. */
+  /**
+   * A row for every item, linked person and comment of the album that has none. Existing rows keep their `seq`,
+   * except a comment that came before its item: the reader would skip it, so it moves behind.
+   */
   private async addMissing(trx: Kysely<DB>, albumId: string) {
     await sql`
       insert into household_share_change ("shareId", kind, "entityId")
@@ -278,7 +278,12 @@ export class HouseholdShareRepository {
       from household_share hs
       inner join activity on activity."albumId" = hs."albumId"
       where hs."albumId" = ${albumId}::uuid
-      on conflict ("shareId", kind, "entityId") do nothing
+      on conflict ("shareId", kind, "entityId") do update set seq = default, "changedAt" = now()
+      where household_share_change.seq < (
+        select item.seq from household_share_change item
+        where item."shareId" = household_share_change."shareId" and item.kind = 'asset'
+          and item."entityId" = household_share_change."assetId"
+      )
     `.execute(trx);
   }
 

@@ -1344,8 +1344,10 @@ describe(CloudMlJobService.name, () => {
       ['turned off', { enabled: false }],
       ['no longer allowed this work', { workloads: [] }],
       ['without consent', { consentAcknowledgedAt: null }],
+      ['over its lowered budget', { budgetLimitUsd: 5 }],
     ])('sends nothing when the destination is %s while the work was being admitted', async (_name, change) => {
       const estimate = await sut.estimate(owner, preview({ upscale: 2 }), now);
+      mocks.mlDestination.getSpend.mockResolvedValue(10);
       mocks.database.withLock.mockImplementation((_lock, callback) => {
         mocks.mlDestination.getById.mockResolvedValue({ ...cloud, ...change });
         return callback() as never;

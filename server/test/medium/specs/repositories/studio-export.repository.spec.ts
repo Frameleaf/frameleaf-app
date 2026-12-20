@@ -1681,6 +1681,22 @@ describe(StudioExportRepository.name, () => {
       expect(await lockOf(existing.id!)).toBeNull();
     });
 
+    it('reuses its own copy of the bytes while another owner’s export uses that item as a source (FL-2211)', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      const sources = [await ownSource(context.ctx, user.id)];
+      const staged = await stagedExport(context, user.id, sources);
+      const { asset: existing } = await context.ctx.newAsset({ ownerId: user.id, checksum: staged.checksum });
+      const published = await defaultDatabase.transaction().execute(async (tx) => {
+        await tx.selectFrom('asset').select('id').where('id', '=', existing.id!).forShare().execute();
+        return Promise.race([
+          context.sut.publish(publication(staged, sources)),
+          new Promise((done) => setTimeout(done, 3000, 'waited')),
+        ]);
+      });
+      expect(published).toMatchObject({ status: 'published', reusedAssetId: existing.id });
+    });
+
     it('publishes two exports of one owner at once without a deadlock over the account row', async () => {
       const context = setup();
       const { user } = await context.ctx.newUser();

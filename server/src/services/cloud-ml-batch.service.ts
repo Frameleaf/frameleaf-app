@@ -386,7 +386,8 @@ export class CloudMlBatchService extends BaseService {
    */
   async estimateBackfill(auth: AuthDto, now = new Date()): Promise<CloudMlDescriptionEstimateResponseDto> {
     const { gateway, destination } = await this.requireCloud();
-    const { model, offered } = await this.resolveModel(gateway);
+    const offered = await this.offeredModels(gateway);
+    const model = await this.chooseModel(offered);
     const { candidates, truncated } = await this.collectCandidates(CLOUD_DESCRIPTION_BACKFILL_MAX);
     const batches = groupCloudDescriptionBatches(candidates);
     const wallet = await this.callCloud(() => this.frameleafCloudMlRepository.getWallet(gateway));
@@ -544,10 +545,11 @@ export class CloudMlBatchService extends BaseService {
       if ('error' in cloud) {
         throw cloud.error;
       }
-      const { gateway, model } = cloud;
+      const { gateway, offered } = cloud;
       // this server's own settings may have changed while Frameleaf Cloud answered
       const destination = await this.allowedDestination();
-      assertLocallyAllowed(destination, MlWorkload.Enrichment);
+      await assertLocallyAllowed(this.mlDestinationRepository, destination, MlWorkload.Enrichment);
+      const model = await this.chooseModel(offered);
       if (model.sku !== record.modelSku) {
         throw new BadRequestException('The description model changed since the estimate; estimate again');
       }
@@ -565,9 +567,8 @@ export class CloudMlBatchService extends BaseService {
   }
 
   private async describingCloud() {
-    const { gateway, destination } = await this.requireCloud();
-    const { model } = await this.resolveModel(gateway);
-    return { gateway, destination, model };
+    const { gateway } = await this.requireCloud();
+    return { gateway, offered: await this.offeredModels(gateway) };
   }
 
   /** The part of a backfill that must not race automatic batching: open batches, then the new ones. */
@@ -715,18 +716,19 @@ export class CloudMlBatchService extends BaseService {
     if (resolution.state !== CloudConnectionState.Ready || !(await this.routedCloudDestination())) {
       return;
     }
-    const { model } = await this.resolveModel(resolution.gateway);
+    const offered = await this.offeredModels(resolution.gateway);
 
     await this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlBatchQueue, async () => {
       const queue = (await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudDescriptionQueue)) ?? {
         items: [],
         lastBatchAt: {},
       };
-      // read again: descriptions may have been routed elsewhere while Frameleaf Cloud answered
+      // read again: descriptions may have been routed elsewhere, or to another model, while Frameleaf Cloud answered
       const destination = await this.routedCloudDestination();
       if (queue.items.length === 0 || !destination) {
         return;
       }
+      const model = await this.chooseModel(offered);
 
       const perOwner = new Map<string, typeof queue.items>();
       for (const item of queue.items) {
@@ -2174,17 +2176,19 @@ export class CloudMlBatchService extends BaseService {
     }
   }
 
-  /**
-   * The description model: the one an administrator chose for the `descriptions` group (FL-186), else
-   * the one the catalogue marks as its default. None is guessed.
-   */
-  private async resolveModel(
-    gateway: CloudMlGateway,
-  ): Promise<{ model: CloudCatalogEntry; offered: CloudCatalogEntry[] }> {
+  /** The description models Frameleaf Cloud offers. */
+  private async offeredModels(gateway: CloudMlGateway): Promise<CloudCatalogEntry[]> {
     const catalog = await this.callCloud(() => this.frameleafCloudMlRepository.getCatalog(gateway));
-    const offered = offeredCatalogModels(catalog).filter(
+    return offeredCatalogModels(catalog).filter(
       (entry) => catalogGroupKey(entry.workload, entry.mode) === 'descriptions',
     );
+  }
+
+  /**
+   * The description model: the one an administrator chose for the `descriptions` group (FL-186), else
+   * the one the catalogue marks as its default. None is guessed. Asks nothing remote, so it can run under a lock.
+   */
+  private async chooseModel(offered: CloudCatalogEntry[]): Promise<CloudCatalogEntry> {
     const chosen = await this.mlDestinationRepository.getCloudModelChoice('descriptions');
     const model = chosen ? offered.find((entry) => entry.sku === chosen) : offered.find((entry) => entry.default);
     if (!model) {
@@ -2194,7 +2198,7 @@ export class CloudMlBatchService extends BaseService {
           : 'Frameleaf Cloud recommends no description model in this region; choose one in Where each job runs',
       );
     }
-    return { model, offered };
+    return model;
   }
 
   /**

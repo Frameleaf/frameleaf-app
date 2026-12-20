@@ -939,6 +939,20 @@ describe(CloudMlBatchService.name, () => {
       expect(mocks.mediaOperation.createCloudDescriptionBatches).not.toHaveBeenCalled();
     });
 
+    it('refuses when the model changes while the cloud answers (FL-2211)', async () => {
+      addAssets(photos(ownerA, 3));
+      const estimateId = await estimateFirst();
+      mocks.database.withLock.mockImplementation((lock, callback) => {
+        if (lock === DatabaseLock.FrameleafCloudMlBackfill) {
+          mocks.mlDestination.getCloudModelChoice.mockResolvedValue('ms_NME7RZQ1');
+        }
+        return callback() as never;
+      });
+
+      await expect(sut.startBackfill({ estimateId }, now)).rejects.toThrow(/model changed/);
+      expect(mocks.mediaOperation.createCloudDescriptionBatches).not.toHaveBeenCalled();
+    });
+
     it('refuses when the wallet can no longer cover it', async () => {
       addAssets(photos(ownerA, 3));
       const estimateId = await estimateFirst();
@@ -1492,6 +1506,24 @@ describe(CloudMlBatchService.name, () => {
 
       expect(mocks.mediaOperation.createCloudDescriptionBatches).not.toHaveBeenCalled();
       expect(metadata.get(SystemMetadataKey.FrameleafCloudDescriptionQueue)).toMatchObject({ items });
+    });
+
+    it('describes new photos with the model chosen while the cloud answers (FL-2211)', async () => {
+      configure({ autoDescribe: true });
+      addAssets(photos(ownerA, 20));
+      const items = photos(ownerA, 20).map(({ id }) => ({ assetId: id, ownerId: ownerA, queuedAt: now.toISOString() }));
+      metadata.set(SystemMetadataKey.FrameleafCloudDescriptionQueue, { items, lastBatchAt: {} });
+      mocks.database.withLock.mockImplementation((lock, callback) => {
+        if (lock === DatabaseLock.FrameleafCloudMlBatchQueue) {
+          mocks.mlDestination.getCloudModelChoice.mockResolvedValue('ms_NME7RZQ1');
+        }
+        return callback() as never;
+      });
+
+      await sut.batchNewPhotos(now, 2);
+
+      const [operations] = mocks.mediaOperation.createCloudDescriptionBatches.mock.calls[0];
+      expect(operations[0].snapshot).toMatchObject({ modelSku: 'ms_NME7RZQ1' });
     });
 
     it('starts no new automatic batch once the budget is spent', async () => {
