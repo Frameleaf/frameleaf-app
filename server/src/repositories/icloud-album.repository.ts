@@ -266,7 +266,7 @@ export class ICloudAlbumRepository {
       OR EXISTS(SELECT 1 FROM shared_space_album l WHERE l."linkedAlbumId"=a.id)
       OR EXISTS(SELECT 1 FROM shared_link k WHERE k."albumId"=a.id))`;
     // FL-2210: any of the owner's Locked photos may be the cover; others are shown a safe one, and the owner none
-    // until the session is unlocked
+    // until the session is unlocked. An album that always uses its newest item never takes iCloud's.
     const lockedCover = sql`(${isLocked('x')} AND ${isOwnedByAlbumOwner(sql`a.id`, 'x')})`;
     const { rows } = await sql<
       SourceAlbum & Presentation & { albumId: string; rank: number; cover: string | null; inputs: string | null }
@@ -275,6 +275,7 @@ export class ICloudAlbumRepository {
           ORDER BY (s.source#>>'{fields,position,value}')::float8 NULLS LAST,s."sourceId") - 1)::int AS rank,
         (SELECT m."assetId" FROM ${listed}
           AND r.fields#>>'{isKeyAsset,value}' IN ('1','true')
+          AND NOT EXISTS(SELECT 1 FROM public.album_cover_follows_newest n WHERE n."albumId"=a.id)
           AND EXISTS(SELECT 1 FROM asset x WHERE x.id=m."assetId" AND x."deletedAt" IS NULL
             AND ((${isNotLocked('x')} AND (NOT ${nsfwAssetIdExists(sql`x.id`)} OR NOT ${shared})) OR ${lockedCover}))
           ORDER BY m."sourceAssetId" LIMIT 1) AS cover,

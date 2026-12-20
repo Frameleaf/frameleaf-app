@@ -13,9 +13,10 @@ const spaceSignatures = new WeakMap<DesktopModelCatalogue, WeakMap<DesktopClipSp
 const signature = (catalogue: DesktopModelCatalogue, key: string) => {
   let known = signatures.get(catalogue);
   if (!known) {
-    // once for the whole catalogue: comparing every space with every other asks for each of these many times
+    // once for the whole catalogue: comparing every space with every other asks for each of these many times.
+    // Reversed, so the first profile of a key that several providers or revisions share is the one kept.
     known = new Map(
-      catalogue.profiles.map((profile) => [
+      catalogue.profiles.toReversed().map((profile) => [
         profile.modelKey,
         canonicalJson({
           modelName: profile.modelName,
