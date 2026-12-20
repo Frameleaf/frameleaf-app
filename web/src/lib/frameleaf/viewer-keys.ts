@@ -1,8 +1,9 @@
 /**
  * Which keyboard targets keep their own keys in the viewer (MediaViewer.jsx:749-754, 781): a field,
  * a slider or a combobox takes every key, and Space on a button or link presses it rather than
- * playing the slideshow. A video is not one of them: it has no native controls here and takes focus
- * as soon as it plays, so counting it would strand the viewer's keys on every video.
+ * playing the slideshow. A video is not one of them: it has no native controls here, so counting it
+ * would strand the viewer's keys on every video. It no longer takes focus when it plays (FL-2218):
+ * iPadOS keeps the arrow keys of a focused playing video for itself.
  */
 export const VIEWER_TYPING_SELECTOR =
   'input, select, textarea, [contenteditable="true"], [contenteditable=""], [role="slider"], [role="combobox"]';
