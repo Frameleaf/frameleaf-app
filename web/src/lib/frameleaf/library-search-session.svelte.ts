@@ -76,6 +76,7 @@ export class LibrarySearchSession {
   #query: LibrarySearchQuery | null = null;
   #request?: AbortController;
   #switchBack?: { token: string; isCurrent: () => boolean };
+  #libraryPagesLoaded = 0;
 
   reset(query: LibrarySearchQuery | null = null, { keepResults = false } = {}) {
     this.#request?.abort();
@@ -87,6 +88,7 @@ export class LibrarySearchSession {
       this.items = [];
       this.count = null;
       this.countCapped = false;
+      this.#libraryPagesLoaded = 0;
     }
     this.textFallback = false;
     this.closeMatches = null;
@@ -193,19 +195,44 @@ export class LibrarySearchSession {
         const key = (item: LibraryItemDto) =>
           item.kind === LibraryAssetItemKind.Asset ? item.asset.id : `bookmark:${item.bookmark.id}`;
         if (this.refreshing) {
-          this.items = [];
+          const previousItems = this.items;
+          const hadMultiplePages = this.#libraryPagesLoaded > 1;
           this.refreshing = false;
-        }
-        const known = new Set(this.items.map((item) => key(item)));
-        const added: LibraryItemDto[] = [];
-        for (const item of response.items) {
-          if (!known.has(key(item))) {
-            known.add(key(item));
-            added.push(item);
+          const seen = new Set<string>();
+          const next: LibraryItemDto[] = [];
+          for (const item of response.items) {
+            const itemKey = key(item);
+            if (!seen.has(itemKey)) {
+              seen.add(itemKey);
+              next.push(item);
+            }
           }
-        }
-        if (added.length > 0) {
-          this.items = [...this.items, ...added];
+          // When scrolled past page 1 during a live import, keep already-loaded trailing items
+          // mounted instead of collapsing the grid back to a single page.
+          if (hadMultiplePages && response.nextCursor !== null) {
+            for (const item of previousItems) {
+              const itemKey = key(item);
+              if (!seen.has(itemKey)) {
+                seen.add(itemKey);
+                next.push(item);
+              }
+            }
+          }
+          this.items = next;
+          this.#libraryPagesLoaded = hadMultiplePages && response.nextCursor !== null ? this.#libraryPagesLoaded : 1;
+        } else {
+          const known = new Set(this.items.map((item) => key(item)));
+          const added: LibraryItemDto[] = [];
+          for (const item of response.items) {
+            if (!known.has(key(item))) {
+              known.add(key(item));
+              added.push(item);
+            }
+          }
+          if (added.length > 0) {
+            this.items = [...this.items, ...added];
+          }
+          this.#libraryPagesLoaded += 1;
         }
         this.count = response.count;
         this.countCapped = response.countCapped;

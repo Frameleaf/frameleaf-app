@@ -178,7 +178,7 @@ export const toTimelineAsset = (unknownAsset: AssetResponseDto | TimelineAsset):
     isTrashed: assetResponse.isTrashed,
     isVideo: assetResponse.type === AssetTypeEnum.Video,
     isImage: assetResponse.type === AssetTypeEnum.Image,
-    stack: assetResponse.stack || null,
+    ...(assetResponse.stack !== undefined && { stack: assetResponse.stack }),
     duration: assetResponse.duration || null,
     projectionType: assetResponse.exifInfo?.projectionType || null,
     livePhotoVideoId: assetResponse.livePhotoVideoId || null,

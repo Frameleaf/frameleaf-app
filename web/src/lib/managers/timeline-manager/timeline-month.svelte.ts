@@ -30,6 +30,7 @@ import {
 import { GroupInsertionCache } from './group-insertion-cache.svelte';
 import { leaveFlow } from './internal/flow-support.svelte';
 import { updateGeometry } from './internal/layout-support.svelte';
+import { updateObject } from './internal/utils.svelte';
 import { TimelineDay } from './timeline-day.svelte';
 import type { TimelineManager } from './timeline-manager.svelte';
 import type { AssetDescriptor, Direction, FlowItem, MoveAsset, TimelineAsset, TimelinePageKey } from './types';
@@ -44,10 +45,14 @@ export class TimelineMonth {
   #height: number = $state(0);
   #top: number = $state(0);
 
-  #initialCount: number = 0;
+  #initialCount: number = $state(0);
   #sortOrder: AssetOrder = AssetOrder.Desc;
   #dateType: TimeBucketDateType = TimeBucketDateType.Taken;
   percent: number = $state(0);
+  calendarPage: TimeBucketsResponseDto | undefined = $state.raw();
+  /** Set when a refresh updates this loaded month's snapshot; reconciled in place without clearing tiles. */
+  needsSync = false;
+  #syncController: AbortController | undefined;
 
   assetsCount: number = $derived(
     this.isLoaded
@@ -109,12 +114,13 @@ export class TimelineMonth {
     dateType: TimeBucketDateType = TimeBucketDateType.Taken,
     /** A page of a flat order (S-15) is not a calendar month and has no title. */
     title?: string,
-    readonly calendarPage?: TimeBucketsResponseDto,
+    calendarPage?: TimeBucketsResponseDto,
   ) {
     this.timelineManager = timelineManager;
     this.#initialCount = initialCount;
     this.#sortOrder = order;
     this.#dateType = dateType;
+    this.calendarPage = calendarPage;
 
     this.yearMonth = {
       year: yearMonth.year,
@@ -221,6 +227,182 @@ export class TimelineMonth {
       processedIds: idsProcessed,
       changedGeometry: combinedChangedGeometry,
     };
+  }
+
+  /** Update server page metadata for a loaded month so it can reconcile in place without unmounting tiles. */
+  updateCalendarPage(calendarPage: TimeBucketsResponseDto | undefined, initialCount: number) {
+    this.calendarPage = calendarPage;
+    this.#initialCount = initialCount;
+  }
+
+  /** Begin a background in-place sync, aborting any older in-flight sync for this month. */
+  startSync(): AbortSignal {
+    this.#syncController?.abort();
+    const controller = new AbortController();
+    this.#syncController = controller;
+    return controller.signal;
+  }
+
+  finishSync(signal: AbortSignal) {
+    if (this.#syncController?.signal === signal) {
+      this.#syncController = undefined;
+    }
+  }
+
+  cancelSync() {
+    this.#syncController?.abort();
+    this.#syncController = undefined;
+  }
+
+  /**
+   * Reconcile a fresh bucket response into this already-loaded month in place, reusing existing
+   * `TimelineDay` and `ViewerAsset` instances so unchanged tiles stay mounted without flicker.
+   */
+  reconcileAssets(bucketAssets: TimeBucketAssetResponseDto) {
+    const existingAssets = new Map<string, ViewerAsset>();
+    const existingDays = new Map<number, TimelineDay>();
+    for (const day of this.timelineDays) {
+      existingDays.set(day.day, day);
+      for (const viewerAsset of day.viewerAssets) {
+        existingAssets.set(viewerAsset.id, viewerAsset);
+      }
+    }
+
+    const { year, month } = this.yearMonth;
+    const unprocessedAssets: TimelineAsset[] = [];
+    const grouped = new Map<
+      number,
+      { day: number; dateTime: ReturnType<typeof getOrderingDate>; viewerAssets: ViewerAsset[] }
+    >();
+    let layoutChanged = false;
+
+    for (const timelineAsset of bucketTimelineAssets(bucketAssets)) {
+      if (this.timelineManager.isExcluded(timelineAsset)) {
+        continue;
+      }
+      const dateTime = getOrderingDate(timelineAsset, this.#dateType);
+      if (month !== dateTime.month || year !== dateTime.year) {
+        unprocessedAssets.push(timelineAsset);
+        continue;
+      }
+
+      const groupDay = getTimelineGroupDay(timelineAsset, this.#dateType);
+      let entry = grouped.get(groupDay);
+      if (!entry) {
+        entry = { day: groupDay, dateTime, viewerAssets: [] };
+        grouped.set(groupDay, entry);
+      }
+
+      const existing = existingAssets.get(timelineAsset.id);
+      if (existing) {
+        const previousRatio = existing.asset.ratio;
+        const previousCity = existing.asset.city;
+        updateObject(existing.asset, timelineAsset);
+        if (existing.asset.ratio !== previousRatio || existing.asset.city !== previousCity) {
+          layoutChanged = true;
+        }
+        entry.viewerAssets.push(existing);
+      } else {
+        layoutChanged = true;
+        entry.viewerAssets.push(new ViewerAsset(timelineAsset));
+      }
+    }
+
+    const sortedEntries = [...grouped.values()].sort((a, b) =>
+      this.#sortOrder === AssetOrder.Asc ? a.day - b.day : b.day - a.day,
+    );
+
+    const nextDays: TimelineDay[] = [];
+    for (const [index, entry] of sortedEntries.entries()) {
+      let day = existingDays.get(entry.day);
+      if (!day) {
+        const accuracy = groupDayAccuracy(entry.day);
+        const groupTitle = accuracy
+          ? (formatApproximateDate(year, accuracy, get(locale), { heading: true }) ?? '')
+          : formatGroupTitle(fromTimelinePlainDate(entry.dateTime));
+        day = new TimelineDay(this, index, entry.day, groupTitle, this.#dateType);
+        layoutChanged = true;
+      }
+      if (
+        day.viewerAssets.length !== entry.viewerAssets.length ||
+        day.viewerAssets.some((viewerAsset, itemIndex) => viewerAsset !== entry.viewerAssets[itemIndex])
+      ) {
+        day.viewerAssets = entry.viewerAssets;
+        layoutChanged = true;
+      }
+      nextDays.push(day);
+    }
+
+    if (
+      this.timelineDays.length !== nextDays.length ||
+      this.timelineDays.some((day, dayIndex) => day !== nextDays[dayIndex])
+    ) {
+      this.timelineDays = nextDays;
+      layoutChanged = true;
+    }
+
+    return { changed: layoutChanged, unprocessedAssets };
+  }
+
+  /**
+   * Reconcile a fresh flat-ordered or dates-to-check page response into this already-loaded month
+   * in place, keeping existing `ViewerAsset` instances mounted.
+   */
+  reconcileOrderedAssets(bucketAssets: TimeBucketAssetResponseDto) {
+    const existingAssets = new Map<string, ViewerAsset>();
+    for (const day of this.timelineDays) {
+      for (const viewerAsset of day.viewerAssets) {
+        existingAssets.set(viewerAsset.id, viewerAsset);
+      }
+    }
+
+    const nextViewerAssets: ViewerAsset[] = [];
+    let layoutChanged = false;
+    for (const timelineAsset of bucketTimelineAssets(bucketAssets)) {
+      if (this.timelineManager.isExcluded(timelineAsset)) {
+        continue;
+      }
+      const existing = existingAssets.get(timelineAsset.id);
+      if (existing) {
+        const previousRatio = existing.asset.ratio;
+        updateObject(existing.asset, timelineAsset);
+        if (existing.asset.ratio !== previousRatio) {
+          layoutChanged = true;
+        }
+        nextViewerAssets.push(existing);
+      } else {
+        layoutChanged = true;
+        nextViewerAssets.push(new ViewerAsset(timelineAsset));
+      }
+    }
+
+    if (nextViewerAssets.length === 0) {
+      if (this.timelineDays.length > 0) {
+        this.timelineDays = [];
+        layoutChanged = true;
+      }
+      return { changed: layoutChanged };
+    }
+
+    let timelineDay = this.timelineDays[0];
+    if (!timelineDay) {
+      timelineDay = new TimelineDay(this, 0, 1, this.toCheck ? this.title : '', this.#dateType);
+      this.timelineDays = [timelineDay];
+      layoutChanged = true;
+    } else if (this.timelineDays.length > 1) {
+      this.timelineDays = [timelineDay];
+      layoutChanged = true;
+    }
+
+    if (
+      timelineDay.viewerAssets.length !== nextViewerAssets.length ||
+      timelineDay.viewerAssets.some((viewerAsset, index) => viewerAsset !== nextViewerAssets[index])
+    ) {
+      timelineDay.viewerAssets = nextViewerAssets;
+      layoutChanged = true;
+    }
+
+    return { changed: layoutChanged };
   }
 
   /** `skipIds`: assets the month already holds, left out rather than added twice. */
@@ -495,6 +677,7 @@ export class TimelineMonth {
   }
 
   cancel() {
+    this.cancelSync();
     this.loader?.cancel();
   }
 
@@ -502,6 +685,8 @@ export class TimelineMonth {
     if (this.loader?.loading) {
       return;
     }
+    this.cancelSync();
+    this.needsSync = false;
     for (const asset of this.getAssets()) {
       this.timelineManager.albumAssets.delete(asset.id);
     }

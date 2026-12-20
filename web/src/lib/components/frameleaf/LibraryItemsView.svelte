@@ -359,6 +359,16 @@
   const refresh = debounce(() => generation++, 250);
   /** Uploads and processing elsewhere: one reload once they go quiet, not one per photo. */
   const refreshLive = debounce(() => generation++, LIVE_ADDITIONS_QUIET_MS, { maxWait: LIVE_ADDITIONS_MAX_WAIT_MS });
+  const matchesWorkspace = (asset?: { libraryScope?: LibraryScope }) =>
+    !asset?.libraryScope ||
+    (workspace === 'design'
+      ? asset.libraryScope === LibraryScope.Design
+      : asset.libraryScope === LibraryScope.Personal);
+  const onLiveAsset = (asset?: { libraryScope?: LibraryScope }) => {
+    if (matchesWorkspace(asset)) {
+      refreshLive();
+    }
+  };
   /** A removal or an access change clears what is shown; any other live refresh keeps it until the new page lands. */
   let clearOnReload = false;
   const restrict = () => {
@@ -370,8 +380,8 @@
     refresh();
   };
   const unsubscribers = [
-    websocketEvents.on('on_upload_success', refreshLive),
-    websocketEvents.on('on_asset_update', refreshLive),
+    websocketEvents.on('on_upload_success', onLiveAsset),
+    websocketEvents.on('on_asset_update', onLiveAsset),
     websocketEvents.on('on_asset_restore', refresh),
     websocketEvents.on('on_asset_delete', restrict),
     websocketEvents.on('on_asset_hidden', restrict),

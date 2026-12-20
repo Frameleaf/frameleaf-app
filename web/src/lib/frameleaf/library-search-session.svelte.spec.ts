@@ -259,6 +259,30 @@ it('keeps what is shown through a live refresh until the new first page replaces
   ]);
 });
 
+it('preserves already-loaded trailing pages during a live refresh when more pages remain', async () => {
+  const session = createSession();
+  const query = { kind: 'library', terms: { filter: { libraryScope: LibraryViewScope.Design } } } as const;
+  vi.mocked(searchLibraryItems)
+    .mockResolvedValueOnce(mixedResult('page-1', 'cursor-2'))
+    .mockResolvedValueOnce(mixedResult('page-2', 'cursor-3'))
+    .mockResolvedValueOnce(mixedResult('fresh-1', 'cursor-2'));
+  session.reset(query);
+  await session.loadNextPage(options);
+  await session.loadNextPage(options);
+  expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
+    'page-1',
+    'page-2',
+  ]);
+
+  session.reset(query, { keepResults: true });
+  await session.loadNextPage(options);
+  expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
+    'fresh-1',
+    'page-1',
+    'page-2',
+  ]);
+});
+
 it('discards a completed mixed response after an access reset', async () => {
   const session = createSession();
   const pending = deferred<LibraryItemSearchResponseDto>();

@@ -602,6 +602,74 @@ it('selects a complete dense calendar day across bounded pages', async () => {
   }
 });
 
+it('keeps existing tile DOM nodes mounted while live imports add photos to the visible month', async () => {
+  vi.resetAllMocks();
+  const [first, second] = inMonth('2024-03', 2);
+  const initialPage = [
+    {
+      timeBucket: '2024-03-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: first.id,
+      lastAssetId: first.id,
+      days: [{ day: 10, count: 1 }],
+    },
+  ];
+  const updatedPage = [
+    {
+      timeBucket: '2024-03-01',
+      count: 2,
+      page: 0,
+      after: null,
+      firstAssetId: second.id,
+      lastAssetId: first.id,
+      days: [{ day: 10, count: 2 }],
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(initialPage).mockResolvedValueOnce(updatedPage);
+  sdkMock.getTimeBucket.mockResolvedValueOnce(toResponseDto(first));
+
+  const manager = new TimelineManager();
+  const session = new LibrarySessionStore({ userId: 'user-1', pageSize: 10 });
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 800;
+    await manager.updateOptions({});
+    const { container } = render(LibraryTimeline, {
+      timelineManager: manager,
+      session,
+      grouping: 'days',
+      onGroupingChange: vi.fn(),
+    });
+    await waitFor(() => expect(container.querySelector(`[data-asset-id="${first.id}"]`)).not.toBeNull());
+    const originalTile = container.querySelector(`[data-asset-id="${first.id}"]`)!;
+
+    let resolveSync!: (value: ReturnType<typeof toResponseDto>) => void;
+    sdkMock.getTimeBucket.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSync = resolve;
+      }),
+    );
+
+    await manager.refresh();
+    await tick();
+
+    // While the refreshed bucket is still in flight, the existing tile stays mounted (no skeleton flash).
+    expect(originalTile.isConnected).toBe(true);
+    expect(container.querySelector(`[data-asset-id="${first.id}"]`)).toBe(originalTile);
+
+    resolveSync(toResponseDto(second, first));
+    await waitFor(() => expect(container.querySelector(`[data-asset-id="${second.id}"]`)).not.toBeNull());
+
+    // After the new photo lands, the original tile is still the exact same DOM node.
+    expect(originalTile.isConnected).toBe(true);
+    expect(container.querySelector(`[data-asset-id="${first.id}"]`)).toBe(originalTile);
+  } finally {
+    manager.destroy();
+  }
+});
+
 describe('dates that cannot be right (FL-1410)', () => {
   const august = inMonth('2026-08', 2);
   const wrong = [...inMonth('2031-06', 1), ...inMonth('1970-01', 1)];

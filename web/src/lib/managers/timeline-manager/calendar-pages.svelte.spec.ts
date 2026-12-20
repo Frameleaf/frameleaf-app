@@ -542,3 +542,206 @@ it('updates loaded on-screen calendar tiles in place on non-structural live upda
     manager.destroy();
   }
 });
+
+it('reconciles a loaded visible calendar page in place during live imports without blanking or refetching unchanged pages', async () => {
+  const added = timelineAssetFactory.build({
+    localDateTime: { ...date, hour: 13 },
+    fileCreatedAt: { ...date, hour: 13 },
+  });
+  const initialPages = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: assets[0].id,
+      lastAssetId: assets[0].id,
+    },
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 1,
+      after: assets[0].id,
+      firstAssetId: assets[1].id,
+      lastAssetId: assets[1].id,
+    },
+  ];
+  const updatedPages = [
+    {
+      ...initialPages[0],
+      count: 2,
+      firstAssetId: added.id,
+      lastAssetId: assets[0].id,
+    },
+    initialPages[1],
+  ];
+
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(initialPages).mockResolvedValueOnce(updatedPages);
+  sdkMock.getTimeBucket.mockResolvedValueOnce(toResponseDto(assets[0])).mockResolvedValueOnce(toResponseDto(assets[1]));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months.every((month) => month.isLoaded)).toBe(true));
+
+    const page0 = manager.months[0];
+    const page1 = manager.months[1];
+    const existingDay = page0.timelineDays[0];
+    const existingViewerAsset = existingDay.viewerAssets[0];
+    expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(2);
+
+    let resolveSync!: (value: ReturnType<typeof toResponseDto>) => void;
+    sdkMock.getTimeBucket.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSync = resolve;
+      }),
+    );
+
+    await manager.refresh();
+
+    // Unchanged page 1 is reused untouched; changed visible page 0 stays loaded while syncing in background.
+    expect(manager.months[0]).toBe(page0);
+    expect(manager.months[1]).toBe(page1);
+    expect(page0.isLoaded).toBe(true);
+    expect(page1.isLoaded).toBe(true);
+    expect(page0.getAssets().map(({ id }) => id)).toEqual([assets[0].id]);
+    // Only page 0 is refetched; unchanged page 1 makes no network request.
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(3));
+
+    resolveSync(toResponseDto(added, assets[0]));
+    await vi.waitFor(() => expect(page0.getAssets().map(({ id }) => id)).toEqual([added.id, assets[0].id]));
+
+    // Existing day and viewer asset instances are preserved so unchanged tiles never unmount.
+    expect(page0.isLoaded).toBe(true);
+    expect(page0.timelineDays[0]).toBe(existingDay);
+    expect(existingDay.viewerAssets[1]).toBe(existingViewerAsset);
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('keeps authorized on-screen tiles visible during processing updates and ignores omitted stacks', async () => {
+  const stacked = timelineAssetFactory.build({
+    localDateTime: date,
+    fileCreatedAt: date,
+    stack: { id: 'stack-1', primaryAssetId: 'primary-1', assetCount: 3 },
+  });
+  const stackedPage = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: stacked.id,
+      lastAssetId: stacked.id,
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValue(stackedPage);
+  sdkMock.getTimeBucket.mockResolvedValue({
+    ...toResponseDto(stacked),
+    stack: [['stack-1', '3']],
+  });
+
+  const manager = new TimelineManager();
+  try {
+    await manager.updateOptions({});
+    await manager.loadTimelineMonth(manager.months[0].yearMonth, { cancelable: false });
+    const refresh = vi.spyOn(manager, 'refresh').mockResolvedValue();
+
+    // Partial websocket update omitting stack (as getByIdsWithAllRelationsButStacks emits) does not refresh or drop stack.
+    const { stack: _, ...withoutStack } = stacked;
+    manager.upsertAssetsFromLiveEvent([{ ...withoutStack, city: 'Edmonton' }]);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(manager.months[0].getFirstAsset()?.stack).toEqual({
+      id: 'stack-1',
+      primaryAssetId: stacked.id,
+      assetCount: 3,
+    });
+
+    // A structural processing update (e.g. EXIF timestamp refinement) keeps the tile on screen and coalesces refreshes.
+    vi.useFakeTimers();
+    try {
+      manager.upsertAssetsFromLiveEvent([
+        { ...withoutStack, fileCreatedAt: { ...date, second: 45 }, localDateTime: { ...date, second: 45 } },
+      ]);
+      expect(manager.months[0].getFirstAsset()?.id).toBe(stacked.id);
+      expect(refresh).toHaveBeenCalledOnce();
+
+      manager.upsertAssetsFromLiveEvent([{ ...withoutStack, originalFileName: 'processed.jpg' }]);
+      expect(manager.months[0].getFirstAsset()?.id).toBe(stacked.id);
+      expect(refresh).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('does not discard a pinned calendar-page fetch when concurrent uploads arrive', async () => {
+  sdkMock.getTimeBuckets.mockResolvedValue(pages);
+  let resolveBucket!: (value: ReturnType<typeof toResponseDto>) => void;
+  sdkMock.getTimeBucket.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveBucket = resolve;
+    }),
+  );
+
+  const manager = new TimelineManager();
+  try {
+    await manager.updateOptions({});
+    const loading = manager.loadTimelineMonth(manager.months[0].yearMonth, { cancelable: false });
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledOnce());
+
+    for (let index = 0; index < 5; index++) {
+      manager.invalidateLiveProjection();
+    }
+    resolveBucket(toResponseDto(assets[0]));
+    await loading;
+
+    expect(sdkMock.getTimeBucket).toHaveBeenCalledOnce();
+    expect(manager.months[0].isLoaded).toBe(true);
+    expect(manager.months[0].getFirstAsset()?.id).toBe(assets[0].id);
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('reconciles a loaded visible flat-ordered page in place on refresh without blanking', async () => {
+  const added = timelineAssetFactory.build({ localDateTime: date, fileCreatedAt: date });
+  sdkMock.getTimeBuckets
+    .mockResolvedValueOnce([{ timeBucket: '2024-01-01', count: 1 }])
+    .mockResolvedValueOnce([{ timeBucket: '2024-01-01', count: 2 }]);
+  sdkMock.getTimelineOrdered.mockResolvedValueOnce(toResponseDto(assets[0]));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({ orderedBy: TimelineOrderedSort.Filename });
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+
+    const page0 = manager.months[0];
+    const existingViewerAsset = page0.timelineDays[0].viewerAssets[0];
+
+    let resolveSync!: (value: ReturnType<typeof toResponseDto>) => void;
+    sdkMock.getTimelineOrdered.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSync = resolve;
+      }),
+    );
+
+    await manager.refresh();
+    expect(manager.months[0]).toBe(page0);
+    expect(page0.isLoaded).toBe(true);
+    await vi.waitFor(() => expect(sdkMock.getTimelineOrdered).toHaveBeenCalledTimes(2));
+
+    resolveSync(toResponseDto(added, assets[0]));
+    await vi.waitFor(() => expect(page0.getAssets().map(({ id }) => id)).toEqual([added.id, assets[0].id]));
+    expect(page0.timelineDays[0].viewerAssets[1]).toBe(existingViewerAsset);
+  } finally {
+    manager.destroy();
+  }
+});

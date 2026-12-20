@@ -28,12 +28,12 @@ vi.mock('$app/navigation', async (original) => ({
   ...(await original<typeof import('$app/navigation')>()),
   goto: vi.fn(() => Promise.resolve()),
 }));
-const socket = vi.hoisted(() => ({ listeners: new Map<string, () => void>() }));
+const socket = vi.hoisted(() => ({ listeners: new Map<string, (payload?: unknown) => void>() }));
 /** Uploads and processing elsewhere reload once they go quiet; the tests skip the wait. */
-const liveEvent = (name: string) => {
+const liveEvent = (name: string, payload?: unknown) => {
   vi.useFakeTimers();
   try {
-    socket.listeners.get(name)?.();
+    socket.listeners.get(name)?.(payload);
     vi.advanceTimersByTime(5000);
   } finally {
     vi.useRealTimers();
@@ -41,7 +41,7 @@ const liveEvent = (name: string) => {
 };
 vi.mock('$lib/stores/websocket', () => ({
   websocketEvents: {
-    on: (name: string, callback: () => void) => {
+    on: (name: string, callback: (payload?: unknown) => void) => {
       socket.listeners.set(name, callback);
       return () => socket.listeners.delete(name);
     },
@@ -170,6 +170,17 @@ it('refreshes the same mixed result set when an upload becomes ready', async () 
   renderWithTooltips(LibraryItemsView, { title: 'Pro', query, onQueryChange: vi.fn() });
   await screen.findByRole('button', { name: 'Open saved link Packaging reference' });
   liveEvent('on_upload_success');
+  await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
+});
+
+it('ignores personal library live events while viewing Boards and refreshes for Design events', async () => {
+  renderWithTooltips(LibraryItemsView, { title: 'Boards', query, onQueryChange: vi.fn(), workspace: 'design' });
+  await screen.findByRole('button', { name: 'Open saved link Packaging reference' });
+  liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Personal }));
+  liveEvent('on_asset_update', assetFactory.build({ libraryScope: LibraryScope.Personal }));
+  expect(sdkMock.searchLibraryItems).toHaveBeenCalledOnce();
+
+  liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Design }));
   await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
 });
 
