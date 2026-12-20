@@ -187,6 +187,26 @@ it('ignores personal library live events while viewing Boards and refreshes for 
   await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(3));
 });
 
+it('refreshes Boards when a displayed asset moves to Personal scope while ignoring unrelated Personal updates', async () => {
+  const sharedAsset = assetFactory.build({ ownerId: user.id, libraryScope: LibraryScope.Both });
+  sdkMock.searchLibraryItems.mockResolvedValue({
+    count: 1,
+    countCapped: false,
+    items: [{ kind: LibraryAssetItemKind.Asset, asset: sharedAsset }],
+    nextCursor: null,
+  });
+  renderWithTooltips(LibraryItemsView, { title: 'Boards', query, onQueryChange: vi.fn(), workspace: 'design' });
+  await screen.findByRole('checkbox', { name: `Select ${sharedAsset.originalFileName}` });
+
+  // Unrelated Personal asset updates are still ignored.
+  liveEvent('on_asset_update', assetFactory.build({ libraryScope: LibraryScope.Personal }));
+  expect(sdkMock.searchLibraryItems).toHaveBeenCalledOnce();
+
+  // A displayed asset leaving Design/Both for Personal triggers a refresh so it is removed.
+  liveEvent('on_asset_update', { ...sharedAsset, libraryScope: LibraryScope.Personal });
+  await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
+});
+
 const empty: LibraryItemSearchResponseDto = { count: 0, countCapped: false, items: [], nextCursor: null };
 const lastRequest = () => sdkMock.searchLibraryItems.mock.lastCall?.[0].libraryItemSearchDto;
 

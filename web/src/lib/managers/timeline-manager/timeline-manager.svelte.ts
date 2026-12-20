@@ -735,7 +735,7 @@ export class TimelineManager extends VirtualScrollManager {
   #viewAccessRevision = sessionAccess.revision;
   #refreshPromise: Promise<void> | undefined;
   #refreshAgain = false;
-  #inFlightSyncs = new Map<TimelineMonth, Promise<void>>();
+  #inFlightSyncs = new Map<TimelineMonth, Promise<'completed' | 'aborted' | 'failed'>>();
   get projectionGeneration() {
     return this.#projectionGeneration;
   }
@@ -1242,30 +1242,40 @@ export class TimelineManager extends VirtualScrollManager {
    * flipping `isLoaded` to false or unmounting existing tiles.
    */
   async #syncTimelineMonth(timelineMonth: TimelineMonth, cancelable = true): Promise<void> {
+    const startOptions = this.#requestedOptions;
+    const startRevision = sessionAccess.revision;
+    const isStillCurrent = () =>
+      this.#requestedOptions === startOptions &&
+      sessionAccess.revision === startRevision &&
+      this.months.includes(timelineMonth);
+
     timelineMonth.addSyncWaiter(cancelable);
     try {
-      while (timelineMonth.needsSync && this.months.includes(timelineMonth)) {
+      for (let followAttempt = 0; timelineMonth.needsSync && isStillCurrent(); followAttempt++) {
         const existing = this.#inFlightSyncs.get(timelineMonth);
         if (existing) {
-          await existing;
-          // A noncancelable waiter that joined a sync later aborted by viewport scroll retries cleanly.
-          if (cancelable) {
+          const outcome = await existing;
+          // A noncancelable waiter that joined an aborted sync follows any replacement or retries cleanly.
+          if (cancelable || outcome !== 'aborted' || followAttempt + 1 >= SUPERSEDED_LOAD_ATTEMPTS) {
             return;
           }
           continue;
         }
-        const run = (async () => {
+        const run = (async (): Promise<'completed' | 'aborted' | 'failed'> => {
           for (let attempt = 1; ; attempt++) {
-            if (!timelineMonth.needsSync || !this.months.includes(timelineMonth)) {
-              return;
+            if (!timelineMonth.needsSync || !isStillCurrent()) {
+              return 'completed';
             }
             const signal = timelineMonth.startSync();
             try {
               const result = this.#options.orderedBy
                 ? await loadOrderedPage(timelineMonth, this.months, this.#options, signal, { reconcile: true })
                 : await loadFromTimeBuckets(this, timelineMonth, this.#bucketOptions, signal, { reconcile: true });
-              if (signal.aborted || !this.months.includes(timelineMonth)) {
-                return;
+              if (signal.aborted) {
+                return 'aborted';
+              }
+              if (!isStillCurrent()) {
+                return 'completed';
               }
               timelineMonth.needsSync = false;
               if (result.changed) {
@@ -1282,22 +1292,22 @@ export class TimelineManager extends VirtualScrollManager {
                 this.#loadedPages.add(timelineMonth);
                 this.#releaseDistantPages(timelineMonth);
               }
-              return;
+              return 'completed';
             } catch (error: unknown) {
               const isAbort = error instanceof DOMException && error.name === 'AbortError';
               if (!isAbort) {
                 if (this.months.includes(timelineMonth)) {
                   handleError(error, get(t)('errors.failed_to_load_assets'));
                 }
-                return;
+                return 'failed';
+              }
+              if (signal.aborted) {
+                return 'aborted';
               }
               const wanted =
-                !signal.aborted &&
-                timelineMonth.needsSync &&
-                this.months.includes(timelineMonth) &&
-                (!cancelable || timelineMonth.isInOrNearViewport);
+                timelineMonth.needsSync && isStillCurrent() && (!cancelable || timelineMonth.isInOrNearViewport);
               if (!wanted || attempt >= SUPERSEDED_LOAD_ATTEMPTS) {
-                return;
+                return 'failed';
               }
             } finally {
               timelineMonth.finishSync(signal);
@@ -1305,14 +1315,19 @@ export class TimelineManager extends VirtualScrollManager {
           }
         })();
         this.#inFlightSyncs.set(timelineMonth, run);
+        let outcome: 'completed' | 'aborted' | 'failed';
         try {
-          await run;
+          outcome = await run;
         } finally {
           if (this.#inFlightSyncs.get(timelineMonth) === run) {
             this.#inFlightSyncs.delete(timelineMonth);
           }
         }
-        return;
+        // When a refresh force-cancels this sync to replace it on the same still-registered month,
+        // a noncancelable starter follows the replacement before returning.
+        if (cancelable || outcome !== 'aborted' || followAttempt + 1 >= SUPERSEDED_LOAD_ATTEMPTS) {
+          return;
+        }
       }
     } finally {
       timelineMonth.removeSyncWaiter(cancelable);
@@ -1735,14 +1750,25 @@ export class TimelineManager extends VirtualScrollManager {
     }
     if (this.calendarPaged) {
       let changedPage = this.#narrowedByServer || this.#options.visibility === AssetVisibility.Locked;
+      const dirtyAssetIds = new Set<string>();
       const result = this.#runAssetCallbackInPlace(ids, (asset) => {
         // Favorite/rating edits cannot reorder calendar pages; other structural edits refresh boundaries.
         const before = snapshotCalendarStructure(asset);
         const outcome = callback(asset);
-        changedPage ||=
+        const structural =
           !!outcome?.remove || !this.canInsertAssetFromLiveEvent(asset) || hasCalendarStructureChanged(before, asset);
+        if (structural || this.#narrowedByServer || this.#options.visibility === AssetVisibility.Locked) {
+          dirtyAssetIds.add(asset.id);
+        }
+        changedPage ||= structural;
         return outcome;
       });
+      for (const id of dirtyAssetIds) {
+        const month = result.updatedMonths.get(id);
+        if (month?.loader?.executed) {
+          month.needsSync = true;
+        }
+      }
       this.invalidateLiveProjection();
       if (changedPage || result.notUpdated.size > 0) {
         this.#summaryGeneration++;

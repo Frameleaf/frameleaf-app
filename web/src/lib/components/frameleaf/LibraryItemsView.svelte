@@ -389,8 +389,11 @@
       refreshLiveAdditions();
     }
   };
-  const onLiveAssetUpdate = (asset?: { libraryScope?: LibraryScope }) => {
-    if (matchesWorkspace(asset)) {
+  const onLiveAssetUpdate = (asset?: { id?: string; libraryScope?: LibraryScope }) => {
+    const displayed = Boolean(
+      asset?.id && results.items.some((item) => item.kind === LibraryAssetItemKind.Asset && item.asset.id === asset.id),
+    );
+    if (matchesWorkspace(asset) || displayed) {
       refreshLiveAdditions.cancel();
       refreshLiveUpdates();
     }

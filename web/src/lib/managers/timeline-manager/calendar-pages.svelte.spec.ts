@@ -1060,3 +1060,135 @@ it('preserves album membership moved across pages regardless of reconciliation c
     manager.destroy();
   }
 });
+
+it('reconciles a calendar-paged month after a local structural edit that preserves summary boundaries', async () => {
+  const localAssets = Array.from({ length: 4 }, (_, index) => {
+    const timestamp = fromISODateTimeUTCToObject(`2024-01-10T12:0${index}:00.000Z`);
+    return timelineAssetFactory.build({
+      id: `local-reorder-${index}`,
+      localDateTime: timestamp,
+      fileCreatedAt: timestamp,
+    });
+  });
+  const summary = [
+    {
+      timeBucket: '2024-01-01',
+      count: 4,
+      page: 0,
+      after: null,
+      firstAssetId: localAssets[0].id,
+      lastAssetId: localAssets[3].id,
+      days: [{ day: 10, count: 4 }],
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(summary).mockResolvedValueOnce(summary);
+  sdkMock.getTimeBucket
+    .mockResolvedValueOnce(toResponseDto(...localAssets))
+    .mockResolvedValueOnce(toResponseDto(localAssets[0], localAssets[2], localAssets[1], localAssets[3]));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 800;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+
+    // Local structural edit (fileCreatedAt change) on an interior asset whose same-day reorder keeps summary equal.
+    const movedTimestamp = fromISODateTimeUTCToObject('2024-01-10T12:00:30.000Z');
+    manager.update([localAssets[2].id], (asset) => {
+      asset.fileCreatedAt = movedTimestamp;
+      asset.localDateTime = movedTimestamp;
+    });
+    await vi.waitFor(() =>
+      expect(manager.months[0].getAssets().map(({ id }) => id)).toEqual([
+        localAssets[0].id,
+        localAssets[2].id,
+        localAssets[1].id,
+        localAssets[3].id,
+      ]),
+    );
+    expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(2);
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('follows a replacement sync when a noncancelable starter is force-cancelled by refresh on the same month', async () => {
+  const starterAssets = Array.from({ length: 3 }, (_, index) => {
+    const timestamp = fromISODateTimeUTCToObject(`2024-01-10T12:0${index}:00.000Z`);
+    return timelineAssetFactory.build({
+      id: `starter-${index}`,
+      localDateTime: timestamp,
+      fileCreatedAt: timestamp,
+    });
+  });
+  const page = [
+    {
+      timeBucket: '2024-01-01',
+      count: 3,
+      page: 0,
+      after: null,
+      firstAssetId: starterAssets[0].id,
+      lastAssetId: starterAssets[2].id,
+      days: [{ day: 10, count: 3 }],
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(page).mockResolvedValueOnce(page);
+  sdkMock.getTimeBucket.mockResolvedValueOnce(toResponseDto(...starterAssets));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 800;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+
+    let resolveInitialSync!: (value: ReturnType<typeof toResponseDto>) => void;
+    let resolveReplacementSync!: (value: ReturnType<typeof toResponseDto>) => void;
+    let initialSignal: AbortSignal | null | undefined;
+    sdkMock.getTimeBucket
+      .mockImplementationOnce((_, options) => {
+        initialSignal = options?.signal;
+        return new Promise((resolve) => {
+          resolveInitialSync = resolve;
+        });
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveReplacementSync = resolve;
+          }),
+      );
+
+    // Mark the loaded month dirty and start a noncancelable load (as assetsIterator does) before refresh runs.
+    manager.months[0].needsSync = true;
+    let starterDone = false;
+    const starter = manager.loadTimelineMonth(manager.months[0].yearMonth, { cancelable: false }).then(() => {
+      starterDone = true;
+    });
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(2));
+
+    // A refresh reuses the same month, force-cancels the starter's sync, and starts a replacement sync.
+    await manager.refresh();
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(3));
+    expect(initialSignal?.aborted).toBe(true);
+
+    // Resolving the aborted first fetch must NOT let the noncancelable starter return while the replacement is pending.
+    resolveInitialSync(toResponseDto(...starterAssets));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(starterDone).toBe(false);
+
+    // Once the replacement sync completes with the updated order, the starter resolves with the fresh assets.
+    resolveReplacementSync(toResponseDto(starterAssets[0], starterAssets[2], starterAssets[1]));
+    await starter;
+    expect(starterDone).toBe(true);
+    expect(manager.months[0].getAssets().map(({ id }) => id)).toEqual([
+      starterAssets[0].id,
+      starterAssets[2].id,
+      starterAssets[1].id,
+    ]);
+  } finally {
+    manager.destroy();
+  }
+});
