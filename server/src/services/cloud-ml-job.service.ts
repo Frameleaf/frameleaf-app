@@ -1517,7 +1517,8 @@ export class CloudMlJobService {
    * repeated confirmation answers with the job the first one created. An estimate past its expiry is
    * refused with 409 `estimate-expired`: the owner estimates again, and an old estimate is never sent.
    */
-  create(auth: AuthDto, dto: CloudMlJobCreateDto, now = new Date()): Promise<CloudMlJobResponseDto> {
+  async create(auth: AuthDto, dto: CloudMlJobCreateDto, now = new Date()): Promise<CloudMlJobResponseDto> {
+    const admitted = await this.admitEstimate(auth, dto, now);
     return this.databaseRepository.withLock(DatabaseLock.FrameleafCloudMlJobEstimates, async () => {
       const store = (await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudMlJobEstimates)) ?? {
         records: [],
@@ -1576,10 +1577,10 @@ export class CloudMlJobService {
       }
 
       if (record.create) {
-        return this.confirmCreate(auth, store, record, dto, now);
+        return this.confirmCreate(auth, store, record, dto, now, admitted);
       }
       if (record.generative) {
-        return this.confirmGenerative(auth, store, record, dto, now);
+        return this.confirmGenerative(auth, store, record, dto, now, admitted);
       }
 
       if (record.studio) {
@@ -1589,7 +1590,7 @@ export class CloudMlJobService {
           now,
           record.approved.approvedMaximumUsd !== undefined,
         );
-        const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload, record.model);
+        const destination = await admitted();
         const restorationId = record.restorationId!;
         const operation = await this.mediaOperationRepository.create(
           this.jobOf(auth, record, destination, { label: 'Captions', restorationId }, dto, now),
@@ -1614,7 +1615,7 @@ export class CloudMlJobService {
       if (Buffer.from(source.checksum).toString('hex') !== record.sourceChecksumHex) {
         throw new ConflictException('The original changed since the estimate; estimate again');
       }
-      const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload);
+      const destination = await admitted();
 
       // the version, the job and the version's link to the job land together, or not at all
       const { operation, value: restoration } = await this.mediaOperationRepository.createWithin(
@@ -1647,6 +1648,44 @@ export class CloudMlJobService {
   }
 
   /**
+   * FL-2211: admission asks Frameleaf Cloud, so it runs before the estimates lock: every other estimate and
+   * confirmation waits for that lock. The refusal, if any, is thrown where the confirmation uses the answer, after
+   * everything it checks first under the lock; this server's own settings are read again there.
+   */
+  private async admitEstimate(
+    auth: AuthDto,
+    dto: CloudMlJobCreateDto,
+    now: Date,
+  ): Promise<() => Promise<MlDestinationRow>> {
+    const store = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudMlJobEstimates);
+    const record = store?.records.find((entry) => entry.id === dto.estimateId && entry.createdBy === auth.user.id);
+    if (
+      !record ||
+      record.operationId ||
+      Date.parse(record.expiresAt) <= now.getTime() ||
+      dto.consentVersion !== record.consent.version
+    ) {
+      // answered or refused under the lock without asking the cloud
+      return () => Promise.reject(new ConflictException('This estimate changed; estimate again'));
+    }
+    const refusal = await this.requireCloudDestination(
+      record.destinationId,
+      record.appWorkload,
+      record.studio ? record.model : undefined,
+      !!(record.generative || record.create),
+    ).then(
+      () => null,
+      (error: unknown) => ({ error }),
+    );
+    return () => {
+      if (refusal) {
+        throw refusal.error;
+      }
+      return this.allowedCloudDestination(record.destinationId, record.appWorkload);
+    };
+  }
+
+  /**
    * FL-906: confirm a generative edit's estimate: its version and edit are recorded (made by Frameleaf Cloud, so no
    * local render is queued for it) and its job created. A version whose job could not be created is removed again.
    */
@@ -1656,6 +1695,7 @@ export class CloudMlJobService {
     record: CloudMlJobEstimateRecord,
     dto: CloudMlJobCreateDto,
     now: Date,
+    admitted: () => Promise<MlDestinationRow>,
   ): Promise<CloudMlJobResponseDto> {
     const develop = this.develop();
     const generative = record.generative!;
@@ -1673,7 +1713,7 @@ export class CloudMlJobService {
     const { request } = generative;
     // checked again now: the photo may have been Locked, or the reference stopped being shared, since the estimate
     await this.requireGenerativeSources(record.assetId, request.referenceAssetId, auth);
-    const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload, undefined, true);
+    const destination = await admitted();
     const revision = await develop.create({
       assetId: record.assetId,
       ownerId: record.ownerId,
@@ -1743,6 +1783,7 @@ export class CloudMlJobService {
     record: CloudMlJobEstimateRecord,
     dto: CloudMlJobCreateDto,
     now: Date,
+    admitted: () => Promise<MlDestinationRow>,
   ): Promise<CloudMlJobResponseDto> {
     const create = record.create!;
     const asked = dto.create;
@@ -1771,7 +1812,7 @@ export class CloudMlJobService {
     if (Buffer.from(source.checksum).toString('hex') !== record.sourceChecksumHex) {
       throw new ConflictException('The original changed since the estimate; estimate again');
     }
-    const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload, undefined, true);
+    const destination = await admitted();
     const creationId = uuidv7();
     const label =
       create.items.length === 1
@@ -5071,6 +5112,21 @@ export class CloudMlJobService {
     /** FL-906: a generative edit, admitted under the creative restoration workload. */
     generative = false,
   ): Promise<MlDestinationRow> {
+    const destination = await this.allowedCloudDestination(destinationId, workload);
+    try {
+      await this.admit(
+        { destinationId, appWorkload: workload, studio: !!captionsModel, model: captionsModel, generative },
+        null,
+        null,
+      );
+    } catch (error) {
+      throw this.clientError(error);
+    }
+    return destination;
+  }
+
+  /** The Frameleaf Cloud destination, when this server's own settings allow the work there; asks nothing remote. */
+  private async allowedCloudDestination(destinationId: string, workload: MlWorkload): Promise<MlDestinationRow> {
     const destination = await this.mlDestinationRepository.getById(destinationId);
     if (destination?.kind !== MlDestinationKind.FrameleafCloud) {
       throw new BadRequestException('Choose the Frameleaf Cloud destination for this work');
@@ -5083,15 +5139,6 @@ export class CloudMlJobService {
       throw new BadRequestException(
         'Where each job runs keeps this work on this server; nothing is sent to Frameleaf Cloud',
       );
-    }
-    try {
-      await this.admit(
-        { destinationId, appWorkload: workload, studio: !!captionsModel, model: captionsModel, generative },
-        null,
-        null,
-      );
-    } catch (error) {
-      throw this.clientError(error);
     }
     return destination;
   }
