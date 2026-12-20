@@ -212,7 +212,7 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
     vi.setSystemTime(new Date('2026-12-19T00:00:00Z'));
     let selectCalls = 0;
     let invalidateDuringUpdate = true;
-    let sut!: MediaOperationRepository;
+    let triggerInvalidation: (() => void) | undefined;
     const { db } = scriptedKysely(({ sql }) => {
       if (sql.includes('select "kind"')) {
         selectCalls++;
@@ -222,13 +222,14 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
         if (invalidateDuringUpdate) {
           invalidateDuringUpdate = false;
           // Simulate new work committing and invalidating the cache while this empty UPDATE was in flight.
-          sut.invalidateIdleCache();
+          triggerInvalidation?.();
         }
         return { rows: [] };
       }
       return { rows: [] };
     });
-    sut = new MediaOperationRepository(db);
+    const sut = new MediaOperationRepository(db);
+    triggerInvalidation = () => sut.invalidateIdleCache();
     sut.enableIdleCoalescing();
 
     try {
