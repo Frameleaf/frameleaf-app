@@ -288,6 +288,16 @@ describe('VideoNativeViewer component', () => {
     expect(viewer.queryByRole('button', { name: 'frameleaf_viewer_play_encoded' })).not.toBeInTheDocument();
   });
 
+  // FL-2218: iPadOS keeps the arrow keys of a focused playing video for itself (it skips through the
+  // video), so the viewer could not move to the next item once a video had played.
+  it('does not take keyboard focus when it starts playing', async () => {
+    const viewer = renderViewer(videoProps());
+    const video = viewer.container.querySelector('video')!;
+    video.tabIndex = -1; // so a focus() call would land
+    await fireEvent.playing(video);
+    expect(video).not.toHaveFocus();
+  });
+
   it('keeps the encoded playback URL when realtime transcoding is disabled', () => {
     const props = videoProps();
     const viewer = renderViewer(props);

@@ -30,6 +30,7 @@
   import { VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
   import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
   import { assetViewerFadeDuration } from '$lib/constants';
+  import { fullscreenSupported } from '$lib/frameleaf/fullscreen';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
   import {
@@ -282,7 +283,6 @@
   };
   const aspectRatio = $derived(asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined);
   let showVideo = $state(false);
-  let hasFocused = $state(false);
   const Actions = $derived(getAssetActions($t, asset));
   const canEditVideo = $derived(isEnabled(Actions.Edit));
   const editVideoLabel = $derived($t('editor_video_edit'));
@@ -624,7 +624,6 @@
     playbackFailed = false;
     isLoading = true;
     if (el && url) {
-      hasFocused = false;
       rebuildCount = 0;
       if (isHlsElement(el)) {
         el.config = hlsConfig;
@@ -1069,14 +1068,6 @@
             }}
             onended={onVideoEnded}
             onseeking={onSeeking}
-            onplaying={(e: Event) => {
-              if (hasFocused) {
-                return;
-              }
-
-              (e.currentTarget as HTMLElement).focus();
-              hasFocused = true;
-            }}
             onclose={onClose}
             poster={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey })}
           >
@@ -1106,14 +1097,6 @@
             }}
             onended={onVideoEnded}
             onseeking={onSeeking}
-            onplaying={(e) => {
-              if (hasFocused) {
-                return;
-              }
-
-              e.currentTarget.focus();
-              hasFocused = true;
-            }}
             onclose={onClose}
             poster={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey })}
           >
@@ -1260,10 +1243,14 @@
                   <Icon icon={mdiTune} />
                 </button>
               {/if}
-              <media-fullscreen-button class="shrink-0 rounded-full p-2 outline-none">
-                <Icon slot="enter" icon={mdiFullscreen} />
-                <Icon slot="exit" icon={mdiFullscreenExit} />
-              </media-fullscreen-button>
+              <!-- FL-2218: with no page full screen this button hands the video to the system's player,
+                   which a Locked video must never reach -->
+              {#if fullscreenSupported() || asset.visibility !== AssetVisibility.Locked}
+                <media-fullscreen-button class="shrink-0 rounded-full p-2 outline-none">
+                  <Icon slot="enter" icon={mdiFullscreen} />
+                  <Icon slot="exit" icon={mdiFullscreenExit} />
+                </media-fullscreen-button>
+              {/if}
               <media-settings-menu-button class="shrink-0 rounded-full p-2 outline-none"></media-settings-menu-button>
             {/if}
           </media-control-bar>

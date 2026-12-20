@@ -91,6 +91,7 @@
   import {
     exitFullscreen,
     fullscreenElement as currentFullscreenElement,
+    enterSystemVideoFullscreen,
     fullscreenSupported,
     onFullscreenChange as subscribeFullscreenChange,
     requestFullscreen,
@@ -1633,13 +1634,23 @@
       return;
     }
     if (!fullscreenSupported()) {
-      setPageFullscreen(true);
+      // FL-2218: a video goes to the system's player instead; a Locked one never does. Not in a
+      // slideshow: it moves on to the next item, and leaving the system player would not end it.
+      const systemPlayer =
+        $slideshowState === SlideshowState.None &&
+        asset.type === AssetTypeEnum.Video &&
+        asset.visibility !== AssetVisibility.Locked &&
+        enterSystemVideoFullscreen(assetViewerHtmlElement);
+      if (!systemPlayer) {
+        setPageFullscreen(true);
+      }
       return;
     }
     try {
       await requestFullscreen(assetViewerHtmlElement);
-    } catch {
+    } catch (error) {
       // A browser that lists the API but refuses this element (or this gesture) still gets full screen.
+      console.warn('The browser refused full screen', error);
       setPageFullscreen(true);
     }
   };
