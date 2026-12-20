@@ -295,7 +295,7 @@ describe(ICloudAuditRepository.name, () => {
       db,
     );
     expect(await sut.check(fixture.authority, fixture.auth.user.id)).toBeUndefined();
-    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(verified))).toBe(
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(true))).toBe(
       false,
     );
     await expect(
@@ -448,7 +448,7 @@ describe(ICloudAuditRepository.name, () => {
     expect(await operations.complete(operationId, operationClaimToken, { resultAssetId: null }, undefined, true)).toBe(
       false,
     );
-    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(verified))).toBe(
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(true))).toBe(
       false,
     );
   });
@@ -750,14 +750,23 @@ describe(ICloudAuditRepository.name, () => {
         break;
       }
     }
-    const validate = vi.fn().mockResolvedValue(verified);
-    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, validate)).toBe(false);
-    expect(validate).not.toHaveBeenCalled();
+    const unchanged = vi.fn().mockResolvedValue(true);
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, unchanged)).toBe(false);
+    expect(unchanged).not.toHaveBeenCalled();
     const proof = await sql<{
       lastVerifiedAt: Date | null;
     }>`SELECT "lastVerifiedAt" FROM public.icloud_source_identity
         WHERE "assetId"=${fixture.asset.id}::uuid`.execute(db);
     expect(proof.rows[0].lastVerifiedAt).toBeNull();
+  });
+
+  it('does not certify a staged file that changed after it was read', async () => {
+    const fixture = await claimed();
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(false))).toBe(
+      false,
+    );
+    expect((await sut.get(fixture.authority.auditRequestId, fixture.auth.user.id))?.result).toBe('running');
+    expect((await identities.identities(fixture.auth.user.id, [ASSET]))[0].lastVerifiedAt).toBeNull();
   });
 
   it('expires a resource lease during final validation without certifying its bytes', async () => {
@@ -768,7 +777,7 @@ describe(ICloudAuditRepository.name, () => {
       await sut.publishMatch(fixture.authority, fixture.resource, verified, async () => {
         await untilExpired(sql`SELECT ("leaseExpiresAt"<clock_timestamp()) IS TRUE AS expired
           FROM public.icloud_resource WHERE id=${fixture.resource.id}::uuid`);
-        return verified;
+        return true;
       }),
     ).toBe(false);
     const request = await sut.get(fixture.authority.auditRequestId, fixture.auth.user.id);
@@ -790,7 +799,7 @@ describe(ICloudAuditRepository.name, () => {
       .values({ userId: fixture.auth.user.id, key: UserMetadataKey.Preferences, value })
       .onConflict((conflict) => conflict.columns(['userId', 'key']).doUpdateSet({ value }))
       .execute();
-    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(verified))).toBe(
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(true))).toBe(
       false,
     );
     expect((await sut.get(fixture.authority.auditRequestId, fixture.auth.user.id))?.result).toBe('running');
@@ -805,7 +814,7 @@ describe(ICloudAuditRepository.name, () => {
       const publishing = sut.publishMatch(fixture.authority, fixture.resource, verified, async () => {
         entered.resolve();
         await release.promise;
-        return verified;
+        return true;
       });
       await entered.promise;
       let changed = false;
@@ -852,7 +861,7 @@ describe(ICloudAuditRepository.name, () => {
       await sut.publishMatch(fixture.authority, fixture.resource, verified, async () => {
         await untilExpired(sql`SELECT ("pinExpiresAt"<clock_timestamp()) IS TRUE AS expired
           FROM session WHERE id=${fixture.auth.session!.id}::uuid`);
-        return verified;
+        return true;
       }),
     ).toBe(false);
     expect((await sut.get(fixture.authority.auditRequestId, fixture.auth.user.id))?.result).toBe('running');
@@ -1185,7 +1194,7 @@ describe(ICloudAuditRepository.name, () => {
 
   it('cleans the durable match receipt after a crash, revoked session and disconnect without re-certifying', async () => {
     const fixture = await claimed();
-    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(verified))).toBe(
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(true))).toBe(
       true,
     );
     const before = (await identities.identities(fixture.auth.user.id, [ASSET]))[0];
@@ -1209,7 +1218,7 @@ describe(ICloudAuditRepository.name, () => {
 
   it('will not clean staging when a committed receipt digest no longer matches its resource', async () => {
     const fixture = await claimed();
-    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(verified))).toBe(
+    expect(await sut.publishMatch(fixture.authority, fixture.resource, verified, () => Promise.resolve(true))).toBe(
       true,
     );
     await sql`UPDATE public.icloud_resource SET sha256=${Buffer.alloc(32, 9)} WHERE id=${fixture.resource.id}::uuid`.execute(

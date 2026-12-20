@@ -1851,6 +1851,39 @@ describe(SystemConfigService.name, () => {
       expect(store.stored().oauth?.clientSecret).toBe('oauth-new');
     });
 
+    it('should check a credential again without holding the settings lock when the settings moved (FL-2211)', async () => {
+      const store = useStatefulStore(savedSecrets);
+      let held = 0;
+      const serialized = mocks.database.withLock.getMockImplementation()!;
+      mocks.database.withLock.mockImplementation((lock, fn) =>
+        serialized(lock, async () => {
+          held++;
+          try {
+            return await fn();
+          } finally {
+            held--;
+          }
+        }),
+      );
+      const validations: number[] = [];
+      mocks.event.emit.mockImplementation(async (...[name]) => {
+        if (name !== 'ConfigValidate') {
+          return;
+        }
+        validations.push(held);
+        if (validations.length === 1) {
+          // another save lands while this credential is checked
+          await mocks.systemMetadata.set(SystemMetadataKey.SystemConfig, { ...store.stored(), trash: { days: 12 } });
+        }
+      });
+
+      await sut.setCredential(authStub.admin, ConfigCredential.SmtpPassword, { value: 'smtp-new' });
+
+      expect(validations).toEqual([0, 0]);
+      expect(store.stored().trash?.days).toBe(12);
+      expect(store.stored().notifications?.smtp?.transport?.password).toBe('smtp-new');
+    });
+
     it('should refuse a draft save when a credential was cleared while it was validating', async () => {
       const store = useStatefulStore(savedSecrets);
       const { config, revision } = await sut.getAdminConfigWithRevision();

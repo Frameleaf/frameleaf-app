@@ -98,7 +98,8 @@ describe('paired publication directory durability', () => {
       };
       const service = Object.assign(Object.create(StudioExportService.prototype), {
         repository,
-        crypto: { hashFile: async (path: string) => Buffer.from(await hash(path), 'hex') },
+        // FL-2211: the pair was read before the locks; the move runs under them
+        crypto: { hashFile: () => Promise.reject(new Error('read under the locks')) },
         storage: {
           mkdirSync: (path: string) => mkdirSync(path, { recursive: true }),
           rename: async (from: string, to: string) => {
@@ -222,6 +223,7 @@ describe('retained export library transfer with actual temporary files', () => {
       outputRemovedAt: null,
     } as StudioExportVersion;
     let syncs = 0;
+    let locked = false;
     vi.mocked(fs.open).mockImplementation(async (...args: Parameters<typeof fs.open>) => {
       const handle = await real.open(...args);
       const sync = handle.sync.bind(handle);
@@ -248,12 +250,15 @@ describe('retained export library transfer with actual temporary files', () => {
         async (input: StudioExportLibrarySave, schedule: (tx: unknown, id: string) => Promise<void>) => {
           if (scenario === 'changed source') await writeFile(kept, Buffer.alloc(bytes.length, 7));
           try {
+            locked = true;
             await input.files!.move();
             if (scenario === 'refused') throw new StudioExportRefusal('quota-exceeded', 'full');
             if (!unavailable) await schedule({ isTransaction: true }, 'accepted-asset');
           } catch (error) {
             await input.files!.rollback();
             throw error;
+          } finally {
+            locked = false;
           }
           if (unavailable) throw new Error('uncertain save');
           version = {
@@ -275,10 +280,12 @@ describe('retained export library transfer with actual temporary files', () => {
       map: (row: StudioExportVersion) => row,
       logger: { log: vi.fn() },
       crypto: {
-        hashFile: async (path: string) =>
-          createHash('sha256')
+        hashFile: async (path: string) => {
+          if (locked) throw new Error('read under the locks');
+          return createHash('sha256')
             .update(await readFile(path))
-            .digest(),
+            .digest();
+        },
       },
       storage: {
         mkdirSync: (path: string) => mkdirSync(path, { recursive: true }),

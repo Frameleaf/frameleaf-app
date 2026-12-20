@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { type Kysely, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
@@ -28,6 +27,7 @@ import {
 } from 'src/repositories/studio-project.repository.js';
 import { assertStudioStorageAdmission } from 'src/repositories/studio-storage-admission.js';
 import { canonicalJson } from 'src/utils/object.js';
+import { type KnownDigests, digestOf } from 'src/utils/studio-import-durability.js';
 import { RetainedProcessingProvenanceSchema, sameProvenance } from 'src/utils/studio-import-provenance.js';
 import { type ReleasingPublicationRole, journalOwnsPath } from 'src/utils/studio-import-reference-roles.js';
 import { STUDIO_IMPORT_MAX_BYTES, STUDIO_IMPORT_MAX_PER_PROJECT, studioImportKind } from 'src/utils/studio-imports.js';
@@ -105,7 +105,12 @@ const validateFile = (file: PreparedImport) => {
 const absent = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
 /** Read-only evidence check. Qualified namespace/barrier authority remains with the FilePort callback. */
-const verifyBytes = async (path: string, declaration: ImportDeclaration, identity?: PreparedImport['identity']) => {
+const verifyBytes = async (
+  path: string,
+  declaration: Pick<ImportDeclaration, 'checksum' | 'sizeBytes'>,
+  known: KnownDigests,
+  identity?: PreparedImport['identity'],
+) => {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const before = await handle.stat({ bigint: true });
@@ -120,12 +125,11 @@ const verifyBytes = async (path: string, declaration: ImportDeclaration, identit
           Number(before.size) !== identity.size))
     )
       throw new ConflictException('publication_identity_changed');
-    const hash = createHash('sha256');
-    for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+    const digest = await digestOf(handle, before, known);
     const after = await handle.stat({ bigint: true });
     const current = await lstat(path, { bigint: true });
     if (
-      hash.digest('hex') !== declaration.checksum ||
+      digest !== declaration.checksum ||
       !current.isFile() ||
       [after, current].some(
         (stat) =>
@@ -142,9 +146,9 @@ const verifyBytes = async (path: string, declaration: ImportDeclaration, identit
     await handle.close();
   }
 };
-const verifyReady = async (item: StudioProjectImport) => {
+const verifyReady = async (item: StudioProjectImport, known: KnownDigests) => {
   try {
-    await verifyBytes(item.path, { ...item, extension: '', processingProvenance: item.processingProvenance ?? null });
+    await verifyBytes(item.path, item, known);
   } catch (error) {
     if (absent(error)) throw new ConflictException('studio_import_repair_required', { cause: error });
     throw error;
@@ -230,6 +234,35 @@ export class StudioImportPublicationRepository implements JournalPort {
     if (project && project.ownerId !== key.ownerId) throw new ConflictException('publication_owner_unavailable');
     return { project, row };
   }
+  /**
+   * FL-2211: reads the files an operation is about to check, before it locks anything. Nothing is decided here: a
+   * file that is missing, different or changed afterwards is checked, and read again, under the locks.
+   */
+  private async readFirst(
+    key: PublicationKey,
+    { incoming, readyOnly }: { incoming?: PreparedImport; readyOnly?: boolean } = {},
+  ): Promise<KnownDigests> {
+    const known: KnownDigests = new Map();
+    const { rows } = await sql<Journal>`SELECT * FROM public.studio_import_publication
+      WHERE id=${key.publicationId}::uuid AND "ownerId"=${key.ownerId}::uuid
+        AND "projectId"=${key.projectId}::uuid AND "importId"=${key.importId}::uuid`.execute(this.db);
+    const { stagedPath, targetPath, declaration } = rows[0] ?? {};
+    const ready = await readStudioImport(this.db, key.projectId, key.importId);
+    const files = [
+      ...(readyOnly
+        ? []
+        : ([
+            [incoming?.stagedPath, incoming?.declaration],
+            [stagedPath, declaration],
+            [targetPath, declaration],
+          ] as const)),
+      [ready?.path, ready],
+    ] as const;
+    for (const [path, expected] of files) {
+      if (path && expected) await verifyBytes(path, expected, known).catch(() => {});
+    }
+    return known;
+  }
   private requireProject(
     project: Awaited<ReturnType<typeof lockStudioImportProject>>,
     key: PublicationKey,
@@ -303,7 +336,8 @@ export class StudioImportPublicationRepository implements JournalPort {
     tx: Transaction<DB>,
     incoming: PreparedImport,
     original: PreparedImport | null,
-    discardDuplicate: (file: PreparedImport) => Promise<void>,
+    discardDuplicate: (file: PreparedImport, known: KnownDigests) => Promise<void>,
+    known: KnownDigests,
   ) {
     if (original?.stagedPath === incoming.stagedPath) {
       if (canonicalJson(original.identity) !== canonicalJson(incoming.identity))
@@ -314,8 +348,8 @@ export class StudioImportPublicationRepository implements JournalPort {
     await this.references(tx, incoming.stagedPath);
     const stat = await lstat(incoming.stagedPath, { bigint: true });
     if (stat.nlink !== 1n) throw new ConflictException('publication_scratch_not_exclusive');
-    await verifyBytes(incoming.stagedPath, incoming.declaration, incoming.identity);
-    await discardDuplicate(incoming);
+    await verifyBytes(incoming.stagedPath, incoming.declaration, known, incoming.identity);
+    await discardDuplicate(incoming, known);
   }
 
   async register(key: PublicationKey): Promise<PublicationReceipt> {
@@ -378,13 +412,14 @@ export class StudioImportPublicationRepository implements JournalPort {
   async prepare(
     key: PublicationKey,
     file: PreparedImport,
-    discardDuplicate: (file: PreparedImport) => Promise<void>,
+    discardDuplicate: (file: PreparedImport, known: KnownDigests) => Promise<void>,
     reservationId?: string,
   ): Promise<PrepareResult> {
     key = validateKey(key);
     validateFile(file);
     if (reservationId !== undefined && !isStudioUuid(reservationId))
       throw new BadRequestException('invalid_upload_reservation');
+    const known = await this.readFirst(key, { incoming: file });
     const result = await this.db.transaction().execute(async (tx): Promise<PrepareResult | 'expired'> => {
       const { project, row } = await this.lock(tx, key);
       if (!row) throw new ConflictException('publication_registration_required');
@@ -434,9 +469,9 @@ export class StudioImportPublicationRepository implements JournalPort {
       if (ready) {
         matchesReady(ready, key, file.declaration, true);
         if (original && ready.path !== original.targetPath) throw new ConflictException('publication_ready_conflict');
-        await verifyReady(ready);
+        await verifyReady(ready, known);
         await assertStudioStorageAdmission(tx, key.ownerId, 0, undefined, admission);
-        await this.discard(tx, file, original, discardDuplicate);
+        await this.discard(tx, file, original, discardDuplicate, known);
         if (row.state !== 'published') await this.state(tx, row, 'published');
         await consumeReservation();
         return { status: 'ready', imported: ready };
@@ -451,8 +486,8 @@ export class StudioImportPublicationRepository implements JournalPort {
       }
       if (original) {
         await assertStudioStorageAdmission(tx, key.ownerId, 0, undefined, admission);
-        await verifyBytes(original.stagedPath, original.declaration, original.identity);
-        await this.discard(tx, file, original, discardDuplicate);
+        await verifyBytes(original.stagedPath, original.declaration, known, original.identity);
+        await this.discard(tx, file, original, discardDuplicate, known);
         if (await this.expired(tx, row)) {
           await this.state(tx, row, 'aborted');
           return 'expired';
@@ -466,7 +501,7 @@ export class StudioImportPublicationRepository implements JournalPort {
       if (busy.length > 0) throw new ConflictException('publication_busy');
       await this.references(tx, file.stagedPath);
       await this.references(tx, file.targetPath);
-      await verifyBytes(file.stagedPath, file.declaration, file.identity);
+      await verifyBytes(file.stagedPath, file.declaration, known, file.identity);
       if ((await lstat(file.stagedPath, { bigint: true })).nlink !== 1n)
         throw new ConflictException('publication_stage_not_exclusive');
       await assertStudioStorageAdmission(tx, key.ownerId, file.declaration.sizeBytes, undefined, admission);
@@ -492,9 +527,10 @@ export class StudioImportPublicationRepository implements JournalPort {
   }
   async publish(
     key: PublicationKey,
-    linkAndSync: (file: PreparedImport) => Promise<void>,
+    linkAndSync: (file: PreparedImport, known: KnownDigests) => Promise<void>,
   ): Promise<StudioProjectImport> {
     key = validateKey(key);
+    const known = await this.readFirst(key);
     const result = await this.db.transaction().execute(async (tx): Promise<StudioProjectImport | 'expired'> => {
       const { project, row } = await this.lock(tx, key);
       if (!row) throw new ConflictException('publication_registration_required');
@@ -508,7 +544,7 @@ export class StudioImportPublicationRepository implements JournalPort {
           matchesReady(ready, key, file.declaration, false);
           if (ready.path !== file.targetPath) throw new ConflictException('publication_ready_conflict');
         } else if (row.state !== 'published') throw new ConflictException('publication_not_prepared');
-        await verifyReady(ready);
+        await verifyReady(ready, known);
         await assertStudioStorageAdmission(tx, key.ownerId, 0, undefined, {
           excludePublicationId: row.id,
           checkExisting: true,
@@ -524,21 +560,21 @@ export class StudioImportPublicationRepository implements JournalPort {
       if (row.state !== 'preparing' || !file) throw new ConflictException('publication_not_prepared');
       await this.references(tx, file.stagedPath, 1);
       await this.references(tx, file.targetPath, 1);
-      await verifyBytes(file.stagedPath, file.declaration, file.identity);
+      await verifyBytes(file.stagedPath, file.declaration, known, file.identity);
       try {
         const target = await lstat(file.targetPath, { bigint: true });
         if (!target.isFile() || String(target.dev) !== file.identity.dev || String(target.ino) !== file.identity.ino)
           throw Object.assign(new ConflictException('publication_target_exists'), { code: 'EEXIST' });
-        await verifyBytes(file.targetPath, file.declaration, file.identity);
+        await verifyBytes(file.targetPath, file.declaration, known, file.identity);
       } catch (error) {
         if (!absent(error)) throw error;
       }
       await assertStudioStorageAdmission(tx, key.ownerId, file.declaration.sizeBytes, undefined, {
         excludePublicationId: row.id,
       });
-      await linkAndSync(file);
-      await verifyBytes(file.stagedPath, file.declaration, file.identity);
-      await verifyBytes(file.targetPath, file.declaration, file.identity);
+      await linkAndSync(file, known);
+      await verifyBytes(file.stagedPath, file.declaration, known, file.identity);
+      await verifyBytes(file.targetPath, file.declaration, known, file.identity);
       if (await this.expired(tx, row)) {
         await this.state(tx, row, 'aborted');
         return 'expired';
@@ -562,6 +598,7 @@ export class StudioImportPublicationRepository implements JournalPort {
   }
   async cancel(key: PublicationKey): Promise<CancelResult> {
     key = validateKey(key);
+    const known = await this.readFirst(key, { readyOnly: true });
     return this.db.transaction().execute(async (tx) => {
       const { project, row } = await this.lock(tx, key);
       // Existing terminal cleanup bindings survive deletion; they do not authorize a new publication.
@@ -578,7 +615,7 @@ export class StudioImportPublicationRepository implements JournalPort {
       if (current?.state === 'preparing' && file && ready) {
         matchesReady(ready, key, file.declaration, false);
         if (ready.path !== file.targetPath) throw new ConflictException('publication_ready_conflict');
-        await verifyReady(ready);
+        await verifyReady(ready, known);
         current = await this.state(tx, current, 'published');
         return { status: 'already-published', receipt: await this.receipt(tx, current) };
       }
@@ -673,10 +710,11 @@ export class StudioImportPublicationRepository implements JournalPort {
 
   async release(
     key: PublicationKey,
-    removeAndSync: (file: PreparedImport, role: 'stage' | 'aborted') => Promise<void>,
+    removeAndSync: (file: PreparedImport, role: 'stage' | 'aborted', known: KnownDigests) => Promise<void>,
   ): Promise<void> {
     key = validateKey(key);
     await this.expireForRecovery(key);
+    const known = await this.readFirst(key);
     await this.db.transaction().execute(async (tx) => {
       const { row } = await this.lock(tx, key);
       if (!row) throw new ConflictException('publication_registration_required');
@@ -692,7 +730,7 @@ export class StudioImportPublicationRepository implements JournalPort {
         if (!ready) throw new ConflictException('studio_import_repair_required');
         matchesReady(ready, key, file.declaration, false);
         if (ready.path !== file.targetPath) throw new ConflictException('publication_ready_conflict');
-        await verifyReady(ready);
+        await verifyReady(ready, known);
       }
       const paths = current.state === 'published' ? [file.stagedPath] : [file.stagedPath, file.targetPath];
       for (const path of paths) {
@@ -708,13 +746,13 @@ export class StudioImportPublicationRepository implements JournalPort {
           role: path === file.stagedPath ? 'stage' : 'target',
         });
         try {
-          await verifyBytes(path, file.declaration, file.identity);
+          await verifyBytes(path, file.declaration, known, file.identity);
         } catch (error) {
           if (!absent(error)) throw error;
         }
       }
       // Cleanup authority is the exact retained binding, even when its project/account no longer exists.
-      await removeAndSync(file, current.state === 'published' ? 'stage' : 'aborted');
+      await removeAndSync(file, current.state === 'published' ? 'stage' : 'aborted', known);
       for (const path of paths) {
         try {
           await lstat(path);
@@ -724,7 +762,7 @@ export class StudioImportPublicationRepository implements JournalPort {
         }
         throw new ConflictException('publication_cleanup_incomplete');
       }
-      if (current.state === 'published') await verifyReady(ready!);
+      if (current.state === 'published') await verifyReady(ready!, known);
       await sql`UPDATE public.studio_import_publication SET "stagedPath"=NULL,"targetPath"=NULL,declaration=NULL,"stagedIdentity"=NULL
         WHERE id=${row.id}::uuid`.execute(tx);
     });

@@ -1432,6 +1432,10 @@ export class BuddyBackupRestoreService {
                     throw new Error('Buddy version destination changed');
                   return file;
                 });
+                // FL-2211: read before the owner and the item are locked, and only proven unchanged under the locks
+                const current = await captureOwnerRestoreFile(file.target, async (path) =>
+                  (await this.crypto.hashFile(path, 'sha256')).toString('hex'),
+                );
                 const published = await this.guarded(
                   operation,
                   token,
@@ -1440,9 +1444,7 @@ export class BuddyBackupRestoreService {
                   snapshot,
                   file,
                   async (trx, ownerId) => {
-                    const current = await captureOwnerRestoreFile(file.target, async (path) =>
-                      (await this.crypto.hashFile(path, 'sha256')).toString('hex'),
-                    );
+                    await assertOwnerRestoreFile(file.target, current.identity);
                     const outcome = await new BuddyBackupFidelityRepository(trx).publish({
                       state: {
                         ...state,

@@ -830,7 +830,11 @@ export class StudioExportRepository {
         .select('id')
         .where('id', '=', input.ownerId)
         .where('deletedAt', 'is', null)
-        .forShare()
+        // FL-2211: a library result raises this row's usage below, so two of them sharing the row would each wait
+        // for the other. Any other result only reads it: two owners exporting each other's items share both rows.
+        .$call((query) =>
+          input.expectedScope === StudioExportScope.Library ? query.forNoKeyUpdate() : query.forShare(),
+        )
         .executeTakeFirst();
       if (!owner) {
         throw new StudioExportRefusal('owner-unavailable', 'The account this export belongs to is being deleted');
@@ -1219,15 +1223,15 @@ export class StudioExportRepository {
     createdAssetId: string | null;
     reusedAssetId: string | null;
   }> {
-    // Locks an asset lockIn may also be locking; should Postgres pick this transaction as a deadlock
-    // victim, the publication attempt fails and its automatic retry publishes it (FL-104).
+    // FL-2211: the asset is only read, so it is shared. Another owner's export may hold it as a source while it
+    // waits for this owner's row, which a library result has locked.
     const duplicate = await tx
       .selectFrom('asset')
       .select(['id', 'deletedAt'])
       .where('ownerId', '=', input.ownerId)
       .where('libraryId', 'is', null)
       .where('checksum', '=', input.checksum)
-      .forUpdate()
+      .forShare()
       .executeTakeFirst();
     if (duplicate) {
       const existing = await this.privacy.getEvidence(tx, duplicate.id);

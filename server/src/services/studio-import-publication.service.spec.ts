@@ -67,7 +67,7 @@ describe('durable publication orchestration with synthetic ports (no SQL/storage
       return Promise.resolve();
     });
     journal.publish.mockImplementation(async (_key, publish) => {
-      await publish(PREPARED);
+      await publish(PREPARED, new Map());
       events.push('final-commit');
       return imported;
     });
@@ -75,7 +75,7 @@ describe('durable publication orchestration with synthetic ports (no SQL/storage
       events.push('stage-unlink/barriers');
       return Promise.resolve();
     });
-    journal.release.mockImplementation(async (_key, release) => release(PREPARED, 'stage'));
+    journal.release.mockImplementation(async (_key, release) => release(PREPARED, 'stage', new Map()));
     await expect(retainImport(journal, files, upload)).resolves.toBe(imported);
     expect(events).toEqual([
       'stage/file/ancestor-barriers',

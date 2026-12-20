@@ -96,6 +96,29 @@ describe('Household comments (medium)', () => {
     return { ctx, sut, shares, comments, owner, space, item, linkId, remoteUserId, authorId, offer, access, read };
   };
 
+  it('an invitation sent again repairs a seeding that failed, with each comment behind its item (FL-2211)', async () => {
+    const { ctx, shares, owner, space, item, offer, read } = await setup();
+    const asset = await item();
+    const activity = await ctx
+      .get(ActivityRepository)
+      .create({ albumId: space.id, assetId: asset.id, userId: owner.id, comment: 'Hi' });
+    const seed = vi.spyOn(shares, 'seedAlbum').mockRejectedValueOnce(new Error('connection lost'));
+    await expect(offer()).rejects.toThrow('connection lost');
+    // what the first seeding leaves when the item and its comment land between its statements
+    await database.deleteFrom('household_share_change').where('entityId', '=', asset.id).execute();
+
+    const shareId = await offer();
+
+    const entries = await read(shareId);
+    const ids = entries.map((entry) => entry.id);
+    expect(ids).toContain(asset.id);
+    expect(ids.indexOf(activity.id)).toBeGreaterThan(ids.indexOf(asset.id));
+    const before = await database.selectFrom('household_share_change').select(['entityId', 'seq']).execute();
+    await offer();
+    expect(await database.selectFrom('household_share_change').select(['entityId', 'seq']).execute()).toEqual(before);
+    seed.mockRestore();
+  });
+
   it('a remote comment reads through the activity queries with a valid `user` and no email', async () => {
     const { ctx, comments, owner, space, authorId } = await setup();
     await ctx.get(ActivityRepository).create({ albumId: space.id, userId: owner.id, comment: 'Local' });

@@ -2162,7 +2162,7 @@ export class PersonService extends BaseService {
 
       if (facesToAdd.length > 0 || faceIdsToRemove.length > 0 || embeddings.length > 0) {
         await this.personRepository.refreshFaces(facesToAdd, faceIdsToRemove, embeddings);
-        await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [id] });
+        await afterJobCommit(() => this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [id] }));
         // FL-1790: a face found again has a new embedding, and one no longer found is gone: the stored
         // pairs were measured with the old ones. A new face asks for this itself once it is recognized.
         if (faceIdsToRemove.length > 0 || embeddings.length > facesToAdd.length) {
@@ -2588,7 +2588,7 @@ export class PersonService extends BaseService {
           this.logger.debug(`Face ${id} was decided meanwhile, keeping that decision`);
           throw new Error('Face decision changed before recognition publication');
         }
-        await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [face.assetId] });
+        await afterJobCommit(() => this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [face.assetId] }));
         // partner copies show the source's people, so they take its faces again now one has a person
         await this.propagateFaces([face.assetId]);
         // FL-774: a face given its person can bring the photo into a partner's scope

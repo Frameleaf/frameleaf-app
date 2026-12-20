@@ -4575,9 +4575,12 @@ describe(PersonService.name, () => {
       const first = makeExecution();
       await queueExecution.run(first, () => sut.handleRecognizeFaces({ id: face1.id }));
       await queueExecution.run(first, () => first.adoptions[0]({} as never));
+      // FL-2211: the shared feed has one lock for the whole server, so it is told once the faces are committed
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('HouseholdFeedAssets', expect.anything());
       // Not queued inside the publication transaction (avoids serializing concurrent workers on one job row)
       expect(mocks.job.queueOutsideRun).not.toHaveBeenCalled();
       for (const notify of first.afterCommit ?? []) await notify();
+      expect(mocks.event.emit).toHaveBeenCalledWith('HouseholdFeedAssets', { assetIds: [asset.id] });
       expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
 
       const second = makeExecution();
@@ -4631,7 +4634,7 @@ describe(PersonService.name, () => {
 
         await queueExecution.run(execution, () => sut.handleRecognizeFaces({ id: face.id }));
         await queueExecution.run(execution, () => execution.adoptions[0]({} as never));
-        await expect(execution.afterCommit![0]()).rejects.toThrow('transient db failure');
+        await expect(execution.afterCommit!.at(-1)!()).rejects.toThrow('transient db failure');
         expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
 
         await vi.advanceTimersByTimeAsync(2000);
