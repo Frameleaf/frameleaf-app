@@ -259,7 +259,7 @@ export class MediaOperationRepository {
   private idleCoalescingEnabled = false;
   private notifyEnabled = false;
   private idleSnapshot?: IdleSnapshot;
-  private idleSnapshotPending?: Promise<IdleSnapshot>;
+  private idleSnapshotPending?: { generation: number; promise: Promise<IdleSnapshot> };
   private idleGeneration = 0;
   private consecutiveIdleSnapshots = 0;
   private emptyFilterUntil = new Map<string, number>();
@@ -339,14 +339,32 @@ export class MediaOperationRepository {
   }
 
   private async getIdleSnapshot(now: number): Promise<IdleSnapshot> {
-    if (this.idleSnapshot && now < this.idleSnapshot.expiresAt) {
-      return this.idleSnapshot;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const checkNow = attempt === 0 ? now : Date.now();
+      if (this.idleSnapshot && checkNow < this.idleSnapshot.expiresAt) {
+        return this.idleSnapshot;
+      }
+      const generation = this.idleGeneration;
+      let pending = this.idleSnapshotPending;
+      if (!pending || pending.generation !== generation) {
+        const entry: { generation: number; promise: Promise<IdleSnapshot> } = {
+          generation,
+          promise: this.refreshIdleSnapshot(checkNow, generation).finally(() => {
+            if (this.idleSnapshotPending === entry) {
+              this.idleSnapshotPending = undefined;
+            }
+          }),
+        };
+        this.idleSnapshotPending = entry;
+        pending = entry;
+      }
+      const snapshot = await pending.promise;
+      // Retry if an invalidation arrived while this SELECT was in flight so post-invalidation probes see fresh state.
+      if (this.idleGeneration === generation) {
+        return snapshot;
+      }
     }
-    const generation = this.idleGeneration;
-    this.idleSnapshotPending ??= this.refreshIdleSnapshot(now, generation).finally(() => {
-      this.idleSnapshotPending = undefined;
-    });
-    return this.idleSnapshotPending;
+    return this.refreshIdleSnapshot(Date.now(), this.idleGeneration);
   }
 
   private async refreshIdleSnapshot(now: number, generation: number): Promise<IdleSnapshot> {
@@ -1175,6 +1193,7 @@ export class MediaOperationRepository {
         }
       }
     }
+    const claimGeneration = this.idleGeneration;
     const claimToken = randomUUID();
     const row = await this.write((db) =>
       db
@@ -1221,7 +1240,7 @@ export class MediaOperationRepository {
         .returningAll()
         .executeTakeFirst(),
     );
-    if (!row && useIdleCoalescing) {
+    if (!row && useIdleCoalescing && this.idleGeneration === claimGeneration) {
       if (filterKey) {
         this.emptyFilterUntil.set(filterKey, Date.now() + MEDIA_OPERATION_IDLE_BASE_MS);
       } else if (this.idleSnapshot) {

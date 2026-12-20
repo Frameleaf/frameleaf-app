@@ -177,7 +177,9 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
 
   private async withFfmpegSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
     signal?.throwIfAborted();
-    if (this.activeFfmpeg >= this.ffmpegConcurrency) {
+    if (this.activeFfmpeg < this.ffmpegConcurrency) {
+      this.activeFfmpeg++;
+    } else {
       await new Promise<void>((resolve, reject) => {
         const wake = () => {
           signal?.removeEventListener('abort', onAbort);
@@ -192,13 +194,17 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
         signal?.addEventListener('abort', onAbort, { once: true });
       });
     }
-    this.activeFfmpeg++;
     try {
       signal?.throwIfAborted();
       return await work();
     } finally {
-      this.activeFfmpeg--;
-      this.ffmpegWaiters.shift()?.();
+      const next = this.ffmpegWaiters.shift();
+      if (next) {
+        // Transfer the counted permit directly to the next waiter so no concurrent entrant can slip past the limit.
+        next();
+      } else {
+        this.activeFfmpeg--;
+      }
     }
   }
 

@@ -35,6 +35,49 @@ def acceleration_identity(value: Any) -> str:
     return acceleration if acceleration in explicit else ""
 
 
+class _ReleasingMemoryCache(SimpleMemoryCache):
+    """SimpleMemoryCache subclass that triggers allocator cleanup on timer-driven TTL expiry."""
+
+    def __init__(self, on_expire: Callable[[Any], None], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._on_expire = on_expire
+
+    def _expire_key(self, key: Any) -> None:
+        self._handlers.pop(key, None)
+        if self._cache.pop(key, None) is not None:
+            self._on_expire(key)
+
+    async def _set(
+        self,
+        key: Any,
+        value: Any,
+        ttl: Any = None,
+        _cas_token: Any = None,
+        _conn: Any = None,
+    ) -> Any:
+        if _cas_token is not None and _cas_token != self._cache.get(key):
+            return 0
+        handle = self._handlers.pop(key, None)
+        if handle:
+            handle.cancel()
+        self._cache[key] = value
+        if ttl:
+            loop = asyncio.get_running_loop()
+            self._handlers[key] = loop.call_later(ttl, self._expire_key, key)
+        return True
+
+    async def _expire(self, key: Any, ttl: Any, _conn: Any = None) -> bool:
+        if key in self._cache:
+            handle = self._handlers.pop(key, None)
+            if handle:
+                handle.cancel()
+            if ttl:
+                loop = asyncio.get_running_loop()
+                self._handlers[key] = loop.call_later(ttl, self._expire_key, key)
+            return True
+        return False
+
+
 class ModelCache:
     """Fetches a model from an in-memory cache, instantiating it if it's missing."""
 
@@ -57,7 +100,7 @@ class ModelCache:
         # Keys in order of last use, for the eviction of the least recently used entry.
         self._recent: OrderedDict[ModelCacheKey, None] = OrderedDict()
 
-        self.cache = SimpleMemoryCache(timeout=timeout, namespace=None)
+        self.cache = _ReleasingMemoryCache(self._on_ttl_expire, timeout=timeout, namespace=None)
 
     async def get(
         self,
@@ -113,11 +156,16 @@ class ModelCache:
         self._recent[key] = None
         self._recent.move_to_end(key)
 
+    def _on_ttl_expire(self, key: ModelCacheKey) -> None:
+        self._recent.pop(key, None)
+        self._release_evicted_memory()
+
     async def _evict_surplus(self) -> None:
-        # Entries the TTL already dropped are only forgotten; live ones go least recently used first.
-        for key in [key for key in self._recent if key not in self.cache._cache]:
+        # Entries dropped outside _on_ttl_expire are also forgotten and trigger memory cleanup.
+        stale = [key for key in self._recent if key not in self.cache._cache]
+        for key in stale:
             del self._recent[key]
-        evicted = False
+        evicted = bool(stale)
         while len(self._recent) > self.max_entries:
             key, _ = self._recent.popitem(last=False)
             await self.cache.delete(key)

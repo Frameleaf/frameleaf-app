@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import contextlib
+import errno
 import gc
 import importlib.util
 import io
@@ -1568,8 +1569,20 @@ def is_passing(error: BaseException) -> bool:
 
 
 def is_out_of_memory(error: BaseException) -> bool:
-    # torch, OpenVINO and ONNX Runtime each have an error type of their own for it, and these words
-    return isinstance(error, MemoryError) or bool(OUT_OF_MEMORY.search(str(error)))
+    # torch, OpenVINO and ONNX Runtime each have an error type of their own for it; walk wrapped causes too
+    # (e.g. load() wrapping OSError(ENOMEM) inside HTTPException(503)).
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if (
+            isinstance(current, MemoryError)
+            or (isinstance(current, OSError) and current.errno == errno.ENOMEM)
+            or bool(OUT_OF_MEMORY.search(str(current)))
+        ):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def can_complete(model: InferenceModel) -> bool:

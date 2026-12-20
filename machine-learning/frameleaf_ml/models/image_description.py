@@ -374,10 +374,29 @@ class ImageDescriptionModel(InferenceModel):
     def missing_runtime(self) -> str | None:
         # Florence runs on torch, which the CPU and CUDA images ship. Every other family runs through
         # OpenVINO GenAI unless CUDA was chosen, and only the OpenVINO image installs it (FL-676).
-        if florence_manifest(self.hf_model_name) or self.acceleration != ImageDescriptionAcceleration.OPENVINO:
+        if florence_manifest(self.hf_model_name):
             return None
-        if find_spec("openvino_genai") is None or not openvino_genai_importable():
-            return OPENVINO_GENAI_MISSING
+        if self.acceleration == ImageDescriptionAcceleration.OPENVINO:
+            if find_spec("openvino_genai") is None or not openvino_genai_importable():
+                return OPENVINO_GENAI_MISSING
+            return None
+        if not self._is_florence_model():
+            requested = self.device.strip()
+            normalized = requested.lower()
+            resolves_to_cpu = (
+                normalized == "cpu"
+                or normalized.startswith("cpu:")
+                or (requested.upper() in {"", "AUTO", "GPU"} and not self._cuda_available())
+            )
+            if resolves_to_cpu:
+                from frameleaf_ml.container_resources import container_resources
+
+                memory = container_resources()["memoryBytes"]
+                if memory["status"] == "limited" and memory["value"] is not None and int(memory["value"]) < 6 * 1024**3:
+                    return (
+                        f"Container memory limit ({int(memory['value']) // (1024**2)} MiB) is too low to load "
+                        f"'{self.hf_model_name}' on CPU without risking OOM."
+                    )
         return None
 
     def configure(self, **kwargs: Any) -> None:
@@ -512,7 +531,8 @@ class ImageDescriptionModel(InferenceModel):
             ) from error
 
         device = self._torch_device(torch)
-        if device == "cpu" and not self._is_florence_model():
+        device_type = torch.device(device).type if hasattr(torch, "device") else str(device).split(":", 1)[0].lower()
+        if device_type == "cpu" and not self._is_florence_model():
             # Local imports keep _load_cuda self-contained for isolated AST boundary tests.
             from frameleaf_ml.container_resources import container_resources
             from frameleaf_ml.models.base import ModelRuntimeUnavailable as RuntimeUnavailable

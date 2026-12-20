@@ -246,7 +246,7 @@ def test_predict_continues_when_landmark_model_fails_to_load(deployed_app: Any, 
     )
     mocker.patch.object(FaceRecognizer, "download")
     mocker.patch.object(FaceRecognizer, "load")
-    mocker.patch.object(
+    predict_mock = mocker.patch.object(
         FaceRecognizer,
         "predict",
         return_value=[
@@ -258,9 +258,12 @@ def test_predict_continues_when_landmark_model_fails_to_load(deployed_app: Any, 
         ],
     )
     real_load = main.load
+    landmark_load_attempted = False
 
     async def fail_landmark_load(model: Any) -> Any:
+        nonlocal landmark_load_attempted
         if isinstance(model, FaceLandmarker):
+            landmark_load_attempted = True
             raise HTTPException(503, "Model 'buffalo_l-landmarks' unavailable")
         return await real_load(model)
 
@@ -277,6 +280,9 @@ def test_predict_continues_when_landmark_model_fails_to_load(deployed_app: Any, 
         data={"entries": json.dumps(entries)},
     )
     assert response.status_code == 200
+    assert landmark_load_attempted is True
+    assert predict_mock.call_count == 1
+    assert predict_mock.call_args.kwargs.get("eyeScores") is False
     faces = response.json()["facial-recognition"]
     assert len(faces) == 1
     assert "eyesOpen" not in faces[0]

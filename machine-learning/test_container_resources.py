@@ -217,6 +217,42 @@ class TestMemoryAwareDefaults(unittest.TestCase):
         ):
             model._load_cuda()
 
+        # Indexed CPU device strings such as "cpu:0" must also be refused before loading.
+        indexed = ImageDescriptionModel("Qwen/Qwen2.5-VL-3B-Instruct", acceleration="cuda", device="cpu:0")
+        with (
+            patch("frameleaf_ml.container_resources.container_resources", lambda: resources),
+            patch.object(indexed, "_torch_device", return_value="cpu:0"),
+            self.assertRaises(ModelRuntimeUnavailable),
+        ):
+            indexed._load_cuda()
+
+        # Preflight missing_runtime() also refuses low-RAM CPU Qwen before downloading model files.
+        with patch("frameleaf_ml.container_resources.container_resources", lambda: resources):
+            reason = indexed.missing_runtime()
+            self.assertIsNotNone(reason)
+            self.assertIn("too low", reason or "")
+
+    def test_model_cache_ttl_expiry_releases_allocator_memory(self) -> None:
+        import asyncio
+
+        from frameleaf_ml.models.cache import ModelCache
+
+        cache = ModelCache(timeout=300, max_entries=4)
+        model = MagicMock()
+        model.loaded = True
+        model.configure = MagicMock()
+
+        async def run() -> None:
+            with (
+                patch("frameleaf_ml.models.cache.from_model_type", return_value=model),
+                patch("frameleaf_ml.models.cache.allocator.release") as release_mock,
+            ):
+                await cache.get("model-ttl", "textual", "clip", ttl=0.05)
+                await asyncio.sleep(0.12)
+                self.assertGreaterEqual(release_mock.call_count, 1)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

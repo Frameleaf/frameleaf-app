@@ -206,4 +206,41 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
       await db.destroy();
     }
   });
+
+  it('fences empty-claim negative cache writes against intervening invalidation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T00:00:00Z'));
+    let selectCalls = 0;
+    let invalidateDuringUpdate = true;
+    let sut!: MediaOperationRepository;
+    const { db } = scriptedKysely(({ sql }) => {
+      if (sql.includes('select "kind"')) {
+        selectCalls++;
+        return { rows: [{ kind: MediaOperationKind.Bulk, ready: 1, nextRetryAt: null }] };
+      }
+      if (sql.includes('update "media_operation"')) {
+        if (invalidateDuringUpdate) {
+          invalidateDuringUpdate = false;
+          // Simulate new work committing and invalidating the cache while this empty UPDATE was in flight.
+          sut.invalidateIdleCache();
+        }
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+    sut = new MediaOperationRepository(db);
+    sut.enableIdleCoalescing();
+
+    try {
+      await expect(
+        sut.claimNext({ kinds: [MediaOperationKind.Bulk], workerId: 'w1', leaseMs: 30_000 }),
+      ).resolves.toBeUndefined();
+      // Next poll must NOT see a stale negative entry; it must re-probe because invalidation intervened.
+      await sut.claimNext({ kinds: [MediaOperationKind.Bulk], workerId: 'w1', leaseMs: 30_000 });
+      expect(selectCalls).toBe(2);
+    } finally {
+      sut.disableIdleCoalescing();
+      await db.destroy();
+    }
+  });
 });
