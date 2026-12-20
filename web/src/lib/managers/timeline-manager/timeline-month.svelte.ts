@@ -50,9 +50,12 @@ export class TimelineMonth {
   #dateType: TimeBucketDateType = TimeBucketDateType.Taken;
   percent: number = $state(0);
   calendarPage: TimeBucketsResponseDto | undefined = $state.raw();
-  /** Set when a refresh updates this loaded month's snapshot; reconciled in place without clearing tiles. */
+  /** Album membership IDs owned by this loaded month/page (used to derive `timelineManager.albumAssets` order-independently). */
+  albumAssetIds = new Set<string>();
+  /** Set when a refresh updates this loaded month's snapshot or a structural live update dirties it. */
   needsSync = false;
   #syncController: AbortController | undefined;
+  #syncNonCancelableWaiters = 0;
 
   assetsCount: number = $derived(
     this.isLoaded
@@ -243,15 +246,54 @@ export class TimelineMonth {
     return controller.signal;
   }
 
+  addSyncWaiter(cancelable: boolean) {
+    if (!cancelable) {
+      this.#syncNonCancelableWaiters += 1;
+    }
+  }
+
+  removeSyncWaiter(cancelable: boolean) {
+    if (!cancelable && this.#syncNonCancelableWaiters > 0) {
+      this.#syncNonCancelableWaiters -= 1;
+    }
+  }
+
   finishSync(signal: AbortSignal) {
     if (this.#syncController?.signal === signal) {
       this.#syncController = undefined;
     }
   }
 
-  cancelSync() {
+  /** Cancel an in-flight sync; viewport cancellation (`force = false`) respects noncancelable waiters. */
+  cancelSync(force = false) {
+    if (!force && this.#syncNonCancelableWaiters > 0) {
+      return;
+    }
     this.#syncController?.abort();
     this.#syncController = undefined;
+  }
+
+  /**
+   * Merge a full bucket snapshot into an existing asset, clearing optional snapshot fields that
+   * `bucketTimelineAssets` omits when the server cleared them (unlike partial websocket updates).
+   */
+  #reconcileBucketAsset(target: TimelineAsset, source: TimelineAsset, hasDimensions: boolean) {
+    const normalized: TimelineAsset = {
+      ...source,
+      dateAccuracy: source.dateAccuracy ?? null,
+      aiContent: source.aiContent ?? null,
+      latitude: source.latitude ?? null,
+      longitude: source.longitude ?? null,
+      ...(hasDimensions && {
+        width: source.width ?? null,
+        height: source.height ?? null,
+        fileSizeInByte: source.fileSizeInByte ?? null,
+      }),
+    };
+    updateObject(target, normalized);
+    if (source.versionCount === undefined && target.versionCount !== undefined) {
+      delete target.versionCount;
+    }
   }
 
   /**
@@ -297,7 +339,7 @@ export class TimelineMonth {
       if (existing) {
         const previousRatio = existing.asset.ratio;
         const previousCity = existing.asset.city;
-        updateObject(existing.asset, timelineAsset);
+        this.#reconcileBucketAsset(existing.asset, timelineAsset, !!bucketAssets.width);
         if (existing.asset.ratio !== previousRatio || existing.asset.city !== previousCity) {
           layoutChanged = true;
         }
@@ -365,7 +407,7 @@ export class TimelineMonth {
       const existing = existingAssets.get(timelineAsset.id);
       if (existing) {
         const previousRatio = existing.asset.ratio;
-        updateObject(existing.asset, timelineAsset);
+        this.#reconcileBucketAsset(existing.asset, timelineAsset, !!bucketAssets.width);
         if (existing.asset.ratio !== previousRatio) {
           layoutChanged = true;
         }
@@ -677,7 +719,7 @@ export class TimelineMonth {
   }
 
   cancel() {
-    this.cancelSync();
+    this.cancelSync(false);
     this.loader?.cancel();
   }
 
@@ -685,11 +727,9 @@ export class TimelineMonth {
     if (this.loader?.loading) {
       return;
     }
-    this.cancelSync();
+    this.cancelSync(true);
     this.needsSync = false;
-    for (const asset of this.getAssets()) {
-      this.timelineManager.albumAssets.delete(asset.id);
-    }
+    this.timelineManager.releaseMonthAlbumAssets(this);
     leaveFlow(this);
     this.timelineDays = [];
     this.isLoaded = false;

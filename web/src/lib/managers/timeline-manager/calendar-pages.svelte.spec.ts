@@ -745,3 +745,318 @@ it('reconciles a loaded visible flat-ordered page in place on refresh without bl
     manager.destroy();
   }
 });
+
+it('reconciles a page dirtied by an interior structural update even when page boundaries stay equal', async () => {
+  const [first, second, third, fourth] = [15, 14, 13, 12].map((hour) =>
+    timelineAssetFactory.build({
+      localDateTime: { ...date, hour },
+      fileCreatedAt: { ...date, hour },
+    }),
+  );
+  const page = [
+    {
+      timeBucket: '2024-01-01',
+      count: 4,
+      page: 0,
+      after: null,
+      firstAssetId: first.id,
+      lastAssetId: fourth.id,
+      days: [{ day: 15, count: 4 }],
+    },
+  ];
+  const movedSecond = {
+    ...second,
+    localDateTime: { ...date, hour: 12, minute: 30 },
+    fileCreatedAt: { ...date, hour: 12, minute: 30 },
+  };
+  sdkMock.getTimeBuckets.mockResolvedValue(page);
+  sdkMock.getTimeBucket
+    .mockResolvedValueOnce(toResponseDto(first, second, third, fourth))
+    .mockResolvedValueOnce(toResponseDto(first, third, movedSecond, fourth));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+
+    const month = manager.months[0];
+    manager.upsertAssetsFromLiveEvent([movedSecond]);
+    await vi.waitFor(() =>
+      expect(month.getAssets().map(({ id }) => id)).toEqual([first.id, third.id, movedSecond.id, fourth.id]),
+    );
+    expect(manager.months[0]).toBe(month);
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('clears optional snapshot fields when reconciling a full bucket response', async () => {
+  const enriched = timelineAssetFactory.build({
+    localDateTime: date,
+    fileCreatedAt: date,
+    dateAccuracy: 'year',
+    aiContent: 'generated',
+    latitude: 53.5,
+    longitude: -113.5,
+    versionCount: 3,
+  });
+  const initialPage = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: enriched.id,
+      lastAssetId: enriched.id,
+    },
+  ];
+  const clearedPage = [
+    {
+      ...initialPage[0],
+      days: [{ day: 15, count: 1 }],
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(initialPage).mockResolvedValueOnce(clearedPage);
+  sdkMock.getTimeBucket
+    .mockResolvedValueOnce({
+      ...toResponseDto(enriched),
+      dateAccuracy: ['year'],
+      aiContent: ['generated'],
+      latitude: [53.5],
+      longitude: [-113.5],
+      versionCount: [3],
+    })
+    .mockResolvedValueOnce({
+      ...toResponseDto(enriched),
+      dateAccuracy: [null],
+      aiContent: [null],
+      latitude: [null],
+      longitude: [null],
+      versionCount: [1],
+    });
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+    expect(manager.months[0].getFirstAsset()).toMatchObject({
+      dateAccuracy: 'year',
+      aiContent: 'generated',
+      latitude: 53.5,
+      longitude: -113.5,
+      versionCount: 3,
+    });
+
+    await manager.refresh();
+    await vi.waitFor(() => expect(manager.months[0].getFirstAsset()?.dateAccuracy).toBeNull());
+    expect(manager.months[0].getFirstAsset()?.aiContent).toBeNull();
+    expect(manager.months[0].getFirstAsset()?.latitude).toBeNull();
+    expect(manager.months[0].getFirstAsset()?.longitude).toBeNull();
+    expect(manager.months[0].getFirstAsset()?.versionCount).toBeUndefined();
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('preserves a noncancelable sync waiter when the month leaves the viewport', async () => {
+  const added = timelineAssetFactory.build({
+    localDateTime: { ...date, hour: 13 },
+    fileCreatedAt: { ...date, hour: 13 },
+  });
+  const initialPage = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: assets[0].id,
+      lastAssetId: assets[0].id,
+    },
+  ];
+  const updatedPage = [
+    {
+      ...initialPage[0],
+      count: 2,
+      firstAssetId: added.id,
+      lastAssetId: assets[0].id,
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(initialPage).mockResolvedValueOnce(updatedPage);
+  sdkMock.getTimeBucket.mockResolvedValueOnce(toResponseDto(assets[0]));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+
+    let resolveSync!: (value: ReturnType<typeof toResponseDto>) => void;
+    sdkMock.getTimeBucket.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSync = resolve;
+      }),
+    );
+
+    await manager.refresh();
+    const month = manager.months[0];
+    const waiting = manager.loadTimelineMonth(month.yearMonth, { cancelable: false });
+    // Viewport cancellation must not abort a sync awaited by a noncancelable caller.
+    month.cancel();
+
+    resolveSync(toResponseDto(added, assets[0]));
+    await waiting;
+    expect(month.needsSync).toBe(false);
+    expect(month.getAssets().map(({ id }) => id)).toEqual([added.id, assets[0].id]);
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('does not overwrite a newer favorite edit with an older in-flight reconciliation response', async () => {
+  const added = timelineAssetFactory.build({
+    localDateTime: { ...date, hour: 13 },
+    fileCreatedAt: { ...date, hour: 13 },
+  });
+  const initialPage = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: assets[0].id,
+      lastAssetId: assets[0].id,
+    },
+  ];
+  const updatedPage = [
+    {
+      ...initialPage[0],
+      count: 2,
+      firstAssetId: added.id,
+      lastAssetId: assets[0].id,
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(initialPage).mockResolvedValueOnce(updatedPage);
+  sdkMock.getTimeBucket.mockResolvedValueOnce(toResponseDto({ ...assets[0], isFavorite: false }));
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({});
+    await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+
+    let resolveStale!: (value: ReturnType<typeof toResponseDto>) => void;
+    sdkMock.getTimeBucket
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveStale = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(toResponseDto(added, { ...assets[0], isFavorite: true }));
+
+    await manager.refresh();
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(2));
+
+    // User favorites assets[0] while reconciliation is in flight.
+    manager.update([assets[0].id], (asset) => {
+      asset.isFavorite = true;
+    });
+    resolveStale(toResponseDto(added, { ...assets[0], isFavorite: false }));
+
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(manager.months[0].getAssets().map(({ id }) => id)).toEqual([added.id, assets[0].id]));
+    expect(manager.months[0].findAssetById({ id: assets[0].id })?.isFavorite).toBe(true);
+  } finally {
+    manager.destroy();
+  }
+});
+
+it('preserves album membership moved across pages regardless of reconciliation completion order', async () => {
+  const added = timelineAssetFactory.build({
+    localDateTime: { ...date, hour: 13 },
+    fileCreatedAt: { ...date, hour: 13 },
+  });
+  const initialPages = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: assets[0].id,
+      lastAssetId: assets[0].id,
+    },
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 1,
+      after: assets[0].id,
+      firstAssetId: assets[1].id,
+      lastAssetId: assets[1].id,
+    },
+  ];
+  const shiftedPages = [
+    {
+      timeBucket: '2024-01-01',
+      count: 1,
+      page: 0,
+      after: null,
+      firstAssetId: added.id,
+      lastAssetId: added.id,
+    },
+    {
+      timeBucket: '2024-01-01',
+      count: 2,
+      page: 1,
+      after: added.id,
+      firstAssetId: assets[0].id,
+      lastAssetId: assets[1].id,
+    },
+  ];
+  sdkMock.getTimeBuckets.mockResolvedValueOnce(initialPages).mockResolvedValueOnce(shiftedPages);
+  sdkMock.getTimeBucket
+    .mockResolvedValueOnce({ ...toResponseDto(assets[0]), inAlbum: [true] })
+    .mockResolvedValueOnce({ ...toResponseDto(assets[1]), inAlbum: [false] });
+
+  const manager = new TimelineManager();
+  try {
+    manager.viewportWidth = 1000;
+    manager.viewportHeight = 1000;
+    await manager.updateOptions({ timelineAlbumId: 'album-1' });
+    await vi.waitFor(() => expect(manager.months.every((month) => month.isLoaded)).toBe(true));
+    expect(manager.albumAssets.has(assets[0].id)).toBe(true);
+
+    let resolvePage0!: (value: ReturnType<typeof toResponseDto>) => void;
+    let resolvePage1!: (value: ReturnType<typeof toResponseDto>) => void;
+    sdkMock.getTimeBucket
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolvePage0 = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolvePage1 = resolve;
+        }),
+      );
+
+    await manager.refresh();
+    await vi.waitFor(() => expect(sdkMock.getTimeBucket).toHaveBeenCalledTimes(4));
+
+    // Page 1 finishes first (now owns assets[0] with inAlbum=true), then page 0 finishes without assets[0].
+    resolvePage1({ ...toResponseDto(assets[0], assets[1]), inAlbum: [true, false] });
+    await vi.waitFor(() =>
+      expect(manager.months[1].getAssets().map(({ id }) => id)).toEqual([assets[0].id, assets[1].id]),
+    );
+    resolvePage0({ ...toResponseDto(added), inAlbum: [false] });
+    await vi.waitFor(() => expect(manager.months[0].getAssets().map(({ id }) => id)).toEqual([added.id]));
+
+    expect(manager.albumAssets.has(assets[0].id)).toBe(true);
+  } finally {
+    manager.destroy();
+  }
+});

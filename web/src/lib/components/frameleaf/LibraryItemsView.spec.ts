@@ -173,7 +173,7 @@ it('refreshes the same mixed result set when an upload becomes ready', async () 
   await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
 });
 
-it('ignores personal library live events while viewing Boards and refreshes for Design events', async () => {
+it('ignores personal library live events while viewing Boards and refreshes for Design and Both events', async () => {
   renderWithTooltips(LibraryItemsView, { title: 'Boards', query, onQueryChange: vi.fn(), workspace: 'design' });
   await screen.findByRole('button', { name: 'Open saved link Packaging reference' });
   liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Personal }));
@@ -182,6 +182,9 @@ it('ignores personal library live events while viewing Boards and refreshes for 
 
   liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Design }));
   await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(2));
+
+  liveEvent('on_upload_success', assetFactory.build({ libraryScope: LibraryScope.Both }));
+  await waitFor(() => expect(sdkMock.searchLibraryItems).toHaveBeenCalledTimes(3));
 });
 
 const empty: LibraryItemSearchResponseDto = { count: 0, countCapped: false, items: [], nextCursor: null };

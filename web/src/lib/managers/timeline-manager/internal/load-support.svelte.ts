@@ -35,6 +35,7 @@ export async function loadFromTimeBuckets(
   for (let attempt = 1; ; attempt++) {
     const projection = timelineManager.projectionGeneration;
     const summary = timelineManager.summaryGeneration;
+    const mutationSequence = timelineManager.assetMutationSequence;
     const bucketResponse = await getTimeBucket(
       {
         ...authManager.params,
@@ -73,9 +74,11 @@ export async function loadFromTimeBuckets(
     if (signal.aborted || !timelineManager.months.includes(timelineMonth) || timelineMonth.calendarPage !== page) {
       throw superseded();
     }
+    const mutatedInResponse =
+      !!bucketResponse && bucketResponse.id.some((id) => timelineManager.wasAssetMutatedSince(id, mutationSequence));
     const stale =
       reconcile || pinnedPage
-        ? summary !== timelineManager.summaryGeneration
+        ? summary !== timelineManager.summaryGeneration || mutatedInResponse
         : projection !== timelineManager.projectionGeneration;
     if (stale) {
       // A live change landed while this was in flight: ask again rather than keep a stale read.
@@ -87,19 +90,16 @@ export async function loadFromTimeBuckets(
     if (!bucketResponse || (!page && options.timelineAlbumId && !albumAssets)) {
       return { changed: false };
     }
-    if (reconcile && options.timelineAlbumId) {
-      for (const asset of timelineMonth.getAssets()) {
-        timelineManager.albumAssets.delete(asset.id);
-      }
-    }
+    const nextAlbumAssetIds = new Set<string>();
     for (const id of albumAssets?.id ?? []) {
-      timelineManager.albumAssets.add(id);
+      nextAlbumAssetIds.add(id);
     }
     for (const [index, id] of bucketResponse.id.entries()) {
       if (bucketResponse.inAlbum?.[index] === true) {
-        timelineManager.albumAssets.add(id);
+        nextAlbumAssetIds.add(id);
       }
     }
+    timelineManager.syncMonthAlbumAssets(timelineMonth, nextAlbumAssetIds);
     if (reconcile) {
       if (toCheck) {
         return timelineMonth.reconcileOrderedAssets(bucketResponse);
@@ -183,6 +183,7 @@ export async function loadOrderedPage(
   for (let attempt = 1; ; attempt++) {
     const projection = manager.projectionGeneration;
     const summary = manager.summaryGeneration;
+    const mutationSequence = manager.assetMutationSequence;
     // Read per attempt: a live change may have cleared the boundaries the last attempt used.
     let cursors = orderedPageCursors.get(months);
     if (!cursors) {
@@ -204,7 +205,11 @@ export async function loadOrderedPage(
     if (signal.aborted || manager.months !== months) {
       throw superseded();
     }
-    const stale = reconcile ? summary !== manager.summaryGeneration : projection !== manager.projectionGeneration;
+    const mutatedInResponse =
+      !!response && response.id.some((id) => manager.wasAssetMutatedSince?.(id, mutationSequence));
+    const stale = reconcile
+      ? summary !== manager.summaryGeneration || mutatedInResponse
+      : projection !== manager.projectionGeneration;
     if (stale) {
       if (attempt < STALE_LOAD_ATTEMPTS) {
         continue;

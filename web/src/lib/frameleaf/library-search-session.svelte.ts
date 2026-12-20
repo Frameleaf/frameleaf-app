@@ -77,18 +77,23 @@ export class LibrarySearchSession {
   #request?: AbortController;
   #switchBack?: { token: string; isCurrent: () => boolean };
   #libraryPagesLoaded = 0;
+  #retainTailOnRefresh = false;
+  /** Number of leading `items` confirmed by the current server pagination sequence. */
+  #authoritativeLibraryCount = 0;
 
-  reset(query: LibrarySearchQuery | null = null, { keepResults = false } = {}) {
+  reset(query: LibrarySearchQuery | null = null, { keepResults = false, retainTail = false } = {}) {
     this.#request?.abort();
     this.#request = undefined;
     this.#query = query;
     // ponytail: library queries only; the other kinds still clear, add when they get live refreshes.
     this.refreshing = keepResults && query?.kind === 'library';
+    this.#retainTailOnRefresh = this.refreshing && retainTail;
     if (!this.refreshing) {
       this.items = [];
       this.count = null;
       this.countCapped = false;
       this.#libraryPagesLoaded = 0;
+      this.#authoritativeLibraryCount = 0;
     }
     this.textFallback = false;
     this.closeMatches = null;
@@ -196,8 +201,9 @@ export class LibrarySearchSession {
           item.kind === LibraryAssetItemKind.Asset ? item.asset.id : `bookmark:${item.bookmark.id}`;
         if (this.refreshing) {
           const previousItems = this.items;
-          const hadMultiplePages = this.#libraryPagesLoaded > 1;
+          const keepTail = this.#retainTailOnRefresh && this.#libraryPagesLoaded > 1 && response.nextCursor !== null;
           this.refreshing = false;
+          this.#retainTailOnRefresh = false;
           const seen = new Set<string>();
           const next: LibraryItemDto[] = [];
           for (const item of response.items) {
@@ -207,9 +213,10 @@ export class LibrarySearchSession {
               next.push(item);
             }
           }
-          // When scrolled past page 1 during a live import, keep already-loaded trailing items
-          // mounted instead of collapsing the grid back to a single page.
-          if (hadMultiplePages && response.nextCursor !== null) {
+          this.#authoritativeLibraryCount = next.length;
+          // When scrolled past page 1 during an additions-only live import, keep already-loaded
+          // trailing items mounted and reconcile them in server order as continuation pages arrive.
+          if (keepTail) {
             for (const item of previousItems) {
               const itemKey = key(item);
               if (!seen.has(itemKey)) {
@@ -219,7 +226,33 @@ export class LibrarySearchSession {
             }
           }
           this.items = next;
-          this.#libraryPagesLoaded = hadMultiplePages && response.nextCursor !== null ? this.#libraryPagesLoaded : 1;
+          this.#libraryPagesLoaded = keepTail ? this.#libraryPagesLoaded : 1;
+        } else if (this.#authoritativeLibraryCount < this.items.length) {
+          // Reconcile this continuation page into the authoritative prefix in exact server order,
+          // preserving any unconfirmed retained tail only while further pages remain.
+          const prefix = this.items.slice(0, this.#authoritativeLibraryCount);
+          const retainedTail = this.items.slice(this.#authoritativeLibraryCount);
+          const seen = new Set(prefix.map((item) => key(item)));
+          const next = [...prefix];
+          for (const item of response.items) {
+            const itemKey = key(item);
+            if (!seen.has(itemKey)) {
+              seen.add(itemKey);
+              next.push(item);
+            }
+          }
+          this.#authoritativeLibraryCount = next.length;
+          if (response.nextCursor !== null) {
+            for (const item of retainedTail) {
+              const itemKey = key(item);
+              if (!seen.has(itemKey)) {
+                seen.add(itemKey);
+                next.push(item);
+              }
+            }
+          }
+          this.items = next;
+          this.#libraryPagesLoaded += 1;
         } else {
           const known = new Set(this.items.map((item) => key(item)));
           const added: LibraryItemDto[] = [];
@@ -232,6 +265,7 @@ export class LibrarySearchSession {
           if (added.length > 0) {
             this.items = [...this.items, ...added];
           }
+          this.#authoritativeLibraryCount = this.items.length;
           this.#libraryPagesLoaded += 1;
         }
         this.count = response.count;

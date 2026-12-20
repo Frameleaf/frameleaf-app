@@ -259,27 +259,73 @@ it('keeps what is shown through a live refresh until the new first page replaces
   ]);
 });
 
-it('preserves already-loaded trailing pages during a live refresh when more pages remain', async () => {
+it('preserves trailing pages on additions-only refreshes and merges continuation pages in server order', async () => {
+  const session = createSession();
+  const query = { kind: 'library', terms: { filter: { libraryScope: LibraryViewScope.Design } } } as const;
+  const pageOf = (ids: string[], nextCursor: string | null = null): LibraryItemSearchResponseDto =>
+    ({
+      items: ids.map((id) => ({ kind: LibraryBookmarkItemKind.Bookmark, bookmark: { id } })),
+      count: ids.length,
+      countCapped: false,
+      nextCursor,
+    }) as LibraryItemSearchResponseDto;
+  vi.mocked(searchLibraryItems)
+    .mockResolvedValueOnce(pageOf(['img-001', 'img-100'], 'cursor-2'))
+    .mockResolvedValueOnce(pageOf(['img-150', 'img-200'], 'cursor-3'))
+    .mockResolvedValueOnce(pageOf(['img-001', 'img-100'], 'cursor-2'))
+    .mockResolvedValueOnce(pageOf(['img-150', 'img-150a', 'img-151'], 'cursor-3'))
+    .mockResolvedValueOnce(pageOf(['img-200'], null));
+  session.reset(query);
+  await session.loadNextPage(options);
+  await session.loadNextPage(options);
+
+  session.reset(query, { keepResults: true, retainTail: true });
+  await session.loadNextPage(options);
+  expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
+    'img-001',
+    'img-100',
+    'img-150',
+    'img-200',
+  ]);
+
+  // Continuation page places img-150a between img-150 and img-200 in exact server order.
+  await session.loadNextPage(options);
+  expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
+    'img-001',
+    'img-100',
+    'img-150',
+    'img-150a',
+    'img-151',
+    'img-200',
+  ]);
+
+  // Final page completes authoritative reconciliation.
+  await session.loadNextPage(options);
+  expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
+    'img-001',
+    'img-100',
+    'img-150',
+    'img-150a',
+    'img-151',
+    'img-200',
+  ]);
+});
+
+it('does not retain excluded trailing items after a data-changing live refresh', async () => {
   const session = createSession();
   const query = { kind: 'library', terms: { filter: { libraryScope: LibraryViewScope.Design } } } as const;
   vi.mocked(searchLibraryItems)
     .mockResolvedValueOnce(mixedResult('page-1', 'cursor-2'))
-    .mockResolvedValueOnce(mixedResult('page-2', 'cursor-3'))
-    .mockResolvedValueOnce(mixedResult('fresh-1', 'cursor-2'));
+    .mockResolvedValueOnce(mixedResult('excluded-trailing', 'cursor-3'))
+    .mockResolvedValueOnce(mixedResult('page-1', 'cursor-2'));
   session.reset(query);
   await session.loadNextPage(options);
   await session.loadNextPage(options);
-  expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
-    'page-1',
-    'page-2',
-  ]);
 
-  session.reset(query, { keepResults: true });
+  session.reset(query, { keepResults: true, retainTail: false });
   await session.loadNextPage(options);
   expect(session.items.map((item) => item.kind === LibraryBookmarkItemKind.Bookmark && item.bookmark.id)).toEqual([
-    'fresh-1',
     'page-1',
-    'page-2',
   ]);
 });
 
