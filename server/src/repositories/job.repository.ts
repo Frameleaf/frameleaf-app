@@ -1216,7 +1216,9 @@ export class JobRepository {
   async commitLibraryScanBatch<T>(
     identity: LibrarySourceIdentity,
     examined: number,
-    work: (tx: Transaction<DB>) => Promise<{ value: T; assetIds: string[]; accepted: boolean }>,
+    work: (
+      tx: Transaction<DB>,
+    ) => Promise<{ value: T; assetIds: string[]; metadataOnlyIds?: string[]; accepted: boolean }>,
     close = false,
     leaseMs?: number,
   ): Promise<T> {
@@ -1229,20 +1231,25 @@ export class JobRepository {
       this.fenced(
         context,
         async (tx) => {
-          const { value, assetIds, accepted } = await work(tx);
+          const { value, assetIds, metadataOnlyIds = [], accepted } = await work(tx);
           if (!accepted) return value;
-          if (assetIds.length > QUEUE_BATCH) throw new Error('Library acceptance is limited to 250 source intents');
+          const count = assetIds.length + metadataOnlyIds.length;
+          if (count > QUEUE_BATCH) throw new Error('Library acceptance is limited to 250 source intents');
           await this.openLibraryScanRun(tx, identity);
-          const intents = assetIds.map((id) => ({
-            ...this.intent({ name: JobName.SidecarCheck, data: { id, source: 'upload' } }),
+          // No `source` on a metadata-only item: its details are read again, and nothing a new file starts follows.
+          const intents = [
+            ...assetIds.map((id) => ({ id, source: 'upload' as const })),
+            ...metadataOnlyIds.map((id) => ({ id })),
+          ].map((data) => ({
+            ...this.intent({ name: JobName.SidecarCheck, data }),
             runId: identity.operationId,
-            itemKey: id,
-            rootItemKey: id,
+            itemKey: data.id,
+            rootItemKey: data.id,
             parentId: undefined,
           }));
           await this.store.enqueue(intents, tx, identity.operationId);
-          if (assetIds.length > 0) {
-            await sql`update job_run set "itemCount" = coalesce("itemCount", 0) + ${assetIds.length}
+          if (count > 0) {
+            await sql`update job_run set "itemCount" = coalesce("itemCount", 0) + ${count}
             where id = ${identity.operationId}::uuid`.execute(tx);
           }
           if (close && value) await this.store.finishEnumeration(identity.operationId, tx);

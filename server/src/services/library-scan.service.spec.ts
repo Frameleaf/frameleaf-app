@@ -647,6 +647,38 @@ describe(LibraryScanService.name, () => {
       expect(operations.fail).not.toHaveBeenCalled();
     });
 
+    it('reads only the details again for an unchanged file on "Check every file again"', async () => {
+      const existing = { isOffline: false, libraryId: library.id, status: AssetStatus.Active };
+      mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/same.jpg', '/mnt/photos/changed.jpg']));
+      mocks.asset.filterNewExternalAssetPaths.mockResolvedValue([]);
+      mocks.asset.getLibraryAssetCount.mockResolvedValue(2);
+      mocks.library.getAssetIdPage
+        .mockResolvedValueOnce([
+          { id: 'same', originalPath: '/mnt/photos/same.jpg' },
+          { id: 'changed', originalPath: '/mnt/photos/changed.jpg' },
+        ])
+        .mockResolvedValue([]);
+      mocks.assetJob.getForSyncAssets.mockResolvedValue([
+        { ...existing, id: 'same', originalPath: '/mnt/photos/same.jpg', fileModifiedAt: new Date('2024-01-01') },
+        { ...existing, id: 'changed', originalPath: '/mnt/photos/changed.jpg', fileModifiedAt: new Date('2023-01-01') },
+      ] as never);
+      mocks.storage.stat.mockImplementation((path: string) =>
+        Promise.resolve(path === '/mnt/photos' ? directory : file()),
+      );
+      const accepted: { assetIds: string[]; metadataOnlyIds?: string[] }[] = [];
+      mocks.job.commitLibraryScanBatch.mockImplementation(async (_identity, _examined, work) => {
+        const result = await work(undefined as never);
+        accepted.push(result);
+        return result.value;
+      });
+
+      await sut.run(operationOf({ snapshot: { libraryId: library.id, trigger: 'manual', everyFile: true } }), 'token');
+
+      // the changed file starts everything a new file does; the unchanged one only has its details read again
+      expect(accepted.flatMap(({ assetIds }) => assetIds)).toEqual(['changed']);
+      expect(accepted.flatMap(({ metadataOnlyIds }) => metadataOnlyIds ?? [])).toEqual(['same']);
+    });
+
     it.each(['EACCES', 'EPERM', 'EIO'])('leaves an item it could not check (%s) as it is', async (code) => {
       const existing = { id: 'asset-1', isOffline: false, libraryId: library.id, status: AssetStatus.Active };
       mocks.storage.walkLibrary.mockImplementation(() => walkOf(['/mnt/photos/other.jpg']));
