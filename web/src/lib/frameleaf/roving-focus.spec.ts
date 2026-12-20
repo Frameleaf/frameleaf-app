@@ -29,6 +29,7 @@ const press = (key: string) =>
 describe('rovingFocus (FL-139)', () => {
   afterEach(() => {
     document.body.replaceChildren();
+    languageManager.rtl = false;
     languageManager.setLanguage('en');
   });
 
@@ -82,7 +83,7 @@ describe('rovingFocus (FL-139)', () => {
   });
 
   it('moves ← forward in a right-to-left page', () => {
-    languageManager.setLanguage('ar');
+    languageManager.rtl = true;
     const { root, buttons } = radioGroup();
     rovingFocus(root);
     buttons[0].focus();

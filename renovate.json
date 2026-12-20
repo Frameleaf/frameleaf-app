@@ -14,8 +14,7 @@
         "machine-learning/**"
       ],
       "matchPackageNames": [
-        "onnxruntime*",
-        "rknn-toolkit-lite2"
+        "onnxruntime*"
       ],
       "groupName": null
     },

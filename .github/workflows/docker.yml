@@ -299,14 +299,6 @@ jobs:
             # FL-997: arm64 for Grace and other arm64 CUDA servers (not Jetson, which needs L4T).
             platforms: linux/amd64,linux/arm64
             target: prod
-          - device: armnn
-            suffix: '-armnn'
-            platforms: linux/arm64
-            target: prod
-          - device: rknn
-            suffix: '-rknn'
-            platforms: linux/arm64
-            target: prod
           - device: rocm
             suffix: '-rocm'
             platforms: linux/amd64
@@ -401,7 +393,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suffix: ['', '-cuda', '-openvino', '-armnn', '-rknn', '-rocm']
+        suffix: ['', '-cuda', '-openvino', '-rocm']
         exclude: ${{ fromJSON(needs.changes.outputs.assistant-variant == 'openvino' && '[{"suffix":"-openvino"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

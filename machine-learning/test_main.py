@@ -44,9 +44,7 @@ from frameleaf_ml.models.image_description import IMAGE_DESCRIPTION_PROMPT, Imag
 from frameleaf_ml.models.ocr.detection import TextDetector
 from frameleaf_ml.models.ocr.recognition import TextRecognizer
 from frameleaf_ml.schemas import FaceDetectionOutput, ModelFormat, ModelPrecision, ModelSource, ModelTask, ModelType
-from frameleaf_ml.sessions.ann import AnnSession
 from frameleaf_ml.sessions.ort import OrtSession, flush_denormals
-from frameleaf_ml.sessions.rknn import RknnSession, run_inference
 
 
 class FakeLock:
@@ -97,38 +95,15 @@ class TestBase:
 
         assert encoder.cache_dir == cache_dir
 
-    def test_sets_default_model_format(self, mocker: MockerFixture) -> None:
-        mocker.patch.object(settings, "ann", True)
-        mocker.patch("frameleaf_ml.sessions.ann.loader.is_available", False)
-
+    def test_sets_default_model_format(self) -> None:
         encoder = OpenClipTextualEncoder("ViT-B-32__openai")
 
         assert encoder.model_format == ModelFormat.ONNX
 
-    def test_sets_default_model_format_to_armnn_if_available(self, path: mock.Mock, mocker: MockerFixture) -> None:
-        mocker.patch.object(settings, "ann", True)
-        mocker.patch("frameleaf_ml.sessions.ann.loader.is_available", True)
-        path.suffix = ".armnn"
+    def test_sets_model_format_kwarg(self) -> None:
+        encoder = OpenClipTextualEncoder("ViT-B-32__openai", model_format=ModelFormat.ONNX)
 
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", cache_dir=path)
-
-        assert encoder.model_format == ModelFormat.ARMNN
-
-    def test_sets_model_format_kwarg(self, mocker: MockerFixture) -> None:
-        mocker.patch.object(settings, "ann", False)
-        mocker.patch("frameleaf_ml.sessions.ann.loader.is_available", False)
-
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", model_format=ModelFormat.ARMNN)
-
-        assert encoder.model_format == ModelFormat.ARMNN
-
-    def test_sets_default_model_format_to_rknn_if_available(self, mocker: MockerFixture) -> None:
-        mocker.patch.object(settings, "rknn", True)
-        mocker.patch("frameleaf_ml.sessions.rknn.is_available", True)
-
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai")
-
-        assert encoder.model_format == ModelFormat.RKNN
+        assert encoder.model_format == ModelFormat.ONNX
 
     def test_casts_cache_dir_string_to_path(self) -> None:
         cache_dir = "/test_cache"
@@ -215,32 +190,6 @@ class TestBase:
             cache_dir=encoder.cache_dir,
             local_dir=encoder.cache_dir,
             ignore_patterns=["*.armnn", "*.rknn"],
-            endpoint="https://huggingface.co",
-            token=False,
-        )
-
-    def test_download_downloads_armnn_if_preferred_format(self, snapshot_download: mock.Mock) -> None:
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", model_format=ModelFormat.ARMNN)
-        encoder.download()
-
-        snapshot_download.assert_called_once_with(
-            "frameleaf/ViT-B-32__openai",
-            cache_dir=encoder.cache_dir,
-            local_dir=encoder.cache_dir,
-            ignore_patterns=["*.rknn"],
-            endpoint="https://huggingface.co",
-            token=False,
-        )
-
-    def test_download_downloads_rknn_if_preferred_format(self, snapshot_download: mock.Mock) -> None:
-        encoder = OpenClipTextualEncoder("ViT-B-32__openai", model_format=ModelFormat.RKNN)
-        encoder.download()
-
-        snapshot_download.assert_called_once_with(
-            "frameleaf/ViT-B-32__openai",
-            cache_dir=encoder.cache_dir,
-            local_dir=encoder.cache_dir,
-            ignore_patterns=["*.armnn"],
             endpoint="https://huggingface.co",
             token=False,
         )
@@ -1502,87 +1451,6 @@ class TestOrtSession:
         session.session.run.assert_called_once_with(None, input_feed, None)
 
 
-class TestAnnSession:
-    def test_creates_ann_session(self, ann_session: mock.Mock, info: mock.Mock) -> None:
-        model_path = mock.MagicMock(spec=Path)
-        cache_dir = mock.MagicMock(spec=Path)
-
-        AnnSession(model_path, cache_dir)
-
-        ann_session.assert_called_once_with(tuning_level=2, tuning_file=(cache_dir / "gpu-tuning.ann").as_posix())
-        ann_session.return_value.load.assert_called_once_with(
-            model_path.as_posix(), cached_network_path=model_path.with_suffix(".anncache").as_posix(), fp16=False
-        )
-        info.assert_has_calls(
-            [
-                mock.call("Loading ANN model %s ...", model_path),
-                mock.call("Loaded ANN model with ID %d", ann_session.return_value.load.return_value),
-            ]
-        )
-
-    def test_get_inputs(self, ann_session: mock.Mock) -> None:
-        ann_session.return_value.load.return_value = 123
-        ann_session.return_value.input_shapes = {123: [(1, 3, 224, 224)]}
-        session = AnnSession(Path("ViT-B-32__openai"))
-
-        inputs = session.get_inputs()
-
-        assert len(inputs) == 1
-        assert inputs[0].name == "input.1"
-        assert inputs[0].shape == (1, 3, 224, 224)
-
-    def test_get_outputs(self, ann_session: mock.Mock) -> None:
-        ann_session.return_value.load.return_value = 123
-        ann_session.return_value.output_shapes = {123: [(1, 3, 224, 224)]}
-        session = AnnSession(Path("ViT-B-32__openai"))
-
-        outputs = session.get_outputs()
-
-        assert len(outputs) == 1
-        assert outputs[0].name == "output.1"
-        assert outputs[0].shape == (1, 3, 224, 224)
-
-    def test_run(self, ann_session: mock.Mock, mocker: MockerFixture) -> None:
-        ann_session.return_value.load.return_value = 123
-        np_spy = mocker.spy(np, "ascontiguousarray")
-        session = AnnSession(Path("ViT-B-32__openai"))
-        [input1, input2] = [np.random.rand(1, 3, 224, 224).astype(np.float32) for _ in range(2)]
-        input_feed = {"input.1": input1, "input.2": input2}
-
-        session.run(None, input_feed)
-
-        ann_session.return_value.execute.assert_called_once_with(123, [input1, input2])
-        assert np_spy.call_count == 2
-        np_spy.assert_has_calls([mock.call(input1), mock.call(input2)])
-
-
-class TestRknnSession:
-    def test_creates_rknn_session(self, rknn_session: mock.Mock, info: mock.Mock, mocker: MockerFixture) -> None:
-        model_path = mock.MagicMock(spec=Path)
-        tpe = 1
-        mocker.patch("frameleaf_ml.sessions.rknn.soc_name", "rk3566")
-        mocker.patch("frameleaf_ml.sessions.rknn.is_available", True)
-        RknnSession(model_path)
-
-        rknn_session.assert_called_once_with(model_path=model_path.as_posix(), tpes=tpe, func=run_inference)
-
-        info.assert_has_calls([mock.call(f"Loaded RKNN model from {model_path} with {tpe} threads.")])
-
-    def test_run_rknn(self, rknn_session: mock.Mock, mocker: MockerFixture) -> None:
-        rknn_session.return_value.load.return_value = 123
-        np_spy = mocker.spy(np, "ascontiguousarray")
-        mocker.patch("frameleaf_ml.sessions.rknn.soc_name", "rk3566")
-        session = RknnSession(Path("ViT-B-32__openai"))
-        [input1, input2] = [np.random.rand(1, 3, 224, 224).astype(np.float32) for _ in range(2)]
-        input_feed = {"input.1": input1, "input.2": input2}
-
-        session.run(None, input_feed)
-
-        rknn_session.return_value.run.assert_called_once_with([input1, input2])
-        assert np_spy.call_count == 2
-        np_spy.assert_has_calls([mock.call(input1), mock.call(input2)])
-
-
 class TestCLIP:
     def test_reads_model_configs_as_utf8(self, mocker: MockerFixture, tmp_path: Path) -> None:
         original_open = Path.open
@@ -2198,7 +2066,6 @@ class TestFaceRecognition:
     @pytest.mark.parametrize(
         ("session_fixture", "suffix", "model_kwargs", "available_providers"),
         [
-            pytest.param("ann_session", ".armnn", {"model_format": ModelFormat.ARMNN}, None, id="armnn"),
             pytest.param(
                 "ort_session", ".onnx", {}, ["OpenVINOExecutionProvider", "CPUExecutionProvider"], id="openvino"
             ),
@@ -3072,27 +2939,6 @@ class TestLoad:
         finally:
             release.set()
             loads.shutdown(wait=True)
-
-    async def test_falls_back_to_onnx_if_other_format_does_not_exist(self, warning: mock.Mock) -> None:
-        mock_model = mock.Mock(spec=InferenceModel)
-        mock_model.cached = False
-        mock_model.model_name = "test_model_name"
-        mock_model.model_type = ModelType.VISUAL
-        mock_model.model_task = ModelTask.SEARCH
-        mock_model.model_format = ModelFormat.ARMNN
-        mock_model.loaded = False
-        mock_model.load_attempts = 0
-        error = FileNotFoundError()
-        mock_model.load.side_effect = [error, None]
-
-        await load(mock_model)
-
-        mock_model.clear_cache.assert_not_called()
-        assert mock_model.load.call_count == 2
-        warning.assert_called_once_with(
-            "ARMNN is available, but model 'test_model_name' does not support it.", exc_info=error
-        )
-        mock_model.model_format = ModelFormat.ONNX
 
 
 @pytest.mark.parametrize("size", [(0, 100), (100, 0), (0, 0)])

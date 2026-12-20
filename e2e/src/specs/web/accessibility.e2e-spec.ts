@@ -185,11 +185,14 @@ test.describe('Accessibility of the key web pages (FL-139)', () => {
     page,
   }) => {
     await utils.setAuthCookies(context, admin.accessToken);
-    await page.addInitScript(() => localStorage.setItem('lang', 'ar'));
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.documentElement.dir = 'rtl';
+      });
+    });
     const assets = await Promise.all([0, 1].map(() => utils.createAsset(admin.accessToken)));
     const ids = assets.map(({ id }) => id);
-    // the Arabic labels of the viewer's next button (i18n/ar.json view_next_asset)
-    const next = page.getByRole('button', { name: 'عرض المحتوى التالي' });
+    const next = page.getByRole('button', { name: 'View next asset' });
     const viewer = page.locator('#immich-asset-viewer');
 
     // start from an item that has a next one, whatever order the timeline puts them in

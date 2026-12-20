@@ -1,72 +1,46 @@
 {
-  "[css]": {
-    "editor.defaultFormatter": "esbenp.prettier-vscode",
-    "editor.formatOnSave": true
-  },
-  "[javascript]": {
-    "editor.defaultFormatter": "dbaeumer.vscode-eslint",
-    "editor.formatOnSave": true
-  },
-  "[json]": {
-    "editor.defaultFormatter": "esbenp.prettier-vscode",
-    "editor.formatOnSave": true
-  },
-  "[jsonc]": {
-    "editor.defaultFormatter": "esbenp.prettier-vscode",
-    "editor.formatOnSave": true
-  },
-  "[svelte]": {
-    "editor.defaultFormatter": "svelte.svelte-vscode",
-    "editor.formatOnSave": true,
-    "tailwindCSS.lint.suggestCanonicalClasses": "ignore"
-  },
-  "[typescript]": {
-    "editor.defaultFormatter": "dbaeumer.vscode-eslint",
-    "editor.formatOnSave": true
-  },
-  "cSpell.words": ["immich"],
-  "css.lint.unknownAtRules": "ignore",
-  "editor.bracketPairColorization.enabled": true,
   "editor.formatOnSave": true,
-  "eslint.format.enable": true,
+  "editor.bracketPairColorization.enabled": true,
+  "css.lint.unknownAtRules": "ignore",
   "eslint.useFlatConfig": true,
+  "eslint.format.enable": true,
   "eslint.validate": ["javascript", "typescript", "svelte"],
   "eslint.workingDirectories": [
-    { "changeProcessCWD": true, "directory": "cli" },
+    { "changeProcessCWD": true, "directory": "packages/cli" },
     { "changeProcessCWD": true, "directory": "e2e" },
     { "changeProcessCWD": true, "directory": "server" },
     { "changeProcessCWD": true, "directory": "web" }
   ],
-  "explorer.fileNesting.enabled": true,
-  "explorer.fileNesting.patterns": {
-    "*.js": "${capture}.spec.js,${capture}.mock.js",
-    "*.ts": "${capture}.spec.ts,${capture}.mock.ts",
-    "package.json": "package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lockb, bun.lock, pnpm-workspace.yaml, .pnpmfile.cjs"
-  },
-  "files.watcherExclude": {
-    "**/.git/**": true,
-    "**/.jj/**": true,
-    "**/.svelte-kit/**": true,
-    "**/build/**": true,
-    "**/dist/**": true,
-    "**/node_modules/**": true
-  },
-  // TODO remove once the ts7 extension is stable
-  "js/ts.experimental.useTsgo": true,
-  "js/ts.preferences.importModuleSpecifier": "non-relative",
-  "search.exclude": {
-    "**/.svelte-kit": true,
-    "**/build": true,
-    "**/dist": true,
-    "**/node_modules": true,
-    "**/open-api/typescript-sdk/src": true
+  "[css]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[json]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[jsonc]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[javascript]": { "editor.defaultFormatter": "dbaeumer.vscode-eslint" },
+  "[typescript]": { "editor.defaultFormatter": "dbaeumer.vscode-eslint" },
+  "[svelte]": {
+    "editor.defaultFormatter": "svelte.svelte-vscode",
+    "tailwindCSS.lint.suggestCanonicalClasses": "ignore"
   },
   "svelte.enable-ts-plugin": true,
   "svelte.plugin.svelte.compilerWarnings": {
     "state_referenced_locally": "ignore"
   },
+  "js/ts.experimental.useTsgo": true,
+  "js/ts.preferences.importModuleSpecifier": "non-relative",
   "tailwindCSS.experimental.configFile": {
     "web/src/app.css": "web/src/**"
+  },
+  "files.watcherExclude": {
+    "**/.git/**": true,
+    "**/.svelte-kit/**": true,
+    "**/build/**": true,
+    "**/dist/**": true,
+    "**/node_modules/**": true
+  },
+  "search.exclude": {
+    "**/.svelte-kit": true,
+    "**/build": true,
+    "**/dist": true,
+    "**/node_modules": true
   },
   "vitest.maximumConfigs": 10
 }

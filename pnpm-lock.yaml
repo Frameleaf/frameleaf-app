@@ -608,8 +608,6 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
-  packages/justified-layout-wasm: {}
-
   packages/locked-crypto:
     devDependencies:
       '@types/node':
@@ -1190,9 +1188,6 @@ importers:
       '@formatjs/icu-messageformat-parser':
         specifier: ^3.5.21
         version: 3.5.21
-      '@frameleaf/justified-layout-wasm':
-        specifier: workspace:*
-        version: link:../packages/justified-layout-wasm
       '@frameleaf/sdk':
         specifier: workspace:*
         version: link:../packages/sdk

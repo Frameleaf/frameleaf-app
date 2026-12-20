@@ -182,9 +182,6 @@ SUPPORTED_PROVIDERS = [
     "CPUExecutionProvider",
 ]
 
-RKNN_SUPPORTED_SOCS = ["rk3566", "rk3568", "rk3576", "rk3588"]
-RKNN_COREMASK_SUPPORTED_SOCS = ["rk3576", "rk3588"]
-
 
 WEBLATE_TO_FLORES200 = {
     "af": "afr_Latn",

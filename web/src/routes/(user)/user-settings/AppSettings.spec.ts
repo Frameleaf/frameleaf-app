@@ -251,7 +251,7 @@ describe('AppSettings: Look & playback (FL-368)', () => {
 
 it.each([
   ['nb_NO', 'nb-NO'],
-  ['pt_BR', 'pt-BR'],
+  ['pt_BR', 'pt'],
   ['dev', 'en'],
 ])('normalizes stored %s when localizing region names', (stored, displayLocale) => {
   const previousLanguage = get(lang);

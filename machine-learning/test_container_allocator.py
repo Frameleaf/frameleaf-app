@@ -16,8 +16,6 @@ import pytest
         ("cuda", "x86_64", "libmimalloc2.0"),
         ("openvino", "x86_64", ""),
         ("rocm", "x86_64", ""),
-        ("armnn", "aarch64", "libmimalloc3"),
-        ("rknn", "aarch64", "libmimalloc3"),
     ],
 )
 def test_container_allocator_selection(device: str, architecture: str, expected: str) -> None:

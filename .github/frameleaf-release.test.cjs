@@ -151,7 +151,7 @@ function fixture(spec = VARIANTS[0]) {
 }
 
 test("every supported image variant has an explicit native build contract", () => {
-  assert.equal(VARIANTS.length, 7);
+  assert.equal(VARIANTS.length, 5);
   for (const spec of VARIANTS) {
     const env = {
       IMAGE: spec.image,

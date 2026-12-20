@@ -78,7 +78,6 @@ from .schemas import (
     InferenceEntries,
     InferenceEntry,
     InferenceResponse,
-    ModelFormat,
     ModelIdentity,
     ModelTask,
     ModelType,
@@ -1681,18 +1680,7 @@ async def load(model: InferenceModel) -> InferenceModel:
                 if model.load_attempts > 1:
                     model.load_retry_at = time.monotonic() + 30.0
                     raise HTTPException(500, f"Failed to load model '{model.model_name}'")
-                try:
-                    model.load()
-                except FileNotFoundError as error:
-                    if model.model_format == ModelFormat.ONNX:
-                        raise
-                    log.warning(
-                        f"{model.model_format.upper()} is available, "
-                        f"but model '{model.model_name}' does not support it.",
-                        exc_info=error,
-                    )
-                    model.model_format = ModelFormat.ONNX
-                    model.load()
+                model.load()
                 return model
 
             try:

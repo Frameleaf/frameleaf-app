@@ -15,13 +15,10 @@ from huggingface_hub.errors import (
     RevisionNotFoundError,
 )
 
-import frameleaf_ml.sessions.ann.loader
-import frameleaf_ml.sessions.rknn as rknn
 from frameleaf_ml.sessions.ort import OrtSession
 
 from ..config import clean_name, log, model_source_token, model_source_url, settings
 from ..schemas import ModelFormat, ModelIdentity, ModelSession, ModelTask, ModelType
-from ..sessions.ann import AnnSession
 
 # Organisation on the model source that holds the Frameleaf model repositories.
 MODEL_SOURCE_ORG = "frameleaf"
@@ -181,15 +178,8 @@ class InferenceModel(ABC):
         pass
 
     def _download(self) -> None:
-        ignored_patterns: dict[ModelFormat, list[str]] = {
-            ModelFormat.ONNX: ["*.armnn", "*.rknn"],
-            ModelFormat.ARMNN: ["*.rknn"],
-            ModelFormat.RKNN: ["*.armnn"],
-        }
-
-        self._download_from_source(
-            clean_name(self.model_name), ignore_patterns=ignored_patterns.get(self.model_format, [])
-        )
+        # Skip legacy compiled model exports that may still exist in model repositories.
+        self._download_from_source(clean_name(self.model_name), ignore_patterns=["*.armnn", "*.rknn"])
 
     def _download_from_source(self, repo: str, **snapshot_kwargs: Any) -> None:
         """Download `MODEL_SOURCE_ORG/<repo>` from the model source into this model's cache directory."""
@@ -258,21 +248,11 @@ class InferenceModel(ABC):
         if not model_path.is_file():
             raise FileNotFoundError(f"Model file not found: {model_path}")
 
-        match model_path.suffix:
-            case ".armnn":
-                session: ModelSession = AnnSession(model_path)
-            case ".onnx":
-                session = OrtSession(model_path, threads=self.threads, static_hw=self.static_input_hw)
-            case ".rknn":
-                session = rknn.RknnSession(model_path)
-            case _:
-                raise ValueError(f"Unsupported model file type: {model_path.suffix}")
-        return session
+        if model_path.suffix != ".onnx":
+            raise ValueError(f"Unsupported model file type: {model_path.suffix}")
+        return OrtSession(model_path, threads=self.threads, static_hw=self.static_input_hw)
 
     def model_path_for_format(self, model_format: ModelFormat) -> Path:
-        model_path_prefix = rknn.model_prefix if model_format == ModelFormat.RKNN else None
-        if model_path_prefix:
-            return self.model_dir / model_path_prefix / f"model.{model_format}"
         return self.model_dir / f"model.{model_format}"
 
     @property
@@ -318,9 +298,4 @@ class InferenceModel(ABC):
 
     @property
     def _model_format_default(self) -> ModelFormat:
-        if rknn.is_available:
-            return ModelFormat.RKNN
-        elif frameleaf_ml.sessions.ann.loader.is_available and settings.ann:
-            return ModelFormat.ARMNN
-        else:
-            return ModelFormat.ONNX
+        return ModelFormat.ONNX

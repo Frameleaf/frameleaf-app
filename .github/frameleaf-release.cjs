@@ -54,20 +54,6 @@ const VARIANTS = Object.freeze(
     },
     {
       image: "frameleaf-machine-learning",
-      suffix: "-armnn",
-      device: "armnn",
-      platforms: ["linux/arm64"],
-      target: "prod",
-    },
-    {
-      image: "frameleaf-machine-learning",
-      suffix: "-rknn",
-      device: "rknn",
-      platforms: ["linux/arm64"],
-      target: "prod",
-    },
-    {
-      image: "frameleaf-machine-learning",
       suffix: "-rocm",
       device: "rocm",
       platforms: ["linux/amd64"],

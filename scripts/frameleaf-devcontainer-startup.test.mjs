@@ -39,13 +39,13 @@ case "$*" in *exec*) kill -TERM "$PPID"; exit 23;; esac
     const common = join(directory, "common.sh");
     writeFileSync(
       common,
-      `export IMMICH_WORKSPACE="$TEST_WORKSPACE"\nlog() { :; }\nrun_cmd() { "$@"; }\n`,
+      `export FRAMELEAF_WORKSPACE="$TEST_WORKSPACE"\nlog() { :; }\nrun_cmd() { "$@"; }\n`,
     );
     const source = readFileSync(
       join(root, `.devcontainer/server/container-start-${kind}.sh`),
       "utf8",
     ).replace(
-      "source /immich-devcontainer/container-common.sh",
+      "source /frameleaf-devcontainer/container-common.sh",
       'source "$TEST_COMMON"',
     );
     const result = spawnSync("bash", ["-c", source], {
@@ -86,7 +86,7 @@ for (const task of config.customizations.vscode.settings.tasks.tasks.filter(
       const script = join(directory, "startup.sh");
       writeFileSync(script, "#!/bin/sh\nexit 17\n", { mode: 0o755 });
       const command = task.command.replaceAll(
-        /\/immich-devcontainer\/container-start-[a-z]+\.sh/g,
+        /\/frameleaf-devcontainer\/container-start-[a-z]+\.sh/g,
         script,
       );
       assert.equal(

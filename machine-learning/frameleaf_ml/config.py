@@ -163,11 +163,6 @@ class Settings(BaseSettings):
     model_inter_op_threads: int = 0
     model_intra_op_threads: int = 0
     model_arena: bool = Field(default_factory=default_model_arena)
-    ann: bool = True
-    ann_fp16_turbo: bool = False
-    ann_tuning_level: int = 2
-    rknn: bool = True
-    rknn_threads: int = 1
     preload: PreloadModelData | None = None
     max_batch_size: MaxBatchSize | None = None
     image_description: ImageDescriptionRuntimeSettings = ImageDescriptionRuntimeSettings()

@@ -139,7 +139,7 @@ services:
     image: frameleaf-machine-learning-dev:local
     # extends:
     #   file: hwaccel.ml.yml
-    #   service: cpu # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference
+    #   service: cpu # set to one of [cuda, rocm, openvino, openvino-wsl] for accelerated inference
     build:
       context: ../machine-learning
       dockerfile: Dockerfile
@@ -148,7 +148,7 @@ services:
       additional_contexts:
         frameleaf: ..
       args:
-        - DEVICE=cpu # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference
+        - DEVICE=cpu # set to one of [cuda, rocm, openvino] for accelerated inference
     # The worker has no token here, so it is published on loopback only. The server reaches it
     # over the Compose network; for a remote worker see docs/docs/guides/remote-machine-learning.md.
     ports:

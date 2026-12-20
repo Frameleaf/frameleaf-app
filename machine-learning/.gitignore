@@ -1,6 +1,5 @@
 *.zip
 *.onnx
-*.rknn
 *.npy
 *_attr__value
 *.weight
@@ -14,7 +13,6 @@ vocab.txt
 export/immich_model_exporter/models/**/README.md
 export/**/results/*.json
 export/**/root
-*.armnn
 tokenizer.json
 tokenizer_config.json
 special_tokens_map.json

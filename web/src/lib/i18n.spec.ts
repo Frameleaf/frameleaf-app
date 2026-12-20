@@ -36,34 +36,33 @@ describe('i18n', () => {
       }
     });
 
-    it('keeps a language already in use that is not listed, but never the development keys', () => {
-      expect(languageChoices('ja').at(-1)).toMatchObject({ code: 'ja' });
+    it('never duplicates shipped languages or adds unshipped or development codes', () => {
       expect(languageChoices('fr')).toHaveLength(SHIPPED_LANGUAGES.length);
       expect(languageChoices('dev')).toHaveLength(SHIPPED_LANGUAGES.length);
+      expect(languageChoices('ja')).toHaveLength(SHIPPED_LANGUAGES.length);
+      expect(languageChoices('fr-CA', 'fr', 'nb_NO')).toHaveLength(SHIPPED_LANGUAGES.length);
     });
 
-    it('matches a regional tag to its language file', () => {
-      expect(languageCodeFor('ja-JP')).toBe('ja');
+    it('matches regional and underscore tags to shipped language files', () => {
       expect(languageCodeFor('fr')).toBe('fr');
+      expect(languageCodeFor('fr-CA')).toBe('fr');
+      expect(languageCodeFor('pt_BR')).toBe('pt');
+      expect(languageCodeFor('de-AT')).toBe('de');
       expect(languageCodeFor('nb-NO')).toBe('nb-NO');
+      expect(languageCodeFor('nb_NO')).toBe('nb-NO');
+      expect(languageCodeFor('ja-JP')).toBeUndefined();
       expect(languageCodeFor('xx-YY')).toBeUndefined();
-      expect(languageChoices('ja-JP').at(-1)).toMatchObject({ code: 'ja' });
-    });
-
-    it('keeps the saved language selectable while another is chosen but not saved', () => {
-      const codes = languageChoices('ja', 'fr').map((entry) => entry.code);
-      expect(codes).toContain('ja');
-      expect(codes.filter((code) => code === 'fr')).toHaveLength(1);
     });
   });
 
   describe('language files', () => {
     // What each language's bundles hold is checked in frameleaf/message-areas.spec.ts (FL-1797).
-    it('offers every language file', () => {
+    it('offers strictly the 11 shipped language files', () => {
       const codes = readdirSync('../i18n')
         .filter((filename) => /^\w+\.json$/.test(filename))
-        .map((filename) => filename.replace('.json', ''));
-      expect(codes.length).toBeGreaterThan(10);
+        .map((filename) => filename.replace('.json', ''))
+        .sort();
+      expect(codes).toEqual(SHIPPED_LANGUAGES.map(({ code }) => code).sort());
       for (const code of codes) {
         expect(
           langs.some((entry) => entry.code === code),
@@ -74,7 +73,7 @@ describe('i18n', () => {
   });
 
   describe('getClosestAvailableLocale', () => {
-    const allLocales = ['ar', 'bg', 'en', 'en-US', 'en-DE', 'zh-Hans', 'zh-Hans-HK'];
+    const allLocales = ['da', 'de', 'en', 'en-US', 'fr', 'nb-NO', 'pt'];
 
     it('returns undefined on mismatch', () => {
       expect(getClosestAvailableLocale([], allLocales)).toBeUndefined();
@@ -82,56 +81,45 @@ describe('i18n', () => {
     });
 
     it('returns the first matching locale', () => {
-      expect(getClosestAvailableLocale(['invalid', 'ar', 'bg'], allLocales)).toBe('ar');
-      expect(getClosestAvailableLocale(['bg'], allLocales)).toBe('bg');
-      expect(getClosestAvailableLocale(['bg', 'invalid', 'ar'], allLocales)).toBe('bg');
+      expect(getClosestAvailableLocale(['invalid', 'fr', 'de'], allLocales)).toBe('fr');
+      expect(getClosestAvailableLocale(['de'], allLocales)).toBe('de');
+      expect(getClosestAvailableLocale(['de', 'invalid', 'fr'], allLocales)).toBe('de');
     });
 
     it('returns the locale for a less specific match', () => {
-      expect(getClosestAvailableLocale(['ar-AE'], allLocales)).toBe('ar-AE');
-      expect(getClosestAvailableLocale(['ar-AE', 'en'], allLocales)).toBe('ar-AE');
-      expect(getClosestAvailableLocale(['zh-Hans-HK', 'zh-Hans'], allLocales)).toBe('zh-Hans-HK');
+      expect(getClosestAvailableLocale(['fr-CA'], allLocales)).toBe('fr-CA');
+      expect(getClosestAvailableLocale(['fr-CA', 'en'], allLocales)).toBe('fr-CA');
+      expect(getClosestAvailableLocale(['pt-BR', 'pt'], allLocales)).toBe('pt-BR');
     });
 
     it('ignores the locale for a more specific match', () => {
-      expect(getClosestAvailableLocale(['zh'], allLocales)).toBeUndefined();
-      expect(getClosestAvailableLocale(['de', 'zh', 'en-US'], allLocales)).toBe('en-US');
+      expect(getClosestAvailableLocale(['nb'], allLocales)).toBeUndefined();
+      expect(getClosestAvailableLocale(['nb', 'en-US'], allLocales)).toBe('en-US');
     });
 
     it('matches underscore-based stored locale codes against normalized locale lists', () => {
-      const allLocales = ['de-CH', 'pt-BR', 'sr-Cyrl', 'zh-Hant'];
-      expect(getClosestAvailableLocale(['de_CH'], allLocales)).toBe('de_CH');
-      expect(getClosestAvailableLocale(['pt_BR'], allLocales)).toBe('pt_BR');
-      expect(getClosestAvailableLocale(['sr_Cyrl'], allLocales)).toBe('sr_Cyrl');
-      expect(getClosestAvailableLocale(['zh_Hant'], allLocales)).toBe('zh_Hant');
-    });
-
-    it('should handle language aliases', () => {
-      const allLocales = ['zh-Hans', 'zh-Hant'];
-      expect(getClosestAvailableLocale(['zh-CN'], allLocales)).toBe('zh-Hans');
-      expect(getClosestAvailableLocale(['zh-HK'], allLocales)).toBe('zh-Hant');
-      expect(getClosestAvailableLocale(['zh-MO'], allLocales)).toBe('zh-Hant');
-      expect(getClosestAvailableLocale(['zh-SG'], allLocales)).toBe('zh-Hans');
-      expect(getClosestAvailableLocale(['zh-TW'], allLocales)).toBe('zh-Hant');
+      const available = ['de-CH', 'nb-NO', 'pt-BR'];
+      expect(getClosestAvailableLocale(['de_CH'], available)).toBe('de_CH');
+      expect(getClosestAvailableLocale(['nb_NO'], available)).toBe('nb_NO');
+      expect(getClosestAvailableLocale(['pt_BR'], available)).toBe('pt_BR');
     });
 
     it('preserves the requested region and extensions while falling back through subtags', () => {
-      expect(getClosestAvailableLocale(['sr_Cyrl_RS'], ['sr-Cyrl'])).toBe('sr_Cyrl_RS');
+      expect(getClosestAvailableLocale(['de_AT_1996'], ['de'])).toBe('de_AT_1996');
       expect(getClosestAvailableLocale(['en-US-u-ca-gregory'], ['en'])).toBe('en-US-u-ca-gregory');
-      expect(getClosestAvailableLocale(['zh-Hant-HK'], ['zh-Hant', 'en'])).toBe('zh-Hant-HK');
-      expect(getClosestAvailableLocale(['sr'], ['sr-Cyrl'])).toBeUndefined();
+      expect(getClosestAvailableLocale(['fr-CA'], ['fr', 'en'])).toBe('fr-CA');
+      expect(getClosestAvailableLocale(['nb'], ['nb-NO'])).toBeUndefined();
     });
 
     it('keeps caller arrays unchanged and accepts underscore-based availability codes', () => {
-      const requested = Object.freeze(['invalid', 'pt-BR']);
-      const available = Object.freeze(['pt_BR', 'en_US']);
-      expect(getClosestAvailableLocale(requested, available)).toBe('pt-BR');
-      expect(requested).toEqual(['invalid', 'pt-BR']);
-      expect(available).toEqual(['pt_BR', 'en_US']);
+      const requested = Object.freeze(['invalid', 'nb-NO']);
+      const available = Object.freeze(['nb_NO', 'en']);
+      expect(getClosestAvailableLocale(requested, available)).toBe('nb-NO');
+      expect(requested).toEqual(['invalid', 'nb-NO']);
+      expect(available).toEqual(['nb_NO', 'en']);
     });
 
-    it('retains exact alias matching and the existing empty-segment behavior', () => {
-      expect(getClosestAvailableLocale(['zh_CN'], ['zh-Hans'])).toBeUndefined();
+    it('retains case sensitivity and empty-segment behavior', () => {
       expect(getClosestAvailableLocale(['EN-us'], ['en'])).toBeUndefined();
       expect(getClosestAvailableLocale(['en--US'], ['en-'])).toBe('en--US');
       expect(getClosestAvailableLocale([''], [''])).toBe('');

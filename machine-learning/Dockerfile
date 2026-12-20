@@ -22,20 +22,6 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python
 RUN uv python install 3.12.15 && \
     ln -s /opt/python/cpython-3.12.15-linux-$(uname -m)-gnu/bin/python3 /usr/local/bin/python3
 
-FROM python:3.13.16-trixie@sha256:98daa3227dee3c38b8ee9e020e3785ec4274b1affd854c9f40ead46b6fb31f55 AS builder-armnn
-
-# renovate: datasource=github-releases depName=ARM-software/armnn
-ARG ARMNN_VERSION="v26.07"
-
-ENV ARMNN_PATH=/opt/armnn
-COPY ann /opt/ann
-RUN mkdir /opt/armnn && \
-    curl -SL "https://github.com/ARM-software/armnn/releases/download/${ARMNN_VERSION}/ArmNN-linux-aarch64.tar.gz" | tar -zx -C /opt/armnn && \
-    cd /opt/ann && \
-    sh build.sh
-
-FROM python:3.12.15-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1 AS builder-rknn
-
 # Warning: 25GiB+ disk space required to pull this image
 # TODO: find a way to reduce the image size
 FROM rocm/dev-ubuntu-24.04:7.2-complete@sha256:86e11093b4a7ec2a79b1b6701d10e840a6994f21c7e05929b51eb9be361c683a AS builder-rocm
@@ -160,34 +146,6 @@ COPY --from=llama-server /opt/llama.cpp /opt/llama.cpp
 RUN apt-get update && apt-get install --no-install-recommends -yqq migraphx miopen-hip && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
-
-FROM python:3.13.16-slim-trixie@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS prod-armnn
-
-ENV LD_LIBRARY_PATH=/opt/armnn \
-    MACHINE_LEARNING_MODEL_ARENA=false
-
-RUN apt-get update && apt-get install -y --no-install-recommends ocl-icd-libopencl1 mesa-opencl-icd libgomp1 && \
-    rm -rf /var/lib/apt/lists/* && \
-    mkdir --parents /etc/OpenCL/vendors && \
-    echo "/usr/lib/libmali.so" > /etc/OpenCL/vendors/mali.icd && \
-    mkdir /opt/armnn
-
-COPY --from=builder-armnn \
-    /opt/armnn/libarmnn.so.?? \
-    /opt/armnn/libarmnnDeserializer.so.?? \
-    /opt/armnn/libprotobuf.so.?.??.?.? \
-    /opt/ann/libann.s[o] \
-    /opt/ann/build.sh \
-    /opt/armnn/
-
-FROM python:3.12.15-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1 AS prod-rknn
-
-# renovate: datasource=github-tags depName=airockchip/rknn-toolkit2
-ARG RKNN_TOOLKIT_VERSION="v2.3.2"
-
-ENV MACHINE_LEARNING_MODEL_ARENA=false
-
-ADD --chmod=644 --checksum=sha256:d31fc19c85b85f6091b2bd0f6af9d962d5264a4e410bfb536402ec92bac738e8 "https://github.com/airockchip/rknn-toolkit2/raw/refs/tags/${RKNN_TOOLKIT_VERSION}/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so" /usr/lib/
 
 FROM prod-${DEVICE} AS prod
 

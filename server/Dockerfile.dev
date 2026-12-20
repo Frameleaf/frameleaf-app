@@ -274,8 +274,8 @@ RUN apt-update-strict --allow-releaseinfo-change && \
   -y --no-install-recommends --fix-missing
 
 RUN mkdir -p /workspaces && \
-  ln -s /usr/src/app /workspaces/immich
+  ln -s /usr/src/app /workspaces/frameleaf
 
-COPY --chmod=755 ../.devcontainer/server/*.sh /immich-devcontainer/
+COPY --chmod=755 ../.devcontainer/server/*.sh /frameleaf-devcontainer/
 
-WORKDIR /workspaces/immich
+WORKDIR /workspaces/frameleaf

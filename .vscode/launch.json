@@ -2,36 +2,34 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "Attach Frameleaf API",
       "type": "node",
       "request": "attach",
-      "restart": true,
       "port": 9231,
-      "name": "Frameleaf API Server",
-      "remoteRoot": "/usr/src/app/server",
-      "localRoot": "${workspaceFolder}/server"
+      "restart": true,
+      "localRoot": "${workspaceFolder}/server",
+      "remoteRoot": "/usr/src/app/server"
     },
     {
+      "name": "Attach Frameleaf Worker",
       "type": "node",
       "request": "attach",
-      "restart": true,
       "port": 9230,
-      "name": "Frameleaf Workers",
-      "remoteRoot": "/usr/src/app/server",
-      "localRoot": "${workspaceFolder}/server"
+      "restart": true,
+      "localRoot": "${workspaceFolder}/server",
+      "remoteRoot": "/usr/src/app/server"
     },
     {
+      "name": "Debug Frameleaf CLI",
       "type": "node",
       "request": "launch",
-      "name": "Frameleaf CLI",
       "program": "${workspaceFolder}/packages/cli/dist/index.js",
       "args": ["upload", "--help"],
       "runtimeArgs": ["--enable-source-maps"],
       "console": "integratedTerminal",
-      "resolveSourceMapLocations": [
-        "${workspaceFolder}/packages/cli/dist/**/*.js.map"
-      ],
       "sourceMaps": true,
       "outFiles": ["${workspaceFolder}/packages/cli/dist/**/*.js"],
+      "resolveSourceMapLocations": ["${workspaceFolder}/packages/cli/dist/**/*.js.map"],
       "skipFiles": ["<node_internals>/**"],
       "preLaunchTask": "Build Frameleaf CLI"
     }

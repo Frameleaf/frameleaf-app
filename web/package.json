@@ -25,7 +25,6 @@
   },
   "dependencies": {
     "@formatjs/icu-messageformat-parser": "^3.5.21",
-    "@frameleaf/justified-layout-wasm": "workspace:*",
     "@frameleaf/sdk": "workspace:*",
     "@frameleaf/ui": "workspace:*",
     "@mdi/js": "^7.4.47",

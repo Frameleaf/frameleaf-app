@@ -28,9 +28,9 @@ const LEFT_OUT = [
   /^FRAMELEAF_(WORKERS_(INCLUDE|EXCLUDE)|ALLOW_EXTERNAL_PLUGINS|PLUGINS_INSTALL_FOLDER)$/, /^NO_COLOR$/,
   // links for people who run Frameleaf for others
   /^FRAMELEAF_(IOS_APP_URL|ANDROID_STORE_URL|DOCS_URL|SUPPORT_URL|BUG_FEATURE_URL)$/,
-  // low-level machine learning tuning, hardware Manager has no image for, and settings that aren't one value
+  // low-level machine learning tuning and settings that aren't one value
   /^MACHINE_LEARNING_(MODEL_SOURCE_URL|MODEL_TTL_POLL_S|WORKER_TIMEOUT|HTTP_KEEPALIVE_TIMEOUT_S|MODEL_INTER_OP_THREADS|MODEL_ARENA)$/,
-  /^MACHINE_LEARNING_(ANN|RKNN)(_|$)/, /^MACHINE_LEARNING_(PRELOAD|MAX_BATCH_SIZE|IMAGE_DESCRIPTION|NSFW_DETECTION)$/,
+  /^MACHINE_LEARNING_(PRELOAD|MAX_BATCH_SIZE|IMAGE_DESCRIPTION|NSFW_DETECTION)$/,
 ];
 const mlSettings = [...repo('machine-learning/frameleaf_ml/config.py').split('class Settings(')[1].split('@property')[0].matchAll(/^ {4}([a-z_]+): /gm)].map(
   ([, field]) => `MACHINE_LEARNING_${field.toUpperCase()}`,

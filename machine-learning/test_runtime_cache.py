@@ -11,7 +11,6 @@ from onnx import helper, numpy_helper
 from frameleaf_ml.config import settings
 from frameleaf_ml.models.facial_recognition.recognition import FaceRecognizer
 from frameleaf_ml.sessions import runtime_cache_dir
-from frameleaf_ml.sessions.ann import AnnSession
 from frameleaf_ml.sessions.ort import OrtSession
 
 
@@ -105,17 +104,6 @@ def test_native_coreml_keeps_float32_only_during_qualification_and_fast_in_produ
     assert options["AllowLowPrecisionAccumulationOnGPU"] == expected_low_precision
     assert not Path(options["ModelCacheDirectory"]).is_relative_to(staged_model.parent)
     assert cpu == {"arena_extend_strategy": "kSameAsRequested"}
-
-
-def test_armnn_tuning_and_compiled_cache_are_writable_outside_staged_models(staged_model: Path) -> None:
-    with patch("frameleaf_ml.sessions.ann.Ann", return_value=Mock()) as ann:
-        ann.return_value.load.return_value = 1
-        session = AnnSession(staged_model)
-        assert not Path(ann.call_args.kwargs["tuning_file"]).is_relative_to(staged_model.parent)
-        assert not Path(ann.return_value.load.call_args.kwargs["cached_network_path"]).is_relative_to(
-            staged_model.parent
-        )
-        del session
 
 
 @pytest.mark.parametrize("external_weights", [False, True])

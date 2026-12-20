@@ -91,8 +91,6 @@ desktop-cuda = [
     "nvidia-cublas-cu12==12.6.4.1",
 ]
 desktop-openvino = ["onnxruntime-openvino==1.24.1", "openvino==2025.4.1 ; sys_platform == 'win32'"]
-armnn = ["onnxruntime>=1.31.0,<2"]
-rknn = ["onnxruntime>=1.31.0,<2", "rknn-toolkit-lite2>=2.5.0,<3"]
 rocm = ["onnxruntime-migraphx>=1.27.1,<2"]
 
 [tool.uv]

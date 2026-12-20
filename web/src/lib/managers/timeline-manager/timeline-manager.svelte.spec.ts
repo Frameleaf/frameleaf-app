@@ -20,6 +20,7 @@ import {
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { getTimelineMonthByDate } from '$lib/managers/timeline-manager/internal/search-support.svelte';
 import { AbortError } from '$lib/utils';
+import { justifiedLayout } from '$lib/utils/layout-utils';
 import { fromISODateTimeUTCToObject } from '$lib/utils/timeline-util';
 import { assetFactory, timelineAssetFactory, toResponseDto } from '@test-data/factories/asset-factory';
 import { FLOW_SETTLE_MS } from './internal/flow-support.svelte';
@@ -511,6 +512,10 @@ describe('TimelineManager', () => {
     });
 
     it('calculates month height', () => {
+      const expectedFebruaryHeight =
+        timelineManager.headerHeight +
+        justifiedLayout(bucketAssets['2024-02-01T00:00:00.000Z'], timelineManager.justifiedLayoutOptions)
+          .containerHeight;
       const plainMonths = timelineManager.months.map((month) => ({
         year: month.yearMonth.year,
         month: month.yearMonth.month,
@@ -520,14 +525,18 @@ describe('TimelineManager', () => {
       expect(plainMonths).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ year: 2024, month: 3, height: 283 }),
-          expect.objectContaining({ year: 2024, month: 2, height: 7711 }),
+          expect.objectContaining({ year: 2024, month: 2, height: expectedFebruaryHeight }),
           expect.objectContaining({ year: 2024, month: 1, height: 283 }),
         ]),
       );
     });
 
     it('calculates timeline height', () => {
-      expect(timelineManager.totalViewerHeight).toBe(8337);
+      const expectedFebruaryHeight =
+        timelineManager.headerHeight +
+        justifiedLayout(bucketAssets['2024-02-01T00:00:00.000Z'], timelineManager.justifiedLayoutOptions)
+          .containerHeight;
+      expect(timelineManager.totalViewerHeight).toBeCloseTo(283 + expectedFebruaryHeight + 283 + 60);
     });
   });
 

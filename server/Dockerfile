@@ -480,7 +480,6 @@ RUN node studio/tools/engine.mjs prepare && \
 FROM sdk AS web
 
 COPY ./packages/ui ./packages/ui/
-COPY ./packages/justified-layout-wasm ./packages/justified-layout-wasm/
 
 COPY ./web/package.json ./web/package.json
 RUN --mount=type=cache,id=pnpm,target=/buildcache/pnpm-store pnpm --filter 'frameleaf-web...' install --frozen-lockfile

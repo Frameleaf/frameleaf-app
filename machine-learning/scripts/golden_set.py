@@ -49,7 +49,6 @@ FACE_PREPROCESS = "frameleaf-face/3"
 # Only the files each run needs: the CLIP text encoder is not downloaded.
 CLIP_FILES = ["config.json", "visual/model.onnx", "visual/preprocess_cfg.json"]
 FACE_FILES = ["detection/model.onnx", "recognition/model.onnx"]
-IGNORED_FILES = {CLIP_MODEL: ["*.armnn", "*.rknn", "textual/*"], FACE_MODEL: ["*.armnn", "*.rknn"]}
 # (model, catalogue snapshot revision) -> commit of frameleaf/<model> holding the same files. A catalogue revision
 # missing here is refused, never fetched at a branch.
 HUGGING_FACE_COMMITS = {
@@ -87,9 +86,7 @@ def fetch(
     if commit is None:
         raise SystemExit(f"{model.model_name}: no Hugging Face commit is known for catalogue revision {revision}")
     if not all((model.cache_dir / name).is_file() for name in files):
-        model._download_from_source(
-            clean_name(model.model_name), revision=commit, ignore_patterns=IGNORED_FILES[model.model_name]
-        )
+        model._download_from_source(clean_name(model.model_name), revision=commit, allow_patterns=files)
     hashes = {}
     for name in files:
         path = model.cache_dir / name

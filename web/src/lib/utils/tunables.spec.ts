@@ -33,7 +33,6 @@ const numericKeys = [
 it('uses the existing defaults when browser overrides are absent', async () => {
   const { TUNABLES } = await import('./tunables');
   expect(TUNABLES).toEqual({
-    LAYOUT: { WASM: true },
     TIMELINE: { INTERSECTION_EXPAND_TOP: 500, INTERSECTION_EXPAND_BOTTOM: 500 },
     ASSET_GRID: { NAVIGATE_ON_ASSET_IN_VIEW: false },
     IMAGE_THUMBNAIL: { THUMBHASH_FADE_DURATION: DURATION.base },
@@ -75,10 +74,8 @@ it.each([
 });
 
 it.each(['true', 'false', 'TRUE', ' true ', ''])('retains exact boolean override parsing for %s', async (value) => {
-  localStorage.setItem('LAYOUT.WASM', value);
   localStorage.setItem('ASSET_GRID.NAVIGATE_ON_ASSET_IN_VIEW', value);
   const { TUNABLES } = await import('./tunables');
-  expect(TUNABLES.LAYOUT.WASM).toBe(value === 'true');
   expect(TUNABLES.ASSET_GRID.NAVIGATE_ON_ASSET_IN_VIEW).toBe(value === 'true');
 });
 
@@ -90,7 +87,7 @@ it('uses server-rendering defaults without reading browser storage', async () =>
   vi.stubGlobal('localStorage', { getItem: read });
   const { TUNABLES } = await import('./tunables');
   expect(read).not.toHaveBeenCalled();
-  expect(TUNABLES.LAYOUT.WASM).toBe(true);
+  expect(TUNABLES.ASSET_GRID.NAVIGATE_ON_ASSET_IN_VIEW).toBe(false);
   expect(TUNABLES.TIMELINE).toEqual({ INTERSECTION_EXPAND_TOP: 500, INTERSECTION_EXPAND_BOTTOM: 500 });
   expect(TUNABLES.IMAGE_THUMBNAIL.THUMBHASH_FADE_DURATION).toBe(DURATION.base);
   expect(TUNABLES.IMAGE_RASTER.MAX_PIXELS).toBe(0);

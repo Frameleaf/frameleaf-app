@@ -16,7 +16,7 @@ from frameleaf_ml.config import settings
 from frameleaf_ml.main import load
 from frameleaf_ml.models.base import InferenceModel, ModelUnavailableError
 from frameleaf_ml.models.cache import ModelCache
-from frameleaf_ml.schemas import ModelFormat, ModelTask, ModelType
+from frameleaf_ml.schemas import ModelTask, ModelType
 from frameleaf_ml.staging import stage_model, verify_staged
 
 
@@ -118,28 +118,6 @@ async def test_permanent_model_source_error_never_clears_cache(tmp_path: Path, m
         assert error.value.status_code == 503
         assert error.value.detail == "Configure the model source"
         clear.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_accelerator_fallback_failure_recovers_after_cooldown(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "model_downloads", True)
-    model = RecoveringModel(tmp_path, [FileNotFoundError("accelerator absent"), OSError(errno.EIO, "transient")])
-    model.model_format = ModelFormat.ARMNN
-    with patch("frameleaf_ml.main.time.monotonic", return_value=100.0) as clock:
-        with pytest.raises(HTTPException):
-            await load(model)
-        assert model.loads == 2
-        assert model.model_format == ModelFormat.ONNX
-        clock.return_value = 129.0
-        with pytest.raises(HTTPException):
-            await load(model)
-        assert model.loads == 2
-        clock.return_value = 130.0
-        assert await load(model) is model
-        assert model.loaded
-        assert model.loads == 3
 
 
 @pytest.mark.asyncio
