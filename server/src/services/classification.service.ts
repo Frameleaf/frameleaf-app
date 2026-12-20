@@ -42,6 +42,7 @@ import { afterJobCommit, publishJobResult, queueExecution } from 'src/queue/cont
 import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { BULK_MAX_ITEMS, type BulkOperationItem } from 'src/utils/bulk-operation.js';
+import { parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { collectFilterIds, requireSourceFilterAllowed } from 'src/utils/search-filter.js';
 import { upsertTags } from 'src/utils/tag.js';
@@ -53,6 +54,13 @@ type CriteriaInput = Omit<ClassificationRuleCriteria, 'ownerId'>;
  * evaluations share one request; a failure is evicted so the next evaluation retries.
  */
 const phraseCache = new Map<string, Promise<string>>();
+/** Resolved visual phrases for queued jobs (no shared in-flight promise across jobs). */
+const queuePhraseCache = new Map<string, string>();
+
+export const clearClassificationPhraseCache = () => {
+  phraseCache.clear();
+  queuePhraseCache.clear();
+};
 
 const toIso = (value: unknown): string => new Date(value as string).toISOString();
 const toIsoOrNull = (value: unknown): string | null => (value ? toIso(value) : null);
@@ -460,7 +468,13 @@ export class ClassificationService extends BaseService {
             );
             if (!current || JSON.stringify(current) !== JSON.stringify(rule))
               throw new Error('Classification rule changed before publication');
-            const matches = await this.classificationRepository.findMatches(current, vectors, { assetIds: [assetId] });
+            let matches;
+            try {
+              matches = await this.classificationRepository.findMatches(current, vectors, { assetIds: [assetId] });
+            } catch (error) {
+              this.invalidateQueuedPhrases(current.visualQueries);
+              throw error;
+            }
             const outcome = await this.classificationRepository.apply(
               current,
               [assetId],
@@ -491,7 +505,15 @@ export class ClassificationService extends BaseService {
       return undefined;
     }
     const outcome = await read.publish(async () => {
-      const matches = await this.classificationRepository.findMatches(rule, vectors, { assetIds });
+      let matches;
+      try {
+        matches = await this.classificationRepository.findMatches(rule, vectors, { assetIds });
+      } catch (error) {
+        if (queueExecution.getStore()) {
+          this.invalidateQueuedPhrases(rule.visualQueries);
+        }
+        throw error;
+      }
       return this.classificationRepository.apply(
         rule,
         assetIds,
@@ -535,12 +557,28 @@ export class ClassificationService extends BaseService {
   }
 
   private async encodePhrase(modelName: string, phrase: string): Promise<string> {
+    const producer = await this.machineLearningRepository.clipCacheKey(modelName);
     if (queueExecution.getStore()) {
-      return this.selectClipTextDestination().then((selection) =>
-        this.machineLearningRepository.encodeText(selection, phrase, { modelName }),
-      );
+      const selection = await this.selectClipTextDestination();
+      const key = `${selection.destinationId}\u{0}${modelName}\u{0}${producer}\u{0}${phrase}`;
+      const ready = queuePhraseCache.get(key);
+      if (ready) {
+        queuePhraseCache.delete(key);
+        queuePhraseCache.set(key, ready);
+        return ready;
+      }
+      const encoded = await this.machineLearningRepository.encodeText(selection, phrase, { modelName });
+      const parsed = parseEmbedding(encoded);
+      if (parsed && parsed.some((value) => value !== 0)) {
+        if (queuePhraseCache.size >= 500) {
+          const oldest = queuePhraseCache.keys().next().value;
+          if (oldest !== undefined) queuePhraseCache.delete(oldest);
+        }
+        queuePhraseCache.set(key, encoded);
+      }
+      return encoded;
     }
-    const key = `${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}\u{0}${phrase}`;
+    const key = `${modelName}\u{0}${producer}\u{0}${phrase}`;
     const cached = phraseCache.get(key);
     if (cached) {
       return cached;
@@ -553,6 +591,17 @@ export class ClassificationService extends BaseService {
       });
     phraseCache.set(key, promise);
     return promise;
+  }
+
+  private invalidateQueuedPhrases(phrases: string[]): void {
+    if (phrases.length === 0 || queuePhraseCache.size === 0) return;
+    const targets = new Set(phrases);
+    for (const key of queuePhraseCache.keys()) {
+      const phrase = key.slice(key.lastIndexOf('\u{0}') + 1);
+      if (targets.has(phrase)) {
+        queuePhraseCache.delete(key);
+      }
+    }
   }
 
   private criteriaOf(dto: CriteriaInput): CriteriaInput {

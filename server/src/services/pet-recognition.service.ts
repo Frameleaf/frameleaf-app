@@ -71,8 +71,13 @@ type PromptEmbeddings = {
 
 /** One cache entry per CLIP model: the prompts are the same text for every photo and every owner. */
 const PROMPT_CACHE = new Map<string, Promise<PromptEmbeddings>>();
+/** Resolved prompt embeddings for queued jobs, keyed by destination + model + producer (no shared in-flight request). */
+const QUEUE_PROMPT_CACHE = new Map<string, PromptEmbeddings>();
 
-export const clearPetPromptCache = () => PROMPT_CACHE.clear();
+export const clearPetPromptCache = () => {
+  PROMPT_CACHE.clear();
+  QUEUE_PROMPT_CACHE.clear();
+};
 
 type ScoredAnimal = DetectedAnimal & { score: number };
 type ReferenceRows = Awaited<ReturnType<PetRepository['getRecognitionReferences']>>;
@@ -406,7 +411,7 @@ export class PetRecognitionService {
       throw error;
     }
 
-    const prompts = await this.getPromptEmbeddings(selection, machineLearning.clip.modelName);
+    const prompts = await this.getPromptEmbeddings(selection, machineLearning.clip.modelName, embedding.length);
     const reading = readSpecies(embedding, prompts.species, prompts.negatives);
 
     // A photo the owner named a pet in is looked at whatever the gate reads: they said an animal is there.
@@ -645,14 +650,35 @@ export class PetRecognitionService {
     return animals;
   }
 
-  private async getPromptEmbeddings(selection: MlSelection, modelName: string): Promise<PromptEmbeddings> {
-    if (queueExecution.getStore()) return this.encodePrompts(selection, modelName);
-    const key = `${modelName}/${await this.machineLearningRepository.clipCacheKey(modelName)}`;
+  private async getPromptEmbeddings(
+    selection: MlSelection,
+    modelName: string,
+    expectedDimensions?: number,
+  ): Promise<PromptEmbeddings> {
+    const producer = await this.machineLearningRepository.clipCacheKey(modelName);
+    // Queue requests retain their own destination and cancellation ownership; cache only resolved vectors.
+    if (queueExecution.getStore()) {
+      const key = `${selection.destinationId}/${modelName}/${producer}/${expectedDimensions ?? ''}`;
+      const ready = QUEUE_PROMPT_CACHE.get(key);
+      if (ready) {
+        QUEUE_PROMPT_CACHE.delete(key);
+        QUEUE_PROMPT_CACHE.set(key, ready);
+        return ready;
+      }
+      const encoded = await this.encodePrompts(selection, modelName, expectedDimensions);
+      if (QUEUE_PROMPT_CACHE.size >= 16) {
+        const oldest = QUEUE_PROMPT_CACHE.keys().next().value;
+        if (oldest !== undefined) QUEUE_PROMPT_CACHE.delete(oldest);
+      }
+      QUEUE_PROMPT_CACHE.set(key, encoded);
+      return encoded;
+    }
+    const key = `${modelName}/${producer}/${expectedDimensions ?? ''}`;
     const cached = PROMPT_CACHE.get(key);
     if (cached) {
       return cached;
     }
-    const promise = this.encodePrompts(selection, modelName).catch((error) => {
+    const promise = this.encodePrompts(selection, modelName, expectedDimensions).catch((error) => {
       PROMPT_CACHE.delete(key);
       throw error;
     });
@@ -660,11 +686,20 @@ export class PetRecognitionService {
     return promise;
   }
 
-  private async encodePrompts(selection: MlSelection, modelName: string): Promise<PromptEmbeddings> {
+  private async encodePrompts(
+    selection: MlSelection,
+    modelName: string,
+    expectedDimensions?: number,
+  ): Promise<PromptEmbeddings> {
     const encode = async (text: string) => {
       const vector = parseEmbedding(await this.machineLearningRepository.encodeText(selection, text, { modelName }));
       if (!vector) {
         throw new Error(`The CLIP model ${modelName} returned no embedding for "${text}"`);
+      }
+      if (expectedDimensions !== undefined && vector.length !== expectedDimensions) {
+        throw new Error(
+          `The CLIP model ${modelName} returned ${vector.length} dimensions for "${text}" (expected ${expectedDimensions})`,
+        );
       }
       return l2Normalize(vector);
     };

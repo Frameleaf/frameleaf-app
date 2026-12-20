@@ -800,7 +800,7 @@ describe(PersonService.name, () => {
       expect(ctx.getMock(MachineLearningRepository).detectFaces).toHaveBeenCalledWith(
         expect.objectContaining({ workload: MlWorkload.Face }),
         'unedited.jpg',
-        config.machineLearning.facialRecognition,
+        { ...config.machineLearning.facialRecognition, eyeScores: true },
       );
       // the viewer draws the face where it is in the turned picture
       const shown = { boundingBoxX1: 100, boundingBoxY1: 100, boundingBoxX2: 300, boundingBoxY2: 300 };

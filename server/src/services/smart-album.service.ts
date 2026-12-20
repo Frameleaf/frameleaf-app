@@ -68,6 +68,13 @@ const isMlTransportUnavailable = (error: unknown): boolean => {
  * promises are evicted so the next evaluation retries.
  */
 const clipQueryCache = new Map<string, Promise<Float32Array | undefined>>();
+/** Resolved textual-CLIP embeddings for queued jobs (no shared in-flight promise across jobs). */
+const queueClipQueryCache = new Map<string, Float32Array>();
+
+export const clearSmartAlbumQueryCache = () => {
+  clipQueryCache.clear();
+  queueClipQueryCache.clear();
+};
 
 const getTagTriggerSet = (builtIn: SystemConfig['smartAlbums']['builtIn'], kind: BuiltInKind): Set<string> => {
   let perConfig = tagTriggerCache.get(builtIn);
@@ -381,7 +388,7 @@ export class SmartAlbumService extends BaseService {
     }
     for (const query of queries) {
       try {
-        const queryVector = await this.getClipQueryEmbedding(clip, query);
+        const queryVector = await this.getClipQueryEmbedding(clip, query, assetVector.length);
         if (queueExecution.getStore() && queryVector && queryVector.length !== assetVector.length) {
           throw new Error('Invalid smart-album query embedding dimensions');
         }
@@ -403,14 +410,32 @@ export class SmartAlbumService extends BaseService {
   private async getClipQueryEmbedding(
     clip: SystemConfig['machineLearning']['clip'],
     query: string,
+    expectedDimensions?: number,
   ): Promise<Float32Array | undefined> {
     if (queueExecution.getStore()) {
       const selection = await this.selectClipTextDestination();
+      const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
+      const cacheKey = `${selection.destinationId}\u{0}${clip.modelName}\u{0}${producer}\u{0}${query}`;
+      const ready = queueClipQueryCache.get(cacheKey);
+      if (ready) {
+        queueClipQueryCache.delete(cacheKey);
+        queueClipQueryCache.set(cacheKey, ready);
+        return ready;
+      }
       try {
         const raw = await this.machineLearningRepository.encodeText(selection, query, { modelName: clip.modelName });
         const parsed = parseEmbedding(raw);
         if (!parsed || parsed.every((value) => value === 0)) throw new Error('Invalid smart-album query embedding');
-        return l2Normalize(parsed);
+        if (expectedDimensions !== undefined && parsed.length !== expectedDimensions) {
+          throw new Error('Invalid smart-album query embedding dimensions');
+        }
+        const normalized = l2Normalize(parsed);
+        if (queueClipQueryCache.size >= 500) {
+          const oldest = queueClipQueryCache.keys().next().value;
+          if (oldest !== undefined) queueClipQueryCache.delete(oldest);
+        }
+        queueClipQueryCache.set(cacheKey, normalized);
+        return normalized;
       } catch (error) {
         const context = queueExecution.getStore();
         context?.signal.throwIfAborted();
@@ -419,7 +444,8 @@ export class SmartAlbumService extends BaseService {
         throw error;
       }
     }
-    const cacheKey = `${clip.modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(clip.modelName)}\u{0}${query}`;
+    const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
+    const cacheKey = `${clip.modelName}\u{0}${producer}\u{0}${query}`;
     const cached = clipQueryCache.get(cacheKey);
     if (cached) {
       clipQueryCache.delete(cacheKey);

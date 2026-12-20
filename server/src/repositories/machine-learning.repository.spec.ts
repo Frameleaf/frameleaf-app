@@ -2188,6 +2188,85 @@ describe(MachineLearningRepository.name, () => {
       expect(desktopOcr).toHaveBeenCalledTimes(1);
       expect(fetch).not.toHaveBeenCalled();
 
+      desktopFace.mockClear();
+      await sut.detectFaces({ ...selection(MlDestinationKind.Local, localUrl), desktopFace }, imagePath, {
+        ...faceConfig,
+        eyeScores: true,
+      });
+      expect(desktopFace).toHaveBeenCalledWith(
+        { imagePath },
+        expect.anything(),
+        expect.objectContaining({ recognition: { eyeScores: true } }),
+      );
+
+      const eyeFetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            imageWidth: 100,
+            imageHeight: 80,
+            [ModelTask.FACIAL_RECOGNITION]: [
+              {
+                boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 },
+                embedding: '[0.4,0.5]',
+                score: 0.99,
+                eyesOpen: 0.91,
+                eyeSharpness: 0.72,
+              },
+              {
+                boundingBox: { x1: 35, y1: 2, x2: 65, y2: 40 },
+                embedding: '[0.6,0.7]',
+                score: 0.95,
+                eyesOpen: 1.5,
+                eyeSharpness: 0.4,
+              },
+            ],
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', eyeFetch);
+      const inlineResult = await sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, {
+        ...faceConfig,
+        eyeScores: true,
+      });
+      const sentEntries = JSON.parse(String((eyeFetch.mock.calls[0][1].body as FormData).get('entries')));
+      expect(sentEntries[ModelTask.FACIAL_RECOGNITION].recognition.options).toEqual({ eyeScores: true });
+      expect(inlineResult.faces[0]).toMatchObject({ eyesOpen: 0.91, eyeSharpness: 0.72 });
+      expect(inlineResult.faces[1]).not.toHaveProperty('eyesOpen');
+      expect(inlineResult.faces[1]).not.toHaveProperty('eyeSharpness');
+
+      // When eyeScores was not requested, strip any unsolicited eye-score fields returned by HTTP workers.
+      const unrequestedResult = await sut.detectFaces(
+        selection(MlDestinationKind.Local, localUrl),
+        imagePath,
+        faceConfig,
+      );
+      expect(unrequestedResult.faces[0]).not.toHaveProperty('eyesOpen');
+      expect(unrequestedResult.faces[0]).not.toHaveProperty('eyeSharpness');
+
+      // When an HTTP worker fails with 503 because the optional landmark model could not load, retry without eyeScores.
+      const fallbackFetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ detail: 'landmark unavailable' }, { status: 503 }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            imageWidth: 100,
+            imageHeight: 80,
+            [ModelTask.FACIAL_RECOGNITION]: [
+              { boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 }, embedding: '[0.4,0.5]', score: 0.99 },
+            ],
+          }),
+        );
+      vi.stubGlobal('fetch', fallbackFetch);
+      const fallbackResult = await sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, {
+        ...faceConfig,
+        eyeScores: true,
+      });
+      expect(fallbackFetch).toHaveBeenCalledTimes(2);
+      const retryEntries = JSON.parse(String((fallbackFetch.mock.calls[1][1].body as FormData).get('entries')));
+      expect(retryEntries[ModelTask.FACIAL_RECOGNITION].recognition.options).toBeUndefined();
+      expect(fallbackResult.faces).toHaveLength(1);
+      vi.stubGlobal('fetch', fetch);
+
       const cloud: MlSelection = {
         destinationId: 'destination-frameleaf-cloud',
         kind: MlDestinationKind.FrameleafCloud,

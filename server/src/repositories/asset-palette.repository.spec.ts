@@ -110,4 +110,41 @@ describe('revision-bound palette publication', () => {
       await db.destroy();
     }
   });
+
+  it('skips terminal failed and unavailable palettes unless a preview arrived, and guards publishPendingBatch against concurrent ready writes', async () => {
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('for update')) {
+        return { rows: [{ id: '00000000-0000-4000-8000-000000000010' }] };
+      }
+      return { rows: [] };
+    });
+    try {
+      const repo = new AssetPaletteRepository(db);
+      await repo.page();
+      await repo.pendingForEnqueue(['00000000-0000-4000-8000-000000000010'], { skipTerminal: true });
+      await repo.publishPendingBatch(
+        [
+          {
+            id: '00000000-0000-4000-8000-000000000010',
+            sourceRevision: 'rev',
+            ownerOnly: false,
+            state: { ...ready, status: 'pending', sourceRevision: 'rev', swatches: [] },
+          },
+        ],
+        { skipTerminal: true },
+      );
+      expect(queries[0].sql).toContain("asset_palette.status = 'failed'");
+      expect(queries[0].sql).toContain("asset_palette.status = 'unavailable'");
+      expect(queries[0].sql).toContain('from asset_file f');
+      expect(queries[1].sql).toContain("asset_palette.status = 'failed'");
+      expect(queries[1].sql).toContain('from asset_file f');
+      const batchCheckQuery = queries.find(
+        ({ sql }) => sql.includes('select "asset"."id"') && sql.includes('as "sourceRevision"'),
+      );
+      expect(batchCheckQuery?.sql).toContain("asset_palette.status = 'ready'");
+      expect(queries.some(({ sql }) => sql.includes('insert into "asset_palette"'))).toBe(false);
+    } finally {
+      await db.destroy();
+    }
+  });
 });

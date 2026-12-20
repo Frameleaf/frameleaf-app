@@ -30,6 +30,7 @@ const setup = () => {
     publish: vi.fn().mockResolvedValue(true),
     pendingForEnqueue: vi.fn().mockResolvedValue([]),
     publishPendingBatch: vi.fn().mockResolvedValue([]),
+    partnerCopyIdsNeedingPalette: vi.fn().mockResolvedValue([]),
     page: vi.fn().mockResolvedValue([]),
   };
   const media = { extractAssetPalette: vi.fn().mockResolvedValue(ready) };
@@ -212,6 +213,25 @@ describe('palette indexing lifecycle', () => {
     ]);
     expect(jobs.queue).not.toHaveBeenCalled();
   });
+  it('re-queues partner copies whose preview was linked in after an unavailable palette', async () => {
+    const { service, palettes, jobs } = setup();
+    palettes.partnerCopyIdsNeedingPalette.mockResolvedValue(['copy-1']);
+    palettes.source.mockResolvedValue({ ...source, id: 'copy-1', sourceRevision: 'copy-rev' });
+    palettes.get.mockResolvedValue({ status: 'pending', sourceRevision: 'copy-rev' });
+
+    await service.onPartnerCopyPreviewsLinked({ sourceAssetId: 'source-1' });
+
+    expect(palettes.partnerCopyIdsNeedingPalette).toHaveBeenCalledWith('source-1');
+    expect(palettes.publish).toHaveBeenCalledWith(
+      'copy-1',
+      'copy-rev',
+      expect.objectContaining({ status: 'pending', sourceRevision: 'copy-rev' }),
+    );
+    expect(jobs.queue).toHaveBeenCalledWith({
+      name: JobName.AssetPaletteExtract,
+      data: { id: 'copy-1', sourceRevision: 'copy-rev' },
+    });
+  });
   it('reads an ordinary photo from its preview, never the original on the library drive', async () => {
     const { service, palettes, media } = setup();
     palettes.source.mockResolvedValue({
@@ -342,6 +362,39 @@ it('leaves the active palette alone when a batch render was retained inactive', 
   expect(palettes.currentDevelopAssetId).toHaveBeenCalledWith('inactive-revision');
   expect(palettes.source).not.toHaveBeenCalled();
   expect(jobs.queue).not.toHaveBeenCalled();
+});
+
+it('batches backfill pages through pendingForEnqueue(skipTerminal) and queueAll', async () => {
+  const { service, palettes, jobs } = setup();
+  palettes.page.mockResolvedValue([{ id: 'asset-1' }, { id: 'asset-2' }]);
+  palettes.pendingForEnqueue.mockResolvedValue([
+    { id: 'asset-1', sourceRevision: 'rev-1', type: AssetType.Image, originalFileName: 'a.jpg', hasDevelop: false },
+  ]);
+  palettes.publishPendingBatch.mockResolvedValue([{ id: 'asset-1', sourceRevision: 'rev-1' }]);
+
+  await service.handleBackfill({ afterId: 'before' });
+
+  expect(palettes.pendingForEnqueue).toHaveBeenCalledWith(['asset-1', 'asset-2'], { skipTerminal: true });
+  expect(palettes.publishPendingBatch).toHaveBeenCalledWith(
+    [expect.objectContaining({ id: 'asset-1', sourceRevision: 'rev-1', ownerOnly: false })],
+    { skipTerminal: true },
+  );
+  expect(jobs.queueAll).toHaveBeenCalledWith([
+    { name: JobName.AssetPaletteExtract, data: { id: 'asset-1', sourceRevision: 'rev-1' } },
+  ]);
+  expect(jobs.queue).not.toHaveBeenCalled();
+});
+
+it('reuses the preloaded source on metadata extraction without querying palettes.source twice', async () => {
+  const { service, palettes, jobs } = setup();
+  await service.onMetadataExtracted({ assetId: 'asset', userId: 'owner' });
+
+  expect(palettes.source).toHaveBeenCalledTimes(1);
+  expect(palettes.get).toHaveBeenCalledWith('asset', undefined, source);
+  expect(jobs.queue).toHaveBeenCalledWith({
+    name: JobName.AssetPaletteExtract,
+    data: { id: 'asset', sourceRevision: 'rev' },
+  });
 });
 
 it('publishes an inline palette stashed during thumbnail generation without queuing AssetPaletteExtract', async () => {

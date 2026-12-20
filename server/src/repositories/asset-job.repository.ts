@@ -16,6 +16,7 @@ import {
   JobName,
   LibraryScope,
   MediaHealthCategory,
+  PetObservationState,
   QueueName,
   UserMetadataKey,
 } from 'src/enum.js';
@@ -1725,8 +1726,33 @@ export class AssetJobRepository {
           ),
         )
         .where(sql<string>`asset_metadata.value -> 'description' ->> 'status'`, '=', 'success')
-        .orderBy('asset.fileCreatedAt', 'desc')
     );
+  }
+
+  /**
+   * True when the owner has at least one confirmed non-hidden pet or this asset still holds pet
+   * detections that need clearing — avoids queuing per-asset `PetRecognition` no-op jobs during
+   * imports for owners without pets.
+   */
+  async hasPetRecognitionWork(ownerId: string, assetId: string): Promise<boolean> {
+    const { rows } = await sql<{ needed: boolean }>`
+      SELECT (
+        EXISTS (
+          SELECT 1
+          FROM public.pet p
+          INNER JOIN public.pet_observation o ON o."petId" = p.id
+          WHERE p."ownerId" = ${ownerId}::uuid
+            AND p."isHidden" = false
+            AND o.state = ${PetObservationState.Confirmed}
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM public.pet_detection d
+          WHERE d."assetId" = ${assetId}::uuid
+        )
+      ) AS needed
+    `.execute(this.db);
+    return rows[0]?.needed ?? false;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

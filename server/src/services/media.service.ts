@@ -722,6 +722,10 @@ export class MediaService extends BaseService {
       if (files.length > 0) {
         await this.jobRepository.queue({ name: JobName.FileDelete, data: { files } });
       }
+      const sharedTypes = types[0];
+      if (!sharedTypes || sharedTypes.includes(AssetFileType.Preview)) {
+        await this.eventRepository?.emit('PartnerCopyPreviewsLinked', { sourceAssetId: assetId });
+      }
     });
   }
 

@@ -3,7 +3,7 @@ import { Kysely, sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { AssetPaletteDto } from 'src/dtos/asset-palette.dto.js';
-import { AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetFileType, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { assetPaletteRevision } from 'src/utils/asset-palette-query.js';
 
@@ -62,8 +62,12 @@ export class AssetPaletteRepository {
       .executeTakeFirst();
   }
 
-  async get(id: string, viewerId?: string | null): Promise<AssetPaletteDto | undefined> {
-    const source = await this.source(id);
+  async get(
+    id: string,
+    viewerId?: string | null,
+    preloadedSource?: Awaited<ReturnType<AssetPaletteRepository['source']>>,
+  ): Promise<AssetPaletteDto | undefined> {
+    const source = preloadedSource ?? (await this.source(id));
     if (!source) return;
     if (source.develop && viewerId !== undefined && viewerId !== source.ownerId) {
       return {
@@ -124,7 +128,97 @@ export class AssetPaletteRepository {
     return db.isTransaction ? write(db) : db.transaction().execute(write);
   }
 
-  async pendingForEnqueue(ids: string[]): Promise<
+  /**
+   * Active partner copies descending from `sourceAssetId` that now have an unedited preview file
+   * and do not yet have a `ready` palette at their current revision.
+   */
+  async partnerCopyIdsNeedingPalette(sourceAssetId: string): Promise<string[]> {
+    const revision = assetPaletteRevision();
+    const { rows } = await sql<{ id: string }>`
+      WITH RECURSIVE tree AS (
+        SELECT origin."assetId" AS id, 1 AS depth
+        FROM public.asset_origin origin
+        JOIN asset source ON source.id = origin."sourceAssetId"
+        JOIN asset recipient ON recipient.id = origin."assetId"
+        WHERE origin."sourceAssetId" = ${sourceAssetId}::uuid
+          AND source."deletedAt" IS NULL AND source.status = ${AssetStatus.Active}
+        UNION ALL
+        SELECT origin."assetId", tree.depth + 1
+        FROM tree
+        JOIN asset parent ON parent.id = tree.id
+        JOIN public.asset_origin origin ON origin."sourceAssetId" = parent.id
+        JOIN asset recipient ON recipient.id = origin."assetId"
+        WHERE parent."deletedAt" IS NULL AND parent.status = ${AssetStatus.Active} AND tree.depth < 10
+      )
+      SELECT asset.id
+      FROM asset
+      WHERE asset.id IN (SELECT id FROM tree)
+        AND asset."deletedAt" IS NULL
+        AND asset."isOffline" = false
+        AND asset.visibility != ${AssetVisibility.Hidden}
+        AND asset.type IN (${AssetType.Image}, ${AssetType.Video})
+        AND EXISTS (
+          SELECT 1 FROM asset_file f
+          WHERE f."assetId" = asset.id AND f.type = ${AssetFileType.Preview} AND f."isEdited" = asset."isEdited"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM asset_palette p
+          WHERE p."assetId" = asset.id AND p.version = 1 AND p.status = 'ready' AND p."sourceRevision" = ${revision}
+        )
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  private paletteSettledCondition(
+    revision: ReturnType<typeof assetPaletteRevision>,
+    options: { skipTerminal?: boolean; requireRevisionForReady?: boolean },
+  ) {
+    const { skipTerminal = false, requireRevisionForReady = true } = options;
+    const readyCheck = requireRevisionForReady
+      ? sql<boolean>`asset_palette.status = 'ready' and asset_palette."sourceRevision" = ${revision}`
+      : sql<boolean>`asset_palette.status = 'ready'`;
+    if (!skipTerminal) {
+      return sql<boolean>`exists (
+        select 1 from asset_palette
+        where asset_palette."assetId" = asset.id
+          and asset_palette.version = 1
+          and (${readyCheck})
+      )`;
+    }
+    // An `unavailable` row means no preview/master existed when extracted. If a matching preview has since
+    // been linked in (for example, a partner copy receiving its source's preview) and no current Develop
+    // revision supersedes it, the asset is eligible again even though `sourceRevision` does not read asset_file.
+    return sql<boolean>`exists (
+      select 1 from asset_palette
+      where asset_palette."assetId" = asset.id
+        and asset_palette.version = 1
+        and (
+          (${readyCheck})
+          or (asset_palette.status = 'failed' and asset_palette."sourceRevision" = ${revision})
+          or (
+            asset_palette.status = 'unavailable'
+            and asset_palette."sourceRevision" = ${revision}
+            and not (
+              exists (
+                select 1 from asset_file f
+                where f."assetId" = asset.id
+                  and f.type = ${AssetFileType.Preview}
+                  and f."isEdited" = asset."isEdited"
+              )
+              and not exists (
+                select 1 from asset_develop_revision d
+                where d."assetId" = asset.id and d."ownerId" = asset."ownerId" and d."isCurrent"
+              )
+            )
+          )
+        )
+    )`;
+  }
+
+  async pendingForEnqueue(
+    ids: string[],
+    options: { skipTerminal?: boolean } = {},
+  ): Promise<
     Array<{
       id: string;
       sourceRevision: string;
@@ -151,30 +245,22 @@ export class AssetPaletteRepository {
       .where('asset.isOffline', '=', false)
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
-      .where(({ not, exists, selectFrom }) =>
-        not(
-          exists(
-            selectFrom('asset_palette')
-              .select('asset_palette.assetId')
-              .whereRef('asset_palette.assetId', '=', 'asset.id')
-              .where('asset_palette.status', '=', 'ready')
-              .where('asset_palette.version', '=', 1)
-              .where('asset_palette.sourceRevision', '=', revision),
-          ),
-        ),
+      .where(
+        sql<boolean>`not ${this.paletteSettledCondition(revision, { skipTerminal: options.skipTerminal, requireRevisionForReady: true })}`,
       )
       .execute();
   }
 
   async publishPendingBatch(
     items: Array<{ id: string; sourceRevision: string; state: AssetPaletteDto; ownerOnly: boolean }>,
+    options: { skipTerminal?: boolean } = {},
   ): Promise<Array<{ id: string; sourceRevision: string }>> {
     if (items.length === 0) return [];
     const byId = new Map(items.map((item) => [item.id, item]));
     const sortedIds = byId.keys().toArray().toSorted();
     return this.db.transaction().execute(async (tx) => {
-      // Lock the candidate assets first, then read source revisions in a fresh READ COMMITTED snapshot
-      // matching publish() so concurrent edits cannot be overwritten with pending state.
+      // Lock the candidate assets first, then recheck source revisions and settled palette rows in a
+      // fresh READ COMMITTED snapshot so concurrent edits or freshly completed ready palettes are preserved.
       const locked = await tx
         .selectFrom('asset')
         .select('asset.id')
@@ -193,6 +279,9 @@ export class AssetPaletteRepository {
         .where('asset.isOffline', '=', false)
         .where('asset.visibility', '!=', AssetVisibility.Hidden)
         .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+        .where(
+          sql<boolean>`not ${this.paletteSettledCondition(revision, { skipTerminal: options.skipTerminal, requireRevisionForReady: true })}`,
+        )
         .execute();
       const matched = current.filter(({ id, sourceRevision }) => byId.get(id)?.sourceRevision === sourceRevision);
       if (matched.length === 0) return [];
@@ -228,6 +317,7 @@ export class AssetPaletteRepository {
   }
 
   page(afterId?: string) {
+    const revision = assetPaletteRevision();
     let query = this.db
       .selectFrom('asset')
       .select('id')
@@ -235,19 +325,12 @@ export class AssetPaletteRepository {
       .where('isOffline', '=', false)
       .where('visibility', '!=', AssetVisibility.Hidden)
       .where('type', 'in', [AssetType.Image, AssetType.Video])
-      // Images whose colors are known are never queued again by the restart and nightly pass. A finished palette
-      // whose picture later changed (an edit, a new develop, a replaced file) is redone by that change's event,
-      // or when the palette is read, not by this pass.
-      .where(({ not, exists, selectFrom }) =>
-        not(
-          exists(
-            selectFrom('asset_palette')
-              .select('asset_palette.assetId')
-              .whereRef('asset_palette.assetId', '=', 'asset.id')
-              .where('asset_palette.status', '=', 'ready')
-              .where('asset_palette.version', '=', 1),
-          ),
-        ),
+      // Images whose colors are known, or whose current revision already settled as failed/unavailable
+      // without a newly linked preview, are skipped by the restart and nightly pass so they do not re-queue
+      // forever. Original/edit/develop changes advance `sourceRevision`, preview link-in re-queues partner
+      // copies directly, and manual retry still runs.
+      .where(
+        sql<boolean>`not ${this.paletteSettledCondition(revision, { skipTerminal: true, requireRevisionForReady: false })}`,
       );
     if (afterId) query = query.where('id', '>', afterId);
     return query.orderBy('id').limit(100).execute();

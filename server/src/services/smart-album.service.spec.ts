@@ -3,7 +3,7 @@ import type { QueueClaim, QueueExecution } from 'src/queue/types.js';
 import { defaults } from 'src/config.js';
 import { JobName, JobStatus } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
-import { SmartAlbumService } from 'src/services/smart-album.service.js';
+import { SmartAlbumService, clearSmartAlbumQueryCache } from 'src/services/smart-album.service.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -35,6 +35,7 @@ describe(SmartAlbumService.name, () => {
   const natureAlbumId = newUuid();
 
   beforeEach(() => {
+    clearSmartAlbumQueryCache();
     ({ sut, mocks } = newTestService(SmartAlbumService));
 
     // Default: smartAlbums enabled, all built-in kinds enabled (relying on
@@ -829,6 +830,52 @@ describe(SmartAlbumService.name, () => {
 
       expect(mocks.smartAlbum.removeAssetFromSmartAlbum).not.toHaveBeenCalled();
       expect(mocks.smartAlbum.addAssetToSmartAlbum).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('queued CLIP query cache', () => {
+    it('reuses resolved CLIP query vectors across queued evaluations for the same destination and model', async () => {
+      withClipConfig(mocks, 'queued-cache-model');
+      mocks.systemMetadata.get.mockResolvedValue({
+        smartAlbums: {
+          enabled: true,
+          builtIn: {
+            travel: { enabled: true, clipQueries: ['a scenic beach'] },
+            food: { enabled: false },
+            nature: { enabled: false },
+            documents: { enabled: false },
+            pets: { enabled: false },
+            screenshots: { enabled: false },
+            receipts: { enabled: false },
+            selfies: { enabled: false },
+          },
+        },
+        machineLearning: { clip: { modelName: 'queued-cache-model' } },
+      });
+      mocks.smartAlbum.getAllSmartAlbumIdsForOwner.mockResolvedValue(albumMap({ travel: travelAlbumId }));
+      mocks.search.getEmbedding.mockResolvedValue({
+        assetId,
+        embedding: unitVector(0),
+        producerAdmissionKey: 'local',
+        producerModelKey: null,
+      });
+      mocks.machineLearning.encodeText.mockResolvedValue(unitVector(0));
+
+      const makeExecution = (id: string): QueueExecution => ({
+        claim: { id, data: {} } as QueueClaim,
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      });
+
+      await queueExecution.run(makeExecution('job-1'), () => sut.evaluate({ assetId, ownerId, tags: [] }));
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1);
+
+      await queueExecution.run(makeExecution('job-2'), () => sut.evaluate({ assetId, ownerId, tags: [] }));
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1);
     });
   });
 });

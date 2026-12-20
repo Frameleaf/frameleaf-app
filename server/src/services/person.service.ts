@@ -1975,7 +1975,10 @@ export class PersonService extends BaseService {
     const { imageHeight, imageWidth, faces } = await this.machineLearningRepository.detectFaces(
       selection,
       previewFile.path,
-      machineLearning.facialRecognition,
+      {
+        ...machineLearning.facialRecognition,
+        ...(machineLearning.eyeScores.enabled && { eyeScores: true }),
+      },
     );
     this.logger.debug(`${faces.length} faces detected in ${previewFile.path}`);
 
@@ -1983,6 +1986,7 @@ export class PersonService extends BaseService {
       asset.id,
       { previewPath: previewFile.path, checksum: asset.checksum.toString('hex'), imageWidth, imageHeight, faces },
       preserveImportedFaces,
+      { adoptInlineEyeScores: machineLearning.eyeScores.enabled },
     );
     return JobStatus.Success;
   }
@@ -2001,9 +2005,15 @@ export class PersonService extends BaseService {
       checksum: string;
       imageWidth: number;
       imageHeight: number;
-      faces: Array<{ boundingBox: { x1: number; y1: number; x2: number; y2: number }; embedding: string }>;
+      faces: Array<{
+        boundingBox: { x1: number; y1: number; x2: number; y2: number };
+        embedding: string;
+        eyesOpen?: number | null;
+        eyeSharpness?: number | null;
+      }>;
     },
     preserveImportedFaces?: boolean,
+    { adoptInlineEyeScores = false }: { adoptInlineEyeScores?: boolean } = {},
   ): Promise<void> {
     const { imageHeight, imageWidth, faces } = detection;
     const checksum = Buffer.from(detection.checksum, 'hex');
@@ -2030,6 +2040,7 @@ export class PersonService extends BaseService {
       const currentAsset = latest;
       const facesToAdd: (Insertable<AssetFaceTable> & { id: string })[] = [];
       const facesToMove: ({ id: string } & DetectedFaceBox)[] = [];
+      const eyeScoresToUpdate: Array<{ id: string; eyesOpen: number | null; eyeSharpness: number | null }> = [];
       const embeddings: FaceSearchTable[] = [];
       const mlFaceIds = new Set<string>();
       const decided = await this.getDecidedFaceIds(currentAsset);
@@ -2083,7 +2094,15 @@ export class PersonService extends BaseService {
             .filter(({ overlap }) => overlap > 0.5),
         ),
       );
-      for (const [index, { boundingBox, embedding }] of faces.entries()) {
+      const isValidEyeScore = (value: unknown): value is number | null =>
+        value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1);
+      for (const [index, { boundingBox, embedding, eyesOpen, eyeSharpness }] of faces.entries()) {
+        const hasInlineEyeScores =
+          adoptInlineEyeScores &&
+          eyesOpen !== undefined &&
+          eyeSharpness !== undefined &&
+          isValidEyeScore(eyesOpen) &&
+          isValidEyeScore(eyeSharpness);
         const matchId = assignments.get(index);
         const match = matchId === undefined ? undefined : retainedFaces.get(matchId);
         if (match) {
@@ -2096,17 +2115,37 @@ export class PersonService extends BaseService {
           // one while its import is being completed. This is also what repairs a box that an earlier
           // detection stored on the edited picture.
           const box = detected(boundingBox);
-          if (
+          const boxDiffers = DETECTED_FACE_BOX_KEYS.some((key) => match[key] !== box[key]);
+          const willMoveBox =
             !preserveImportedFaces &&
             match.sourceType === SourceType.MachineLearning &&
             !decided.has(match.id) &&
-            DETECTED_FACE_BOX_KEYS.some((key) => match[key] !== box[key])
-          ) {
+            boxDiffers;
+          if (willMoveBox) {
             facesToMove.push({ id: match.id, ...box });
+          }
+          // Only adopt inline eye scores when the stored box matches the detected box (either unchanged
+          // or moving to it). Retained user/decided/imported boxes stay on their own geometry for the
+          // dedicated scorer so a detector's shifted box never overwrites or nulls out their scores.
+          if (hasInlineEyeScores && (!boxDiffers || willMoveBox)) {
+            eyeScoresToUpdate.push({
+              id: match.id,
+              eyesOpen,
+              eyeSharpness,
+            });
           }
         } else {
           const faceId = this.cryptoRepository.randomUUID();
-          facesToAdd.push({ id: faceId, assetId: currentAsset.id, ...detected(boundingBox) });
+          facesToAdd.push({
+            id: faceId,
+            assetId: currentAsset.id,
+            ...detected(boundingBox),
+            ...(hasInlineEyeScores && {
+              eyesOpen,
+              eyeSharpness,
+              eyeScoreVersion: EYE_SCORE_VERSION,
+            }),
+          });
           embeddings.push({ faceId, embedding });
         }
       }
@@ -2141,6 +2180,9 @@ export class PersonService extends BaseService {
             featured.map((data) => ({ name: JobName.PersonGenerateThumbnail, data }) as const),
           );
         }
+      }
+      if (eyeScoresToUpdate.length > 0) {
+        await this.personRepository.updateEyeScores(eyeScoresToUpdate, EYE_SCORE_VERSION);
       }
 
       const reapplied =
