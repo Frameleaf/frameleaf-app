@@ -90,10 +90,7 @@ export async function loadFromTimeBuckets(
     if (!bucketResponse || (!page && options.timelineAlbumId && !albumAssets)) {
       return { changed: false };
     }
-    const nextAlbumAssetIds = new Set<string>();
-    for (const id of albumAssets?.id ?? []) {
-      nextAlbumAssetIds.add(id);
-    }
+    const nextAlbumAssetIds = new Set<string>(albumAssets?.id ?? []);
     for (const [index, id] of bucketResponse.id.entries()) {
       if (bucketResponse.inAlbum?.[index] === true) {
         nextAlbumAssetIds.add(id);

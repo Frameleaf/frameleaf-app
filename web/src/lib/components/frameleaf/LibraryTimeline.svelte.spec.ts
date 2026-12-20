@@ -642,8 +642,8 @@ it('keeps existing tile DOM nodes mounted while live imports add photos to the v
       grouping: 'days',
       onGroupingChange: vi.fn(),
     });
-    await waitFor(() => expect(container.querySelector(`[data-asset-id="${first.id}"]`)).not.toBeNull());
-    const originalTile = container.querySelector(`[data-asset-id="${first.id}"]`)!;
+    await waitFor(() => expect(container.querySelector(`[data-asset-id="${CSS.escape(first.id)}"]`)).not.toBeNull());
+    const originalTile = container.querySelector(`[data-asset-id="${CSS.escape(first.id)}"]`)!;
 
     let resolveSync!: (value: ReturnType<typeof toResponseDto>) => void;
     sdkMock.getTimeBucket.mockReturnValueOnce(
@@ -657,14 +657,14 @@ it('keeps existing tile DOM nodes mounted while live imports add photos to the v
 
     // While the refreshed bucket is still in flight, the existing tile stays mounted (no skeleton flash).
     expect(originalTile.isConnected).toBe(true);
-    expect(container.querySelector(`[data-asset-id="${first.id}"]`)).toBe(originalTile);
+    expect(container.querySelector(`[data-asset-id="${CSS.escape(first.id)}"]`)).toBe(originalTile);
 
     resolveSync(toResponseDto(second, first));
-    await waitFor(() => expect(container.querySelector(`[data-asset-id="${second.id}"]`)).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(`[data-asset-id="${CSS.escape(second.id)}"]`)).not.toBeNull());
 
     // After the new photo lands, the original tile is still the exact same DOM node.
     expect(originalTile.isConnected).toBe(true);
-    expect(container.querySelector(`[data-asset-id="${first.id}"]`)).toBe(originalTile);
+    expect(container.querySelector(`[data-asset-id="${CSS.escape(first.id)}"]`)).toBe(originalTile);
   } finally {
     manager.destroy();
   }

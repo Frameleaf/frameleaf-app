@@ -766,7 +766,7 @@ export class TimelineManager extends VirtualScrollManager {
       this.albumAssets.add(id);
     }
     for (const id of previousIds) {
-      if (!nextIds.has(id) && !this.months.some((other) => other !== month && other.albumAssetIds.has(id))) {
+      if (!nextIds.has(id) && this.months.every((other) => other === month || !other.albumAssetIds.has(id))) {
         this.albumAssets.delete(id);
       }
     }
@@ -780,7 +780,7 @@ export class TimelineManager extends VirtualScrollManager {
     const previousIds = month.albumAssetIds;
     month.albumAssetIds = new Set();
     for (const id of previousIds) {
-      if (!this.months.some((other) => other !== month && other.albumAssetIds.has(id))) {
+      if (this.months.every((other) => other === month || !other.albumAssetIds.has(id))) {
         this.albumAssets.delete(id);
       }
     }
@@ -811,12 +811,12 @@ export class TimelineManager extends VirtualScrollManager {
     if (!refreshing || reused.size === 0) {
       this.albumAssets.clear();
     }
-    for (const loaded of [...this.#loadedPages]) {
+    for (const loaded of this.#loadedPages) {
       if (!reused.has(loaded)) {
         this.#loadedPages.delete(loaded);
       }
     }
-    for (const active of [...this.#activeProximityMonths]) {
+    for (const active of this.#activeProximityMonths) {
       if (!reused.has(active)) {
         this.#activeProximityMonths.delete(active);
       }
