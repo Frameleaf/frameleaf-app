@@ -37,7 +37,7 @@ describe('inline media handoff cache', () => {
     stashInlinePalette('asset-1', [crop(1)], palette);
     expect(takeInlinePalette('asset-1', [crop(2)])).toBeUndefined();
     expect(takeInlinePalette('asset-1', [crop(1), crop(2)])).toBeUndefined();
-    expect(takeInlinePalette('asset-1', [{ id: 'row', ...crop(1) }])).toEqual(palette);
+    expect(takeInlinePalette('asset-1', [{ id: 'row', ...crop(1) } as never])).toEqual(palette);
   });
 
   it('expires stale entries after TTL', () => {

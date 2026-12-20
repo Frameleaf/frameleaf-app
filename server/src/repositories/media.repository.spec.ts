@@ -1685,7 +1685,7 @@ describe('FFmpeg slot (FL-2212)', () => {
       if (event === 'end') command.run.mockImplementation(handler);
       return command;
     });
-    vi.spyOn(sut as never, 'configureFfmpegCall').mockReturnValue(command as never);
+    vi.spyOn(sut as unknown as { configureFfmpegCall: () => unknown }, 'configureFfmpegCall').mockReturnValue(command);
     const options = { inputOptions: [], twoPass: false, progress: { frameCount: 0, percentInterval: 5 } };
     await sut.transcode('in.mp4', 'frame.jpg', { ...options, outputOptions: ['-frames:v', '1'] });
     expect(command.run).toHaveBeenCalledTimes(1);
