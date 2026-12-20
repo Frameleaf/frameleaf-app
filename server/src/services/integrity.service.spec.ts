@@ -1155,7 +1155,10 @@ describe(IntegrityService.name, () => {
       const progress = vi.fn();
       let now = 1_000_000;
       const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-      mocks.storage.walkByteOrder.mockImplementation(async function* (_roots, options) {
+      mocks.storage.walkByteOrder.mockImplementation(async function* (
+        _roots: unknown,
+        options?: { onDirectory?: (directory: string, error?: unknown) => void },
+      ) {
         await Promise.resolve();
         // a root-only lost+found: reported, not thrown
         options!.onDirectory!('/data/library/lost+found', Object.assign(new Error('EACCES'), { code: 'EACCES' }));
