@@ -49,7 +49,7 @@
   import LibraryHighlightsRail from '$lib/components/frameleaf/LibraryHighlightsRail.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import type { StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
-  import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import type { LoadedMemory } from '$lib/managers/memory-manager.svelte';
   import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
   import ShortcutsHelp from '$lib/components/frameleaf/ShortcutsHelp.svelte';
@@ -2422,7 +2422,9 @@
         leading={selectionMode || publicView ? [] : leadingActions}
       />
       {#if !selectionMode && !publicView}
-        <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+        {#key makeMovieSourceKey(movieSource)}
+          <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+        {/key}
       {/if}
     {/if}
   {/if}

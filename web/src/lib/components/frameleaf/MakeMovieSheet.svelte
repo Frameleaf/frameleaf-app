@@ -98,13 +98,17 @@
   let result = $state<StudioMovieResultDto | null>(null);
   let starting = $state(false);
   let poll: ReturnType<typeof setTimeout> | undefined;
+  let observerGeneration = 0;
   const fieldId = $props.id();
 
   const stopPolling = () => {
     clearTimeout(poll);
     poll = undefined;
   };
-  onDestroy(stopPolling);
+  onDestroy(() => {
+    observerGeneration += 1;
+    stopPolling();
+  });
 
   const sourceKey = $derived(makeMovieSourceKey(source));
   let lastSourceKey: string | undefined;
@@ -120,11 +124,13 @@
       const sourceChanged = lastSourceKey !== undefined && lastSourceKey !== currentKey;
       lastSourceKey = currentKey;
       if (sourceChanged || step !== 'progress') {
+        observerGeneration += 1;
         stopPolling();
         step = 'choose';
         result = null;
         job = null;
         if (sourceChanged) {
+          starting = false;
           title = '';
         }
         styleTemplate = source.styleTemplate ?? null;
@@ -182,9 +188,13 @@
   const done = $derived(movieStepsDone(job?.step ?? 'moments', job?.status === MediaOperationStatus.Completed));
 
   const follow = async (id: string) => {
+    const generation = observerGeneration;
     stopPolling();
     try {
       const next = await getStudioMovie({ id });
+      if (generation !== observerGeneration) {
+        return;
+      }
       job = next;
       if (next.status === MediaOperationStatus.Completed && next.result) {
         result = next.result;
@@ -196,9 +206,12 @@
         return;
       }
     } catch (error) {
+      if (generation !== observerGeneration) {
+        return;
+      }
       handleError(error, $t('frameleaf_movie_failed'));
     }
-    if (open) {
+    if (open && generation === observerGeneration) {
       poll = setTimeout(() => void follow(id), POLL_MS);
     }
   };
@@ -207,6 +220,7 @@
     if (starting) {
       return;
     }
+    const generation = observerGeneration;
     starting = true;
     try {
       const queued = await createStudioMovie({
@@ -220,6 +234,9 @@
           previousId,
         }),
       });
+      if (generation !== observerGeneration) {
+        return;
+      }
       job = {
         id: queued.id,
         status: queued.status,
@@ -231,9 +248,14 @@
       step = 'progress';
       void follow(queued.id);
     } catch (error) {
+      if (generation !== observerGeneration) {
+        return;
+      }
       handleError(error, $t('frameleaf_movie_failed'));
     } finally {
-      starting = false;
+      if (generation === observerGeneration) {
+        starting = false;
+      }
     }
   };
 

@@ -435,41 +435,56 @@ describe('make a movie', () => {
     });
 
     it('applies template pacing even when mood is null (library song)', () => {
-      const moments = Array.from({ length: 6 }, (_, index) => ({
-        asset: {
-          id: `asset-${index}`,
-          type: 'IMAGE' as const,
-          fileName: `img-${index}.jpg`,
-          takenAt: `2025-07-0${index + 1}T12:00:00.000Z`,
-          durationSeconds: null,
-          isFavorite: false,
-          rating: 0,
-          aesthetic: 0.7,
-          technical: 0.7,
-          blur: 0,
-          faceCount: 0,
-          bestFrameSeconds: null,
-          bestScore: null,
-          embedding: null,
-        },
-        kind: 'photo' as const,
-        anchorSeconds: 0,
-        score: 0.8,
-        bucket: `2025-07-0${index + 1}`,
-      }));
-      const bars = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20];
-      const plainSong = planStudioMovieCuts({ moments, bars, length: 22, mood: null, bpm: 120 });
+      const makeMoments = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          asset: {
+            id: `asset-${index}`,
+            type: 'IMAGE' as const,
+            fileName: `img-${index}.jpg`,
+            takenAt: `2025-07-0${index + 1}T12:00:00.000Z`,
+            durationSeconds: null,
+            isFavorite: false,
+            rating: 0,
+            aesthetic: 0.7,
+            technical: 0.7,
+            blur: 0,
+            faceCount: 0,
+            bestFrameSeconds: null,
+            bestScore: null,
+            embedding: null,
+          },
+          kind: 'photo' as const,
+          anchorSeconds: 0,
+          score: 0.8,
+          bucket: `2025-07-0${index + 1}`,
+        }));
+      const bars = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22];
+      // With 7 moments available, sunlit-summer shortens every 3rd shot without stretching the last shot.
+      const sevenMoments = makeMoments(7);
+      const plainSong = planStudioMovieCuts({ moments: sevenMoments, bars, length: 24, mood: null, bpm: 120 });
       const sunlitSong = planStudioMovieCuts({
-        moments,
+        moments: sevenMoments,
         bars,
-        length: 22,
+        length: 24,
         mood: null,
         styleTemplate: 'sunlit-summer',
         bpm: 120,
       });
-      // Every third shot (index 2) is held 1 bar instead of 2 bars under sunlit-summer pacing.
       expect(plainSong[2].end - plainSong[2].start).toBe(4);
       expect(sunlitSong[2].end - sunlitSong[2].start).toBe(2);
+      expect(Math.max(...sunlitSong.map((shot) => shot.end - shot.start))).toBeLessThanOrEqual(4);
+
+      // With only 6 moments for 12 bars, keep unshortened 4s holds rather than stretching the final shot to 6s.
+      const sixMoments = makeMoments(6);
+      const tightSunlit = planStudioMovieCuts({
+        moments: sixMoments,
+        bars,
+        length: 24,
+        mood: null,
+        styleTemplate: 'sunlit-summer',
+        bpm: 120,
+      });
+      expect(tightSunlit.map((shot) => shot.end - shot.start)).toEqual([4, 4, 4, 4, 4, 4]);
     });
   });
 

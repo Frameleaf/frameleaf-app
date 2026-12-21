@@ -623,7 +623,23 @@ export const planStudioMovieCuts = ({
   while (Math.ceil(barCount / barsPerShot) > moments.length) {
     barsPerShot += 1;
   }
-  const shotCount = Math.max(1, Math.ceil(barCount / barsPerShot));
+  const wantsQuicker = templatePreset
+    ? templatePreset.quickerEveryThird
+    : mood !== null && STUDIO_MOVIE_MOOD_STYLES[mood].quickerEveryThird;
+  const baseShotCount = Math.max(1, Math.ceil(barCount / barsPerShot));
+  let shotCount = baseShotCount;
+  let quicker = wantsQuicker && barsPerShot > 1;
+  if (quicker) {
+    let required = baseShotCount;
+    while (required * barsPerShot - Math.floor(required / 3) < barCount) {
+      required += 1;
+    }
+    if (required <= moments.length) {
+      shotCount = required;
+    } else {
+      quicker = false;
+    }
+  }
   const chosen = moments
     .slice(0, shotCount)
     .toSorted(
@@ -632,9 +648,6 @@ export const planStudioMovieCuts = ({
         a.asset.id.localeCompare(b.asset.id) ||
         a.anchorSeconds - b.anchorSeconds,
     );
-  const quicker = templatePreset
-    ? templatePreset.quickerEveryThird
-    : mood !== null && STUDIO_MOVIE_MOOD_STYLES[mood].quickerEveryThird;
   const shots: StudioMovieShot[] = [];
   let barIndex = 0;
   for (const [index, moment] of chosen.entries()) {

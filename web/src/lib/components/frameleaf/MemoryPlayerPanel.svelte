@@ -348,6 +348,7 @@
     });
   };
 
+  let photoSettledAssetId = $state<string | undefined>(undefined);
   let lastAppliedPhotoMs: number | undefined;
   $effect(() => {
     const nextPhotoMs = photoMs;
@@ -360,7 +361,15 @@
     }
     lastAppliedPhotoMs = nextPhotoMs;
     untrack(() => {
-      if (current && !current.asset.isVideo && !paused && !titleCardFor && !endCardFor && progressBarController) {
+      if (
+        current &&
+        !current.asset.isVideo &&
+        photoSettledAssetId === current.asset.id &&
+        !paused &&
+        !titleCardFor &&
+        !endCardFor &&
+        progressBarController
+      ) {
         handlePromiseError(progressBarController.set(1));
       }
     });
@@ -475,6 +484,7 @@
   const handleHideAssets = (ids: string[]) => handlePromiseError(memoryManager.hideAssets(ids));
 
   const initCurrent = () => {
+    photoSettledAssetId = undefined;
     if (current) {
       setProgressDuration(current.asset);
     }
@@ -492,6 +502,7 @@
 
   /** A photo's preview settled (loaded or broken): start its slide, but leave a paused player paused. */
   const onPhotoSettled = () => {
+    photoSettledAssetId = currentAssetId;
     if (paused) {
       handlePromiseError(progressBarController?.set(0) ?? Promise.resolve());
       return;

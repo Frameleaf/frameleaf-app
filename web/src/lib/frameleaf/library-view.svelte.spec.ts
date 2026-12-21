@@ -65,4 +65,37 @@ describe('LibraryViewStore (FL-1398)', () => {
     expect(store.value.crop).toBe(false);
     expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
   });
+
+  it('serializes an in-flight hide followed by reset so the reset always persists last', async () => {
+    const store = new LibraryViewStore();
+    let resolveHide!: (value: UserPreferencesResponseDto) => void;
+    sdkMock.updateMyPreferences
+      .mockImplementationOnce(
+        () =>
+          new Promise<UserPreferencesResponseDto>((resolve) => {
+            resolveHide = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(preferences({ ...DEFAULT_LIBRARY_VIEW, quickFilters: true }));
+
+    store.set({ quickFilters: false });
+    const firstSave = store.save();
+    expect(sdkMock.updateMyPreferences).toHaveBeenCalledTimes(1);
+
+    // Reset while the hide request is still in flight; must not overlap or overtake.
+    store.reset();
+    const secondSave = store.save();
+    expect(sdkMock.updateMyPreferences).toHaveBeenCalledTimes(1);
+
+    resolveHide(preferences({ quickFilters: false }));
+    await Promise.all([firstSave, secondSave]);
+
+    expect(sdkMock.updateMyPreferences).toHaveBeenCalledTimes(2);
+    expect(sdkMock.updateMyPreferences).toHaveBeenNthCalledWith(1, {
+      userPreferencesUpdateDto: { libraryView: { quickFilters: false } },
+    });
+    expect(sdkMock.updateMyPreferences).toHaveBeenNthCalledWith(2, {
+      userPreferencesUpdateDto: { libraryView: expect.objectContaining({ quickFilters: true }) },
+    });
+  });
 });

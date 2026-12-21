@@ -710,19 +710,34 @@ export class MemoryService extends BaseService {
   private async backfillHistoricalStories(users: { id: string }[]) {
     const rawState = (await this.systemMetadataRepository.get(MEMORY_BACKFILL_STATE)) as {
       completedUsers?: Record<string, string>;
+      backfillCounts?: Record<string, number>;
     } | null;
     const completedUsers = { ...rawState?.completedUsers };
+    const backfillCounts = { ...rawState?.backfillCounts };
     const today = DateTime.utc().startOf('day');
     const until = today.minus({ days: EVENT_STORY_LOOKBACK_DAYS }).startOf('day');
     const from = until.minus({ years: MEMORY_BACKFILL_LOOKBACK_YEARS }).startOf('day');
     const nowIso = DateTime.utc().toISO()!;
 
+    const persistBackfillCount = async (ownerId: string, count: number) => {
+      backfillCounts[ownerId] = count;
+      if (typeof this.systemMetadataRepository.setEntry === 'function') {
+        await this.systemMetadataRepository.setEntry(MEMORY_BACKFILL_STATE, 'backfillCounts', ownerId, count);
+      } else {
+        await this.systemMetadataRepository.set(MEMORY_BACKFILL_STATE, { completedUsers, backfillCounts });
+      }
+    };
+
     for (const { id: ownerId } of users) {
       if (completedUsers[ownerId]) {
         continue;
       }
+      const alreadyBackfilled = backfillCounts[ownerId] ?? 0;
+      let createdInAttempt = 0;
       try {
-        const scanned = await this.backfillHistoricalStoriesForOwner(ownerId, from, until);
+        const scanned = await this.backfillHistoricalStoriesForOwner(ownerId, from, until, alreadyBackfilled, () => {
+          createdInAttempt += 1;
+        });
         if (!scanned) {
           continue;
         }
@@ -730,15 +745,27 @@ export class MemoryService extends BaseService {
         if (typeof this.systemMetadataRepository.setEntry === 'function') {
           await this.systemMetadataRepository.setEntry(MEMORY_BACKFILL_STATE, 'completedUsers', ownerId, nowIso);
         } else {
-          await this.systemMetadataRepository.set(MEMORY_BACKFILL_STATE, { completedUsers });
+          await this.systemMetadataRepository.set(MEMORY_BACKFILL_STATE, { completedUsers, backfillCounts });
         }
       } catch (error) {
         this.logger.error(`Failed to backfill historical stories for ${ownerId}: ${error}`);
+      } finally {
+        if (createdInAttempt > 0) {
+          await persistBackfillCount(ownerId, alreadyBackfilled + createdInAttempt).catch((error) => {
+            this.logger.error(`Failed to record backfill count for ${ownerId}: ${error}`);
+          });
+        }
       }
     }
   }
 
-  private async backfillHistoricalStoriesForOwner(ownerId: string, from: DateTime, until: DateTime): Promise<boolean> {
+  private async backfillHistoricalStoriesForOwner(
+    ownerId: string,
+    from: DateTime,
+    until: DateTime,
+    alreadyBackfilled: number,
+    onCreated: () => void,
+  ): Promise<boolean> {
     const rules = await this.memoryRepository.getShowLess(ownerId);
     if (rules.some(({ kind, value }) => kind === MemoryShowLessKind.Type && value === MemoryType.EventStory)) {
       return false;
@@ -865,7 +892,7 @@ export class MemoryService extends BaseService {
       });
     }
 
-    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - existing.length);
+    const remainingBudget = Math.max(0, MAX_BACKFILL_STORIES_PER_OWNER - alreadyBackfilled);
     if (remainingBudget === 0) {
       return true;
     }
@@ -899,6 +926,7 @@ export class MemoryService extends BaseService {
         },
         new Set(story.assetIds),
       );
+      onCreated();
     }
 
     return true;
