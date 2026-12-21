@@ -469,7 +469,7 @@ export class ICloudAuditRepository {
             JOIN public.icloud_record m ON m."connectionId"=a."connectionId" AND m."libraryKey"=a."libraryKey" AND m."recordId"=a."masterId" AND NOT m.deleted
             WHERE r."connectionId"=${connection.id}::uuid AND r."ownerId"=${auth.user.id}::uuid AND r."auditRequestId" IS NULL
               AND upper(r."sourceAssetId")=${parsed.cplAssetRecordName} AND coalesce((r.source->>'current')::boolean,true)
-              AND (CASE r.role WHEN 'original' THEN 'original' WHEN 'motion' THEN 'live-motion' WHEN 'raw' THEN 'raw-alternate' ELSE 'edit-render' END)=${item.role}
+              AND (CASE r.role WHEN 'original' THEN 'original' WHEN 'motion' THEN 'live-motion' WHEN 'raw' THEN 'raw-alternate' WHEN 'edited-image' THEN 'edit-render' WHEN 'edited-video' THEN 'edit-render' END)=${item.role}
               AND (${parsed.cplMasterRecordName === null} OR m."recordId"=${parsed.cplMasterRecordName})
               AND (${item.role !== 'edit-render'} OR coalesce(r.source->'assetFields'->'adjustmentTimestamp'->>'value','')||':'||r.fingerprint=${item.editVersion})`.execute(
               db,

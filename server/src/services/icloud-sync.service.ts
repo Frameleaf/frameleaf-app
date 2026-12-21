@@ -1965,7 +1965,10 @@ export class ICloudSyncService {
       if (committed?.status !== 'committed') {
         return;
       }
-      if (committed.auditRequestId === null && ['edited-image', 'edited-video'].includes(committed.role)) {
+      if (
+        committed.auditRequestId === null &&
+        ['edited-image', 'edited-video', 'edited-motion'].includes(committed.role)
+      ) {
         try {
           await this.relations.enqueue();
         } catch {
