@@ -357,8 +357,6 @@ test("the selective server build admits owned SQL-tools and retains its producti
       "!packages/locked-crypto/dist/**",
       "!packages/backup-core/dist/",
       "!packages/backup-core/dist/**",
-      "!packages/ui/dist/",
-      "!packages/ui/dist/**",
     ],
     "No blanket exception for other generated dist directories",
   );

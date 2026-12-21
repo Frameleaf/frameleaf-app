@@ -2,13 +2,6 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 import { lang } from '$lib/stores/preferences.store';
 import { convertBCP47, langs, languageCodeFor } from '$lib/utils/i18n';
 
-const RTL_LANGUAGE_CODES = new Set(['ar', 'fa', 'he', 'ur']);
-
-const isRtlLocale = (code: string): boolean => {
-  const base = convertBCP47(code).split('-', 1)[0].toLowerCase();
-  return RTL_LANGUAGE_CODES.has(base);
-};
-
 class LanguageManager {
   initialized = $state(false);
   rtl = $state(false);
@@ -30,14 +23,13 @@ class LanguageManager {
 
   setLanguage(code: string): void {
     const resolvedCode = code === 'dev' ? code : languageCodeFor(code);
-    const matched = langs.find((candidate) => convertBCP47(candidate.code) === resolvedCode);
-    const normalized = convertBCP47(code);
-    const entry = matched ?? (isRtlLocale(normalized) ? { name: normalized, code: normalized, rtl: true } : undefined);
+    // A language with no message file shows English, so it must not change the page's language or direction.
+    const entry = langs.find((candidate) => convertBCP47(candidate.code) === resolvedCode);
     if (!entry) {
       return;
     }
 
-    const isRtl = Boolean(entry.rtl) || isRtlLocale(entry.code);
+    const isRtl = Boolean(entry.rtl);
     const direction = isRtl ? 'rtl' : 'ltr';
     this.rtl = isRtl;
 

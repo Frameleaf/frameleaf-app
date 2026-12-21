@@ -123,9 +123,29 @@ async function verifyBundle(
   assert.equal(manifest.repository, REPOSITORY);
   assert.equal(manifest.tag, expectedTag, "Release tag differs");
   assert.match(manifest.sourceCommit, /^[a-f0-9]{40}$/);
+  // Releases before 1.4.0 also shipped these two machine-learning images. Manager still verifies
+  // such a release to go back to it or to restore a recovery point taken on it.
+  const retired = (manifest.images ?? []).filter(
+    (item) =>
+      item.image === "ghcr.io/frameleaf/frameleaf-machine-learning" &&
+      ["-armnn", "-rknn"].includes(item.suffix),
+  );
+  assert(
+    retired.length === 0 ||
+      (retired.length === 2 && retired[0].suffix !== retired[1].suffix),
+    "Incomplete image set",
+  );
+  for (const image of retired) {
+    assert.match(image.digest, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(
+      image.sourceCommit,
+      manifest.sourceCommit,
+      "Image source differs",
+    );
+  }
   assert.equal(
     manifest.images?.length,
-    VARIANTS.length,
+    VARIANTS.length + retired.length,
     "Incomplete image set",
   );
   for (const spec of VARIANTS) {
@@ -173,9 +193,12 @@ async function verifyBundle(
       ["frameleaf-server", "frameleaf-server"],
       ["frameleaf-machine-learning", "frameleaf-machine-learning"],
     ])
-      assert.equal(
-        services?.[service]?.image,
-        `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-latest}`,
+      assert(
+        [
+          `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-latest}`,
+          // what releases before 1.4.0 were built with; never written by a new release
+          `ghcr.io/frameleaf/${image}:\${FRAMELEAF_VERSION:-\${IMMICH_VERSION:-latest}}`,
+        ].includes(services?.[service]?.image),
         `${name}: ${service} image version differs`,
       );
   }

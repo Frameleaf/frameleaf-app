@@ -219,10 +219,6 @@ url = "https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-x64.tar.gz"
 checksum = "sha256:cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20"
 url = "https://nodejs.org/dist/v22.23.4/node-v22.23.4-win-x64.zip"
 
-[[tools."npm:oazapfts"]]
-version = "7.5.0"
-backend = "npm:oazapfts"
-
 [[tools.pnpm]]
 version = "12.11.2"
 backend = "aqua:pnpm/pnpm"

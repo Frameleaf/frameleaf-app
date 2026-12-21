@@ -275,6 +275,20 @@ export async function releaseImages(
 
 /** Names Manager sets itself; an advanced setting may not rewire the stack or move the media. */
 export const RESERVED_ENVIRONMENT = /^(DB_|POSTGRES_|FRAMELEAF_MANAGER_|IMMICH_CONFIG_FILE$|IMMICH_MEDIA_LOCATION$|FRAMELEAF_CONFIG_FILE$|FRAMELEAF_MEDIA_LOCATION$)/;
+/**
+ * Frameleaf 1.4 stops at start-up when it is given an IMMICH_ name, so a value saved under one before then is passed
+ * under its FRAMELEAF_ name. The new name wins when both are set, and a name Manager sets itself is left out.
+ */
+export function currentNames(environment: Record<string, string>): Record<string, string> {
+  const current: Record<string, string> = {};
+  for (const [name, value] of Object.entries(environment)) {
+    if (!name.startsWith('IMMICH_')) continue;
+    const renamed = `FRAMELEAF_${name.slice('IMMICH_'.length)}`;
+    if (!RESERVED_ENVIRONMENT.test(renamed)) current[renamed] = value;
+  }
+  for (const [name, value] of Object.entries(environment)) if (!name.startsWith('IMMICH_')) current[name] = value;
+  return current;
+}
 /** Container paths Manager mounts itself; an extra folder may not shadow them. */
 export const RESERVED_TARGETS = ['/run/frameleaf', '/var/lib/postgresql', '/cache'];
 /**
@@ -420,7 +434,7 @@ export function applyServiceOverrides(services: Record<string, unknown>, overrid
       }
     }
     // Reserved names never reach here (schema); the rest of the administrator's values win over source defaults.
-    if (Object.keys(override.environment).length) service.environment = { ...service.environment, ...override.environment };
+    if (Object.keys(override.environment).length) service.environment = { ...service.environment, ...currentNames(override.environment) };
     if (override.memory || override.cpus) {
       service.deploy ??= {};
       service.deploy.resources ??= {};

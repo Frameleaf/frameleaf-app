@@ -43,6 +43,18 @@ describe('ConfigRepository.getEnv', () => {
     expect(parsed.setup).toEqual({ allow: true });
   });
 
+  it('refuses to start with a retired name set, names its replacement, and ignores an empty one', () => {
+    const retired = `${'immich'.toUpperCase()}_LOG_LEVEL`;
+    try {
+      process.env[retired] = 'debug';
+      expect(() => readEnv()).toThrow(`${retired} -> FRAMELEAF_LOG_LEVEL`);
+      process.env[retired] = '';
+      expect(readEnv().logLevel).toBeUndefined();
+    } finally {
+      delete process.env[retired];
+    }
+  });
+
   it('enables request logging by default and disables it on falsy FRAMELEAF_LOG_REQUESTS values', () => {
     expect(readEnv().logRequests).toBe(true);
     for (const falsy of ['false', 'FALSE', '0', 'no', ' off ']) {

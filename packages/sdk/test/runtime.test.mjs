@@ -174,3 +174,22 @@ test("createFrameleafTransport and createFrameleafClient stay isolated from glob
     defaults.headers = prevHeaders;
   }
 });
+
+test("createFrameleafClient keeps client-level request options such as redirect", async () => {
+  let seen;
+  const client = createFrameleafClient({
+    baseUrl: "https://client.test/api",
+    apiKey: "secret-key",
+    redirect: "error",
+    cache: "no-store",
+    fetch: async (_url, init) => {
+      seen = init;
+      return new Response(JSON.stringify({ res: "pong" }), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  await client.pingServer();
+  assert.equal(seen.redirect, "error");
+  assert.equal(seen.cache, "no-store");
+});

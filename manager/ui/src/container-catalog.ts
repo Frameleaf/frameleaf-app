@@ -134,7 +134,7 @@ export function nameStatus(name: string, container: ContainerId): NameStatus {
       ? { status: 'known', entry: known }
       : { status: 'elsewhere', entry: known, message: `${known.label} belongs to ${CONTAINERS.find((c) => known.in.includes(c.id))!.label}.` };
   const renamed = BY_LEGACY.get(name);
-  if (renamed) return { status: 'legacy', entry: renamed, message: `Frameleaf now reads ${renamed.name}. The old name still works for now.` };
+  if (renamed) return { status: 'legacy', entry: renamed, message: `Frameleaf now reads ${renamed.name}. Frameleaf no longer starts with the old name, so Manager passes it under the new one.` };
   const near = closest(name, container);
   if (near) return { status: 'unknown', suggestion: near, message: `Manager doesn’t know ${name}. Did you mean ${near.name}?` };
   return { status: 'unknown', message: `Manager doesn’t know ${name}, so it can’t check it. It’s passed to the container as it is.` };

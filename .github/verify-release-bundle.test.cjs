@@ -338,3 +338,105 @@ test("the verifier accepts any digest-pinned frameleaf-postgres build the releas
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("a release from before 1.4.0 still verifies, so Manager can go back to it", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "frameleaf-bundle-"));
+  const tag = "frameleaf-v1.3.24";
+  const sourceCommit = "a".repeat(40);
+  const version = "${FRAMELEAF_VERSION:-latest}";
+  const build = async (name, retired) => {
+    const source = path.join(root, name);
+    await fs.mkdir(path.join(source, "docker"), { recursive: true });
+    await fs.mkdir(path.join(source, "server/src/fork-schema"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(source, "packaging/nas"), { recursive: true });
+    for (const file of INSTALL_FILES)
+      await fs.writeFile(
+        path.join(source, "docker", file),
+        file === "example.env"
+          ? "FRAMELEAF_VERSION=latest\n"
+          : file.startsWith("docker-compose")
+            ? [
+                "services:",
+                "  frameleaf-server:",
+                `    image: ghcr.io/frameleaf/frameleaf-server:${version}`,
+                "  frameleaf-machine-learning:",
+                `    image: ghcr.io/frameleaf/frameleaf-machine-learning:${version}`,
+                "  database:",
+                `    image: ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7@sha256:${"c".repeat(64)}`,
+                "",
+              ].join("\n")
+            : "services: {}\n",
+      );
+    const image = (spec) => ({
+      image: `ghcr.io/frameleaf/${spec.image}`,
+      suffix: spec.suffix,
+      platforms: spec.platforms,
+      digest: `sha256:${"b".repeat(64)}`,
+      sourceCommit,
+    });
+    const bundle = path.join(source, "bundle");
+    await createBundle(bundle, source, tag, {
+      schemaVersion: 3,
+      repository: REPOSITORY,
+      tag,
+      sourceCommit,
+      buildRun: "https://github.com/Frameleaf/frameleaf-app/actions/runs/123",
+      dependencies: [
+        {
+          reference: "ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7",
+          digest: `sha256:${"c".repeat(64)}`,
+        },
+      ],
+      images: [
+        ...VARIANTS.map(image),
+        ...retired.map((suffix) =>
+          image({
+            image: "frameleaf-machine-learning",
+            suffix,
+            platforms: ["linux/arm64"],
+          }),
+        ),
+      ],
+    });
+    // a new release never writes the old version fallback, so put it in as the old releases have it
+    for (const file of ["docker-compose.yml", "docker-compose.rootless.yml"]) {
+      const compose = path.join(bundle, file);
+      await fs.writeFile(
+        compose,
+        (await fs.readFile(compose, "utf8")).replaceAll(
+          version,
+          "${FRAMELEAF_VERSION:-${IMMICH_VERSION:-latest}}",
+        ),
+      );
+    }
+    const manifestFile = path.join(bundle, "release-manifest.json");
+    const written = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+    for (const file of ["docker-compose.yml", "docker-compose.rootless.yml"])
+      written.assets[file] = hash(await fs.readFile(path.join(bundle, file)));
+    await fs.writeFile(manifestFile, JSON.stringify(written));
+    const sums = path.join(bundle, "SHA256SUMS");
+    const lines = await Promise.all(
+      (await fs.readFile(sums, "utf8"))
+        .trimEnd()
+        .split("\n")
+        .map(async (line) => {
+          const file = line.split("  ")[1];
+          return `${hash(await fs.readFile(path.join(bundle, file))).slice(7)}  ${file}`;
+        }),
+    );
+    await fs.writeFile(sums, lines.join("\n") + "\n");
+    return bundle;
+  };
+  try {
+    await verifyBundle(await build("old", ["-armnn", "-rknn"]), tag);
+    // one retired image without the other is a cut-down set, not an old release
+    await assert.rejects(
+      verifyBundle(await build("partial", ["-armnn"]), tag),
+      /Incomplete image set/,
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

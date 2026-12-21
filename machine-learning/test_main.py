@@ -2986,3 +2986,10 @@ class TestPredictTextBatch:
             ).status_code
             == 400
         )
+
+
+def test_face_alignment_does_not_raise_on_identical_landmarks() -> None:
+    """Five identical landmarks have zero variance; the crop is unusable, but the photo's other faces must still run."""
+    image = np.zeros((64, 64, 3), dtype=np.uint8)
+    aligned = align_face(image, np.full((5, 2), 10.0, dtype=np.float32))
+    assert aligned.shape == (112, 112, 3)

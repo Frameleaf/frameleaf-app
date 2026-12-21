@@ -34,6 +34,37 @@ const rewritePluginJson = (
   return { changed: true, next: JSON.parse(replaced) };
 };
 
+/**
+ * Gives a workflow's jobs the hash of its renamed definition, or the job is skipped as if the workflow had been edited.
+ * That includes a failed job the owner retries later and the payload parked behind a running one ("latestPending");
+ * only finished and cancelled jobs with nothing parked never run again.
+ */
+const rehashJobs = async (
+  db: Kysely<any>,
+  key: 'workflowId' | 'batchId',
+  id: string,
+  oldHash: string,
+  newHash: string,
+): Promise<void> => {
+  await sql`
+    UPDATE job
+    SET
+      data = CASE
+        WHEN data->>'definitionSha256' = ${oldHash}
+          THEN jsonb_set(data, '{definitionSha256}', to_jsonb(${newHash}::text), false)
+        ELSE data
+      END,
+      "latestPending" = CASE
+        WHEN "latestPending"->'data'->>'definitionSha256' = ${oldHash}
+          THEN jsonb_set("latestPending", '{data,definitionSha256}', to_jsonb(${newHash}::text), false)
+        ELSE "latestPending"
+      END
+    WHERE (state NOT IN ('completed', 'cancelled') OR "latestPending" IS NOT NULL)
+      AND data->>${key}::text = ${id}
+      AND (data->>'definitionSha256' = ${oldHash} OR "latestPending"->'data'->>'definitionSha256' = ${oldHash})
+  `.execute(db);
+};
+
 const syncWorkflowDefinitionsAndHashes = async (
   db: Kysely<any>,
   pattern: RegExp,
@@ -58,20 +89,8 @@ const syncWorkflowDefinitionsAndHashes = async (
       WHERE "workflowId" = ${row.workflowId}::uuid
     `.execute(db);
 
-    await sql`
-      UPDATE workflow_schedule
-      SET "definitionSha256" = ${newHash}
-      WHERE "workflowId" = ${row.workflowId}::uuid
-        AND "definitionSha256" = ${oldHash}
-    `.execute(db);
-
-    await sql`
-      UPDATE job
-      SET data = jsonb_set(data, '{definitionSha256}', to_jsonb(${newHash}::text), false)
-      WHERE state IN ('pending', 'waiting', 'active')
-        AND data->>'workflowId' = ${row.workflowId}
-        AND data->>'definitionSha256' = ${oldHash}
-    `.execute(db);
+    // workflow_schedule hashes only the schedule, which names no plugin, so it needs no change.
+    await rehashJobs(db, 'workflowId', row.workflowId, oldHash, newHash);
   }
 
   const batches = await sql<{ id: string; definition: unknown; definitionSha256: string }>`
@@ -93,13 +112,7 @@ const syncWorkflowDefinitionsAndHashes = async (
       WHERE id = ${batch.id}::uuid
     `.execute(db);
 
-    await sql`
-      UPDATE job
-      SET data = jsonb_set(data, '{definitionSha256}', to_jsonb(${newHash}::text), false)
-      WHERE state IN ('pending', 'waiting', 'active')
-        AND data->>'batchId' = ${batch.id}
-        AND data->>'definitionSha256' = ${oldHash}
-    `.execute(db);
+    await rehashJobs(db, 'batchId', batch.id, oldHash, newHash);
   }
 };
 

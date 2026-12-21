@@ -69,12 +69,16 @@ describe('Frameleaf core plugin identifier migration', () => {
     expect(defUpdate?.sql).toContain('WHERE "workflowId" = ?::uuid');
     expect(defUpdate?.parameters[0]).toContain('frameleaf-plugin-core@1.2.0#add-to-album');
 
-    expect(executed.some((entry) => entry.sql.includes('UPDATE workflow_schedule SET "definitionSha256" = ?'))).toBe(
-      true,
-    );
     const batchUpdate = executed.find((entry) => entry.sql.includes('UPDATE workflow_batch SET definition = ?'));
     expect(batchUpdate?.parameters[0]).toContain('frameleaf-plugin-core#add-to-album');
-    expect(executed.filter((entry) => entry.sql.includes('UPDATE job SET data = jsonb_set'))).toHaveLength(2);
+    // jobs that can still run are re-hashed whatever their state, with the payload parked behind a running one
+    const jobUpdates = executed.filter((entry) => entry.sql.startsWith('UPDATE job SET data = CASE'));
+    expect(jobUpdates).toHaveLength(2);
+    for (const update of jobUpdates) {
+      expect(update.sql).toContain(`WHERE (state NOT IN ('completed', 'cancelled') OR "latestPending" IS NOT NULL)`);
+      expect(update.sql).toContain(`jsonb_set("latestPending", '{data,definitionSha256}'`);
+    }
+    expect(jobUpdates.map((update) => update.parameters.at(-4))).toEqual(['workflowId', 'batchId']);
   });
 
   it('repoints workflow_step and deduplicates plugin_method when both legacy and canonical plugin rows exist', async () => {
