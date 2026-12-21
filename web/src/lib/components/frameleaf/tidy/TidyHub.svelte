@@ -140,11 +140,18 @@
   };
   void load();
 
+  /**
+   * Freed so far counts a photo from the moment Tidy moves it to trash: the server reports the space already gone
+   * for good and the space still waiting in the trash apart, and the line under it says how much is still there.
+   * Counting only what the trash had emptied read "0 MB" after the first move, for as long as the trash keeps it.
+   */
+  const freedBytes = $derived(summary ? summary.freed.bytes + summary.freed.inTrashBytes : 0);
+  /** The day Tidy first moved something: a month alone read "since December" on the day it started. */
   const freedSince = (since: string) => {
     const when = DateTime.fromISO(since).setLocale(lang ?? 'en');
     return when.year === DateTime.now().year
-      ? formatLuxon(when, { month: 'long' })
-      : formatLuxon(when, { month: 'long', year: 'numeric' });
+      ? formatLuxon(when, { month: 'long', day: 'numeric' })
+      : formatLuxon(when, { month: 'long', day: 'numeric', year: 'numeric' });
   };
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
   const href = (id: TidyQueueId) =>
@@ -162,7 +169,7 @@
     {#if withFreed && summary}
       <div class="freed" role="group" aria-label={$t('tidy_freed_so_far')}>
         <span>{$t('tidy_freed_so_far')}</span>
-        <strong>{size(summary.freed.bytes)}</strong>
+        <strong>{size(freedBytes)}</strong>
         {#if summary.freed.since || summary.freed.inTrashBytes > 0}
           <small>
             {[

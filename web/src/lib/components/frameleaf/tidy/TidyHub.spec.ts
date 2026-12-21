@@ -82,7 +82,7 @@ describe('Tidy hub (FL-975)', () => {
     ]);
     expect(within(room).getByText('Needs Visual search')).toBeInTheDocument();
     expect(within(room).getByText(/Together: about 25 GB\./)).toBeInTheDocument();
-    expect(screen.getByText('14 GB')).toBeInTheDocument();
+    expect(screen.getByText('16 GB')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Start' })).toHaveAttribute('href', '/tidy/rewind');
     expect(screen.getByRole('link', { name: /Large videos/ })).toHaveAttribute('href', '/tidy/lanes/videos');
     expect(sdkMock.getTidySummary).toHaveBeenCalledWith({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
@@ -94,6 +94,17 @@ describe('Tidy hub (FL-975)', () => {
 
     const card = await screen.findByRole('link', { name: /Duplicates/ });
     expect(card).toHaveTextContent(/2 groups to review\s*· could free 1 MB/);
+  });
+
+  it('counts the first move to trash in Freed so far straight away, and says it is still in the trash', async () => {
+    const today = new Date().toISOString();
+    sdkMock.getTidySummary.mockResolvedValue(summary({ freed: { bytes: 0, since: today, inTrashBytes: 42_000_000 } }));
+    render(TidyHub);
+
+    const freed = await screen.findByRole('group', { name: 'Freed so far' });
+    expect(within(freed).getByRole('strong')).toHaveTextContent('42 MB');
+    const day = new Date(today).toLocaleDateString('en', { month: 'long', day: 'numeric' });
+    expect(within(freed).getByText(`since ${day} · 42 MB of it still in the trash`)).toBeInTheDocument();
   });
 
   // FL-2237: a 6 KB screenshot "could free 1 MB"; small piles say their real size

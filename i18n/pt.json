@@ -26453,7 +26453,7 @@
   "tidy_failed_hub": "Não foi possível carregar a Limpeza neste momento.",
   "tidy_failed_more": "Não foi possível carregar mais neste momento.",
   "tidy_failed_rewind": "Não foi possível carregar o Rebobinar de hoje neste momento.",
-  "tidy_freed_in_trash": "mais {size} quando a reciclagem esvaziar",
+  "tidy_freed_in_trash": "{size} disso ainda na reciclagem",
   "tidy_freed_since": "desde {date}",
   "tidy_freed_so_far": "Libertado até agora",
   "tidy_good_to_know": "Bom saber",

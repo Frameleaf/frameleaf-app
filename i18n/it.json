@@ -26453,7 +26453,7 @@
   "tidy_failed_hub": "Impossibile caricare Pulizia in questo momento.",
   "tidy_failed_more": "Impossibile caricarne altri in questo momento.",
   "tidy_failed_rewind": "Impossibile caricare il Riavvolgi di oggi in questo momento.",
-  "tidy_freed_in_trash": "{size} in più quando il cestino si svuota",
+  "tidy_freed_in_trash": "di cui {size} ancora nel cestino",
   "tidy_freed_since": "da {date}",
   "tidy_freed_so_far": "Liberato finora",
   "tidy_good_to_know": "Buono a sapersi",

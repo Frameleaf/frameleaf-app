@@ -26453,7 +26453,7 @@
   "tidy_failed_hub": "Ausmisten konnte gerade nicht geladen werden.",
   "tidy_failed_more": "Weitere konnten gerade nicht geladen werden.",
   "tidy_failed_rewind": "Der heutige Rückblick konnte gerade nicht geladen werden.",
-  "tidy_freed_in_trash": "{size} mehr, wenn der Papierkorb geleert wird",
+  "tidy_freed_in_trash": "davon {size} noch im Papierkorb",
   "tidy_freed_since": "seit {date}",
   "tidy_freed_so_far": "Bisher freigegeben",
   "tidy_good_to_know": "Gut zu wissen",

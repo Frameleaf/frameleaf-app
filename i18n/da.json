@@ -26453,7 +26453,7 @@
   "tidy_failed_hub": "Oprydning kunne ikke indlæses lige nu.",
   "tidy_failed_more": "Flere kunne ikke indlæses lige nu.",
   "tidy_failed_rewind": "Dagens tilbageblik kunne ikke indlæses lige nu.",
-  "tidy_freed_in_trash": "{size} mere, når papirkurven tømmes",
+  "tidy_freed_in_trash": "heraf {size} stadig i papirkurven",
   "tidy_freed_since": "siden {date}",
   "tidy_freed_so_far": "Frigjort indtil nu",
   "tidy_good_to_know": "Godt at vide",

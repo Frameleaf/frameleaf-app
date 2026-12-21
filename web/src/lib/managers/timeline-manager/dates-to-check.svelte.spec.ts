@@ -82,7 +82,7 @@ describe('dates to check (FL-1410)', () => {
       expect(first.startsGroup).toBe(true);
       expect(second.startsGroup).toBe(false);
       // the notice: how many, and the years their dates claim
-      expect(manager.datesToCheck).toEqual({ count: 3, years: [1970, 2031] });
+      expect(manager.datesToCheck).toEqual({ count: 3, years: [1970, 2031], future: 2 });
       expect(manager.assetCount).toBe(4);
     } finally {
       manager.destroy();
@@ -315,7 +315,7 @@ describe('dates to check (FL-1410)', () => {
     try {
       const group = manager.months.filter((month) => month.toCheck);
       expect(group).toHaveLength(PAGES);
-      expect(manager.datesToCheck).toEqual({ count: 6000, years: [2000] });
+      expect(manager.datesToCheck).toEqual({ count: 6000, years: [2000], future: 0 });
       // nothing of the group is read until a page is wanted
       expect(group.some((month) => month.isLoaded)).toBe(false);
 

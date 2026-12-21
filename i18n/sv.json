@@ -26453,7 +26453,7 @@
   "tidy_failed_hub": "Det gick inte att läsa in Rensa just nu.",
   "tidy_failed_more": "Det gick inte att läsa in fler just nu.",
   "tidy_failed_rewind": "Det gick inte att läsa in dagens återblick just nu.",
-  "tidy_freed_in_trash": "{size} till när papperskorgen töms",
+  "tidy_freed_in_trash": "varav {size} fortfarande i papperskorgen",
   "tidy_freed_since": "sedan {date}",
   "tidy_freed_so_far": "Frigjort hittills",
   "tidy_good_to_know": "Bra att veta",

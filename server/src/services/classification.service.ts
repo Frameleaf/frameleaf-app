@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { TidyUpStrictness } from 'src/dtos/tidy-up.dto.js';
 import type {
   ClassificationApplyOutcome,
   ClassificationRuleCounts,
@@ -46,6 +47,7 @@ import { parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { collectFilterIds, requireSourceFilterAllowed } from 'src/utils/search-filter.js';
 import { upsertTags } from 'src/utils/tag.js';
+import { strictnessOf, tidyUpThreshold } from 'src/utils/tidy-up-thresholds.js';
 
 type CriteriaInput = Omit<ClassificationRuleCriteria, 'ownerId'>;
 
@@ -280,8 +282,9 @@ export class ClassificationService extends BaseService {
       throw new BadRequestException('Visual categories cannot be compared right now');
     }
 
+    const scored = await this.scoredFor(rule);
     const [matches, records, undoable] = await Promise.all([
-      this.classificationRepository.findMatches(rule, vectors),
+      this.classificationRepository.findMatches(scored, vectors),
       this.classificationRepository.getMatches(rule.id),
       this.classificationRepository.getUndoableAssetIds(rule),
     ]);
@@ -470,7 +473,9 @@ export class ClassificationService extends BaseService {
               throw new Error('Classification rule changed before publication');
             let matches;
             try {
-              matches = await this.classificationRepository.findMatches(current, vectors, { assetIds: [assetId] });
+              matches = await this.classificationRepository.findMatches(await this.scoredFor(current), vectors, {
+                assetIds: [assetId],
+              });
             } catch (error) {
               this.invalidateQueuedPhrases(current.visualQueries);
               throw error;
@@ -507,7 +512,7 @@ export class ClassificationService extends BaseService {
     const outcome = await read.publish(async () => {
       let matches;
       try {
-        matches = await this.classificationRepository.findMatches(rule, vectors, { assetIds });
+        matches = await this.classificationRepository.findMatches(await this.scoredFor(rule), vectors, { assetIds });
       } catch (error) {
         if (queueExecution.getStore()) {
           this.invalidateQueuedPhrases(rule.visualQueries);
@@ -522,6 +527,24 @@ export class ClassificationService extends BaseService {
     });
     await this.emitTagEvents(rule.ownerId, outcome);
     return outcome;
+  }
+
+  /**
+   * The rule as its phrases are compared with the configured visual search model. A Tidy up rule (FL-1469) saves
+   * its strictness as a CLIP score, which a SigLIP model never reaches; it is compared at that model's own score
+   * for the strictness. Other rules keep the score they were given.
+   */
+  private async scoredFor<T extends ClassificationRuleWithAlbum>(rule: T): Promise<T> {
+    if (!rule.careKind || rule.visualQueries.length === 0) {
+      return rule;
+    }
+    return { ...rule, threshold: await this.tidyUpThreshold(strictnessOf(rule.threshold)) };
+  }
+
+  /** The score a Tidy up phrase must reach for this strictness with the configured visual search model. */
+  async tidyUpThreshold(strictness: TidyUpStrictness): Promise<number> {
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    return tidyUpThreshold(strictness, machineLearning.clip.modelName);
   }
 
   /** Sidecar events for what a rule tagged or untagged. Tidy up (FL-1469) reuses it for its own decisions. */

@@ -73,6 +73,8 @@ function suiteBlock_1() {
     sut = service = harness.sut;
     mocks = deps = harness.mocks;
     deps.systemMetadata.get.mockResolvedValue({ storageTemplate: { enabled: true } });
+    // FL-2223: the paths read again under the sidecar lock; none read means the earlier read stands
+    deps.assetJob.getStorageTemplatePaths.mockResolvedValue(undefined);
     service.onConfigInit({ newConfig: defaults });
   };
   beforeEach(initHarness);
@@ -1175,6 +1177,49 @@ function suiteBlock_1() {
 
       expect(mocks.storage.unlink.mock.calls).toEqual([[staged]]);
       expect(mocks.physicalFile.updateOriginalPhysicalPathForAsset).not.toHaveBeenCalled();
+    });
+
+    it('moves under the sidecar lock with the sidecar a write left there before the lock was ours (FL-2223)', async () => {
+      const user = UserFactory.create();
+      const asset = AssetFactory.from({ fileCreatedAt: new Date('2022-06-19T23:41:36.910Z') })
+        .owner(user)
+        .exif({ fileSizeInByte: 5000 })
+        .build();
+      const uploadSidecar = `${asset.originalPath}.xmp`;
+      mocks.user.get.mockResolvedValue(user);
+      // read before the sidecar write finished: no sidecar yet
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
+      mocks.move.create.mockImplementation((move) => Promise.resolve({ id: `move-${move.pathType}`, ...move }));
+      const order: string[] = [];
+      mocks.database.withAssetSidecarSessionLock.mockImplementation(async (id, fn) => {
+        order.push(`lock:${id}`);
+        const result = await fn(undefined as never);
+        order.push('unlock');
+        return result;
+      });
+      mocks.assetJob.getStorageTemplatePaths.mockImplementation((id) => {
+        order.push(`read:${id}`);
+        return Promise.resolve({
+          originalPath: asset.originalPath,
+          files: [{ id: 'sidecar-1', type: AssetFileType.Sidecar, path: uploadSidecar, isEdited: false }],
+        } as never);
+      });
+
+      await expect(sut.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+      expect(order).toEqual([`lock:${asset.id}`, `read:${asset.id}`, 'unlock']);
+      const original = mocks.move.create.mock.calls.find(([move]) => move.pathType === AssetPathType.Original)![0];
+      expect(mocks.move.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pathType: AssetFileType.Sidecar,
+          oldPath: uploadSidecar,
+          newPath: `${original.newPath}.xmp`,
+        }),
+      );
+      // every file move ran while the lock was held
+      expect(mocks.database.withAssetSidecarSessionLock.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.asset.moveFile.mock.invocationCallOrder[0],
+      );
     });
 
     it('leaves the sidecar beside an original whose move was deferred', async () => {

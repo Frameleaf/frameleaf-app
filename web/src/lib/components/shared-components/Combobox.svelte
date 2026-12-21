@@ -69,6 +69,13 @@
   let open = $state(false);
   let editing = $state(false);
   let queryText = $derived(selectedOption?.label ?? '');
+  /**
+   * The person has typed since the list opened. Until then the field keeps the chosen option's label and the
+   * list shows every option with the chosen one highlighted, so opening the picker never loses the choice.
+   */
+  let searching = $state(false);
+  /** The list was opened by a pointer press: its release must not undo the selected field text. */
+  let keepSelectionOnPointerUp = false;
   let highlightedIndex = $state<number | undefined>();
   let optionElements = $state<HTMLElement[]>([]);
   let inputEl = $state<HTMLInputElement | undefined>();
@@ -76,10 +83,11 @@
   let activeViewport = $state<VisualViewport | null>(null);
 
   const matchingOptions = $derived.by(() => {
-    const normalized = queryText.trim().toLowerCase();
+    const query = editing && !searching ? '' : queryText;
+    const normalized = query.trim().toLowerCase();
     const matches = options.filter((item) => item.label.toLowerCase().includes(normalized));
 
-    if (allowCreate && queryText !== '' && matches.every((item) => item.label !== queryText)) {
+    if (allowCreate && query !== '' && matches.every((item) => item.label !== queryText)) {
       return [{ label: queryText, value: queryText }, ...matches];
     }
 
@@ -210,16 +218,38 @@
     highlightedIndex = undefined;
   };
 
+  /** Highlights the chosen option in the full list and scrolls it into view. */
+  const showSelected = async () => {
+    const index = selectedOption ? matchingOptions.findIndex((item) => item.value === selectedOption?.value) : -1;
+    highlightedIndex = index === -1 ? undefined : index;
+    await tick();
+    if (highlightedIndex !== undefined) {
+      optionElements[highlightedIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
   const enterEditMode = () => {
     editing = true;
-    queryText = '';
+    searching = false;
+    queryText = selectedOption?.label ?? '';
     onSearch?.('');
     openList();
+    // Typing replaces the chosen label rather than adding to it.
+    inputEl?.select();
+    void showSelected();
+  };
+
+  /** Escape: the list closes and the field shows the choice again, as it was before the list opened. */
+  const cancelSearch = () => {
+    queryText = selectedOption?.label ?? '';
+    searching = false;
+    closeList();
   };
 
   const leaveEditMode = () => {
     queryText = selectedOption?.label ?? '';
     editing = false;
+    searching = false;
     closeList();
   };
 
@@ -238,6 +268,7 @@
 
   const handleInput: FormEventHandler<HTMLInputElement> = (event) => {
     openList();
+    searching = true;
     queryText = event.currentTarget.value;
     onSearch?.(queryText);
     highlightedIndex = defaultFirstOption ? 0 : undefined;
@@ -247,6 +278,7 @@
   const chooseOption = (option: ComboBoxOption) => {
     selectedOption = option;
     queryText = option.label;
+    searching = false;
     onSelect(option);
     closeList();
   };
@@ -274,7 +306,7 @@
       shortcut: { key: 'Escape' },
       onShortcut: (event) => {
         event.stopPropagation();
-        closeList();
+        cancelSearch();
       },
     },
   ]}
@@ -301,6 +333,13 @@
       aria-controls={listboxId}
       aria-expanded={open}
       bind:this={inputEl}
+      onpointerdown={() => (keepSelectionOnPointerUp = !editing)}
+      onmouseup={(event) => {
+        if (keepSelectionOnPointerUp) {
+          keepSelectionOnPointerUp = false;
+          event.preventDefault();
+        }
+      }}
       onfocus={enterEditMode}
       oninput={handleInput}
       class={[
@@ -348,7 +387,7 @@
               return;
             }
             event.stopPropagation();
-            closeList();
+            cancelSearch();
           },
         },
       ]}

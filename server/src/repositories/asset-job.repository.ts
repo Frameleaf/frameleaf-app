@@ -1217,6 +1217,18 @@ export class AssetJobRepository {
       .executeTakeFirst();
   }
 
+  /** Where the original and its sidecar are now, read under the asset's sidecar lock just before a move. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getStorageTemplatePaths(id: string) {
+    return this.db
+      .selectFrom('asset')
+      .select(['asset.originalPath'])
+      .select((eb) => withFiles(eb, AssetFileType.Sidecar))
+      .where('asset.id', '=', id)
+      .where('asset.deletedAt', 'is', null)
+      .executeTakeFirst();
+  }
+
   @GenerateSql({ params: [], stream: true })
   streamForStorageTemplateJob() {
     return this.storageTemplateAssetQuery().where('asset.visibility', '!=', AssetVisibility.Hidden).stream();

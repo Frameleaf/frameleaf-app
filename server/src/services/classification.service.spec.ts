@@ -291,6 +291,34 @@ describe(ClassificationService.name, () => {
     });
   });
 
+  describe('Tidy up thresholds (FL-2226)', () => {
+    const planWith = async (modelName: string, overrides: Partial<ClassificationRuleWithAlbum>) => {
+      const auth = factory.auth();
+      const rule = ruleOf({ ownerId: auth.user.id, visualQueries: ['a paper receipt'], tagIds: [], ...overrides });
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { clip: { modelName } } });
+      mocks.machineLearning.encodeText.mockResolvedValue('[0.1,0.2]');
+      mocks.classification.getRule.mockResolvedValue(rule);
+      mocks.classification.getMatches.mockResolvedValue([]);
+      mocks.classification.getUndoableAssetIds.mockResolvedValue([]);
+      await sut.plan(auth, rule.id);
+      return mocks.classification.findMatches.mock.calls[0][0].threshold;
+    };
+
+    it('compares a Tidy up kind at the SigLIP score of its strictness on a SigLIP model', async () => {
+      // a clear receipt scores 0.107 to 0.127 against "a paper receipt" with ViT-B-16-SigLIP-384
+      const threshold = await planWith('ViT-B-16-SigLIP-384__webli', { careKind: 'documents', threshold: 0.25 });
+      expect(threshold).toBeLessThan(0.107);
+    });
+
+    it('keeps the CLIP score of its strictness on a CLIP model', async () => {
+      expect(await planWith('ViT-B-32__openai', { careKind: 'documents', threshold: 0.28 })).toBe(0.28);
+    });
+
+    it('leaves the threshold of an ordinary rule as it was given', async () => {
+      expect(await planWith('ViT-B-16-SigLIP-384__webli', { careKind: null, threshold: 0.25 })).toBe(0.25);
+    });
+  });
+
   describe('applyBulkBatch', () => {
     it('skips every item of a rule that is gone, disabled or not the job owner’s', async () => {
       const auth = factory.auth();

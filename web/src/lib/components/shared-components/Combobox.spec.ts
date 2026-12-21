@@ -65,3 +65,35 @@ it('ignores an empty observer update and disconnects on teardown', () => {
   view.unmount();
   expect(observer.mock.results[0].value.disconnect).toHaveBeenCalledOnce();
 });
+
+it('opens on the chosen option, in view, and keeps it when closed unchanged', async () => {
+  const zones = ['UTC', 'Europe/Paris', 'America/Edmonton', 'Asia/Tokyo'].map((label) => ({ label, value: label }));
+  const onSelect = vi.fn();
+  const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+  render(TestWrapper, {
+    component: Combobox,
+    componentProps: { label: 'Taken in', options: zones, selectedOption: zones[2], onSelect },
+  });
+  const input = screen.getByRole<HTMLInputElement>('combobox');
+  expect(input.value).toBe('America/Edmonton');
+
+  await fireEvent.focus(input);
+  // the field keeps the choice and the list shows every zone with the choice highlighted and scrolled to
+  expect(input.value).toBe('America/Edmonton');
+  expect(screen.getAllByRole('option')).toHaveLength(4);
+  await waitFor(() =>
+    expect(screen.getByRole('option', { name: 'America/Edmonton' })).toHaveAttribute('aria-selected', 'true'),
+  );
+  expect(scrolled.mock.contexts).toContain(screen.getByRole('option', { name: 'America/Edmonton' }));
+
+  await fireEvent.keyDown(input, { key: 'Escape' });
+  expect(screen.queryAllByRole('option')).toHaveLength(0);
+  expect(input.value).toBe('America/Edmonton');
+  expect(onSelect).not.toHaveBeenCalled();
+
+  // typing still searches, and Escape after a search shows the choice again
+  await fireEvent.input(input, { target: { value: 'Tok' } });
+  expect(screen.getAllByRole('option').map((option) => option.textContent?.trim())).toEqual(['Asia/Tokyo']);
+  await fireEvent.keyDown(input, { key: 'Escape' });
+  expect(input.value).toBe('America/Edmonton');
+});
