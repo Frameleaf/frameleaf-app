@@ -1272,7 +1272,7 @@
         retrying={loading}
         retryLabel={$t('frameleaf_photography_reload_shoots')}
       />{/if}
-    <main class="phw-scroll" aria-busy={loading} bind:this={scroller}>
+    <div class="phw-scroll" aria-busy={loading} bind:this={scroller}>
       {#if section === 'settings'}<PhotographyStyle onChanged={(learned) => (styleAvailable = learned)} />
       {:else if section === 'branding'}<PhotographyBranding
           photoId={samplePhotoId}
@@ -1820,7 +1820,7 @@
         <!-- Under a list of shoots only: beside the empty state it read as a stray line (FL-1870). -->
         {#if listing.length > 0}<div class="phw-list-footer">{$t('frameleaf_photography_list_footer')}</div>{/if}
       {/if}
-    </main>
+    </div>
   </div>
   {#snippet eyeBoxToggle()}
     <div class="phw-eye-box-bar">

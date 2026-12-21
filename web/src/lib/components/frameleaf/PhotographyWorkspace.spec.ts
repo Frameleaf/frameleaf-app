@@ -90,6 +90,12 @@ describe('PhotographyWorkspace', () => {
     sdkMock.getAssetDevelop.mockResolvedValue({ revisions: [] } as never);
   });
 
+  it('adds no main landmark of its own: the page layout has the one main (FL-2258)', async () => {
+    const { container } = render(PhotographyWorkspace);
+    await card();
+    expect(container.querySelectorAll('main')).toHaveLength(0);
+  });
+
   it('opens style settings when the studio has not learned a style', async () => {
     await open();
     await fireEvent.click(screen.getByRole('button', { name: 'Apply my style' }));

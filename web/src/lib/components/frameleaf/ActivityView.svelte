@@ -717,7 +717,7 @@
   };
 </script>
 
-<main class="frameleaf fla" data-theme={theme} aria-labelledby="fl-activity-title">
+<div class="frameleaf fla" data-theme={theme}>
   <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
 
   <header class="fla-head">
@@ -1210,7 +1210,7 @@
       <span class="muted">{$t('frameleaf_activity_footnote')}</span>
     </footer>
   {/if}
-</main>
+</div>
 
 <style>
   /* template/src/activity.css, the Activity screen's half (the topbar indicator is ActivityIndicator). */

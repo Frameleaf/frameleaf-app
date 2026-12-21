@@ -33,6 +33,7 @@ import {
   paletteStatisticsBody,
   parseSearchInput,
   readAllText,
+  ratingAtLeastFacets,
   readPaletteState,
   rememberRecentSearch,
   removeSearchToken,
@@ -590,6 +591,30 @@ describe('catalog and facets', () => {
     expect(built.typeCounts).toEqual({ IMAGE: 90, VIDEO: 10 });
     expect(built.favoriteCount).toBe(5);
     expect(built.years).toEqual([{ value: '2026', count: 80 }]);
+  });
+});
+
+describe('star-rating facet (FL-2248)', () => {
+  it('counts N stars or more, the same set rating:N returns', () => {
+    const buckets = [
+      { value: '5', count: 10 },
+      { value: '4', count: 6 },
+      { value: '3', count: 2 },
+      { value: '1', count: 1 },
+      { value: '-1', count: 3 },
+    ];
+    expect(ratingAtLeastFacets(buckets)).toEqual([
+      { value: '5', count: 10 },
+      { value: '4', count: 16 },
+      { value: '3', count: 18 },
+    ]);
+    expect(parseSearchInput('rating:4').filter.rating).toEqual({ gte: 4 });
+  });
+
+  it('never shows a lower level with fewer photos than a higher one', () => {
+    const rows = ratingAtLeastFacets([{ value: '5', count: 4 }]);
+    expect(rows.map((row) => row.count)).toEqual([4, 4, 4]);
+    expect(ratingAtLeastFacets(undefined).every((row) => row.count === 0)).toBe(true);
   });
 });
 

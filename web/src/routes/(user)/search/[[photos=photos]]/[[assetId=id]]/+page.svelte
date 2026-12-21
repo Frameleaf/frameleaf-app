@@ -73,6 +73,7 @@
     FILTER_ENTITY_FALLBACK_KEYS,
     FILTER_ENTITY_FIELDS,
     filterEntityIds,
+    legacyTermValueKey,
     withoutDiscoveryContext,
     withoutFilterField,
     type SearchContextKey,
@@ -987,12 +988,15 @@
               {#each legacyFilterKeys as key (key)}
                 {@const val = terms[key]}
                 {@const fieldLabel = labelForSearchKey(key)}
+                {@const valueKey = legacyTermValueKey(key, val)}
                 <SearchChip
                   removeLabel={$t('frameleaf_search_remove_filter', { values: { filter: fieldLabel } })}
                   onRemove={() => dropLegacyFilter(key)}
                 >
                   {fieldLabel}{#if val !== true && key !== 'queryAssetId'}:
-                    {#if (key === 'takenAfter' || key === 'takenBefore') && typeof val === 'string'}
+                    {#if valueKey}
+                      {$t(valueKey)}
+                    {:else if (key === 'takenAfter' || key === 'takenBefore') && typeof val === 'string'}
                       {formatSearchDate(val)}
                     {:else if key === 'personIds' && Array.isArray(val)}
                       {#key personNameEpoch}
