@@ -27,6 +27,11 @@ export type QueueOptions = {
   jobId?: string;
   delay?: number;
   deduplication?: { id: string; keepLastIfActive?: boolean };
+  /**
+   * FL-2234: queued as if started by hand (Start now, Run on one item): claimed at the next pass even while its queue
+   * is closed by quiet hours, paused or full. For work a person is waiting on, never for background work.
+   */
+  startedByHand?: boolean;
 };
 export type QueueIntent = {
   queue: string;

@@ -146,13 +146,16 @@ const availability = (
     : sql`case when ${stageHeld(runId, name)} then ${HELD} when ${front} or ${arrivalRun(runId)} then ${ARRIVAL}
         else least(coalesce(${place}::timestamptz, now()), now()) end`;
 const intentAvailability = (intent: QueueIntent) =>
-  availability(
-    sql`${intent.runId ?? null}::uuid`,
-    sql`${intent.name}::text`,
-    intent.options?.delay ?? 0,
-    intent.front === true,
-    intent.place ?? null,
-  );
+  intent.options?.startedByHand && !intent.options.delay
+    ? sql`case when ${stageHeld(sql`${intent.runId ?? null}::uuid`, sql`${intent.name}::text`)} then ${HELD}
+        else ${STARTED_BY_HAND} end`
+    : availability(
+        sql`${intent.runId ?? null}::uuid`,
+        sql`${intent.name}::text`,
+        intent.options?.delay ?? 0,
+        intent.front === true,
+        intent.place ?? null,
+      );
 /**
  * FL-1479: a wait (a retry, a busy server) replaces `availableAt`, which is also the job's place in line. A job from
  * the front of the line (started by hand, or an arrival) keeps that place in `resumeAt` while it waits, and the next

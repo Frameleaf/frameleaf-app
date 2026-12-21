@@ -261,11 +261,22 @@ describe(JobRepository.name, () => {
     });
     await sut.queue({ name: JobName.AssetVideoEditGeneration, data: { id: 'asset' } });
     expect(enqueue.mock.calls.map(([items]) => items[0].options)).toEqual([
-      { deduplication: { id: 'edit-operation:op-video' } },
+      { deduplication: { id: 'edit-operation:op-video' }, startedByHand: true },
       { deduplication: { id: 'edit-operation:op-photo' } },
       { deduplication: { id: 'edit-operation:op-develop' }, delay: 5000 },
       undefined,
     ]);
+  });
+
+  it('runs a saved video edit at once, past the quiet hours that close its queue (FL-2234)', async () => {
+    await sut.queue({ name: JobName.AssetVideoEditGeneration, data: { id: 'asset', operationId: 'op-trim' } });
+    await sut.queue({
+      name: JobName.AssetVideoEditGeneration,
+      data: { id: 'asset', versionId: 'export', operationId: 'op-export' },
+    });
+    // A rebuild with no edit row is background work and keeps its place in the queue.
+    await sut.queue({ name: JobName.AssetVideoEditGeneration, data: { id: 'asset' } });
+    expect(enqueue.mock.calls.map(([items]) => items[0].options?.startedByHand)).toEqual([true, true, undefined]);
   });
 
   it('coalesces full landmark backfills while retaining independent per-asset work', async () => {

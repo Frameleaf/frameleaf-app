@@ -667,6 +667,49 @@ describe('QuickEditor', () => {
     });
     afterEach(() => vi.restoreAllMocks());
 
+    it('opens a turned saved version on the original, at the version size and with its crop (FL-2228)', async () => {
+      // A 1200 x 800 original, cropped square and turned right: the saved version is 800 x 800, and the
+      // asset reports the version's size (FL-2102), not the original's the recipe applies to.
+      const turned = assetFactory.build({
+        type: AssetTypeEnum.Image,
+        originalFileName: 'IMG_0002.jpg',
+        width: 800,
+        height: 800,
+        isEdited: true,
+        exifInfo: { exifImageWidth: 1200, exifImageHeight: 800, orientation: '1' },
+      });
+      const version = revision({
+        isCurrent: true,
+        width: 800,
+        height: 800,
+        recipe: { version: 1, rotation: 90, crop: { x: 0, y: 0.1667, w: 1, h: 0.6667 } },
+      });
+      vi.mocked(getAssetDevelop).mockResolvedValue({
+        assetId: turned.id,
+        currentRevisionId: version.id,
+        revisions: [version],
+      });
+      render(QuickEditor, { asset: turned, onClose: vi.fn() });
+      await ready();
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_crop' }));
+
+      // The turned frame is 800 x 1200 on an 800 x 600 stage: 400 x 600, the 3:2 picture drawn turned.
+      const image = screen.getByAltText(turned.originalFileName).getAttribute('style') ?? '';
+      expect(image).toContain('width: 600px; height: 400px;');
+      expect(image).toContain('rotate(90deg)');
+      expect(screen.getByText('800 × 800 · 1:1')).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'frameleaf_editor_aspect_square' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+
+      // Back to the original: upright 1200 x 800, whatever size the version on show has.
+      await chooseMore('frameleaf_editor_reset_all');
+      const upright = screen.getByAltText(turned.originalFileName).getAttribute('style') ?? '';
+      expect(upright).toContain('width: 800px; height: 533');
+      expect(upright).toContain('rotate(0deg)');
+    });
+
     it('holds the untouched original on backslash, geometry included, and releases on key up', async () => {
       render(QuickEditor, { asset: photo, onClose: vi.fn() });
       await ready();

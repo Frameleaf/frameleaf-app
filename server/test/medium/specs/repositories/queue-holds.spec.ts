@@ -159,4 +159,20 @@ describe('queue holds', () => {
     expect(await store.getSchedule(queue)).toBeNull();
     expect((await store.claim(queue, worker, 1)).map(({ itemKey }) => itemKey)).toEqual(['a']);
   });
+
+  it('runs work queued as started by hand through quiet hours, and keeps the rest for the night (FL-2234)', async () => {
+    await store.setSchedule(queue, new Date(Date.now() + 3_600_000));
+    const edit = (id: string, startedByHand?: boolean): QueueIntent => ({
+      queue,
+      name: 'AssetVideoEditGeneration',
+      data: { id },
+      options: startedByHand ? { startedByHand } : undefined,
+      safeToRetry: false,
+      sensitive: false,
+      deadlineMs: QUEUE_TIMING.opaqueDeadline,
+    });
+    await store.enqueue([edit('background'), edit('trim', true)]);
+    expect((await store.claim(queue, worker)).map(({ data }) => data.id)).toEqual(['trim']);
+    expect(await store.claim(queue, worker)).toEqual([]);
+  });
 });
