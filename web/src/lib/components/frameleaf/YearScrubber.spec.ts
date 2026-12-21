@@ -159,4 +159,67 @@ describe('YearScrubber', () => {
     render(YearScrubber, { timelineManager: new TimelineManager(), clear: 120 });
     expect(screen.getByTestId('frameleaf-year-scrubber').style.getPropertyValue('--fl-scrub-clear')).toBe('120px');
   });
+  // FL-2227: a press on the "2025" label went by the pointer's height, and the top half of a label
+  // centred on its tick is the end of 2026; the bubble said "Jun 2026" and the click landed there.
+  describe('year labels', () => {
+    const timelineManager = {
+      scrubberTimelineHeight: 1000,
+      topSectionHeight: 0,
+      scrubberMonths: [
+        { year: 2026, month: 7, title: 'July 2026', assetCount: 3, height: 300 },
+        { year: 2026, month: 6, title: 'June 2026', assetCount: 9, height: 300 },
+        { year: 2025, month: 10, title: 'October 2025', assetCount: 4, height: 400 },
+      ],
+    } as unknown as TimelineManager;
+    const trackAt = (track: HTMLElement, top: number) =>
+      vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ top, height: 600 } as DOMRect);
+
+    it('names and goes to the first month of the year whose label is pressed', async () => {
+      const onJump = vi.fn();
+      const onScrub = vi.fn();
+      const { container } = render(YearScrubber, { timelineManager, height: 600, onJump, onScrub });
+      const track = screen.getByRole('slider');
+      trackAt(track, 0);
+      const label = container.querySelector<HTMLElement>('[data-scrub-year="2025"]')!;
+      expect(label.textContent).toBe('2025');
+
+      // 2025 starts at 360px; the label's top edge, a pixel or two above, is still June 2026 by height
+      await fireEvent.pointerMove(label, { clientY: 358 });
+      expect(screen.getByText('October 2025')).toBeInTheDocument();
+      await fireEvent.pointerDown(label, { clientY: 358, button: 0, pointerType: 'mouse' });
+      expect(onJump).toHaveBeenCalledWith({ year: 2025, month: 10 });
+      expect(onScrub).not.toHaveBeenCalled();
+    });
+
+    it('takes the newest year to the top of the timeline', async () => {
+      const onJump = vi.fn();
+      const onScrub = vi.fn();
+      const { container } = render(YearScrubber, { timelineManager, height: 600, onJump, onScrub });
+      trackAt(screen.getByRole('slider'), 0);
+      await fireEvent.pointerDown(container.querySelector('[data-scrub-year="2026"]')!, {
+        clientY: 2,
+        button: 0,
+        pointerType: 'mouse',
+      });
+      expect(onJump).not.toHaveBeenCalled();
+      expect(onScrub).toHaveBeenCalledWith(
+        expect.objectContaining({ scrubberMonth: undefined, overallScrollPercent: 0 }),
+      );
+    });
+
+    it('keeps the track where it was pressed while the page header collapses under a drag', async () => {
+      const onScrub = vi.fn();
+      render(YearScrubber, { timelineManager, height: 600, onScrub });
+      const track = screen.getByRole('slider');
+      const rect = trackAt(track, 0);
+      await fireEvent.pointerDown(track, { clientY: 400, button: 0, pointerType: 'mouse' });
+      expect(onScrub).toHaveBeenLastCalledWith(expect.objectContaining({ scrubberMonth: { year: 2025, month: 10 } }));
+      // the header collapses: the track moves up 125px under a pointer that has not moved
+      rect.mockReturnValue({ top: -125, height: 600 } as DOMRect);
+      await fireEvent.pointerMove(track, { clientY: 400 });
+      expect(onScrub).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scrubberMonth: { year: 2025, month: 10 }, overallScrollPercent: 400 / 600 }),
+      );
+    });
+  });
 });

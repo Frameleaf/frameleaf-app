@@ -284,11 +284,22 @@
       closeViewMenu();
     }
   };
-  /* Only focus that goes somewhere else closes it: a switch or a page change inside keeps it open. */
+  /*
+   * Only focus that goes somewhere else closes it: a switch or a page change inside keeps it open.
+   * FL-2250: a press on a row's words (not on its switch) focuses no control, so the browser hands
+   * focus to the nearest focusable container, the timeline's scroll area, which holds the menu. That
+   * is not leaving the menu; closing on it dropped the row's click before it reached the switch.
+   * Tab never lands on such a container, and a press outside closes the menu on its own.
+   */
   const onViewFocusOut = (event: FocusEvent) => {
-    if (viewMenuOpen && event.relatedTarget && !inViewMenu(event.relatedTarget)) {
-      closeViewMenu(false);
+    const next = event.relatedTarget;
+    if (!viewMenuOpen || !next || inViewMenu(next)) {
+      return;
     }
+    if (next instanceof Node && event.target instanceof Node && next.contains(event.target)) {
+      return;
+    }
+    closeViewMenu(false);
   };
   $effect(() => {
     if (!viewMenuOpen) {
