@@ -5,7 +5,6 @@ import { addMessages, init } from 'svelte-i18n';
 import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import {
-  chaptersToVtt,
   chapterAt,
   nextChapterStart,
   previousChapterStart,
@@ -89,10 +88,6 @@ describe('chapter steps', () => {
     expect(previousChapterStart(chapters, 61_000)).toBe(0);
     expect(previousChapterStart(chapters, 1000)).toBe(0);
     expect(previousChapterStart([], 1000)).toBeNull();
-  });
-
-  it('writes a chapters track for the seek bar', () => {
-    expect(chaptersToVtt(chapters.slice(0, 1))).toBe('WEBVTT\n\n00:00:00.000 --> 00:01:00.000\nArriving at the lake\n');
   });
 
   it('shows a server that does not read videos as not read yet', () => {

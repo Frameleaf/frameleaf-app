@@ -42,7 +42,6 @@
     TooltipProvider,
     type Translations as UiTranslations,
   } from '@frameleaf/ui';
-  import { addTranslation } from 'media-chrome/utils/i18n';
   import { onMount, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { get } from 'svelte/store';
@@ -138,107 +137,6 @@
       supporter: translate('supporter'),
     };
     setTranslations(uiStrings);
-
-    const startAirplay = translate('media_chrome.start_airplay');
-    const stopAirplay = translate('media_chrome.stop_airplay');
-    const startCasting = translate('media_chrome.start_casting');
-    const stopCasting = translate('stop_casting');
-    const enterPip = translate('media_chrome.enter_picture_in_picture_mode');
-    const exitPip = translate('media_chrome.exit_picture_in_picture_mode');
-    const enterFullscreen = translate('media_chrome.enter_fullscreen_mode');
-    const exitFullscreen = translate('media_chrome.exit_fullscreen_mode');
-    const muteLabel = translate('media_chrome.mute');
-    const unmuteLabel = translate('media_chrome.unmute');
-    const playLabel = translate('play');
-    const pauseLabel = translate('pause');
-    const qualityLabel = translate('media_chrome.quality');
-    const settingsLabel = translate('settings');
-
-    addTranslation($lang, {
-      'Start airplay': startAirplay,
-      'Stop airplay': stopAirplay,
-      'start airplay': startAirplay,
-      'stop airplay': stopAirplay,
-      Audio: translate('media_chrome.audio'),
-      'Start casting': startCasting,
-      'Stop casting': stopCasting,
-      'start casting': startCasting,
-      'stop casting': stopCasting,
-      'Enter picture in picture mode': enterPip,
-      'Exit picture in picture mode': exitPip,
-      'enter picture in picture mode': enterPip,
-      'exit picture in picture mode': exitPip,
-      'Seek backward': translate('media_chrome.seek_backward'),
-      'Seek forward': translate('media_chrome.seek_forward'),
-      'audio player': translate('media_chrome.audio_player'),
-      seek: translate('media_chrome.seek'),
-      'audio tracks': translate('media_chrome.audio_tracks'),
-      'chapter: {chapterName}': translate('media_chrome.chapter', { values: { chapterName: '{chapterName}' } }),
-      live: translate('media_chrome.live'),
-      'seek to live': translate('media_chrome.seek_to_live'),
-      'playing live': translate('media_chrome.playing_live'),
-      'seek back {seekOffset} seconds': translate('media_chrome.seek_back_seconds', {
-        values: { seekOffset: '{seekOffset}' },
-      }),
-      'seek forward {seekOffset} seconds': translate('media_chrome.seek_forward_seconds', {
-        values: { seekOffset: '{seekOffset}' },
-      }),
-      'Encryption Error': translate('media_chrome.encryption_error'),
-      'The media is encrypted and there are no keys to decrypt it.': translate(
-        'media_chrome.encryption_error_description',
-      ),
-      Captions: translate('media_chrome.captions'),
-      'Enable captions': translate('media_chrome.enable_captions'),
-      'Disable captions': translate('media_chrome.disable_captions'),
-      'Enter fullscreen mode': enterFullscreen,
-      'Exit fullscreen mode': exitFullscreen,
-      'enter fullscreen mode': enterFullscreen,
-      'exit fullscreen mode': exitFullscreen,
-      Mute: muteLabel,
-      Unmute: unmuteLabel,
-      mute: muteLabel,
-      unmute: unmuteLabel,
-      Loop: translate('media_chrome.loop'),
-      Play: playLabel,
-      Pause: pauseLabel,
-      play: playLabel,
-      pause: pauseLabel,
-      'Playback rate': translate('media_chrome.playback_rate'),
-      'Playback rate {playbackRate}': translate('media_chrome.playback_rate_value', {
-        values: { playbackRate: '{playbackRate}' },
-      }),
-      Quality: qualityLabel,
-      quality: qualityLabel,
-      Settings: settingsLabel,
-      settings: settingsLabel,
-      Auto: translate('media_chrome.auto'),
-      'video player': translate('media_chrome.video_player'),
-      volume: translate('media_chrome.volume'),
-      'closed captions': translate('media_chrome.closed_captions'),
-      'current playback rate': translate('media_chrome.playback_rate_current'),
-      'playback time': translate('media_chrome.playback_time'),
-      'media loading': translate('media_chrome.media_loading'),
-      Off: translate('media_chrome.captions_off'),
-      'Network Error': translate('media_chrome.network_error'),
-      'Decode Error': translate('media_chrome.decode_error'),
-      'Source Not Supported': translate('media_chrome.not_supported_error'),
-      'A network error caused the media download to fail.': translate('media_chrome.network_error_description'),
-      'A media error caused playback to be aborted. The media could be corrupt or your browser does not support this format.':
-        translate('media_chrome.media_error_description'),
-      'An unsupported error occurred. The server or network failed, or your browser does not support this format.':
-        translate('media_chrome.unsupported_error_description'),
-      hour: translate('hour'),
-      hours: translate('hours'),
-      minute: translate('minute'),
-      minutes: translate('minutes'),
-      second: translate('media_chrome.second'),
-      seconds: translate('media_chrome.seconds'),
-      '{time} remaining': translate('media_chrome.time_value_remaining', { values: { time: '{time}' } }),
-      '{currentTime} of {totalTime}': translate('media_chrome.time_value_of_total_time', {
-        values: { currentTime: '{currentTime}', totalTime: '{totalTime}' },
-      }),
-      'video not loaded, unknown time.': translate('media_chrome.video_not_loaded_unknown_time'),
-    });
   });
 
   // Load transfer panels eagerly when an active transfer starts, or defer until browser idle.

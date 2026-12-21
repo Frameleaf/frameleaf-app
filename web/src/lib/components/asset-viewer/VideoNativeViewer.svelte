@@ -20,23 +20,11 @@
     getVideoEditVersions,
     MediaKind,
     VideoUnderstandingState,
+    type AssetFilmstripResponseDto,
     type AssetResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, LoadingSpinner } from '@frameleaf/ui';
-  import {
-    mdiCheck,
-    mdiChevronLeft,
-    mdiChevronRight,
-    mdiFullscreen,
-    mdiFullscreenExit,
-    mdiPause,
-    mdiPlay,
-    mdiTune,
-    mdiVolumeHigh,
-    mdiVolumeLow,
-    mdiVolumeMedium,
-    mdiVolumeMute,
-  } from '@mdi/js';
+  import { mdiFastForward10, mdiRewind10, mdiTune } from '@mdi/js';
   import 'hls-video-element';
   import type HlsVideoElement from 'hls-video-element';
   import Hls, {
@@ -47,22 +35,14 @@
     type FragLoadingData,
     type HlsConfig,
   } from 'hls.js';
-  import 'media-chrome/media-control-bar';
-  import 'media-chrome/media-controller';
-  import 'media-chrome/media-fullscreen-button';
-  import 'media-chrome/media-mute-button';
-  import 'media-chrome/media-play-button';
-  import 'media-chrome/media-playback-rate-button';
-  import 'media-chrome/media-time-display';
-  import 'media-chrome/media-volume-range';
-  import 'media-chrome/menu/media-playback-rate-menu';
-  import 'media-chrome/menu/media-rendition-menu';
-  import 'media-chrome/menu/media-settings-menu';
-  import 'media-chrome/menu/media-settings-menu-button';
-  import 'media-chrome/menu/media-settings-menu-item';
   import { onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { page } from '$app/state';
+  import VideoControls, {
+    type VideoFullscreenControl,
+    type VideoQualityChoice,
+    type VideoSourceChoice,
+  } from '$lib/components/asset-viewer/VideoControls.svelte';
   import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
   import VideoChapterLabel from '$lib/components/frameleaf/video-understanding/VideoChapterLabel.svelte';
   import VideoChapterSkip from '$lib/components/frameleaf/video-understanding/VideoChapterSkip.svelte';
@@ -70,11 +50,13 @@
   import VideoSeekMarks from '$lib/components/frameleaf/video-understanding/VideoSeekMarks.svelte';
   import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
   import { assetViewerFadeDuration } from '$lib/constants';
-  import { fullscreenSupported } from '$lib/frameleaf/fullscreen';
+  import { enterSystemVideoFullscreen, requestFullscreen } from '$lib/frameleaf/fullscreen';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { hasMediaKind, slowMotionRateAt } from '$lib/frameleaf/media-kinds';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
   import { motionFade } from '$lib/frameleaf/motion';
+  import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { filmstripFrameAt, tapZone, VideoTaps, type PreviewFrame, type TapZone } from '$lib/frameleaf/video-controls';
   import '$lib/frameleaf/tokens.css';
   import { describeVideoFailure, type VideoFailure } from '$lib/frameleaf/video-failure';
   import {
@@ -88,7 +70,6 @@
   import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
   import {
     chapterAt,
-    chaptersToVtt,
     isRead,
     nextChapterStart,
     personKey,
@@ -98,13 +79,14 @@
     videoUnderstanding,
   } from '$lib/frameleaf/video-understanding.svelte';
   import { VIDEO_MAX_ZOOM, VIDEO_POINT_ZOOM, videoZoomAction } from '$lib/frameleaf/video-zoom';
+  import { viewerSession } from '$lib/frameleaf/viewer/viewer-session.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { castManager } from '$lib/managers/cast-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { mediaCapabilitiesManager } from '$lib/managers/media-capabilities-manager.svelte';
   import { getAssetActions } from '$lib/services/asset.service';
-  import { autoPlayVideo, lang, loopVideo as loopVideoPreference, videoQuality } from '$lib/stores/preferences.store';
+  import { autoPlayVideo, loopVideo as loopVideoPreference, videoQuality } from '$lib/stores/preferences.store';
   import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
   import {
     getAssetFilmstripSpriteUrl,
@@ -112,11 +94,11 @@
     getAssetHlsUrl,
     getAssetMediaUrl,
     getAssetPlaybackUrl,
+    getSharedLink,
     isEnabled,
   } from '$lib/utils';
   import { VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
-  import { filmstripToVtt, PLAYER_FILMSTRIP } from '$lib/utils/scrub-previews';
-  import './frameleaf-time-range';
+  import { PLAYER_FILMSTRIP } from '$lib/utils/scrub-previews';
 
   interface VideoViewerProps {
     asset: AssetResponseDto;
@@ -134,6 +116,10 @@
     onPlayEncoded?: () => void;
     /** Enables pinch/wheel zoom & pan on flat videos. */
     zoomable?: boolean;
+    /** The viewer's full screen; the player's own button asks for it (design section 6). */
+    onToggleFullscreen?: () => void;
+    /** The settings menu's Original / Optimised choice (it moved there from the viewer footer). */
+    onPlayOriginalVideo?: (original: boolean) => void;
   }
 
   const {
@@ -150,6 +136,8 @@
     onClose = () => {},
     onPlayEncoded,
     zoomable = false,
+    onToggleFullscreen,
+    onPlayOriginalVideo,
   }: VideoViewerProps = $props();
 
   let videoPlayer = $state<HTMLVideoElement>();
@@ -227,10 +215,10 @@
   // server), read on the first pointer or focus on the seek bar. Without one it is a plain seek bar.
   // Keyed by the cache key too: an edit or re-encode changes the filmstrip version the sprite URL names.
   const scrubKey = $derived(`${assetId}:${cacheKey ?? ''}`);
-  let scrubPreviews = $state<{ key: string; url: string }>();
+  let scrubPreviews = $state.raw<{ key: string; filmstrip: AssetFilmstripResponseDto; sprite: string }>();
   let scrubRequestedFor: string | undefined;
   let destroyed = false;
-  const scrubTrackUrl = $derived(scrubPreviews?.key === scrubKey ? scrubPreviews.url : undefined);
+  const scrubFilmstrip = $derived(scrubPreviews?.key === scrubKey ? scrubPreviews : undefined);
   const loadScrubPreviews = async () => {
     const key = scrubKey;
     const id = assetId;
@@ -243,43 +231,16 @@
       if (destroyed || key !== scrubKey) {
         return; // the viewer moved on while the filmstrip was being read
       }
-      // the track is a blob URL, so the sprite URL in its cues must be absolute
-      const sprite = new URL(
-        getAssetFilmstripSpriteUrl(id, { ...PLAYER_FILMSTRIP, version: filmstrip.version }),
-        location.href,
-      ).href;
-      const url = URL.createObjectURL(new Blob([filmstripToVtt(filmstrip, sprite)], { type: 'text/vtt' }));
-      scrubPreviews = { key, url };
+      const sprite = getAssetFilmstripSpriteUrl(id, { ...PLAYER_FILMSTRIP, version: filmstrip.version });
+      scrubPreviews = { key, filmstrip, sprite };
+      // fetch the sprite now, so the first preview is not an empty frame
+      new Image().src = sprite;
     } catch {
       // no previews this time (the filmstrip is still being made, or the network failed): try again next time
       if (scrubRequestedFor === key) {
         scrubRequestedFor = undefined;
       }
     }
-  };
-  $effect(() => {
-    const url = scrubPreviews?.url;
-    return () => {
-      if (url) {
-        URL.revokeObjectURL(url);
-      }
-    };
-  });
-  // media-chrome gives the seek bar its slider semantics; this only listens for someone reaching it
-  const onScrubApproach = (range: HTMLElement) => {
-    const approach = () => void loadScrubPreviews();
-    range.addEventListener('pointerenter', approach);
-    range.addEventListener('focusin', approach);
-    return {
-      destroy() {
-        range.removeEventListener('pointerenter', approach);
-        range.removeEventListener('focusin', approach);
-      },
-    };
-  };
-  // a metadata track added after the video loaded starts disabled; hidden loads its cues
-  const showTrack = (track: HTMLTrackElement) => {
-    track.track.mode = 'hidden';
   };
   const frameAspectRatio = $derived(asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined);
   let playerMounted = $state(false);
@@ -380,11 +341,19 @@
     );
   };
 
-  const handleRenditionChange = (event: Event) => {
-    const picked = isHlsElement(videoPlayer)
-      ? readRenditions(videoPlayer).getRenditionById((event as CustomEvent<string>).detail)
-      : null;
-    videoQuality.set(picked ? shortDimension(picked) : 'auto');
+  /** The stream's renditions for the settings menu's Quality, once the ones this device plays are known. */
+  let qualityLevels = $state.raw<{ index: number; label: string; short: number }[]>([]);
+  let selectedQuality = $state(-1);
+
+  const selectQuality = (index: number) => {
+    if (!isHlsElement(videoPlayer)) {
+      return;
+    }
+    // hls-video-element moves the stream to the picked rendition (`nextLevel`, routed to `currentLevel`)
+    readRenditions(videoPlayer).selectedIndex = index;
+    selectedQuality = index;
+    const picked = qualityLevels.find((level) => level.index === index);
+    videoQuality.set(picked ? picked.short : 'auto');
   };
 
   const cleanupHlsSession = () => {
@@ -449,6 +418,11 @@
       }
 
       const pinnedIdx = selectPinnedLevel(hls.levels, $videoQuality);
+      qualityLevels = hls.levels.map((level, index) => {
+        const short = shortDimension(level);
+        return { index, short, label: `${short}p` };
+      });
+      selectedQuality = pinnedIdx ?? -1;
       if (pinnedIdx !== undefined) {
         readRenditions(element).selectedIndex = pinnedIdx;
         await Promise.resolve();
@@ -628,6 +602,8 @@
     const controller = new AbortController();
 
     playbackController = controller;
+    qualityLevels = [];
+    selectedQuality = -1;
     metadataReady = false;
     playbackFailed = false;
     loadingMedia = true;
@@ -928,17 +904,10 @@
       }
     });
   });
-  // The chapter titles as a chapters track: media-chrome shows the title over the seek-bar thumbnail.
-  const chaptersTrackUrl = $derived(
-    chapters.length > 0 ? URL.createObjectURL(new Blob([chaptersToVtt(chapters)], { type: 'text/vtt' })) : undefined,
-  );
-  $effect(() => {
-    const url = chaptersTrackUrl;
-    return () => {
-      if (url) {
-        URL.revokeObjectURL(url);
-      }
-    };
+  /** The seek bar's preview at a time: the filmstrip's frame there and the chapter it is in. */
+  const previewAt = (seconds: number): { frame?: PreviewFrame; chapter?: string } => ({
+    frame: scrubFilmstrip ? filmstripFrameAt(scrubFilmstrip.filmstrip, scrubFilmstrip.sprite, seconds) : undefined,
+    chapter: chapters.length > 0 ? chapterAt(chapters, seconds * 1000)?.title : undefined,
   });
   const stepChapter = (direction: 'previous' | 'next') => {
     const target = direction === 'next' ? nextChapterStart(chapters, timeMs) : previousChapterStart(chapters, timeMs);
@@ -985,6 +954,116 @@
     }
   };
 
+  /*
+   * The player's own picture (design section 4): a tap plays or pauses, and a double tap on the left
+   * or right third skips 10 seconds. The viewer leaves a tap on the video to the player
+   * (`isVideoSurface`); a swipe or a drag down from the picture stays the viewer's.
+   */
+  let frameElement = $state<HTMLElement>();
+  let skipFlash = $state<{ zone: TapZone; key: number }>();
+  let skipFlashTimer: ReturnType<typeof setTimeout> | undefined;
+  const togglePlayback = () => {
+    if (!videoPlayer) {
+      return;
+    }
+    if (videoPlayer.paused) {
+      void videoPlayer.play()?.catch(() => {});
+    } else {
+      videoPlayer.pause();
+    }
+  };
+  const skipBy = (seconds: number) => {
+    if (!videoPlayer) {
+      return;
+    }
+    const end = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : Infinity;
+    videoPlayer.currentTime = Math.min(Math.max(videoPlayer.currentTime + seconds, 0), end);
+    clearTimeout(skipFlashTimer);
+    skipFlash = { zone: seconds < 0 ? 'back' : 'forward', key: (skipFlash?.key ?? 0) + 1 };
+    skipFlashTimer = setTimeout(() => (skipFlash = undefined), 650);
+  };
+  const taps = new VideoTaps({ toggle: togglePlayback, skip: skipBy });
+  $effect(() => () => {
+    taps.destroy();
+    clearTimeout(skipFlashTimer);
+  });
+  const isPicture = (event: Event) => event.target === frameElement || event.target === videoPlayer;
+  const pressOf = (event: PointerEvent) => ({
+    pointerId: event.pointerId,
+    pointerType: event.pointerType,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    timeStamp: event.timeStamp,
+  });
+  const onPicturePointerDown = (event: PointerEvent) => {
+    if (event.button > 0 || !isPicture(event)) {
+      return;
+    }
+    taps.down(pressOf(event));
+  };
+  const onPicturePointerUp = (event: PointerEvent) => {
+    if (!frameElement) {
+      return;
+    }
+    taps.up(pressOf(event), {
+      zone: tapZone(event.clientX, frameElement.getBoundingClientRect()),
+      canSkip: assetViewerManager.zoom <= 1,
+      middleDouble: canZoom,
+    });
+  };
+
+  /* The settings menu (mock `VideoControls.jsx` `extended`): speed, the stream's quality, and the
+     Original / Optimised source that the viewer footer used to carry. */
+  let settingsOpen = $state(false);
+  /** The error notice sits above the controls, never over Play. */
+  let controlsHeight = $state(0);
+  const sharedLink = getSharedLink();
+  // FL-630: without a playback copy the server plays the original, unless real-time playback makes one
+  const hasPlaybackCopy = $derived(asset.playbackCopy !== false || featureFlagsManager.value.realtimeTranscoding);
+  const sourceChoice = $derived<VideoSourceChoice | null>(
+    extendedControls && onPlayOriginalVideo && (!sharedLink || sendCopyPermitted(sharedLink))
+      ? { original: playOriginalVideo, canOptimise: hasPlaybackCopy, onchange: onPlayOriginalVideo }
+      : null,
+  );
+  const qualityChoice = $derived<VideoQualityChoice | null>(
+    useHls && qualityLevels.length > 1
+      ? { levels: qualityLevels, selected: selectedQuality, onselect: selectQuality }
+      : null,
+  );
+
+  /*
+   * Full screen (design section 6): the viewer's own, so the Frameleaf controls stay. Where the page
+   * cannot go full screen the button hands the video to the system's player (FL-2218), which a
+   * Locked video must never reach, so a Locked video has no button there.
+   */
+  let playerElement = $state<HTMLElement>();
+  const toggleOwnFullscreen = () => {
+    if (!playerElement) {
+      return;
+    }
+    if (!viewerSession.canFullscreen) {
+      enterSystemVideoFullscreen(playerElement);
+      return;
+    }
+    requestFullscreen(playerElement).catch((error: unknown) => console.warn('The browser refused full screen', error));
+  };
+  const fullscreenControl = $derived.by<VideoFullscreenControl | null>(() => {
+    if (!extendedControls) {
+      return null;
+    }
+    const pageCan = viewerSession.canFullscreen;
+    const active = viewerSession.isFullscreen;
+    if (!pageCan && !active && asset.visibility === AssetVisibility.Locked) {
+      return null;
+    }
+    const label = active
+      ? $t('frameleaf_viewer_exit_fullscreen')
+      : pageCan
+        ? $t('frameleaf_viewer_enter_fullscreen')
+        : $t('frameleaf_video_fullscreen_system');
+    return { label, active, ontoggle: onToggleFullscreen ?? toggleOwnFullscreen };
+  });
+
   const videoShortcuts = $derived([
     { shortcut: { key: ' ' }, onShortcut: handleSpaceShortcut },
     { shortcut: { shift: true, key: 'ArrowLeft' }, onShortcut: stepOrNudgeBackward },
@@ -1002,19 +1081,11 @@
   useViewerKeys('video', () => videoShortcuts);
 </script>
 
-{#snippet mediaTracks()}
-  {#if scrubTrackUrl}
-    <track kind="metadata" label="thumbnails" default src={scrubTrackUrl} use:showTrack />
-  {/if}
-  {#if chaptersTrackUrl}
-    <track kind="chapters" default src={chaptersTrackUrl} use:showTrack />
-  {/if}
-{/snippet}
-
 {#if playerMounted}
   <div
+    bind:this={playerElement}
     transition:motionFade={{ duration: assetViewerFadeDuration }}
-    class="flex h-full place-content-center place-items-center select-none"
+    class="fl-video-player relative flex h-full w-full place-content-center place-items-center select-none"
   >
     {#if castManager.isCasting}
       <div class="h-full place-content-center place-items-center">
@@ -1026,26 +1097,27 @@
         />
       </div>
     {:else}
-      <!-- Force LTR on the player chrome so scrub direction stays consistent in RTL locales. -->
-      <media-controller
-        dir="ltr"
-        lang={$lang}
-        nohotkeys
-        class="dark h-full max-w-full"
+      <!-- The video's own box: zoom moves the picture inside it, and a tap on it plays or pauses. -->
+      <div
+        bind:this={frameElement}
+        class="fl-video-frame relative h-full max-w-full overflow-hidden"
+        class:w-full={!frameAspectRatio}
         style:aspect-ratio={frameAspectRatio}
-        defaultduration={asset.duration! / 1000}
-        onmediarenditionrequest={handleRenditionChange}
-        use:videoZoomAction={{ target: videoPlayer, enabled: canZoom }}
+        data-video-surface
+        role="presentation"
+        onpointerdown={onPicturePointerDown}
+        onpointerup={onPicturePointerUp}
+        onpointercancel={() => taps.cancel()}
+        use:videoZoomAction={{ target: videoPlayer, enabled: canZoom, sideSkips: true }}
       >
         {#if useHls}
           <hls-video
             bind:this={videoPlayer}
-            slot="media"
             loop={shouldLoopMedia}
             autoplay={$autoPlayVideo}
             disablePictureInPicture
             playsinline
-            class="h-full object-contain"
+            class="block size-full object-contain"
             poster={posterImageUrl}
             oncanplay={(event: Event) => handleMediaCanPlay(event.currentTarget as HTMLVideoElement)}
             onerror={handlePlaybackError}
@@ -1053,21 +1125,18 @@
             onended={onVideoEnded}
             onseeking={syncTimeOnSeek}
             onclose={onClose}
-          >
-            {@render mediaTracks()}
-          </hls-video>
+          ></hls-video>
         {:else}
           <!-- Library videos come without caption files; the player shows any it is given. -->
           <!-- svelte-ignore a11y_media_has_caption -->
           <video
             bind:this={videoPlayer}
-            slot="media"
             src={resolvedMediaUrl}
             loop={shouldLoopMedia}
             autoplay={$autoPlayVideo}
             disablePictureInPicture
             playsinline
-            class="h-full object-contain"
+            class="block size-full object-contain"
             poster={posterImageUrl}
             oncanplay={(event) => handleMediaCanPlay(event.currentTarget)}
             onerror={handlePlaybackError}
@@ -1075,158 +1144,125 @@
             onended={onVideoEnded}
             onseeking={syncTimeOnSeek}
             onclose={onClose}
+          ></video>
+        {/if}
+        {#if skipFlash}
+          {#key skipFlash.key}
+            <div class="skip-flash {skipFlash.zone}" aria-hidden="true">
+              <Icon icon={skipFlash.zone === 'back' ? mdiRewind10 : mdiFastForward10} size="36" aria-hidden />
+            </div>
+          {/key}
+        {/if}
+      </div>
+
+      {#if videoPlayer}
+        <div class="fl-video-controls-layer" bind:clientHeight={controlsHeight}>
+          <VideoControls
+            video={videoPlayer}
+            fallbackDuration={(asset.duration ?? 0) / 1000}
+            streamed={useHls}
+            extended={extendedControls}
+            {previewAt}
+            onscrubapproach={() => void loadScrubPreviews()}
+            source={sourceChoice}
+            quality={qualityChoice}
+            fullscreen={fullscreenControl}
+            seekRaised={Boolean(chosenPerson)}
+            bind:menuOpen={settingsOpen}
           >
-            {@render mediaTracks()}
-          </video>
-        {/if}
-
-        {#if extendedControls}
-          <media-settings-menu hidden anchor="auto" class="min-w-3xs rounded-xl border border-light-300 shadow-sm">
-            <Icon slot="checked-indicator" icon={mdiCheck} class="m-2" />
-            <media-settings-menu-item class="mx-1 rounded-lg p-1 ps-2">
-              {$t('media_chrome.playback_rate')}
-              <Icon slot="suffix" icon={mdiChevronRight} class="m-2" />
-              <media-playback-rate-menu slot="submenu" hidden rates="0.5 1 1.5 2">
-                <Icon slot="back-icon" icon={mdiChevronLeft} class="m-2" />
-                <span slot="title">{$t('media_chrome.playback_rate')}</span>
-              </media-playback-rate-menu>
-            </media-settings-menu-item>
-            {#if useHls}
-              <media-settings-menu-item class="mx-1 rounded-lg p-1 ps-2">
-                {$t('video_quality')}
-                <Icon slot="suffix" icon={mdiChevronRight} class="m-2" />
-                <media-rendition-menu slot="submenu" hidden>
-                  <Icon slot="back-icon" icon={mdiChevronLeft} class="m-2" />
-                  <span slot="title">{$t('video_quality')}</span>
-                </media-rendition-menu>
-              </media-settings-menu-item>
-            {/if}
-          </media-settings-menu>
-        {/if}
-
-        <div class="flex min-h-32 w-full flex-col justify-end bg-linear-to-b to-black/80 px-4 pt-6">
-          <VideoSpokenOverlay
-            slot="strip"
-            assetId={asset.id}
-            currentTime={videoPlayer?.currentTime ?? 0}
-            onSeek={(seconds) => {
-              if (videoPlayer) {
-                videoPlayer.currentTime = seconds;
-              }
-            }}
-          />
-          <!-- FL-650: direct files scrub live; realtime HLS streams seek on pointer release. -->
-          <div class="seek" class:has-person={Boolean(chosenPerson)}>
-            <frameleaf-time-range
-              live={!useHls || undefined}
-              use:onScrubApproach
-              class="h-6 w-full rounded-lg px-2 outline-none"
-            >
-              {#if chapters.length > 0}
-                <media-preview-chapter-display slot="preview"></media-preview-chapter-display>
-                <media-preview-thumbnail slot="preview"></media-preview-thumbnail>
-                <media-preview-time-display slot="preview"></media-preview-time-display>
+            {#snippet strip()}
+              <VideoSpokenOverlay
+                slot="strip"
+                assetId={asset.id}
+                currentTime={videoPlayer?.currentTime ?? 0}
+                onSeek={(seconds) => {
+                  if (videoPlayer) {
+                    videoPlayer.currentTime = seconds;
+                  }
+                }}
+              />
+            {/snippet}
+            {#snippet seekMarks()}
+              {#if understood && understoodRead}
+                <VideoSeekMarks
+                  durationMs={understood.durationMs || (asset.duration ?? 0)}
+                  {chapters}
+                  readUpToMs={stillReading ? (understood.readUpToMs ?? 0) : null}
+                  chosen={chosenPerson}
+                />
               {/if}
-            </frameleaf-time-range>
-            {#if understood && understoodRead}
-              <VideoSeekMarks
-                durationMs={understood.durationMs || (asset.duration ?? 0)}
-                {chapters}
-                readUpToMs={stillReading ? (understood.readUpToMs ?? 0) : null}
-                chosen={chosenPerson}
+            {/snippet}
+            {#snippet belowSeek()}
+              {#if chapters.length > 0}
+                <div class="chapter-row">
+                  <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
+                  <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
+                  <VideoChapterSkip direction="next" {chapters} {timeMs} onseek={seekTo} />
+                </div>
+                <span class="sr-only" aria-live="polite">
+                  {playingChapter ? $t('frameleaf_video_chapter_now', { values: { title: playingChapter.title } }) : ''}
+                </span>
+              {/if}
+            {/snippet}
+            {#snippet afterPlay()}
+              {#if chapters.length > 0}
+                <span class="chapter-inline">
+                  <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
+                  <VideoChapterSkip direction="next" {chapters} {timeMs} onseek={seekTo} />
+                </span>
+              {/if}
+            {/snippet}
+            {#snippet afterTime()}
+              {#if chapters.length > 0}
+                <span class="chapter-inline">
+                  <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
+                </span>
+              {/if}
+            {/snippet}
+            {#snippet beforeMute()}
+              {#if videoPeople.length > 0}
+                <VideoPeopleRow
+                  {assetId}
+                  people={videoPeople}
+                  {timeMs}
+                  canEdit={authManager.authenticated && asset.ownerId === authManager.user.id}
+                  onseek={seekTo}
+                />
+              {/if}
+              <VideoSpokenOverlay
+                slot="toggle"
+                assetId={asset.id}
+                onSeek={(seconds) => {
+                  if (videoPlayer) {
+                    videoPlayer.currentTime = seconds;
+                  }
+                }}
               />
-            {/if}
-          </div>
-          {#if chapters.length > 0}
-            <div class="chapter-row">
-              <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
-              <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
-              <VideoChapterSkip direction="next" {chapters} {timeMs} onseek={seekTo} />
-            </div>
-            <span class="sr-only" aria-live="polite">
-              {playingChapter ? $t('frameleaf_video_chapter_now', { values: { title: playingChapter.title } }) : ''}
-            </span>
-          {/if}
-          <media-control-bar part="bottom" class="mb-2 flex h-10 w-full items-center gap-2">
-            <media-play-button class="shrink-0 rounded-full p-2 outline-none">
-              <Icon slot="play" icon={mdiPlay} />
-              <Icon slot="pause" icon={mdiPause} />
-            </media-play-button>
-            {#if chapters.length > 0}
-              <span class="chapter-inline">
-                <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
-                <VideoChapterSkip direction="next" {chapters} {timeMs} onseek={seekTo} />
-              </span>
-            {/if}
-            <media-time-display showduration class="rounded-lg p-2 outline-none"></media-time-display>
-            {#if chapters.length > 0}
-              <span class="chapter-inline">
-                <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
-              </span>
-            {/if}
-
-            <span class="grow"></span>
-
-            {#if videoPeople.length > 0}
-              <VideoPeopleRow
-                {assetId}
-                people={videoPeople}
-                {timeMs}
-                canEdit={authManager.authenticated && asset.ownerId === authManager.user.id}
-                onseek={seekTo}
-              />
-            {/if}
-
-            <VideoSpokenOverlay
-              slot="toggle"
-              assetId={asset.id}
-              onSeek={(seconds) => {
-                if (videoPlayer) {
-                  videoPlayer.currentTime = seconds;
-                }
-              }}
-            />
-
-            <div
-              class="volume-wrapper shrink-0 rounded-full bg-light-100/0 transition-colors duration-400 hover:bg-light-100"
-            >
-              <media-volume-range class="h-full bg-none outline-none"></media-volume-range>
-              <media-mute-button class="bg-none p-2 outline-none">
-                <Icon slot="off" icon={mdiVolumeMute} />
-                <Icon slot="low" icon={mdiVolumeLow} />
-                <Icon slot="medium" icon={mdiVolumeMedium} />
-                <Icon slot="high" icon={mdiVolumeHigh} />
-              </media-mute-button>
-            </div>
-
-            {#if extendedControls}
-              {#if canEditVideo}
+            {/snippet}
+            {#snippet beforeSettings()}
+              {#if extendedControls && canEditVideo}
                 <button
                   type="button"
-                  class="video-editor-button shrink-0 rounded-full p-2 outline-none"
+                  class="video-editor-button"
                   aria-label={editVideoLabel}
                   title={editVideoLabel}
                   onclick={openVideoEditor}
                 >
-                  <Icon icon={mdiTune} />
+                  <Icon icon={mdiTune} size="20" aria-hidden />
                 </button>
               {/if}
-              <!-- FL-2218: with no page full screen this button hands the video to the system's player,
-                   which a Locked video must never reach -->
-              {#if fullscreenSupported() || asset.visibility !== AssetVisibility.Locked}
-                <media-fullscreen-button class="shrink-0 rounded-full p-2 outline-none">
-                  <Icon slot="enter" icon={mdiFullscreen} />
-                  <Icon slot="exit" icon={mdiFullscreenExit} />
-                </media-fullscreen-button>
-              {/if}
-              <media-settings-menu-button class="shrink-0 rounded-full p-2 outline-none"></media-settings-menu-button>
-            {/if}
-          </media-control-bar>
+            {/snippet}
+          </VideoControls>
         </div>
-      </media-controller>
+      {/if}
 
       {#if playbackFailed}
-        <div class="frameleaf playback-error" data-theme="dark" role="alert">
+        <div
+          class="frameleaf playback-error"
+          data-theme="dark"
+          role="alert"
+          style:bottom={controlsHeight > 0 ? `${controlsHeight + 8}px` : undefined}
+        >
           {#if playbackFailure === 'format'}
             <span>{$t('frameleaf_viewer_video_format_unsupported')}</span>
           {:else if playbackFailure === 'decode'}
@@ -1259,7 +1295,7 @@
     bottom: 70px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 7;
+    z-index: 12;
     display: flex;
     align-items: center;
     gap: var(--fl-space-3);
@@ -1295,67 +1331,61 @@
     outline-offset: var(--fl-focus-offset);
   }
 
-  media-controller {
-    --media-control-background: none;
-    --media-control-hover-background: var(--fl-raised);
-    --media-focus-box-shadow: 0 0 0 2px var(--fl-text);
-    --media-primary-color: var(--fl-text);
-    --media-font-family: var(--font-sans);
-    --media-font-size: var(--text-base);
-    --media-font-weight: var(--font-weight-medium);
-    --media-text-content-height: var(--text-base--line-height);
-    --media-settings-menu-background: var(--fl-panel);
-    --media-menu-border-radius: var(--radius-xl);
-    --media-menu-gap: var(--spacing);
-    --media-menu-item-hover-background: var(--fl-border);
-    --media-menu-item-icon-height: 1em;
-    --media-menu-item-indicator-height: 1em;
-    --media-time-range-buffered-color: var(--fl-muted);
-    --media-time-range-hover-bottom: 0;
-    --media-time-range-hover-height: 100%;
-    --media-range-padding: 0;
-    --media-range-track-height: 3.5px;
-    --media-range-track-border-radius: 2px;
-    --media-range-thumb-box-shadow: none;
-    --media-range-thumb-opacity: 0;
-    --media-range-thumb-transition: opacity 0.15s ease;
-    --media-tooltip-arrow-display: none;
-    --media-tooltip-background-color: var(--fl-raised);
-    --media-tooltip-border-radius: var(--radius-lg);
-    --media-tooltip-distance: 8px;
-    --media-tooltip-padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3.5);
-    --media-preview-thumbnail-border: 1px solid rgb(255 255 255 / 0.5);
-    --media-preview-thumbnail-border-radius: 8px;
-    --media-preview-thumbnail-box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
-    --media-preview-time-background: rgb(0 0 0 / 0.65);
-    --media-preview-time-border-radius: 6px;
-    --media-preview-time-padding: 2px 8px;
-    --media-preview-time-margin: 8px 0 0;
+  /* The controls run along the player's bottom edge, over the picture (mock `.vc-bar`). They sit above
+     anything else drawn at the viewer's bottom corner (FL-2243: the reactions pill once covered Play). */
+  .fl-video-controls-layer {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 11;
+    pointer-events: none;
   }
 
-  media-time-display {
-    font-variant-numeric: var(--fl-numeric);
+  .fl-video-frame {
+    touch-action: manipulation;
   }
 
-  .seek {
-    position: relative;
-    width: 100%;
+  /* A double tap's skip, on the side it skips toward. */
+  .skip-flash {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    margin-top: -36px; /* fl-tokens-allow: half the circle, to centre it */
+    border-radius: 50%;
+    background: rgb(0 0 0 / 45%);
+    color: var(--fl-viewer-text);
+    pointer-events: none;
+    animation: skip-flash 650ms var(--fl-ease) forwards;
   }
 
-  .seek.has-person {
-    margin-bottom: var(--fl-space-2);
+  .skip-flash.back {
+    left: 12%;
   }
 
-  media-preview-chapter-display {
-    --media-preview-chapter-background: rgb(0 0 0 / 0.65);
-    --media-preview-chapter-border-radius: 6px;
-    --media-preview-chapter-padding: 2px 8px;
-    --media-preview-chapter-margin: 0 0 6px;
-    max-width: 240px;
-    overflow: hidden;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .skip-flash.forward {
+    right: 12%;
+  }
+
+  @keyframes skip-flash {
+    0% {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+    20% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skip-flash {
+      animation: none;
+    }
   }
 
   .chapter-inline {
@@ -1380,74 +1410,32 @@
     }
   }
 
-  @media (pointer: coarse) {
-    media-control-bar {
-      height: var(--fl-control-height);
-    }
-
-    media-play-button,
-    media-mute-button,
-    media-fullscreen-button,
-    media-settings-menu-button,
-    .video-editor-button {
-      min-width: var(--fl-control-height);
-      min-height: var(--fl-control-height);
-    }
-
-    frameleaf-time-range {
-      height: var(--fl-control-height);
-    }
-  }
-
-  frameleaf-time-range,
-  media-volume-range,
-  .volume-wrapper {
-    --media-control-hover-background: none;
-  }
-
-  frameleaf-time-range:hover,
-  media-volume-range:hover {
-    --media-range-thumb-opacity: 1;
-  }
-
-  *::part(tooltip) {
-    --media-font-size: var(--text-xs);
-    --media-text-content-height: var(--text-xs--line-height);
-    color: white;
-  }
-
-  /* media-chrome sets this attribute at runtime, so the compiler cannot see it. */
-  :global([mediavolumeunavailable]) {
-    --media-volume-range-display: none;
-  }
-
   .video-editor-button {
-    color: var(--media-primary-color);
-    background: none;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
   }
 
-  .video-editor-button:hover,
+  .video-editor-button:hover {
+    background: rgb(255 255 255 / 15%);
+  }
+
   .video-editor-button:focus-visible {
-    background: var(--media-control-hover-background);
+    outline: 2px solid var(--fl-viewer-text);
+    outline-offset: var(--fl-space-half);
   }
 
-  .video-editor-button:focus-visible {
-    box-shadow: var(--media-focus-box-shadow);
-  }
-
-  media-volume-range:has(+ media-mute-button) {
-    width: 0;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    transition: width 0.4s ease-out;
-  }
-
-  .volume-wrapper:hover > media-volume-range,
-  media-volume-range:has(+ media-mute-button:is(:hover, :focus, :focus-within)),
-  media-volume-range:is(:hover, :focus, :focus-within) {
-    width: 70px;
-    padding-inline: calc(var(--spacing) * 2);
-    margin-inline-start: calc(var(--spacing) * 2);
+  @media (pointer: coarse) {
+    .video-editor-button {
+      width: var(--fl-control-height);
+      height: var(--fl-control-height);
+    }
   }
 </style>

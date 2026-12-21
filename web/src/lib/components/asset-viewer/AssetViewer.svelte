@@ -2189,6 +2189,8 @@
             onVideoStarted={pauseSlideshowProgressForVideo}
             playOriginalVideo={isPlayingOriginalVideo}
             onPlayEncoded={() => setPlayOriginalVideo(false)}
+            onPlayOriginalVideo={setPlayOriginalVideo}
+            onToggleFullscreen={() => handlePromiseError(toggleFullscreen())}
           />
         {/await}
       {/if}

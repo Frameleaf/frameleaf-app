@@ -5,7 +5,6 @@
   import { autoPlayVideo } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl, getAssetPlaybackUrl } from '$lib/utils';
   import { AssetMediaSize } from '@frameleaf/sdk';
-  import 'media-chrome/media-controller';
   import { onMount } from 'svelte';
   import { on } from 'svelte/events';
 
@@ -54,10 +53,9 @@
 
 {#if mounted}
   <div class="size-full" transition:motionFade={{ duration: assetViewerFadeDuration }}>
-    <media-controller id="memory-video" nohotkeys class="size-full object-contain transition-all">
+    <div id="memory-video" class="size-full">
       <video
         bind:this={videoPlayer}
-        slot="media"
         autoplay={$autoPlayVideo}
         muted
         playsinline
@@ -67,6 +65,6 @@
         poster={posterSrc}
         draggable="false"
       ></video>
-    </media-controller>
+    </div>
   </div>
 {/if}

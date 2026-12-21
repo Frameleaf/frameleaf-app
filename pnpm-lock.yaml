@@ -1262,15 +1262,9 @@ importers:
       marked:
         specifier: ^16.4.2
         version: 16.4.2
-      media-chrome:
-        specifier: ^4.19.3
-        version: 4.19.3(react@19.3.0)
       socket.io-client:
         specifier: ~4.8.4
         version: 4.8.4(supports-color@10.2.2)
-      svelte-gestures:
-        specifier: ^5.2.2
-        version: 5.2.2
       svelte-i18n:
         specifier: ^4.0.1
         version: 4.0.1(svelte@5.57.2(@typescript-eslint/types@8.71.2))
@@ -6488,11 +6482,6 @@ packages:
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
-  ce-la-react@0.3.2:
-    resolution: {integrity: sha512-QJ6k4lOD/btI08xG8jBPxRCGXvCnusGGkTsiXk0u3NqUu/W+BXRnFD4PYjwtqh8AWmGa5LDbGk0fLQsqr0nSMA==}
-    peerDependencies:
-      react: '>=17.0.0'
-
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
@@ -9595,9 +9584,6 @@ packages:
   mdn-data@2.35.0:
     resolution: {integrity: sha512-k+1+dEIm2z/BEfdvYzT/fIyAGeDBo/1AJNJI4ilFXJRYoxP/3Ds+GP8shAOIq8jYXY9N5nGB3Ag104NsagmLAA==}
 
-  media-chrome@4.19.3:
-    resolution: {integrity: sha512-B5cPfn5FUTm3ki58QlEk2CB3xFo1i5jM1JavVN3bV81o09cokQC+qWVGVWZWY9Yoo6si9WeaQZUNn472WzbNVQ==}
-
   media-tracks@0.3.5:
     resolution: {integrity: sha512-l54rkKXlLBt3ob3zOLWHcnjvwUmX5bNEZ70igyapOZZC9imzqBmq1oz8p2roiV04KhjblFIi2hetLPF1oYVLRA==}
 
@@ -12021,9 +12007,6 @@ packages:
     peerDependenciesMeta:
       svelte:
         optional: true
-
-  svelte-gestures@5.2.2:
-    resolution: {integrity: sha512-Y+chXPaSx8OsPoFppUwPk8PJzgrZ7xoDJKXeiEc7JBqyKKzXer9hlf8F9O34eFuAWB4/WQEvccACvyBplESL7A==}
 
   svelte-i18n@4.0.1:
     resolution: {integrity: sha512-jaykGlGT5PUaaq04JWbJREvivlCnALtT+m87Kbm0fxyYHynkQaxQMnIKHLm2WeIuBRoljzwgyvz0Z6/CMwfdmQ==}
@@ -19276,10 +19259,6 @@ snapshots:
 
   ccount@2.0.1: {}
 
-  ce-la-react@0.3.2(react@19.3.0):
-    dependencies:
-      react: 19.3.0
-
   chai@6.3.0: {}
 
   chainsaw@0.1.0:
@@ -22945,12 +22924,6 @@ snapshots:
 
   mdn-data@2.35.0: {}
 
-  media-chrome@4.19.3(react@19.3.0):
-    dependencies:
-      ce-la-react: 0.3.2(react@19.3.0)
-    transitivePeerDependencies:
-      - react
-
   media-tracks@0.3.5: {}
 
   media-typer@0.3.0: {}
@@ -25849,8 +25822,6 @@ snapshots:
       semver: 7.8.5
     optionalDependencies:
       svelte: 5.57.2(@typescript-eslint/types@8.71.2)
-
-  svelte-gestures@5.2.2: {}
 
   svelte-i18n@4.0.1(svelte@5.57.2(@typescript-eslint/types@8.71.2)):
     dependencies:
