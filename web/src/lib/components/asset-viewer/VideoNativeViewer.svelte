@@ -1085,7 +1085,7 @@
   <div
     bind:this={playerElement}
     transition:motionFade={{ duration: assetViewerFadeDuration }}
-    class="fl-video-player relative flex h-full w-full place-content-center place-items-center select-none"
+    class="fl-video-player relative flex size-full place-content-center place-items-center select-none"
   >
     {#if castManager.isCasting}
       <div class="h-full place-content-center place-items-center">
