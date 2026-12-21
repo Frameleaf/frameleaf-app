@@ -17,6 +17,8 @@ telemetry, subscription or cloud account required.
 - **Search** — describe what you remember. People and pets, places and landmarks,
   text in photos and words spoken in videos, all recognised on your server.
 - **Memories** — on this day, trips and years in review, played as shows with music.
+- **Family Archive** — split scans into photos, keep the backs of prints, date
+  photos to a decade, repair and colourise, and build a family tree.
 - **Create** — a photo editor with masks, looks and RAW development; **Studio**, a
   real video editor that can make a movie from an album in one step; **Boards** for
   references and design files; and **Clients** for photography studios.
@@ -24,6 +26,8 @@ telemetry, subscription or cloud account required.
   and links with passwords and expiry.
 - **Apps** — iPhone, iPad and Android with camera-roll backup, plus Apple TV and
   Android TV.
+- **Your computers help** — Frameleaf Desktop lends a computer's graphics card for
+  faces, search, captions, video and Studio exports.
 - **Keep it safe** — duplicate review, locked content, and database, Cloud and Buddy
   backups. Optional [Frameleaf Cloud](https://frameleaf.app/docs/cloud/overview/) adds
   remote access, off-site backup and cloud GPU processing.
@@ -43,11 +47,19 @@ Screens use demonstration data.
 
 ![Library timeline](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-library.jpg)
 ![Search in plain words](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-search.jpg)
+![Frameleaf Assistant](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-assistant.jpg)
 ![People and pets](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-people.jpg)
+![Places and landmarks](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-places.jpg)
 ![Memories](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-memories.jpg)
-![Photo editor with masks](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-editor.jpg)
+![Family Archive: split a scan into photos](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-family-archive.jpg)
+![Photo editor: enhance and repair](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-editor.jpg)
+![Generate: bring someone in from another photo](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-generate.jpg)
 ![Studio video editor](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-studio.jpg)
 ![Boards filtered by colour](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-boards.jpg)
+![A shared family space](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-sharing.jpg)
+![Cloud backup](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-backups.jpg)
+![Computers that share the work](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-computers.jpg)
+![Command Center](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-command-center.jpg)
 ![Frameleaf on Apple TV](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-apple-tv.jpg)
 ![Frameleaf Manager on Unraid](https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/manager-overview.jpg)
 

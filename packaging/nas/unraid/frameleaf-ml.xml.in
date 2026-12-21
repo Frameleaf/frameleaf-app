@@ -24,7 +24,10 @@ Model downloads need internet access. Machine learning runs on the CPU by defaul
   <DonateText>Support Frameleaf with a supporter licence</DonateText>
   <Photo>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-search.jpg</Photo>
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-search.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-assistant.jpg</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-people.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-places.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-computers.jpg</Screenshot>
   <Video>https://www.youtube.com/watch?v=A-QotzqIXlA</Video>
   <Video>https://www.youtube.com/watch?v=pezgEUVyppY</Video>
   <TemplateURL>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/frameleaf-ml.xml</TemplateURL>

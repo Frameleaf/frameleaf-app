@@ -97,7 +97,7 @@ for template in templates:
     # Community Apps lists Frameleaf by this name and leads with the product tour.
     assert app.findtext('Name') == 'Frameleaf'
     assert [v.text for v in app.findall('Video')] == ['https://www.youtube.com/watch?v=' + v for v in ['rNgyZZoZoEg', 'INeVz9NFzOM', 'bTfFBDHc6OE']]
-    assert len(app.findall('Screenshot')) == 9
+    assert len(app.findall('Screenshot')) == 17
     for config in app.findall('Config'):
         assert config.get('Description', '').strip(), config.get('Name')
 `, path.join(output, 'unraid')]);
