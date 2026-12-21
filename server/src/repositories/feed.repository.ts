@@ -5,7 +5,8 @@ import { FeedItemKind } from 'src/dtos/feed.dto.js';
 import { AlbumKind, SharedSpaceEventType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { FeedTables } from 'src/schema/tables/asset-reaction.table.js';
-import { hiddenContentOrOthersRules } from 'src/utils/database.js';
+import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { hiddenByOwnerRules, hiddenContentOrOthersRules } from 'src/utils/database.js';
 import { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { isDefaultVisible } from 'src/utils/locked.js';
 
@@ -46,6 +47,20 @@ export type FeedRow = {
 };
 
 export type AssetReactionRow = { userId: string; userName: string; emoji: string; createdAt: Date };
+
+/** A shared album or space an item is in, with the activity on the item there. */
+export type AssetSharingPlaceRow = {
+  albumId: string;
+  name: string;
+  kind: AlbumKind;
+  memberCount: number;
+  reactionCount: number;
+  commentCount: number;
+  /** The newest reaction or comment there by someone other than the viewer. */
+  latestActivityAt: Date | null;
+};
+
+export type AssetSharingPersonRow = { id: string; name: string };
 
 const SPACE = sql.lit(AlbumKind.Space);
 const NO_ALBUM = sql`'00000000-0000-0000-0000-000000000000'::uuid`;
@@ -184,6 +199,138 @@ export class FeedRepository {
         ))
     `.execute(this.db);
     return rows.length > 0;
+  }
+
+  async getAssetOwnerId(assetId: string): Promise<string | undefined> {
+    const row = await this.db.selectFrom('asset').select('ownerId').where('id', '=', assetId).executeTakeFirst();
+    return row?.ownerId;
+  }
+
+  /**
+   * The shared albums and spaces (a space always, an album or collection with more than one member) that hold
+   * the item, that the viewer is in, and where the item reaches their members: never a Locked, trashed or
+   * rule-hidden item, which reaches partners only. `options` adds the viewer's own filters (`feedViewerOptions`)
+   * for someone else's item; the owner passes none, so their list names everyone who can see it. Reactions count
+   * as `getReactions` does (people still in it) and comments as the activity panel does (0 when turned off).
+   */
+  async getSharingPlaces(
+    viewerId: string,
+    assetId: string,
+    options: HiddenContentQueryOptions,
+  ): Promise<AssetSharingPlaceRow[]> {
+    const viewer = sql`${viewerId}::uuid`;
+    const { rows } = await sql<AssetSharingPlaceRow>`
+      with place as (
+        select album.id, album."albumName", album.kind, album."isActivityEnabled", aa."createdAt" as "addedAt",
+          (select count(*) from album_user member
+            inner join "user" mu on mu.id = member."userId" and mu."deletedAt" is null
+            where member."albumId" = album.id)::int as "memberCount"
+        from album_asset aa
+        inner join album on album.id = aa."albumId" and album."deletedAt" is null
+        inner join asset on asset.id = aa."assetId"
+        where aa."assetId" = ${assetId}::uuid
+          and exists (select 1 from album_user me where me."albumId" = album.id and me."userId" = ${viewer})
+          and ${this.shareable('asset')} and ${this.visible('asset', options)}
+      )
+      select place.id as "albumId", place."albumName" as name, place.kind, place."memberCount",
+        reactions.count as "reactionCount", comments.count as "commentCount",
+        greatest(reactions.latest, comments.latest) as "latestActivityAt"
+      from place
+      cross join lateral (
+        select count(*)::int as count, max(${ms(sql`r."createdAt"`)}) filter (where r."userId" <> ${viewer}) as latest
+        from asset_reaction r
+        where r."albumId" = place.id and r."assetId" = ${assetId}::uuid
+          and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")
+      ) reactions
+      cross join lateral (
+        select count(*)::int as count,
+          max(${ms(sql`activity."createdAt"`)}) filter (where activity."userId" is distinct from ${viewer}) as latest
+        from activity
+        left join "user" author on author.id = activity."userId" and author."deletedAt" is null
+        where place."isActivityEnabled" and activity."albumId" = place.id and activity."assetId" = ${assetId}::uuid
+          and not activity."isLiked" and (author.id is not null or activity."remoteAuthorId" is not null)
+      ) comments
+      where place.kind = ${SPACE} or place."memberCount" > 1
+      order by place."addedAt", place.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The reactions on the item itself (no album), counted as `getReactions` does, and the newest by someone else. */
+  async getOwnReactionSummary(
+    viewerId: string,
+    assetId: string,
+  ): Promise<{ reactionCount: number; latestActivityAt: Date | null }> {
+    const { rows } = await sql<{ reactionCount: number; latestActivityAt: Date | null }>`
+      select count(*)::int as "reactionCount",
+        max(${ms(sql`r."createdAt"`)}) filter (where r."userId" <> ${viewerId}::uuid) as "latestActivityAt"
+      from asset_reaction r
+      inner join "user" u on u.id = r."userId"
+      inner join asset on asset.id = r."assetId"
+      where r."assetId" = ${assetId}::uuid and r."albumId" is null and ${this.directReactorStillHasAccess()}
+    `.execute(this.db);
+    return rows[0] ?? { reactionCount: 0, latestActivityAt: null };
+  }
+
+  /**
+   * The owner's partners who hold a copy of the item (FL-326 copies already passed the partnership's scope, Locked
+   * and guardian rules), while the partnership lasts (ending one stops its copies following) and the copy is not
+   * trashed.
+   */
+  async getSharingPartners(assetId: string): Promise<AssetSharingPersonRow[]> {
+    const { rows } = await sql<AssetSharingPersonRow>`
+      select distinct u.id, u.name
+      from asset
+      inner join asset_origin origin on origin."sourceAssetId" = asset.id and origin.following
+        and origin."partnerSharedById" = asset."ownerId"
+      inner join asset copy on copy.id = origin."assetId" and copy."ownerId" = origin."ownerId" and copy."deletedAt" is null
+      inner join partner on partner."sharedById" = asset."ownerId" and partner."sharedWithId" = origin."ownerId"
+      inner join "user" u on u.id = origin."ownerId" and u."deletedAt" is null
+      where asset.id = ${assetId}::uuid
+      order by u.name, u.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The people the owner shares the item with directly, while it can reach them (never Locked or rule-hidden). */
+  async getSharingDirectShares(assetId: string): Promise<AssetSharingPersonRow[]> {
+    const { rows } = await sql<AssetSharingPersonRow>`
+      select u.id, u.name
+      from asset_user_share share
+      inner join asset on asset.id = share."assetId" and asset."ownerId" = share."ownerId"
+      inner join "user" u on u.id = share."sharedWithId" and u."deletedAt" is null
+      where share."assetId" = ${assetId}::uuid and ${this.shareable('asset')}
+      order by u.name, u.id
+    `.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * Live public links that show the item: links to it, and album links whose album (or a sub-album the link
+   * reaches) holds it. Upload-only and expired links show nothing; nor does any link a Locked or rule-hidden item.
+   */
+  async countSharingLinks(assetId: string): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      select count(*)::int as count
+      from shared_link
+      inner join asset on asset.id = ${assetId}::uuid
+      left join album on album.id = shared_link."albumId" and album."deletedAt" is null
+      where not shared_link."uploadOnly" and (shared_link."expiresAt" is null or shared_link."expiresAt" > now())
+        and ${this.shareable('asset')}
+        and (
+          exists (select 1 from shared_link_asset link_asset
+            where link_asset."sharedLinkId" = shared_link.id and link_asset."assetId" = asset.id)
+          or (album.id is not null and exists (select 1 from album_asset in_album
+            where in_album."assetId" = asset.id
+              and in_album."albumId" in ${sharedAlbumIds(sql.ref('album.id'), sql.ref('shared_link.userId'), linkIncludesSubAlbums())}))
+        )
+    `.execute(this.db);
+    return rows[0]?.count ?? 0;
+  }
+
+  /** The item can reach people other than its owner's partners: not trashed, not Locked, not hidden by its owner's Locked rules. */
+  private shareable(alias: string) {
+    return sql<boolean>`(${sql.ref(`${alias}.deletedAt`)} is null and ${isDefaultVisible(alias)} and not ${hiddenByOwnerRules(alias)})`;
   }
 
   /** A reaction with no album still counts while its author owns the item or it is still shared with them. */

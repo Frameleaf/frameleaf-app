@@ -13,6 +13,7 @@ import type {
   AssetReactionContextDto,
   AssetReactionUpsertDto,
   AssetReactionsResponseDto,
+  AssetSharingResponseDto,
   FeedPageResponseDto,
   FeedSeenDto,
   FeedUnseenCountResponseDto,
@@ -61,6 +62,20 @@ export function deleteAssetReaction({
     method: "DELETE",
     body: assetReactionContextDto,
   })));
+}
+
+/** Read where an item is shared */
+export function getAssetSharing({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: AssetSharingResponseDto;
+  }>(`/assets/${encodeURIComponent(id)}/sharing`, {
+    ...opts,
+  }));
 }
 
 /** Read the family feed */
