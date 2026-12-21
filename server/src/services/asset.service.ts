@@ -377,12 +377,14 @@ export class AssetService extends BaseService {
   /**
    * `dateIsInstant`: the date says when, not in which zone (FL-2092, Google's). Its zone is let go once the date is
    * in the sidecar, so the metadata read that follows takes the zone of the file or of the place.
+   * `timeZone`: the named zone (IANA) of `dto.dateTimeOriginal`, kept instead of the bare offset the date carries
+   * (a restored copy's own zone).
    */
   async update(
     auth: AuthDto,
     id: string,
     dto: UpdateAssetDto,
-    { dateIsInstant = false }: { dateIsInstant?: boolean } = {},
+    { dateIsInstant = false, timeZone }: { dateIsInstant?: boolean; timeZone?: string } = {},
   ): Promise<AssetResponseDto> {
     if (isFavoriteOnly(dto) && (await this.setSharedFavorites(auth, [id], dto.isFavorite!)).length === 0) {
       const sharedAsset = await this.readAsset(auth, id);
@@ -438,6 +440,7 @@ export class AssetService extends BaseService {
           artist,
           copyright,
           dateTimeOriginal,
+          timeZone: dateTimeOriginal ? timeZone : undefined,
           latitude,
           longitude,
           rating,

@@ -1019,6 +1019,7 @@ describe(PreservationWorkerService.name, () => {
         created,
         // FL-2092: in the zone the package names, not in UTC
         expect.objectContaining({ description: 'Our first trip', dateTimeOriginal: '2024-06-01T12:00:00.000+02:00' }),
+        { timeZone: 'Europe/Rome' },
       );
       expect(repository.updateRestoreItem).toHaveBeenLastCalledWith(
         item.id,
@@ -1039,6 +1040,47 @@ describe(PreservationWorkerService.name, () => {
 
       expect(await worker().restoreItem(contextOf(), item)).toBe('restored');
       expect(assetMedia.uploadAsset).not.toHaveBeenCalled();
+    });
+
+    it('restores the date in the original’s named time zone, not as its offset', async () => {
+      const created = newUuid();
+      assetMedia.uploadAsset.mockResolvedValue({ id: created, status: AssetMediaStatus.CREATED });
+      const item = restoreItemOf();
+      item.sidecar = sidecarOf(item.sourceAssetId, {
+        dates: {
+          fileCreatedAt: '2025-07-01T23:20:00.000Z',
+          fileModifiedAt: '2025-07-01T23:20:00.000Z',
+          localDateTime: null,
+          dateTimeOriginal: '2025-07-01T23:20:00.000Z',
+          timeZone: 'America/Vancouver',
+        },
+      }) as unknown as Record<string, unknown>;
+
+      expect(await worker().restoreItem(contextOf(), item)).toBe('restored');
+      expect(assets.update).toHaveBeenCalledWith(
+        expect.anything(),
+        created,
+        expect.objectContaining({ dateTimeOriginal: '2025-07-01T16:20:00.000-07:00' }),
+        { timeZone: 'America/Vancouver' },
+      );
+    });
+
+    it('restores the date without a zone the package names wrongly', async () => {
+      const created = newUuid();
+      assetMedia.uploadAsset.mockResolvedValue({ id: created, status: AssetMediaStatus.CREATED });
+      const item = restoreItemOf();
+      const sidecar = sidecarOf(item.sourceAssetId);
+      item.sidecar = { ...sidecar, dates: { ...sidecar.dates, timeZone: 'Not/AZone' } } as unknown as Record<
+        string,
+        unknown
+      >;
+
+      expect(await worker().restoreItem(contextOf(), item)).toBe('restored');
+      expect(assets.update).toHaveBeenCalledWith(
+        expect.anything(),
+        created,
+        expect.objectContaining({ dateTimeOriginal: '2024-06-01T10:00:00.000Z' }),
+      );
     });
 
     it('keeps the library’s values where they differ unless the owner chose the package’s', async () => {
@@ -1077,6 +1119,7 @@ describe(PreservationWorkerService.name, () => {
         expect.anything(),
         existing,
         expect.objectContaining({ description: 'Our first trip' }),
+        { timeZone: 'Europe/Rome' },
       );
       for (const [, patch] of repository.updateRestoreItem.mock.calls) {
         expect(patch).not.toHaveProperty('decisions');
@@ -1266,18 +1309,11 @@ describe(PreservationWorkerService.name, () => {
       const item = restoreItemOf();
       const sidecar = { ...sidecarOf(item.sourceAssetId), schemaVersion: 2, libraryScope: 'design', sources: [] };
       repository.getLibraryState.mockResolvedValue(library({ libraryScope: 'personal' }));
+      const patches = () => assets.update.mock.calls.map((call) => call[2]);
       await worker().applyMetadata(contextOf(), item, newUuid(), false, sidecar);
-      expect(assets.update).not.toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
-        expect.objectContaining({ libraryScope: 'design' }),
-      );
+      expect(patches()).not.toContainEqual(expect.objectContaining({ libraryScope: 'design' }));
       await worker().applyMetadata(contextOf({ conflictDefault: 'replace' }), item, newUuid(), false, sidecar);
-      expect(assets.update).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
-        expect.objectContaining({ libraryScope: 'design' }),
-      );
+      expect(patches()).toContainEqual(expect.objectContaining({ libraryScope: 'design' }));
     });
   });
 
